@@ -52,13 +52,13 @@ export function validateConversationBeats(
     }
   }
 
-  // Canon relationship check: Queen Rani + Lacy together triggers Jealousy Rule note
+  // Canon relationship check: Queen Rani + Lacey together triggers Jealousy Rule note
   if (participants.includes('rani') && participants.includes('lacy')) {
     issues.push({
       severity: 'warning',
       speakerId: 'rani',
       message:
-        'Canon note: Queen Rani storms out whenever Lacy arrives (even in rain or snow) and only returns after Lacy leaves!',
+        'Canon note: Queen Rani views Lacey as prettiest-on-the-street competition and storms out whenever Lacey arrives (even in rain or snow), only returning after Lacey leaves!',
     });
   }
 

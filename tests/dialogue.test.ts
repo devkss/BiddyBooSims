@@ -195,4 +195,39 @@ describe('Bio-Driven Conversation Generator & Canon Validator', () => {
     expect(trio.beats.length).toBeGreaterThanOrEqual(4);
     expect(trio.issues.filter((iss) => iss.severity === 'error')).toHaveLength(0);
   });
+
+  it('generates rich public-safe Lacey dialogues (Bambu A1, Amazon, Watch, 5 cats) with Lacey spelling', () => {
+    const registry = new BioRegistry();
+    expect(registry.get('lacy')?.displayName).toBe('Lacey');
+    const gen = new ConversationGenerator(registry);
+
+    const seenTopics = new Set<string>();
+    for (let i = 0; i < 8; i++) {
+      const conv = gen.generate(['kandy', 'lacy'], {
+        room: i % 2 === 0 ? 'living_room' : 'front_door',
+        weather: 'clear',
+        timeOfDay: 'afternoon',
+        activity: 'hanging_out',
+      });
+      seenTopics.add(conv.topicTitle);
+      expect(conv.issues.filter((iss) => iss.severity === 'error')).toHaveLength(0);
+    }
+    expect(seenTopics.size).toBeGreaterThanOrEqual(5);
+
+    // Verify 3-way Lacey + Hope + Kandy passes canon validator (Hope never says "Uncle Kandy")
+    for (let i = 0; i < 4; i++) {
+      const trio = gen.generate(['kandy', 'lacy', 'hope'], {
+        room: 'living_room',
+        weather: 'clear',
+        timeOfDay: 'afternoon',
+        activity: 'hanging_out',
+      });
+      expect(trio.issues.filter((iss) => iss.severity === 'error')).toHaveLength(0);
+      for (const beat of trio.beats) {
+        if (beat.speakerId === 'hope') {
+          expect(beat.text.toLowerCase()).not.toContain('uncle kandy');
+        }
+      }
+    }
+  });
 });

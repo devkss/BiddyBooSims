@@ -115,4 +115,51 @@ describe('Bio-Driven Conversation Generator & Canon Validator', () => {
     );
     expect(issues.some((i) => i.severity === 'error' && i.speakerId === 'hope')).toBe(true);
   });
+
+  it('generates rich public-safe Gavin dialogues while blocking private details', () => {
+    const registry = new BioRegistry();
+    const gen = new ConversationGenerator(registry);
+
+    // Test multiple Kandy + Gavin conversations across contexts
+    const seenTopics = new Set<string>();
+    for (let i = 0; i < 8; i++) {
+      const conv = gen.generate(['kandy', 'gavin'], {
+        room: 'living_room',
+        weather: 'clear',
+        timeOfDay: 'evening',
+        activity: i % 2 === 0 ? 'watching_tv' : 'kitchen_disco',
+      });
+      seenTopics.add(conv.topicTitle);
+      expect(conv.issues.filter((iss) => iss.severity === 'error')).toHaveLength(0);
+    }
+    expect(seenTopics.size).toBeGreaterThanOrEqual(5);
+
+    // Verify Gavin + Queen Rani pet-lover banter works cleanly
+    const gavinRani = gen.generate(['gavin', 'rani'], {
+      room: 'living_room',
+      weather: 'clear',
+      timeOfDay: 'afternoon',
+      activity: 'pet_moment',
+    });
+    expect(gavinRani.beats.length).toBeGreaterThanOrEqual(3);
+    expect(gavinRani.issues.filter((iss) => iss.severity === 'error')).toHaveLength(0);
+
+    // Verify CanonValidator blocks private boundary violations for Gavin
+    const leaked = validateConversationBeats(
+      [
+        {
+          speakerId: 'gavin',
+          speakerName: 'Gavin',
+          speakerEmoji: '🕶️',
+          accentColor: '#4f46e5',
+          text: 'Watch me dance after my divorce!',
+          wordCount: 6,
+          durationSec: 3.0,
+        },
+      ],
+      ['kandy', 'gavin'],
+      registry
+    );
+    expect(leaked.some((i) => i.severity === 'error' && i.speakerId === 'gavin')).toBe(true);
+  });
 });

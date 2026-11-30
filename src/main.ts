@@ -4,6 +4,7 @@ import {
   worldToTile,
   type FloorIndex,
 } from './config/houseLayout';
+import { APP_VERSION } from './config/version';
 import { BioRegistry } from './dialogue/BioRegistry';
 import { ConversationGenerator } from './dialogue/ConversationGen';
 import { SpeechOverlay } from './dialogue/SpeechOverlay';
@@ -19,6 +20,9 @@ import { WorldRegistry, type PlacedObject } from './sim/WorldRegistry';
 import { HudController } from './ui/HudController';
 
 // ---------- 1. Renderer & Scene Bootstrap ----------
+const versionEl = document.getElementById('app-version');
+if (versionEl) versionEl.textContent = APP_VERSION;
+
 const host = document.getElementById('canvas-host') as HTMLDivElement;
 const speechLayer = document.getElementById('speech-layer') as HTMLDivElement;
 

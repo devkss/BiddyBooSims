@@ -1,3 +1,4 @@
+import { APP_VERSION } from './config/version';
 import { BioRegistry } from './dialogue/BioRegistry';
 import { ConversationGenerator } from './dialogue/ConversationGen';
 import type {
@@ -8,6 +9,9 @@ import type {
   TimeOfDay,
   WeatherKind,
 } from './dialogue/types';
+
+const versionEl = document.getElementById('app-version');
+if (versionEl) versionEl.textContent = APP_VERSION;
 
 const registry = new BioRegistry();
 const generator = new ConversationGenerator(registry);

@@ -630,9 +630,9 @@ export const STARTER_BIOS: CharacterBio[] = [
       {
         id: 'g_shades',
         category: 'possession',
-        summary: 'Wears dark sunglasses that NEVER come off, day or night.',
-        shortHook: 'my permanent dark shades',
-        contextHints: ['kitchen_disco', 'night'],
+        summary: 'Dresses like an old man in jeans and short-sleeved shirts, always keeping dark sunglasses on because he thinks he looks cool.',
+        shortHook: 'old-man shirts & dark shades',
+        contextHints: ['kitchen_disco', 'night', 'hanging_out'],
       },
       {
         id: 'g_nodance',
@@ -716,6 +716,7 @@ export const STARTER_BIOS: CharacterBio[] = [
         runningJokes: [
           'Gran Turismo vs pub pool scoreboard',
           'jealous of Kandy driving the BMW 335i',
+          'dressing like an old man while thinking shades make him cool',
           'catching bugs in Kandy code',
           'Rani liking Gav best',
         ],

@@ -239,6 +239,19 @@ export const STARTER_TOPIC_PACKS: TopicThreadDef[] = [
     ],
   },
   {
+    id: 'kg_old_man_shades',
+    title: 'Old-Man Shirt & Cool Shades',
+    participants: ['kandy', 'gavin'],
+    tags: ['fashion_roast', 'shades'],
+    rooms: ['living_room', 'kitchen', 'front_door'],
+    beats: [
+      { speaker: 'kandy', text: 'Dude, another short-sleeved grandad shirt and shades indoors?!' },
+      { speaker: 'gavin', text: 'F*** off mate — dark shades make me look cool! 🕶️' },
+      { speaker: 'kandy', text: 'Jeans and grandad shirt Gav, it is literally raining out!' },
+      { speaker: 'gavin', text: 'Pure Chelmsford style, mate — jealous of the look!' },
+    ],
+  },
+  {
     id: 'kg_rani_adores_gavin',
     title: 'Queen Rani Loves Gavin!',
     participants: ['kandy', 'gavin'],

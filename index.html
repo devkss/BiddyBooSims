@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>BiddyBooSims — 3D Dollhouse (Phase 0)</title>
+    <link rel="stylesheet" href="/src/styles/main.css" />
+  </head>
+  <body>
+    <div id="app">
+      <div id="canvas-host" aria-label="BiddyBooSims 3D Dollhouse"></div>
+      <div id="speech-layer" aria-live="polite"></div>
+
+      <!-- Top Bar -->
+      <header class="hud-top">
+        <div class="brand-pill">
+          <span class="brand-badge">🏠</span>
+          <div>
+            <div class="brand-title">BiddyBooSims</div>
+            <div class="brand-sub">Phase 0 • 2-Floor Cutaway Slice</div>
+          </div>
+        </div>
+
+        <div class="pill-group" role="group" aria-label="Floor View">
+          <button class="pill-btn" data-floor-mode="downstairs">Downstairs</button>
+          <button class="pill-btn" data-floor-mode="upstairs">Upstairs</button>
+          <button class="pill-btn active" data-floor-mode="both">Full Cutaway</button>
+        </div>
+
+        <div class="pill-group" role="group" aria-label="Wall Cutaway">
+          <button class="pill-btn active" data-wall-mode="auto">Walls: Auto</button>
+          <button class="pill-btn" data-wall-mode="down">Down</button>
+          <button class="pill-btn" data-wall-mode="up">Up</button>
+        </div>
+
+        <div class="top-actions">
+          <button id="btn-build-mode" class="action-pill" title="Toggle Build / Move Mode (B)">
+            🛠️ Build / Move
+          </button>
+          <a class="action-pill link-pill" href="./lab.html" target="_blank" rel="noopener">
+            💬 Conversation Lab
+          </a>
+        </div>
+      </header>
+
+      <!-- Context Action Popover (when clicking Smart Objects in Live Mode) -->
+      <div id="object-menu" class="object-menu hidden" role="menu">
+        <div id="object-menu-title" class="object-menu-title"></div>
+        <div id="object-menu-actions" class="object-menu-actions"></div>
+      </div>
+
+      <!-- Build / Move Mode Banner -->
+      <div id="build-banner" class="build-banner hidden">
+        <span class="build-banner-title">🛠️ Build / Move Mode</span>
+        <span id="build-hint" class="build-banner-hint">Click any movable furniture to pick it up</span>
+        <div class="build-banner-controls">
+          <button id="btn-rotate-obj" class="mini-btn" disabled>↻ Rotate 90° (R)</button>
+          <button id="btn-cancel-obj" class="mini-btn" disabled>✕ Cancel (Esc)</button>
+          <button id="btn-exit-build" class="mini-btn primary">Done (B)</button>
+        </div>
+      </div>
+
+      <!-- Bottom HUD Dock -->
+      <footer class="hud-bottom">
+        <div class="cast-dock">
+          <button class="cast-card active" data-select-agent="kandy">
+            <span class="cast-avatar kandy">👓</span>
+            <div class="cast-meta">
+              <div class="cast-name">Kandy</div>
+              <div id="status-kandy" class="cast-state">Relaxing downstairs</div>
+            </div>
+          </button>
+          <button class="cast-card" data-select-agent="rani">
+            <span class="cast-avatar rani">👑</span>
+            <div class="cast-meta">
+              <div class="cast-name">Queen Rani</div>
+              <div id="status-rani" class="cast-state">Surveying her kingdom</div>
+            </div>
+          </button>
+        </div>
+
+        <div class="sim-controls">
+          <button id="btn-autonomy" class="sim-btn active" title="Toggle Autonomous Roaming">
+            ✨ Autonomy: ON
+          </button>
+          <button id="btn-chat-now" class="sim-btn" title="Trigger a Bio-Driven Conversation">
+            💬 Spark Chat
+          </button>
+          <button id="btn-weather" class="sim-btn" title="Cycle British Weather (Affects Dialogue)">
+            ☀️ Clear
+          </button>
+          <button id="btn-debug-nav" class="sim-btn" title="Toggle NavGrid & A* Path Overlay">
+            🧭 Show A* Grid
+          </button>
+          <button id="btn-reset-cam" class="sim-btn" title="Reset Dollhouse Camera">
+            🎥 Reset View
+          </button>
+        </div>
+      </footer>
+
+      <!-- Subtle Toast -->
+      <div id="hud-toast" class="hud-toast hidden"></div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

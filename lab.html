@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>BiddyBooSims — Bio-Driven Conversation Lab</title>
+    <link rel="stylesheet" href="/src/styles/lab.css" />
+  </head>
+  <body>
+    <div class="lab-shell">
+      <header class="lab-header">
+        <div>
+          <h1>💬 BiddyBooSims Conversation Lab</h1>
+          <p class="lab-subtitle">
+            Bio-driven dialogue generator, relationship topic matcher &amp; canon boundary validator
+          </p>
+        </div>
+        <a class="back-btn" href="./index.html">🏠 Back to 3D Dollhouse</a>
+      </header>
+
+      <main class="lab-grid">
+        <aside class="lab-panel controls-panel">
+          <h2>1. Cast Selection (2–3 Speakers)</h2>
+          <div id="speaker-chips" class="chip-grid"></div>
+
+          <h2>2. House Context</h2>
+          <div class="form-row">
+            <label for="ctx-room">Room</label>
+            <select id="ctx-room">
+              <option value="living_room">Living Room (Downstairs)</option>
+              <option value="kitchen">Kitchen (Downstairs)</option>
+              <option value="bedroom">Master Bedroom (Upstairs)</option>
+              <option value="bathroom">Bathroom (Upstairs)</option>
+              <option value="front_door">Front Door ("KANDY")</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label for="ctx-weather">UK Weather</label>
+            <select id="ctx-weather">
+              <option value="clear">☀️ Clear</option>
+              <option value="rain">🌧️ Rain</option>
+              <option value="snow">❄️ Snow</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label for="ctx-time">Time of Day</label>
+            <select id="ctx-time">
+              <option value="morning">🌅 Morning</option>
+              <option value="afternoon">☀️ Afternoon</option>
+              <option value="evening">🌆 Evening</option>
+              <option value="night">🌙 Night</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label for="ctx-activity">Activity</label>
+            <select id="ctx-activity">
+              <option value="hanging_out">Hanging Out</option>
+              <option value="tea_coffee">Tea / Coffee</option>
+              <option value="watching_tv">Watching TV / Gaming</option>
+              <option value="kitchen_disco">Kitchen Disco</option>
+              <option value="pet_moment">Pet Moment</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label for="ctx-pet">Nearby Pet</label>
+            <select id="ctx-pet">
+              <option value="">None</option>
+              <option value="rani">👑 Rani</option>
+              <option value="raja">👼 Raja</option>
+              <option value="billie">👼 Billie</option>
+              <option value="milo">🎀 Milo</option>
+            </select>
+          </div>
+
+          <div class="btn-stack">
+            <button id="btn-gen-one" class="primary-btn">✨ Generate Conversation</button>
+            <button id="btn-gen-batch" class="secondary-btn">🎲 Generate Batch (5)</button>
+            <button id="btn-reset-bag" class="ghost-btn">🔄 Reset Anti-Repeat Memory</button>
+          </div>
+
+          <h2>3. Custom Bio JSON Sandbox</h2>
+          <p class="small-note">
+            Inspect or live-test edits to a selected character's bio (add facts, catchphrases, or
+            forbidden phrases, then click Apply &amp; Generate).
+          </p>
+          <div class="form-row">
+            <label for="bio-editor-select">Character Bio</label>
+            <select id="bio-editor-select"></select>
+          </div>
+          <textarea id="bio-editor" rows="12" spellcheck="false"></textarea>
+          <div class="editor-actions">
+            <button id="btn-apply-bio" class="secondary-btn">Apply Bio Changes</button>
+            <span id="bio-editor-status" class="editor-status"></span>
+          </div>
+        </aside>
+
+        <section class="lab-panel output-panel">
+          <div class="output-header">
+            <h2>Generated Dialogue</h2>
+            <div id="validator-badge" class="validator-badge">Canon Validator Ready</div>
+          </div>
+          <div id="conversation-feed" class="conversation-feed"></div>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="/src/labMain.ts"></script>
+  </body>
+</html>

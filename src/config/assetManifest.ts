@@ -1,0 +1,58 @@
+/**
+ * Hot-Swappable 3D Asset Manifest.
+ *
+ * Leave `glbUrl` as `null` to render the high-craft built-in stylized cartoon
+ * rigs & furniture immediately. To upgrade any character or furniture piece
+ * with a Mixamo / Blender / Meshy / Kenney / Quaternius `.glb` file later,
+ * drop the file in `public/assets/models/` and set `glbUrl` here — zero
+ * simulation or pathfinding code changes required!
+ */
+
+export interface CharacterAssetEntry {
+  glbUrl: string | null;
+  scale?: number;
+  yOffset?: number;
+  /** Optional animation clip name map if external GLB uses custom names */
+  clipMap?: Partial<Record<'idle' | 'walk' | 'sit' | 'climb' | 'nap' | 'talk', string>>;
+}
+
+export interface FurnitureAssetEntry {
+  glbUrl: string | null;
+  scale?: number;
+  yOffset?: number;
+  rotationOffsetY?: number;
+}
+
+export const CHARACTER_ASSET_MANIFEST: Record<string, CharacterAssetEntry> = {
+  kandy: {
+    glbUrl: null,
+    scale: 1,
+    yOffset: 0,
+  },
+  rani: {
+    glbUrl: null,
+    scale: 1,
+    yOffset: 0,
+  },
+};
+
+export const FURNITURE_ASSET_MANIFEST: Record<string, FurnitureAssetEntry> = {
+  coffee_table: { glbUrl: null },
+  navy_sofa: { glbUrl: null },
+  navy_armchair: { glbUrl: null },
+  tv_console: { glbUrl: null },
+  wicker_sideboard: { glbUrl: null },
+  pc_desk: { glbUrl: null },
+  kitchen_counter: { glbUrl: null },
+  fridge: { glbUrl: null },
+  pedal_bin: { glbUrl: null },
+  pet_bowls: { glbUrl: null },
+  kitchen_table: { glbUrl: null },
+  double_bed: { glbUrl: null },
+  bedside_table: { glbUrl: null },
+  wardrobe: { glbUrl: null },
+  royal_pet_bed: { glbUrl: null },
+  bathtub: { glbUrl: null },
+  bathroom_sink: { glbUrl: null },
+  toilet: { glbUrl: null },
+};

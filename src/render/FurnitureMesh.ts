@@ -1,0 +1,364 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { FURNITURE_ASSET_MANIFEST } from '../config/assetManifest';
+import { TILE_SIZE } from '../config/houseLayout';
+import type { PlacedObject } from '../sim/WorldRegistry';
+
+const gltfLoader = new GLTFLoader();
+
+function mat(color: number, roughness = 0.72, metalness = 0.04): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({ color, roughness, metalness });
+}
+
+function box(
+  w: number,
+  h: number,
+  d: number,
+  color: number,
+  x = 0,
+  y = h / 2,
+  z = 0,
+  roughness = 0.72
+): THREE.Mesh {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(color, roughness));
+  m.position.set(x, y, z);
+  m.castShadow = true;
+  m.receiveShadow = true;
+  return m;
+}
+
+function cyl(
+  rTop: number,
+  rBot: number,
+  h: number,
+  color: number,
+  x = 0,
+  y = h / 2,
+  z = 0,
+  segs = 14
+): THREE.Mesh {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, h, segs), mat(color, 0.65));
+  m.position.set(x, y, z);
+  m.castShadow = true;
+  m.receiveShadow = true;
+  return m;
+}
+
+/**
+ * Builds high-craft stylized cartoon dollhouse furniture meshes aligned precisely
+ * around local origin (0, 0, 0) matching each SmartObjectDef's tile footprint.
+ */
+export function buildStylizedFurnitureMesh(defId: string, wTiles: number, hTiles: number): THREE.Group {
+  const g = new THREE.Group();
+  const w = wTiles * TILE_SIZE;
+  const d = hTiles * TILE_SIZE;
+
+  switch (defId) {
+    case 'coffee_table': {
+      // Warm oak coffee table with legs, lower shelf, ceramic mug & TV remote!
+      const top = box(w - 0.08, 0.07, d - 0.08, 0xc98c4b, 0, 0.41, 0, 0.6);
+      const shelf = box(w - 0.22, 0.04, d - 0.22, 0xb07539, 0, 0.16, 0, 0.68);
+      g.add(top, shelf);
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          g.add(box(0.08, 0.4, 0.08, 0x8a5628, sx * (w / 2 - 0.12), 0.2, sz * (d / 2 - 0.12)));
+        }
+      }
+      // Signature knockable coffee mug + TV remote
+      g.add(cyl(0.055, 0.048, 0.1, 0xfef3c7, -0.32, 0.495, -0.1));
+      g.add(box(0.18, 0.025, 0.06, 0x262b36, 0.28, 0.455, 0.08, 0.4));
+      break;
+    }
+
+    case 'navy_sofa': {
+      // Cosy plush navy sofa facing North (-Z)
+      const navy = 0x2a456b;
+      const navyLight = 0x375887;
+      g.add(box(w - 0.06, 0.34, d - 0.08, navy, 0, 0.22, 0, 0.85)); // base
+      g.add(box(w - 0.12, 0.56, 0.24, navy, 0, 0.58, d / 2 - 0.16, 0.85)); // backrest at +Z
+      // Armrests
+      g.add(box(0.22, 0.48, d - 0.08, navy, -w / 2 + 0.14, 0.44, 0, 0.85));
+      g.add(box(0.22, 0.48, d - 0.08, navy, w / 2 - 0.14, 0.44, 0, 0.85));
+      // 3 plush seat cushions
+      const cushW = (w - 0.58) / 3;
+      for (let i = -1; i <= 1; i++) {
+        g.add(box(cushW - 0.04, 0.14, d - 0.34, navyLight, i * cushW, 0.42, -0.06, 0.9));
+      }
+      // Accent mustard & cream throw pillows
+      const p1 = box(0.32, 0.28, 0.12, 0xf5b942, -w / 2 + 0.46, 0.62, d / 2 - 0.32, 0.9);
+      p1.rotation.z = 0.16;
+      const p2 = box(0.32, 0.28, 0.12, 0xf6ebd4, w / 2 - 0.46, 0.62, d / 2 - 0.32, 0.9);
+      p2.rotation.z = -0.14;
+      g.add(p1, p2);
+      // Wooden stub feet
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          g.add(cyl(0.04, 0.03, 0.08, 0x5c3a1f, sx * (w / 2 - 0.16), 0.04, sz * (d / 2 - 0.14)));
+        }
+      }
+      break;
+    }
+
+    case 'navy_armchair': {
+      // Chunky navy armchair facing East (+X)
+      const navy = 0x2a456b;
+      const navyLight = 0x3b5d8f;
+      g.add(box(w - 0.08, 0.34, d - 0.08, navy, 0, 0.22, 0, 0.85));
+      g.add(box(0.22, 0.54, d - 0.1, navy, -w / 2 + 0.14, 0.56, 0, 0.85)); // backrest at -X
+      g.add(box(w - 0.1, 0.46, 0.18, navy, 0, 0.43, -d / 2 + 0.13, 0.85));
+      g.add(box(w - 0.1, 0.46, 0.18, navy, 0, 0.43, d / 2 - 0.13, 0.85));
+      g.add(box(w - 0.34, 0.14, d - 0.42, navyLight, 0.08, 0.42, 0, 0.9));
+      break;
+    }
+
+    case 'tv_console': {
+      // Media cabinet + large flat-screen TV with colourful show screen
+      g.add(box(w - 0.1, 0.46, d - 0.35, 0x5e422b, 0, 0.27, -0.1, 0.68));
+      g.add(box(w - 0.22, 0.18, d - 0.3, 0x7c5838, 0, 0.27, -0.06, 0.72));
+      // TV pedestal + wide bezel
+      g.add(box(0.45, 0.08, 0.22, 0x1e2430, 0, 0.54, -0.12, 0.35));
+      g.add(box(1.56, 0.92, 0.08, 0x1a1f29, 0, 1.06, -0.16, 0.3));
+      // Glowing lively TV screen
+      const screen = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.44, 0.8),
+        new THREE.MeshStandardMaterial({
+          color: 0x38bdf8,
+          emissive: 0x1d4ed8,
+          emissiveIntensity: 0.65,
+          roughness: 0.2,
+        })
+      );
+      screen.position.set(0, 1.06, -0.11);
+      g.add(screen);
+      break;
+    }
+
+    case 'wicker_sideboard': {
+      // Wicker sideboard with hideable baskets + 4-stage warm dimmer lamp!
+      g.add(box(w - 0.12, 0.78, d - 0.1, 0xc99c63, 0, 0.39, 0, 0.85));
+      // 3 woven wicker baskets peeking out on -X side
+      for (let i = -1; i <= 1; i++) {
+        g.add(box(0.42, 0.24, 0.38, 0xa8763e, -0.25, 0.24, i * 0.44, 0.92));
+      }
+      // Warm table dimmer lamp on top
+      g.add(cyl(0.08, 0.11, 0.24, 0xd4a373, 0, 0.9, 0.32));
+      const shade = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.14, 0.22, 0.24, 16),
+        new THREE.MeshStandardMaterial({
+          color: 0xfff3d1,
+          emissive: 0xffc86b,
+          emissiveIntensity: 0.5,
+          roughness: 0.6,
+        })
+      );
+      shade.position.set(0, 1.12, 0.32);
+      g.add(shade);
+      break;
+    }
+
+    case 'pc_desk': {
+      // Kandy's PC coding/gaming desk + monitor + office chair
+      g.add(box(w - 0.08, 0.07, d - 0.25, 0x8f623c, 0, 0.72, 0.08, 0.65));
+      g.add(box(0.08, 0.72, d - 0.32, 0x334155, -w / 2 + 0.1, 0.36, 0.08));
+      g.add(box(0.08, 0.72, d - 0.32, 0x334155, w / 2 - 0.1, 0.36, 0.08));
+      // Monitor & keyboard
+      g.add(box(0.64, 0.4, 0.05, 0x1e293b, 0, 1.02, 0.22, 0.35));
+      const monScreen = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.56, 0.32),
+        new THREE.MeshStandardMaterial({
+          color: 0x10b981,
+          emissive: 0x059669,
+          emissiveIntensity: 0.55,
+        })
+      );
+      monScreen.position.set(0, 1.02, 0.19);
+      monScreen.rotation.y = Math.PI;
+      g.add(monScreen);
+      g.add(box(0.36, 0.03, 0.14, 0x334155, 0, 0.77, -0.02));
+      // Swivel office chair tucked in front
+      g.add(cyl(0.04, 0.2, 0.4, 0x1e293b, 0, 0.2, -0.32));
+      g.add(box(0.42, 0.08, 0.4, 0x334155, 0, 0.42, -0.32));
+      g.add(box(0.4, 0.45, 0.08, 0x334155, 0, 0.65, -0.5));
+      break;
+    }
+
+    case 'kitchen_counter': {
+      // Cream cabinetry, butcher-block worktop, hob rings, sink, coffee machine & kettle!
+      g.add(box(w - 0.06, 0.84, d - 0.14, 0xefe7da, 0, 0.42, -0.04, 0.78));
+      g.add(box(w - 0.02, 0.07, d - 0.08, 0xc58d53, 0, 0.87, -0.02, 0.55));
+      // Hob stovetop
+      g.add(box(0.76, 0.03, 0.58, 0x1f2937, -0.75, 0.91, -0.05, 0.3));
+      // Metallic sink basin
+      g.add(box(0.68, 0.04, 0.52, 0x94a3b8, 0.72, 0.9, -0.05, 0.25));
+      // Coffee maker & red kettle
+      g.add(box(0.26, 0.34, 0.26, 0x262b36, 0.12, 1.08, -0.15, 0.4));
+      g.add(cyl(0.09, 0.12, 0.22, 0xdc2626, -0.22, 1.02, -0.15));
+      break;
+    }
+
+    case 'fridge': {
+      // Chunky retro mint/silver fridge (cats can hop on top in Phase 2!)
+      g.add(box(w - 0.12, 1.82, d - 0.14, 0xe2e8f0, 0, 0.91, 0, 0.35));
+      g.add(box(0.05, 0.52, 0.06, 0x64748b, w / 2 - 0.04, 1.32, 0.22, 0.3));
+      g.add(box(0.05, 0.44, 0.06, 0x64748b, w / 2 - 0.04, 0.56, 0.22, 0.3));
+      // Colourful fridge magnets
+      g.add(box(0.03, 0.08, 0.08, 0xf59e0b, w / 2 - 0.05, 1.5, -0.12));
+      g.add(box(0.03, 0.08, 0.08, 0xef4444, w / 2 - 0.05, 1.36, -0.22));
+      break;
+    }
+
+    case 'pedal_bin': {
+      g.add(cyl(0.19, 0.17, 0.54, 0x94a3b8, 0, 0.27, 0));
+      g.add(cyl(0.2, 0.2, 0.05, 0x334155, 0, 0.55, 0));
+      break;
+    }
+
+    case 'pet_bowls': {
+      // Royal mat + 2 ceramic bowls (gold trim for Queen Rani!)
+      g.add(box(w - 0.12, 0.03, d - 0.08, 0x60a5fa, 0, 0.015, 0, 0.9));
+      g.add(cyl(0.14, 0.16, 0.09, 0xf5b942, -0.22, 0.06, 0));
+      g.add(cyl(0.11, 0.11, 0.02, 0x7c3f1d, -0.22, 0.1, 0)); // food kibble
+      g.add(cyl(0.14, 0.16, 0.09, 0x38bdf8, 0.22, 0.06, 0));
+      g.add(cyl(0.11, 0.11, 0.02, 0xbae6fd, 0.22, 0.1, 0)); // water
+      break;
+    }
+
+    case 'kitchen_table': {
+      g.add(box(w - 0.1, 0.07, d - 0.1, 0xd4a373, 0, 0.72, 0, 0.6));
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          g.add(cyl(0.04, 0.035, 0.71, 0xf8fafc, sx * (w / 2 - 0.16), 0.355, sz * (d / 2 - 0.16)));
+        }
+      }
+      // Fruit bowl centerpiece
+      g.add(cyl(0.15, 0.09, 0.09, 0xfef08a, 0, 0.79, 0));
+      break;
+    }
+
+    case 'double_bed': {
+      // Master Bedroom cosy double bed with timber headboard, warm duvet & pillows
+      g.add(box(w - 0.1, 0.32, d - 0.1, 0x8f623c, 0, 0.2, 0, 0.72)); // frame
+      g.add(box(w - 0.08, 1.05, 0.14, 0x7a5130, 0, 0.56, -d / 2 + 0.1, 0.68)); // headboard North
+      g.add(box(w - 0.18, 0.22, d - 0.24, 0xf8fafc, 0, 0.44, 0.04, 0.88)); // mattress
+      g.add(box(w - 0.14, 0.14, d * 0.68, 0x4f7da6, 0, 0.54, 0.26, 0.92)); // cosy duvet
+      // Two fluffy pillows
+      g.add(box(0.68, 0.16, 0.4, 0xfef9ec, -0.44, 0.6, -d / 2 + 0.42, 0.92));
+      g.add(box(0.68, 0.16, 0.4, 0xfef9ec, 0.44, 0.6, -d / 2 + 0.42, 0.92));
+      break;
+    }
+
+    case 'bedside_table': {
+      g.add(box(w - 0.2, 0.54, d - 0.2, 0x8f623c, 0, 0.27, 0, 0.7));
+      g.add(cyl(0.08, 0.1, 0.2, 0xe2e8f0, 0, 0.64, 0));
+      const shade = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.13, 0.2, 0.22, 16),
+        new THREE.MeshStandardMaterial({
+          color: 0xfff5d6,
+          emissive: 0xffcc70,
+          emissiveIntensity: 0.45,
+        })
+      );
+      shade.position.set(0, 0.84, 0);
+      g.add(shade);
+      break;
+    }
+
+    case 'wardrobe': {
+      g.add(box(w - 0.1, 1.98, d - 0.16, 0x9c6e46, 0, 0.99, 0, 0.72));
+      // Double doors trim & brass handles
+      g.add(box(0.03, 1.85, 0.04, 0x6b4728, 0, 0.98, -d / 2 + 0.07));
+      g.add(cyl(0.02, 0.02, 0.16, 0xf5b942, -0.1, 1.0, -d / 2 + 0.06));
+      g.add(cyl(0.02, 0.02, 0.16, 0xf5b942, 0.1, 1.0, -d / 2 + 0.06));
+      break;
+    }
+
+    case 'royal_pet_bed': {
+      // Plush velvet magenta/gold pet cushion worthy of Queen Rani!
+      g.add(cyl(0.42, 0.46, 0.16, 0x9d174d, 0, 0.08, 0, 20));
+      g.add(cyl(0.32, 0.34, 0.12, 0xfde68a, 0, 0.12, 0, 20));
+      break;
+    }
+
+    case 'bathtub': {
+      g.add(box(w - 0.12, 0.58, d - 0.12, 0xf8fafc, 0, 0.29, 0, 0.25));
+      g.add(box(w - 0.3, 0.08, d - 0.3, 0xbae6fd, 0, 0.56, 0, 0.15));
+      // Chrome shower riser
+      g.add(cyl(0.03, 0.03, 1.5, 0x94a3b8, -w / 2 + 0.24, 1.28, -d / 2 + 0.18));
+      g.add(cyl(0.11, 0.05, 0.06, 0x94a3b8, -w / 2 + 0.36, 1.98, -d / 2 + 0.18));
+      break;
+    }
+
+    case 'bathroom_sink': {
+      g.add(box(w - 0.14, 0.78, d - 0.24, 0xe2e8f0, 0, 0.39, -0.05, 0.5));
+      g.add(box(w - 0.1, 0.08, d - 0.2, 0xffffff, 0, 0.81, -0.05, 0.2));
+      g.add(box(0.56, 0.06, 0.38, 0xcbe9f6, 0, 0.84, -0.04, 0.15));
+      // Wall mirror above sink
+      g.add(box(0.95, 0.78, 0.05, 0x93c5fd, 0, 1.52, -d / 2 + 0.12, 0.1));
+      break;
+    }
+
+    case 'toilet': {
+      g.add(box(0.34, 0.72, 0.46, 0xffffff, -0.22, 0.56, 0, 0.2)); // cistern at -X
+      g.add(cyl(0.24, 0.18, 0.4, 0xffffff, 0.1, 0.2, 0, 16)); // bowl
+      g.add(cyl(0.25, 0.25, 0.05, 0xf1f5f9, 0.1, 0.42, 0, 16)); // seat
+      break;
+    }
+
+    default: {
+      g.add(box(w - 0.1, 0.6, d - 0.1, 0x94a3b8));
+    }
+  }
+
+  return g;
+}
+
+/**
+ * Creates a furniture container aligned to PlacedObject, automatically loading
+ * an external `.glb` if configured in `FURNITURE_ASSET_MANIFEST`, otherwise
+ * showing the built-in stylized cartoon mesh immediately.
+ */
+export function createFurnitureMeshGroup(placed: PlacedObject): THREE.Group {
+  const root = new THREE.Group();
+  root.name = `Furniture_${placed.instanceId}`;
+  root.userData = { objectId: placed.instanceId };
+
+  const fallback = buildStylizedFurnitureMesh(
+    placed.def.defId,
+    placed.def.footprint.w,
+    placed.def.footprint.h
+  );
+  root.add(fallback);
+
+  const manifest = FURNITURE_ASSET_MANIFEST[placed.def.defId];
+  if (manifest?.glbUrl) {
+    gltfLoader.load(
+      manifest.glbUrl,
+      (gltf) => {
+        root.remove(fallback);
+        const model = gltf.scene;
+        const s = manifest.scale ?? 1;
+        model.scale.setScalar(s);
+        model.position.y = manifest.yOffset ?? 0;
+        model.rotation.y = manifest.rotationOffsetY ?? 0;
+        model.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.castShadow = true;
+            obj.receiveShadow = true;
+          }
+        });
+        root.add(model);
+      },
+      undefined,
+      () => {
+        // Keep stylized procedural fallback seamlessly if .glb isn't present yet
+      }
+    );
+  }
+
+  // Tag every child mesh with objectId so raycasting resolves clicks cleanly
+  root.traverse((obj) => {
+    obj.userData.objectId = placed.instanceId;
+  });
+
+  return root;
+}

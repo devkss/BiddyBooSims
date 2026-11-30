@@ -1,0 +1,360 @@
+export const TILE_SIZE = 0.5; // 0.5m grid tiles (PROJECT_BIBLE.md)
+export const GRID_WIDTH = 24; // 12.0m
+export const GRID_DEPTH = 14; // 7.0m
+export const FLOOR_HEIGHT = 3.0; // 3.0m per storey
+export const SLAB_THICKNESS = 0.18;
+export const WALL_HEIGHT = 2.75;
+export const WALL_CUTAWAY_HEIGHT = 0.28;
+export const WALL_THICKNESS = 0.14;
+
+export type FloorIndex = 0 | 1;
+export type RoomId = 'kitchen' | 'living_room' | 'bedroom' | 'bathroom' | 'landing';
+
+export interface TileCoord {
+  floor: FloorIndex;
+  x: number;
+  z: number;
+}
+
+export interface Vec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface RectTiles {
+  floor: FloorIndex;
+  x: number;
+  z: number;
+  w: number;
+  h: number;
+}
+
+export interface WallSegmentDef {
+  id: string;
+  floor: FloorIndex;
+  /** Grid vertex coordinates (0..GRID_WIDTH, 0..GRID_DEPTH) */
+  x1: number;
+  z1: number;
+  x2: number;
+  z2: number;
+  /** Outward-facing unit normal in XZ plane for Sims wall-cutaway calculation */
+  outwardNormal: { x: number; z: number };
+  /** True for outer shell walls; false for interior room partitions */
+  exterior: boolean;
+  /** Optional doorway/archway openings along the segment (in tile units from start) */
+  openings?: Array<{
+    start: number;
+    end: number;
+    kind: 'door' | 'archway' | 'window';
+    label?: string;
+    hasCatFlap?: boolean;
+  }>;
+  innerColor: number;
+  outerColor: number;
+}
+
+export interface RoomZone {
+  id: RoomId;
+  label: string;
+  floor: FloorIndex;
+  x: number;
+  z: number;
+  w: number;
+  h: number;
+  floorColor: number;
+  floorAccentColor: number;
+  floorPattern: 'wood' | 'check_tile' | 'bath_tile' | 'carpet';
+}
+
+export interface StaircaseDef {
+  /** Tiles occupied by the staircase footprint on floor 0 (and cutout on floor 1) */
+  footprint: { x: number; z: number; w: number; h: number };
+  bottomLanding: TileCoord;
+  topLanding: TileCoord;
+  /** Reserved tiles that Build/Move mode must never allow furniture to block */
+  reservedTiles: TileCoord[];
+  /** Step count for visual stairs and climbing interpolation */
+  stepCount: number;
+  /** Ordered 3D world-space centerline points from bottom landing to top landing */
+  climbWaypoints: Vec3[];
+}
+
+export function tileToWorld(x: number, z: number, floor: FloorIndex): Vec3 {
+  return {
+    x: (x + 0.5) * TILE_SIZE,
+    y: floor * FLOOR_HEIGHT,
+    z: (z + 0.5) * TILE_SIZE,
+  };
+}
+
+export function worldToTile(wx: number, wz: number, floor: FloorIndex): TileCoord {
+  return {
+    floor,
+    x: Math.floor(wx / TILE_SIZE),
+    z: Math.floor(wz / TILE_SIZE),
+  };
+}
+
+export function isInsideHouse(x: number, z: number): boolean {
+  return x >= 0 && x < GRID_WIDTH && z >= 0 && z < GRID_DEPTH;
+}
+
+export const ROOM_ZONES: RoomZone[] = [
+  {
+    id: 'kitchen',
+    label: 'Kitchen',
+    floor: 0,
+    x: 0,
+    z: 0,
+    w: 10,
+    h: 14,
+    floorColor: 0xf4ead8,
+    floorAccentColor: 0xe3d2b6,
+    floorPattern: 'check_tile',
+  },
+  {
+    id: 'living_room',
+    label: 'Living Room',
+    floor: 0,
+    x: 10,
+    z: 0,
+    w: 14,
+    h: 14,
+    floorColor: 0xc99663,
+    floorAccentColor: 0xb6824e,
+    floorPattern: 'wood',
+  },
+  {
+    id: 'bathroom',
+    label: 'Bathroom',
+    floor: 1,
+    x: 0,
+    z: 0,
+    w: 10,
+    h: 14,
+    floorColor: 0xdbeff2,
+    floorAccentColor: 0xc2e2e8,
+    floorPattern: 'bath_tile',
+  },
+  {
+    id: 'bedroom',
+    label: 'Master Bedroom',
+    floor: 1,
+    x: 10,
+    z: 0,
+    w: 14,
+    h: 14,
+    floorColor: 0xd8c7b3,
+    floorAccentColor: 0xcab69f,
+    floorPattern: 'carpet',
+  },
+];
+
+export function getRoomAtTile(floor: FloorIndex, x: number, z: number): RoomId {
+  for (const r of ROOM_ZONES) {
+    if (r.floor === floor && x >= r.x && x < r.x + r.w && z >= r.z && z < r.z + r.h) {
+      return r.id;
+    }
+  }
+  return floor === 0 ? 'living_room' : 'bedroom';
+}
+
+/**
+ * Staircase occupies X: 11..16, Z: 0..1.
+ * Ascends from East (bottomLanding at (17, 1) on floor 0)
+ * to West (topLanding at (10, 1) on floor 1).
+ */
+export const STAIRCASE: StaircaseDef = (() => {
+  const stepCount = 12;
+  const startX = 17.0 * TILE_SIZE; // West edge of tile 17
+  const endX = 11.0 * TILE_SIZE; // East edge of tile 10
+  const centerZ = 1.0 * TILE_SIZE; // Center of Z: 0..1 (2 tiles wide = 1.0m)
+
+  const climbWaypoints: Vec3[] = [
+    tileToWorld(17, 1, 0),
+    { x: startX, y: 0.0, z: centerZ },
+  ];
+
+  for (let i = 1; i <= stepCount; i++) {
+    const t = i / stepCount;
+    climbWaypoints.push({
+      x: startX + (endX - startX) * t,
+      y: FLOOR_HEIGHT * t,
+      z: centerZ,
+    });
+  }
+
+  climbWaypoints.push(tileToWorld(10, 1, 1));
+
+  return {
+    footprint: { x: 11, z: 0, w: 6, h: 2 },
+    bottomLanding: { floor: 0, x: 17, z: 1 },
+    topLanding: { floor: 1, x: 10, z: 1 },
+    reservedTiles: [
+      { floor: 0, x: 17, z: 0 },
+      { floor: 0, x: 17, z: 1 },
+      { floor: 0, x: 17, z: 2 },
+      { floor: 0, x: 18, z: 1 },
+      { floor: 1, x: 10, z: 0 },
+      { floor: 1, x: 10, z: 1 },
+      { floor: 1, x: 10, z: 2 },
+      // Keep doorways clear
+      { floor: 0, x: 0, z: 10 },
+      { floor: 0, x: 0, z: 11 },
+      { floor: 0, x: 18, z: 13 },
+      { floor: 0, x: 19, z: 13 },
+      { floor: 1, x: 9, z: 4 },
+      { floor: 1, x: 9, z: 5 },
+      { floor: 1, x: 10, z: 4 },
+      { floor: 1, x: 10, z: 5 },
+    ],
+    stepCount,
+    climbWaypoints,
+  };
+})();
+
+export const WALL_SEGMENTS: WallSegmentDef[] = [
+  // ---------- FLOOR 0 (DOWNSTAIRS) ----------
+  {
+    id: 'f0_north',
+    floor: 0,
+    x1: 0,
+    z1: 0,
+    x2: 24,
+    z2: 0,
+    outwardNormal: { x: 0, z: -1 },
+    exterior: true,
+    openings: [{ start: 3, end: 6, kind: 'window' }],
+    innerColor: 0xf7efe1,
+    outerColor: 0xe6d4bc,
+  },
+  {
+    id: 'f0_south',
+    floor: 0,
+    x1: 0,
+    z1: 14,
+    x2: 24,
+    z2: 14,
+    outwardNormal: { x: 0, z: 1 },
+    exterior: true,
+    openings: [
+      { start: 3, end: 6, kind: 'window' },
+      { start: 18, end: 20, kind: 'door', label: 'KANDY' },
+    ],
+    innerColor: 0xf7efe1,
+    outerColor: 0xe6d4bc,
+  },
+  {
+    id: 'f0_west',
+    floor: 0,
+    x1: 0,
+    z1: 0,
+    x2: 0,
+    z2: 14,
+    outwardNormal: { x: -1, z: 0 },
+    exterior: true,
+    openings: [{ start: 10, end: 12, kind: 'door', hasCatFlap: true }],
+    innerColor: 0xf4ebd9,
+    outerColor: 0xe6d4bc,
+  },
+  {
+    id: 'f0_east',
+    floor: 0,
+    x1: 24,
+    z1: 0,
+    x2: 24,
+    z2: 14,
+    outwardNormal: { x: 1, z: 0 },
+    exterior: true,
+    openings: [{ start: 3, end: 6, kind: 'window' }],
+    innerColor: 0xf7efe1,
+    outerColor: 0xe6d4bc,
+  },
+  {
+    id: 'f0_kitchen_divider',
+    floor: 0,
+    x1: 10,
+    z1: 0,
+    x2: 10,
+    z2: 14,
+    outwardNormal: { x: 1, z: 0 },
+    exterior: false,
+    openings: [{ start: 5, end: 10, kind: 'archway' }],
+    innerColor: 0xf2e8d7,
+    outerColor: 0xf2e8d7,
+  },
+
+  // ---------- FLOOR 1 (UPSTAIRS) ----------
+  {
+    id: 'f1_north',
+    floor: 1,
+    x1: 0,
+    z1: 0,
+    x2: 24,
+    z2: 0,
+    outwardNormal: { x: 0, z: -1 },
+    exterior: true,
+    openings: [
+      { start: 2, end: 4, kind: 'window' },
+      { start: 19, end: 22, kind: 'window' },
+    ],
+    innerColor: 0xf6f2ea,
+    outerColor: 0xe6d4bc,
+  },
+  {
+    id: 'f1_south',
+    floor: 1,
+    x1: 0,
+    z1: 14,
+    x2: 24,
+    z2: 14,
+    outwardNormal: { x: 0, z: 1 },
+    exterior: true,
+    openings: [
+      { start: 3, end: 6, kind: 'window' },
+      { start: 16, end: 20, kind: 'window' },
+    ],
+    innerColor: 0xf6f2ea,
+    outerColor: 0xe6d4bc,
+  },
+  {
+    id: 'f1_west',
+    floor: 1,
+    x1: 0,
+    z1: 0,
+    x2: 0,
+    z2: 14,
+    outwardNormal: { x: -1, z: 0 },
+    exterior: true,
+    openings: [{ start: 7, end: 10, kind: 'window' }],
+    innerColor: 0xe8f3f5,
+    outerColor: 0xe6d4bc,
+  },
+  {
+    id: 'f1_east',
+    floor: 1,
+    x1: 24,
+    z1: 0,
+    x2: 24,
+    z2: 14,
+    outwardNormal: { x: 1, z: 0 },
+    exterior: true,
+    openings: [{ start: 5, end: 8, kind: 'window' }],
+    innerColor: 0xf6f2ea,
+    outerColor: 0xe6d4bc,
+  },
+  {
+    id: 'f1_bath_divider',
+    floor: 1,
+    x1: 10,
+    z1: 0,
+    x2: 10,
+    z2: 14,
+    outwardNormal: { x: 1, z: 0 },
+    exterior: false,
+    openings: [{ start: 4, end: 6, kind: 'door' }],
+    innerColor: 0xecf2f4,
+    outerColor: 0xf3ece2,
+  },
+];

@@ -1,0 +1,23 @@
+WHO:        	(e.g. Max  OR  Maggie + Max  OR  Any Guest)
+ACTIVITY:   	(Entrance / Kitchen Cuppa / Sofa / Gaming / Disco / Exit / Any)
+TOPIC:      	(1-line subject matter)
+VIBE:       	(e.g. playful banter, warm nostalgia, 2-on-1 teasing Kandy, proud bragging)
+DETAILS:    	(specific real-life facts, places, foods, hobbies, pet quirks, inside jokes)
+SAMPLE LINES 	(optional): (1-2 actual phrases or expressions they'd really say)
+CONDITIONS 	(optional):   (e.g. only when raining, night-time, when Milo/Rani is around)
+AVOID 		(optional):        (any quirks/boundaries, like "Hope never calls him Uncle")
+
+WHO:        Max
+ACTIVITY:   Sofa / Kitchen Cuppa
+TOPIC:      Japanese food vs British food
+VIBE:       Playful banter — Max bragging about Tokyo ramen, Kandy defending a proper fry-up
+DETAILS:    Max misses Yorkshire tea & chippy chips; Kandy can't use chopsticks properly
+SAMPLE LINES: "Best ramen of my life!" / "Still can't beat fish & chips, mate!"
+CONDITIONS: Any time
+---
+WHO:        Suky + Maggie
+ACTIVITY:   Sofa Chat
+TOPIC:      Teaming up to give Kandy "helpful" life & house advice
+VIBE:       2-on-1 affectionate teasing; Kandy outnumbered and pretending to ask for help
+DETAILS:    Suky obsessed with tidying & finding Kandy a wife; Maggie comparing everything to her new kitchen
+CONDITIONS: Any time (bonus reaction if Milo is in Maggie's arms)

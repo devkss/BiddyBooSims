@@ -1,0 +1,468 @@
+import type { FloorIndex } from './houseLayout';
+
+export type RotationDeg = 0 | 90 | 180 | 270;
+export type PostureType = 'stand' | 'sit' | 'nap' | 'eat';
+export type AgentSpecies = 'human' | 'cat' | 'dog';
+
+export interface InteractionSlotDef {
+  id: string;
+  label: string;
+  /** Local tile offset relative to unrotated object's top-left (0,0) corner */
+  approachOffset: { x: number; z: number };
+  /** Exact seat/stand point relative to unrotated object's top-left corner (in tile units) */
+  anchorOffset: { x: number; z: number; y: number };
+  /** Facing yaw in radians (0 = +Z South, PI = -Z North, PI/2 = +X East, -PI/2 = -X West) */
+  facingYaw: number;
+  posture: PostureType;
+  allowedSpecies: AgentSpecies[];
+}
+
+export interface NeedEffects {
+  hunger?: number;
+  bladder?: number;
+  hygiene?: number;
+  energy?: number;
+  fun?: number;
+  social?: number;
+}
+
+export interface SmartObjectDef {
+  defId: string;
+  name: string;
+  category: 'seating' | 'table' | 'appliance' | 'pet' | 'bedroom' | 'bathroom' | 'decor';
+  /** Width (X) and Depth (Z) in 0.5m tiles when rotation = 0 */
+  footprint: { w: number; h: number };
+  movable: boolean;
+  /** Optional height for future cat-jumping or knockable props */
+  topSurfaceHeight?: number;
+  /** True if small pets can hide underneath in Phase 2 */
+  petUnderClearance?: boolean;
+  interactionSlots: InteractionSlotDef[];
+  needEffects: NeedEffects;
+}
+
+export interface InitialPlacement {
+  instanceId: string;
+  defId: string;
+  floor: FloorIndex;
+  x: number;
+  z: number;
+  rotation: RotationDeg;
+}
+
+export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
+  coffee_table: {
+    defId: 'coffee_table',
+    name: 'Coffee Table',
+    category: 'table',
+    footprint: { w: 3, h: 2 },
+    movable: true,
+    topSurfaceHeight: 0.44,
+    interactionSlots: [
+      {
+        id: 'admire',
+        label: 'Check Coffee Table',
+        approachOffset: { x: 1, z: 2 },
+        anchorOffset: { x: 1.5, z: 2.35, y: 0 },
+        facingYaw: Math.PI,
+        posture: 'stand',
+        allowedSpecies: ['human', 'cat'],
+      },
+    ],
+    needEffects: { fun: 5 },
+  },
+
+  navy_sofa: {
+    defId: 'navy_sofa',
+    name: 'Navy Sofa',
+    category: 'seating',
+    footprint: { w: 5, h: 2 },
+    movable: true,
+    petUnderClearance: true,
+    interactionSlots: [
+      {
+        id: 'sit_left',
+        label: 'Sit on Sofa (Left)',
+        approachOffset: { x: 1, z: -1 },
+        anchorOffset: { x: 1.4, z: 0.75, y: 0.44 },
+        facingYaw: Math.PI, // Facing North (-Z) toward Coffee Table & TV
+        posture: 'sit',
+        allowedSpecies: ['human', 'cat'],
+      },
+      {
+        id: 'sit_right',
+        label: 'Sit on Sofa (Right)',
+        approachOffset: { x: 3, z: -1 },
+        anchorOffset: { x: 3.6, z: 0.75, y: 0.44 },
+        facingYaw: Math.PI,
+        posture: 'sit',
+        allowedSpecies: ['human', 'cat'],
+      },
+    ],
+    needEffects: { energy: 15, fun: 15 },
+  },
+
+  navy_armchair: {
+    defId: 'navy_armchair',
+    name: 'Navy Armchair',
+    category: 'seating',
+    footprint: { w: 2, h: 2 },
+    movable: true,
+    interactionSlots: [
+      {
+        id: 'sit_chair',
+        label: 'Lounge in Armchair',
+        approachOffset: { x: 2, z: 1 },
+        anchorOffset: { x: 1.15, z: 1.0, y: 0.44 },
+        facingYaw: Math.PI / 2, // Facing East (+X) toward Coffee Table
+        posture: 'sit',
+        allowedSpecies: ['human', 'cat'],
+      },
+    ],
+    needEffects: { energy: 12, fun: 10 },
+  },
+
+  tv_console: {
+    defId: 'tv_console',
+    name: 'Wall TV & Console',
+    category: 'decor',
+    footprint: { w: 4, h: 2 },
+    movable: true,
+    topSurfaceHeight: 0.56,
+    interactionSlots: [
+      {
+        id: 'watch_tv',
+        label: 'Watch TV',
+        approachOffset: { x: 2, z: 2 },
+        anchorOffset: { x: 2.0, z: 2.5, y: 0 },
+        facingYaw: Math.PI,
+        posture: 'stand',
+        allowedSpecies: ['human', 'cat'],
+      },
+    ],
+    needEffects: { fun: 25 },
+  },
+
+  wicker_sideboard: {
+    defId: 'wicker_sideboard',
+    name: 'Wicker Sideboard & Lamp',
+    category: 'decor',
+    footprint: { w: 2, h: 3 },
+    movable: true,
+    topSurfaceHeight: 0.82,
+    interactionSlots: [
+      {
+        id: 'lamp_check',
+        label: 'Adjust Dimmer Lamp',
+        approachOffset: { x: -1, z: 1 },
+        anchorOffset: { x: -0.4, z: 1.5, y: 0 },
+        facingYaw: Math.PI / 2,
+        posture: 'stand',
+        allowedSpecies: ['human'],
+      },
+    ],
+    needEffects: { fun: 4 },
+  },
+
+  pc_desk: {
+    defId: 'pc_desk',
+    name: 'PC Desk & Chair',
+    category: 'table',
+    footprint: { w: 3, h: 2 },
+    movable: true,
+    topSurfaceHeight: 0.76,
+    interactionSlots: [
+      {
+        id: 'use_pc',
+        label: 'Code / Browse PC',
+        approachOffset: { x: 1, z: -1 },
+        anchorOffset: { x: 1.5, z: 0.35, y: 0.42 },
+        facingYaw: 0,
+        posture: 'sit',
+        allowedSpecies: ['human'],
+      },
+    ],
+    needEffects: { fun: 20 },
+  },
+
+  kitchen_counter: {
+    defId: 'kitchen_counter',
+    name: 'Kitchen Counters & Hob',
+    category: 'appliance',
+    footprint: { w: 6, h: 2 },
+    movable: false,
+    topSurfaceHeight: 0.88,
+    interactionSlots: [
+      {
+        id: 'brew_coffee',
+        label: 'Make Coffee / Tea',
+        approachOffset: { x: 3, z: 2 },
+        anchorOffset: { x: 3.5, z: 2.35, y: 0 },
+        facingYaw: Math.PI,
+        posture: 'stand',
+        allowedSpecies: ['human'],
+      },
+    ],
+    needEffects: { hunger: 25, energy: 10 },
+  },
+
+  fridge: {
+    defId: 'fridge',
+    name: 'Fridge',
+    category: 'appliance',
+    footprint: { w: 2, h: 2 },
+    movable: true,
+    topSurfaceHeight: 1.85,
+    interactionSlots: [
+      {
+        id: 'open_fridge',
+        label: 'Grab a Snack',
+        approachOffset: { x: 2, z: 1 },
+        anchorOffset: { x: 2.35, z: 1.0, y: 0 },
+        facingYaw: -Math.PI / 2,
+        posture: 'stand',
+        allowedSpecies: ['human'],
+      },
+    ],
+    needEffects: { hunger: 30 },
+  },
+
+  pedal_bin: {
+    defId: 'pedal_bin',
+    name: 'Kitchen Pedal Bin',
+    category: 'appliance',
+    footprint: { w: 1, h: 1 },
+    movable: true,
+    interactionSlots: [
+      {
+        id: 'check_bin',
+        label: 'Inspect Pedal Bin',
+        approachOffset: { x: 1, z: 0 },
+        anchorOffset: { x: 1.3, z: 0.5, y: 0 },
+        facingYaw: -Math.PI / 2,
+        posture: 'stand',
+        allowedSpecies: ['human', 'cat'],
+      },
+    ],
+    needEffects: { hygiene: 5 },
+  },
+
+  pet_bowls: {
+    defId: 'pet_bowls',
+    name: "Rani's Royal Bowls",
+    category: 'pet',
+    footprint: { w: 2, h: 1 },
+    movable: true,
+    interactionSlots: [
+      {
+        id: 'eat_bowl',
+        label: 'Nibble Royal Treats',
+        approachOffset: { x: 1, z: -1 },
+        anchorOffset: { x: 1.0, z: -0.25, y: 0 },
+        facingYaw: 0,
+        posture: 'eat',
+        allowedSpecies: ['cat', 'dog'],
+      },
+      {
+        id: 'refill_bowl',
+        label: "Top Up Rani's Bowl",
+        approachOffset: { x: 1, z: -1 },
+        anchorOffset: { x: 1.0, z: -0.45, y: 0 },
+        facingYaw: 0,
+        posture: 'stand',
+        allowedSpecies: ['human'],
+      },
+    ],
+    needEffects: { hunger: 35 },
+  },
+
+  kitchen_table: {
+    defId: 'kitchen_table',
+    name: 'Kitchen Bistro Table',
+    category: 'table',
+    footprint: { w: 3, h: 2 },
+    movable: true,
+    topSurfaceHeight: 0.74,
+    interactionSlots: [
+      {
+        id: 'sit_kitchen',
+        label: 'Sit at Kitchen Table',
+        approachOffset: { x: 1, z: -1 },
+        anchorOffset: { x: 1.5, z: -0.35, y: 0.42 },
+        facingYaw: 0,
+        posture: 'sit',
+        allowedSpecies: ['human'],
+      },
+    ],
+    needEffects: { hunger: 10, social: 10 },
+  },
+
+  double_bed: {
+    defId: 'double_bed',
+    name: 'Double Bed',
+    category: 'bedroom',
+    footprint: { w: 4, h: 4 },
+    movable: true,
+    petUnderClearance: true,
+    interactionSlots: [
+      {
+        id: 'rest_bed',
+        label: 'Rest on Bed',
+        approachOffset: { x: -1, z: 2 },
+        anchorOffset: { x: 1.2, z: 2.0, y: 0.56 },
+        facingYaw: 0,
+        posture: 'nap',
+        allowedSpecies: ['human'],
+      },
+      {
+        id: 'cat_bed_nap',
+        label: 'Nap on Duvet',
+        approachOffset: { x: 2, z: 4 },
+        anchorOffset: { x: 2.7, z: 2.8, y: 0.62 },
+        facingYaw: 0,
+        posture: 'nap',
+        allowedSpecies: ['cat'],
+      },
+    ],
+    needEffects: { energy: 50 },
+  },
+
+  bedside_table: {
+    defId: 'bedside_table',
+    name: 'Bedside Lamp Table',
+    category: 'bedroom',
+    footprint: { w: 2, h: 2 },
+    movable: true,
+    topSurfaceHeight: 0.58,
+    interactionSlots: [],
+    needEffects: {},
+  },
+
+  wardrobe: {
+    defId: 'wardrobe',
+    name: 'Wardrobe',
+    category: 'bedroom',
+    footprint: { w: 4, h: 2 },
+    movable: true,
+    interactionSlots: [
+      {
+        id: 'check_outfits',
+        label: 'Browse Outfits',
+        approachOffset: { x: 2, z: -1 },
+        anchorOffset: { x: 2.0, z: -0.45, y: 0 },
+        facingYaw: 0,
+        posture: 'stand',
+        allowedSpecies: ['human'],
+      },
+    ],
+    needEffects: { fun: 8 },
+  },
+
+  royal_pet_bed: {
+    defId: 'royal_pet_bed',
+    name: "Queen Rani's Velvet Bed",
+    category: 'pet',
+    footprint: { w: 2, h: 2 },
+    movable: true,
+    interactionSlots: [
+      {
+        id: 'royal_nap',
+        label: 'Royal Cat Nap',
+        approachOffset: { x: 1, z: 2 },
+        anchorOffset: { x: 1.0, z: 1.0, y: 0.14 },
+        facingYaw: 0,
+        posture: 'nap',
+        allowedSpecies: ['cat'],
+      },
+    ],
+    needEffects: { energy: 45 },
+  },
+
+  bathtub: {
+    defId: 'bathtub',
+    name: 'Bathtub & Shower',
+    category: 'bathroom',
+    footprint: { w: 4, h: 2 },
+    movable: true,
+    interactionSlots: [
+      {
+        id: 'freshen_up',
+        label: 'Take a Warm Shower',
+        approachOffset: { x: 2, z: 2 },
+        anchorOffset: { x: 2.0, z: 2.35, y: 0 },
+        facingYaw: Math.PI,
+        posture: 'stand',
+        allowedSpecies: ['human'],
+      },
+    ],
+    needEffects: { hygiene: 45 },
+  },
+
+  bathroom_sink: {
+    defId: 'bathroom_sink',
+    name: 'Sink & Mirror',
+    category: 'bathroom',
+    footprint: { w: 3, h: 2 },
+    movable: true,
+    interactionSlots: [
+      {
+        id: 'wash_hands',
+        label: 'Wash Hands',
+        approachOffset: { x: 1, z: 2 },
+        anchorOffset: { x: 1.5, z: 2.35, y: 0 },
+        facingYaw: Math.PI,
+        posture: 'stand',
+        allowedSpecies: ['human'],
+      },
+    ],
+    needEffects: { hygiene: 18 },
+  },
+
+  toilet: {
+    defId: 'toilet',
+    name: 'Toilet',
+    category: 'bathroom',
+    footprint: { w: 2, h: 2 },
+    movable: true,
+    interactionSlots: [
+      {
+        id: 'use_loo',
+        label: 'Use Toilet',
+        approachOffset: { x: 2, z: 1 },
+        anchorOffset: { x: 1.2, z: 1.0, y: 0.42 },
+        facingYaw: Math.PI / 2,
+        posture: 'sit',
+        allowedSpecies: ['human'],
+      },
+    ],
+    needEffects: { bladder: 50 },
+  },
+};
+
+export const INITIAL_PLACEMENTS: InitialPlacement[] = [
+  // Downstairs — Kitchen
+  { instanceId: 'counter_main', defId: 'kitchen_counter', floor: 0, x: 2, z: 0, rotation: 0 },
+  { instanceId: 'fridge_1', defId: 'fridge', floor: 0, x: 0, z: 2, rotation: 0 },
+  { instanceId: 'bin_1', defId: 'pedal_bin', floor: 0, x: 0, z: 5, rotation: 0 },
+  { instanceId: 'pet_bowls_1', defId: 'pet_bowls', floor: 0, x: 2, z: 12, rotation: 0 },
+  { instanceId: 'kitchen_table_1', defId: 'kitchen_table', floor: 0, x: 5, z: 10, rotation: 0 },
+
+  // Downstairs — Living Room
+  { instanceId: 'tv_console_1', defId: 'tv_console', floor: 0, x: 19, z: 0, rotation: 0 },
+  { instanceId: 'coffee_table_1', defId: 'coffee_table', floor: 0, x: 18, z: 5, rotation: 0 },
+  { instanceId: 'navy_sofa_1', defId: 'navy_sofa', floor: 0, x: 17, z: 9, rotation: 0 },
+  { instanceId: 'navy_armchair_1', defId: 'navy_armchair', floor: 0, x: 13, z: 5, rotation: 0 },
+  { instanceId: 'wicker_sideboard_1', defId: 'wicker_sideboard', floor: 0, x: 22, z: 6, rotation: 0 },
+  { instanceId: 'pc_desk_1', defId: 'pc_desk', floor: 0, x: 11, z: 11, rotation: 0 },
+
+  // Upstairs — Master Bedroom
+  { instanceId: 'double_bed_1', defId: 'double_bed', floor: 1, x: 18, z: 0, rotation: 0 },
+  { instanceId: 'bedside_1', defId: 'bedside_table', floor: 1, x: 22, z: 0, rotation: 0 },
+  { instanceId: 'wardrobe_1', defId: 'wardrobe', floor: 1, x: 10, z: 8, rotation: 90 },
+  { instanceId: 'royal_pet_bed_1', defId: 'royal_pet_bed', floor: 1, x: 15, z: 5, rotation: 0 },
+
+  // Upstairs — Bathroom
+  { instanceId: 'bathtub_1', defId: 'bathtub', floor: 1, x: 0, z: 0, rotation: 0 },
+  { instanceId: 'bath_sink_1', defId: 'bathroom_sink', floor: 1, x: 5, z: 0, rotation: 0 },
+  { instanceId: 'toilet_1', defId: 'toilet', floor: 1, x: 0, z: 6, rotation: 0 },
+];

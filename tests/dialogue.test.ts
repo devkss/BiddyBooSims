@@ -162,4 +162,37 @@ describe('Bio-Driven Conversation Generator & Canon Validator', () => {
     );
     expect(leaked.some((i) => i.severity === 'error' && i.speakerId === 'gavin')).toBe(true);
   });
+
+  it('generates rich Suky dialogues (white wine, XRP, 70s comics) and rejects red wine', () => {
+    const registry = new BioRegistry();
+    const gen = new ConversationGenerator(registry);
+
+    const seenTopics = new Set<string>();
+    for (let i = 0; i < 8; i++) {
+      const conv = gen.generate(['kandy', 'suky'], {
+        room: 'living_room',
+        weather: 'clear',
+        timeOfDay: 'evening',
+        activity: 'hanging_out',
+      });
+      seenTopics.add(conv.topicTitle);
+      expect(conv.issues.filter((iss) => iss.severity === 'error')).toHaveLength(0);
+      for (const beat of conv.beats) {
+        if (beat.speakerId === 'suky') {
+          expect(beat.text.toLowerCase()).not.toContain('red wine');
+        }
+      }
+    }
+    expect(seenTopics.size).toBeGreaterThanOrEqual(5);
+
+    // Verify Suky + Maggie + Kandy 3-way XRP / white wine banter passes cleanly
+    const trio = gen.generate(['kandy', 'suky', 'maggie'], {
+      room: 'living_room',
+      weather: 'clear',
+      timeOfDay: 'evening',
+      activity: 'tea_coffee',
+    });
+    expect(trio.beats.length).toBeGreaterThanOrEqual(4);
+    expect(trio.issues.filter((iss) => iss.severity === 'error')).toHaveLength(0);
+  });
 });

@@ -1,4 +1,5 @@
 import type { WeatherKind } from '../dialogue/types';
+import type { HouseholdCharacterId } from '../render/CharacterRig';
 import type { FloorViewMode } from '../render/DollhouseScene';
 import type { WallCutawayMode } from '../render/WallCutaway';
 import type { ResolvedInteractionSlot } from '../sim/WorldRegistry';
@@ -9,7 +10,7 @@ export interface HudHandlers {
   onToggleBuildMode: () => void;
   onRotateHeld: () => void;
   onCancelHeld: () => void;
-  onSelectAgent: (agentId: 'kandy' | 'rani') => void;
+  onSelectAgent: (agentId: HouseholdCharacterId) => void;
   onToggleAutonomy: () => void;
   onSparkChat: () => void;
   onCycleWeather: () => void;
@@ -31,8 +32,13 @@ export class HudController {
   private navDebugBtn = document.getElementById('btn-debug-nav') as HTMLButtonElement;
   private resetCamBtn = document.getElementById('btn-reset-cam') as HTMLButtonElement;
 
-  private statusKandy = document.getElementById('status-kandy') as HTMLDivElement;
-  private statusRani = document.getElementById('status-rani') as HTMLDivElement;
+  private statusEls: Record<HouseholdCharacterId, HTMLDivElement> = {
+    kandy: document.getElementById('status-kandy') as HTMLDivElement,
+    rani: document.getElementById('status-rani') as HTMLDivElement,
+    raja: document.getElementById('status-raja') as HTMLDivElement,
+    billie: document.getElementById('status-billie') as HTMLDivElement,
+    milo: document.getElementById('status-milo') as HTMLDivElement,
+  };
   private toastEl = document.getElementById('hud-toast') as HTMLDivElement;
   private objectMenu = document.getElementById('object-menu') as HTMLDivElement;
   private objectMenuTitle = document.getElementById('object-menu-title') as HTMLDivElement;
@@ -59,7 +65,7 @@ export class HudController {
 
     document.querySelectorAll<HTMLButtonElement>('[data-select-agent]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const id = btn.dataset.selectAgent as 'kandy' | 'rani';
+        const id = btn.dataset.selectAgent as HouseholdCharacterId;
         this.setSelectedAgent(id);
         handlers.onSelectAgent(id);
       });
@@ -89,7 +95,7 @@ export class HudController {
     });
   }
 
-  setSelectedAgent(id: 'kandy' | 'rani'): void {
+  setSelectedAgent(id: HouseholdCharacterId): void {
     document.querySelectorAll<HTMLButtonElement>('[data-select-agent]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.selectAgent === id);
     });
@@ -122,9 +128,12 @@ export class HudController {
     this.navDebugBtn.textContent = on ? '🧭 Hide A* Grid' : '🧭 Show A* Grid';
   }
 
-  updateAgentStatuses(kandyStatus: string, raniStatus: string): void {
-    this.statusKandy.textContent = kandyStatus;
-    this.statusRani.textContent = raniStatus;
+  updateAgentStatuses(statuses: Record<HouseholdCharacterId, string>): void {
+    (Object.keys(this.statusEls) as HouseholdCharacterId[]).forEach((id) => {
+      if (this.statusEls[id]) {
+        this.statusEls[id].textContent = statuses[id];
+      }
+    });
   }
 
   showObjectMenu(

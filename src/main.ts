@@ -12,10 +12,11 @@ import type { DialogueRoom, TimeOfDay, WeatherKind } from './dialogue/types';
 import { BuildModeTool } from './render/BuildModeTool';
 import { CameraRig } from './render/CameraRig';
 import { DollhouseScene, type FloorViewMode } from './render/DollhouseScene';
-import { CharacterRig } from './render/CharacterRig';
+import { CharacterRig, type HouseholdCharacterId } from './render/CharacterRig';
 import { createFurnitureMeshGroup } from './render/FurnitureMesh';
 import { CharacterAgent } from './sim/CharacterAgent';
 import { NavGrid } from './sim/NavGrid';
+import { ShuffleBag } from './sim/ShuffleBag';
 import { WorldRegistry, type PlacedObject } from './sim/WorldRegistry';
 import { HudController } from './ui/HudController';
 
@@ -66,7 +67,7 @@ for (const placed of worldRegistry.getAll()) {
   syncFurnitureMeshTransform(placed);
 }
 
-// ---------- 3. Characters: Kandy + Queen Rani ----------
+// ---------- 3. Full Household Cast: Kandy + Queen Rani, Raja, Billie & Milo ----------
 const kandyAgent = new CharacterAgent({
   id: 'kandy',
   displayName: 'Kandy',
@@ -87,24 +88,83 @@ const raniAgent = new CharacterAgent({
 });
 raniAgent.statusLabel = 'Surveying her kingdom';
 
-const agents: CharacterAgent[] = [kandyAgent, raniAgent];
-const rigs = new Map<string, CharacterRig>([
+const rajaAgent = new CharacterAgent({
+  id: 'raja',
+  displayName: 'Raja',
+  species: 'cat',
+  startTile: { floor: 0, x: 12, z: 7 },
+  maxSpeed: 1.75,
+  radius: 0.16,
+});
+rajaAgent.statusLabel = 'Ready for zoomies';
+
+const billieAgent = new CharacterAgent({
+  id: 'billie',
+  displayName: 'Billie',
+  species: 'cat',
+  startTile: { floor: 0, x: 4, z: 8 },
+  maxSpeed: 1.28,
+  radius: 0.18,
+});
+billieAgent.statusLabel = 'Guarding the bowls';
+
+const miloAgent = new CharacterAgent({
+  id: 'milo',
+  displayName: 'Milo',
+  species: 'dog',
+  startTile: { floor: 0, x: 15, z: 9 },
+  maxSpeed: 1.65,
+  radius: 0.14,
+});
+miloAgent.statusLabel = 'Guarding his ball';
+
+const agentById: Record<HouseholdCharacterId, CharacterAgent> = {
+  kandy: kandyAgent,
+  rani: raniAgent,
+  raja: rajaAgent,
+  billie: billieAgent,
+  milo: miloAgent,
+};
+const agents: CharacterAgent[] = [
+  kandyAgent,
+  raniAgent,
+  rajaAgent,
+  billieAgent,
+  miloAgent,
+];
+
+const rigs = new Map<HouseholdCharacterId, CharacterRig>([
   ['kandy', new CharacterRig('kandy')],
   ['rani', new CharacterRig('rani')],
+  ['raja', new CharacterRig('raja')],
+  ['billie', new CharacterRig('billie')],
+  ['milo', new CharacterRig('milo')],
 ]);
 
-dollhouse.scene.add(rigs.get('kandy')!.root);
-dollhouse.scene.add(rigs.get('rani')!.root);
+for (const rig of rigs.values()) {
+  dollhouse.scene.add(rig.root);
+}
 
 // ---------- 4. Bio-Driven Conversation Engine + 3D Speech Bubbles ----------
 const bioRegistry = new BioRegistry();
 const convGen = new ConversationGenerator(bioRegistry);
 const speechOverlay = new SpeechOverlay(speechLayer);
 
+const householdPairBag = new ShuffleBag<HouseholdCharacterId[]>([
+  ['kandy', 'rani'],
+  ['kandy', 'raja'],
+  ['kandy', 'billie'],
+  ['kandy', 'milo'],
+  ['rani', 'raja', 'billie'],
+  ['billie', 'milo'],
+  ['rani', 'milo'],
+  ['raja', 'milo'],
+]);
+
 let weather: WeatherKind = 'clear';
 let autonomyEnabled = true;
 let navDebugVisible = false;
-let selectedAgentId: 'kandy' | 'rani' = 'kandy';
+let selectedAgentId: HouseholdCharacterId = 'kandy';
 let ambientChatCooldown = 5.5;
 
 function getUkTimeOfDay(): TimeOfDay {
@@ -115,7 +175,9 @@ function getUkTimeOfDay(): TimeOfDay {
   return 'night';
 }
 
-function triggerHouseholdChat(): void {
+function triggerHouseholdChat(forcedCast?: HouseholdCharacterId[]): void {
+  const speakers = forcedCast ?? householdPairBag.next() ?? ['kandy', 'rani'];
+  const lead = agentById[speakers[0]];
   const roomMap: Record<string, DialogueRoom> = {
     kitchen: 'kitchen',
     living_room: 'living_room',
@@ -123,12 +185,13 @@ function triggerHouseholdChat(): void {
     bathroom: 'bathroom',
     landing: 'bedroom',
   };
-  const room = roomMap[kandyAgent.currentRoom] ?? 'living_room';
-  const conv = convGen.generate(['kandy', 'rani'], {
+  const room = roomMap[lead.currentRoom] ?? 'living_room';
+  const allPets = speakers.every((id) => id !== 'kandy');
+  const conv = convGen.generate(speakers, {
     room,
     weather,
     timeOfDay: getUkTimeOfDay(),
-    activity: room === 'kitchen' ? 'tea_coffee' : 'hanging_out',
+    activity: allPets ? 'pet_moment' : room === 'kitchen' ? 'tea_coffee' : 'hanging_out',
   });
   speechOverlay.playConversation(conv);
 }
@@ -152,6 +215,33 @@ raniAgent.onBlocked = () => {
     2.8
   );
 };
+rajaAgent.onBlocked = () => {
+  speechOverlay.showSingleBubble(
+    'raja',
+    '👼 Raja',
+    '#ca8a04',
+    'Hey! That blocks my zoomies lane! 👼',
+    2.8
+  );
+};
+billieAgent.onBlocked = () => {
+  speechOverlay.showSingleBubble(
+    'billie',
+    '👼 Billie',
+    '#334155',
+    'HMPH. Path blocked.',
+    2.8
+  );
+};
+miloAgent.onBlocked = () => {
+  speechOverlay.showSingleBubble(
+    'milo',
+    '🎀 Milo',
+    '#0d9488',
+    'YIP!! Move that so I can reach my ball! 🎀',
+    2.8
+  );
+};
 
 // ---------- 5. Build / Move Mode + HUD Controller ----------
 const hud = new HudController({
@@ -171,7 +261,7 @@ const hud = new HudController({
   onCancelHeld: () => buildTool.cancelHold(),
   onSelectAgent: (id) => {
     selectedAgentId = id;
-    const agent = id === 'kandy' ? kandyAgent : raniAgent;
+    const agent = agentById[id];
     cameraRig.focusPoint(agent.position.x, agent.position.y, agent.position.z);
     hud.showToast(`Selected ${agent.displayName} — Click any floor tile or furniture!`);
   },
@@ -337,7 +427,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   }
 
   // Mode B: Live Sims Play Mode
-  const activeAgent = selectedAgentId === 'kandy' ? kandyAgent : raniAgent;
+  const activeAgent = agentById[selectedAgentId];
   const clickedObj = raycastFurniture();
   if (clickedObj) {
     const slots = worldRegistry.resolveSlots(clickedObj, activeAgent.species);
@@ -409,10 +499,12 @@ window.addEventListener('resize', () => {
 });
 
 // ---------- 7. Kickoff Welcome Walk & Fixed-Delta Animation Loop ----------
-// Send Kandy around the Coffee Table and Rani exploring right away so the slice feels alive!
+// Send Kandy & the pets moving right away so the whole 5-star household feels alive!
 setTimeout(() => {
   kandyAgent.walkToTile(navGrid, { floor: 0, x: 20, z: 3 }, 'Strolling past Coffee Table');
-  triggerHouseholdChat();
+  rajaAgent.walkToTile(navGrid, { floor: 0, x: 17, z: 4 }, 'Zooming past Coffee Table');
+  miloAgent.walkToTile(navGrid, { floor: 0, x: 15, z: 10 }, 'Checking his plaid blanket');
+  triggerHouseholdChat(['kandy', 'rani']);
 }, 900);
 
 const clock = new THREE.Clock();
@@ -439,7 +531,7 @@ function animate(): void {
   // 1. Simulation update (paused cleanly only for agents? No — keep alive so re-routing shines!)
   for (const agent of agents) {
     agent.update(dt, navGrid, worldRegistry, agents, autonomyEnabled);
-    const rig = rigs.get(agent.id)!;
+    const rig = rigs.get(agent.id as HouseholdCharacterId)!;
     rig.syncAndUpdate(dt, agent.position, agent.yaw, agent.state, agent.speed);
 
     // Hide upstairs characters cleanly when viewing Downstairs-only
@@ -459,11 +551,17 @@ function animate(): void {
   // 3. Camera, Wall Cutaway, HUD & 3D Speech Bubble projection
   cameraRig.update(dt);
   dollhouse.update(dt, cameraRig.camera);
-  hud.updateAgentStatuses(kandyAgent.statusLabel, raniAgent.statusLabel);
+  hud.updateAgentStatuses({
+    kandy: kandyAgent.statusLabel,
+    rani: raniAgent.statusLabel,
+    raja: rajaAgent.statusLabel,
+    billie: billieAgent.statusLabel,
+    milo: miloAgent.statusLabel,
+  });
 
   speechOverlay.update(dt, cameraRig.camera, host.clientWidth, host.clientHeight, {
     getHeadWorldPos: (speakerId) => {
-      const rig = rigs.get(speakerId);
+      const rig = rigs.get(speakerId as HouseholdCharacterId);
       if (!rig || !rig.root.visible) return null;
       return rig.getHeadWorldPosition();
     },
@@ -478,22 +576,20 @@ function animate(): void {
     debugRefreshTimer -= dt;
     if (debugRefreshTimer <= 0) {
       debugRefreshTimer = 0.15;
-      dollhouse.updateNavDebug(collectBlockedTiles(), [
-        {
-          color: 0xf59e0b,
-          points: [
-            kandyAgent.position,
-            ...kandyAgent.path.slice(kandyAgent.waypointIndex).map((w) => w.pos),
-          ],
-        },
-        {
-          color: 0xec4899,
-          points: [
-            raniAgent.position,
-            ...raniAgent.path.slice(raniAgent.waypointIndex).map((w) => w.pos),
-          ],
-        },
-      ]);
+      const debugColors: Record<HouseholdCharacterId, number> = {
+        kandy: 0xf59e0b,
+        rani: 0xec4899,
+        raja: 0xeab308,
+        billie: 0x64748b,
+        milo: 0x14b8a6,
+      };
+      dollhouse.updateNavDebug(
+        collectBlockedTiles(),
+        agents.map((a) => ({
+          color: debugColors[a.id as HouseholdCharacterId],
+          points: [a.position, ...a.path.slice(a.waypointIndex).map((w) => w.pos)],
+        }))
+      );
     }
   }
 

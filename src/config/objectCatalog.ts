@@ -87,7 +87,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
         anchorOffset: { x: 1.4, z: 0.75, y: 0.44 },
         facingYaw: Math.PI, // Facing North (-Z) toward Coffee Table & TV
         posture: 'sit',
-        allowedSpecies: ['human', 'cat'],
+        allowedSpecies: ['human', 'cat', 'dog'],
       },
       {
         id: 'sit_right',
@@ -96,7 +96,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
         anchorOffset: { x: 3.6, z: 0.75, y: 0.44 },
         facingYaw: Math.PI,
         posture: 'sit',
-        allowedSpecies: ['human', 'cat'],
+        allowedSpecies: ['human', 'cat', 'dog'],
       },
     ],
     needEffects: { energy: 15, fun: 15 },
@@ -116,7 +116,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
         anchorOffset: { x: 1.15, z: 1.0, y: 0.44 },
         facingYaw: Math.PI / 2, // Facing East (+X) toward Coffee Table
         posture: 'sit',
-        allowedSpecies: ['human', 'cat'],
+        allowedSpecies: ['human', 'cat', 'dog'],
       },
     ],
     needEffects: { energy: 12, fun: 10 },
@@ -249,14 +249,14 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
 
   pet_bowls: {
     defId: 'pet_bowls',
-    name: "Rani's Royal Bowls",
+    name: 'Cat Food & Water Bowls',
     category: 'pet',
     footprint: { w: 2, h: 1 },
     movable: true,
     interactionSlots: [
       {
         id: 'eat_bowl',
-        label: 'Nibble Royal Treats',
+        label: 'Nibble Cat Treats',
         approachOffset: { x: 1, z: -1 },
         anchorOffset: { x: 1.0, z: -0.25, y: 0 },
         facingYaw: 0,
@@ -265,7 +265,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
       },
       {
         id: 'refill_bowl',
-        label: "Top Up Rani's Bowl",
+        label: 'Top Up Cat Bowls',
         approachOffset: { x: 1, z: -1 },
         anchorOffset: { x: 1.0, z: -0.45, y: 0 },
         facingYaw: 0,
@@ -274,6 +274,64 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
       },
     ],
     needEffects: { hunger: 35 },
+  },
+
+  milo_corner: {
+    defId: 'milo_corner',
+    name: "Milo's Bowl & Pee Mat",
+    category: 'pet',
+    footprint: { w: 2, h: 1 },
+    movable: true,
+    interactionSlots: [
+      {
+        id: 'eat_milo_bowl',
+        label: 'Munch Turquoise Bowl',
+        approachOffset: { x: 2, z: 0 },
+        anchorOffset: { x: 1.65, z: 0.5, y: 0 },
+        facingYaw: -Math.PI / 2,
+        posture: 'eat',
+        allowedSpecies: ['dog'],
+      },
+      {
+        id: 'refill_milo_bowl',
+        label: "Top Up Milo's Bowl",
+        approachOffset: { x: 2, z: 0 },
+        anchorOffset: { x: 2.1, z: 0.5, y: 0 },
+        facingYaw: -Math.PI / 2,
+        posture: 'stand',
+        allowedSpecies: ['human'],
+      },
+    ],
+    needEffects: { hunger: 35, bladder: 35 },
+  },
+
+  milo_blanket: {
+    defId: 'milo_blanket',
+    name: "Milo's Plaid Blanket & Toys",
+    category: 'pet',
+    footprint: { w: 2, h: 2 },
+    movable: true,
+    interactionSlots: [
+      {
+        id: 'snuggle_blanket',
+        label: 'Snuggle Plaid Blanket',
+        approachOffset: { x: 1, z: -1 },
+        anchorOffset: { x: 1.0, z: 1.0, y: 0.06 },
+        facingYaw: Math.PI,
+        posture: 'nap',
+        allowedSpecies: ['dog', 'cat'],
+      },
+      {
+        id: 'play_ball',
+        label: 'Play Ball with Milo',
+        approachOffset: { x: 1, z: -1 },
+        anchorOffset: { x: 1.0, z: -0.35, y: 0 },
+        facingYaw: 0,
+        posture: 'stand',
+        allowedSpecies: ['human'],
+      },
+    ],
+    needEffects: { energy: 40, fun: 25 },
   },
 
   kitchen_table: {
@@ -321,7 +379,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
         anchorOffset: { x: 2.7, z: 2.8, y: 0.62 },
         facingYaw: 0,
         posture: 'nap',
-        allowedSpecies: ['cat'],
+        allowedSpecies: ['cat', 'dog'],
       },
     ],
     needEffects: { energy: 50 },
@@ -444,6 +502,7 @@ export const INITIAL_PLACEMENTS: InitialPlacement[] = [
   { instanceId: 'counter_main', defId: 'kitchen_counter', floor: 0, x: 2, z: 0, rotation: 0 },
   { instanceId: 'fridge_1', defId: 'fridge', floor: 0, x: 0, z: 2, rotation: 0 },
   { instanceId: 'bin_1', defId: 'pedal_bin', floor: 0, x: 0, z: 5, rotation: 0 },
+  { instanceId: 'milo_corner_1', defId: 'milo_corner', floor: 0, x: 0, z: 8, rotation: 0 },
   { instanceId: 'pet_bowls_1', defId: 'pet_bowls', floor: 0, x: 2, z: 12, rotation: 0 },
   { instanceId: 'kitchen_table_1', defId: 'kitchen_table', floor: 0, x: 5, z: 10, rotation: 0 },
 
@@ -454,6 +513,7 @@ export const INITIAL_PLACEMENTS: InitialPlacement[] = [
   { instanceId: 'navy_armchair_1', defId: 'navy_armchair', floor: 0, x: 13, z: 5, rotation: 0 },
   { instanceId: 'wicker_sideboard_1', defId: 'wicker_sideboard', floor: 0, x: 22, z: 6, rotation: 0 },
   { instanceId: 'pc_desk_1', defId: 'pc_desk', floor: 0, x: 11, z: 11, rotation: 0 },
+  { instanceId: 'milo_blanket_1', defId: 'milo_blanket', floor: 0, x: 15, z: 11, rotation: 0 },
 
   // Upstairs — Master Bedroom
   { instanceId: 'double_bed_1', defId: 'double_bed', floor: 1, x: 18, z: 0, rotation: 0 },

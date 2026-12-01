@@ -34,6 +34,21 @@ export const CHARACTER_ASSET_MANIFEST: Record<string, CharacterAssetEntry> = {
     scale: 1,
     yOffset: 0,
   },
+  raja: {
+    glbUrl: null,
+    scale: 1,
+    yOffset: 0,
+  },
+  billie: {
+    glbUrl: null,
+    scale: 1,
+    yOffset: 0,
+  },
+  milo: {
+    glbUrl: null,
+    scale: 1,
+    yOffset: 0,
+  },
 };
 
 export const FURNITURE_ASSET_MANIFEST: Record<string, FurnitureAssetEntry> = {
@@ -47,6 +62,8 @@ export const FURNITURE_ASSET_MANIFEST: Record<string, FurnitureAssetEntry> = {
   fridge: { glbUrl: null },
   pedal_bin: { glbUrl: null },
   pet_bowls: { glbUrl: null },
+  milo_corner: { glbUrl: null },
+  milo_blanket: { glbUrl: null },
   kitchen_table: { glbUrl: null },
   double_bed: { glbUrl: null },
   bedside_table: { glbUrl: null },

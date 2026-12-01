@@ -5,6 +5,7 @@ import { CHARACTER_ASSET_MANIFEST } from '../config/assetManifest';
 import type { AgentActivityState } from '../sim/CharacterAgent';
 
 export type RigClipName = 'idle' | 'walk' | 'climb' | 'sit' | 'nap' | 'eat' | 'talk';
+export type HouseholdCharacterId = 'kandy' | 'rani' | 'raja' | 'billie' | 'milo';
 
 const gltfLoader = new GLTFLoader();
 
@@ -48,18 +49,24 @@ export class CharacterRig {
   private mixer: THREE.AnimationMixer;
   private actions = new Map<RigClipName, THREE.AnimationAction>();
   private currentClip: RigClipName = 'idle';
-  private characterId: string;
+  private characterId: HouseholdCharacterId;
+  private haloMesh: THREE.Object3D | null = null;
+  private haloBaseY = 0;
+  private elapsed = 0;
 
-  constructor(characterId: 'kandy' | 'rani') {
+  constructor(characterId: HouseholdCharacterId) {
     this.characterId = characterId;
     this.root.name = `Character_${characterId}`;
     this.root.add(this.rigContainer);
     this.root.add(this.headSocket);
 
-    const built =
-      characterId === 'kandy' ? this.buildKandyProcedural() : this.buildRaniProcedural();
+    const built = this.buildCharacterById(characterId);
     this.rigContainer.add(built.mesh);
-    this.headSocket.position.set(0, characterId === 'kandy' ? 1.88 : 0.72, 0);
+    this.headSocket.position.set(
+      0,
+      characterId === 'kandy' ? 1.88 : characterId === 'milo' ? 0.62 : 0.76,
+      0
+    );
 
     this.mixer = new THREE.AnimationMixer(built.mesh);
     for (const [name, clip] of Object.entries(built.clips) as Array<
@@ -75,6 +82,24 @@ export class CharacterRig {
 
     // Attempt hot-swap if an external Mixamo/Blender/Meshy .glb is configured in assetManifest.ts
     this.tryLoadExternalGlb();
+  }
+
+  private buildCharacterById(id: HouseholdCharacterId): {
+    mesh: THREE.Group;
+    clips: Record<RigClipName, THREE.AnimationClip>;
+  } {
+    switch (id) {
+      case 'kandy':
+        return this.buildKandyProcedural();
+      case 'rani':
+        return this.buildRaniProcedural();
+      case 'raja':
+        return this.buildRajaProcedural();
+      case 'billie':
+        return this.buildBillieProcedural();
+      case 'milo':
+        return this.buildMiloProcedural();
+    }
   }
 
   private tryLoadExternalGlb(): void {
@@ -824,6 +849,595 @@ export class CharacterRig {
     };
   }
 
+  private createAngelHalo(yPos: number): THREE.Mesh {
+    const haloMat = new THREE.MeshStandardMaterial({
+      color: 0xfde047,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.75,
+      metalness: 0.65,
+      roughness: 0.2,
+    });
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.088, 0.015, 10, 24), haloMat);
+    halo.rotation.x = Math.PI / 2;
+    halo.position.set(0, yPos, 0.04);
+    this.haloMesh = halo;
+    this.haloBaseY = yPos;
+    return halo;
+  }
+
+  private buildQuadrupedClips(
+    prefix: string,
+    bodyY: number,
+    wagAmplitude = 0.22
+  ): Record<RigClipName, THREE.AnimationClip> {
+    const b = `${prefix}_body`;
+    const h = `${prefix}_head`;
+    const fl = `${prefix}_legFL`;
+    const fr = `${prefix}_legFR`;
+    const bl = `${prefix}_legBL`;
+    const br = `${prefix}_legBR`;
+    const t1 = `${prefix}_tail1`;
+    const t2 = `${prefix}_tail2`;
+
+    const idleClip = new THREE.AnimationClip('idle', 2.2, [
+      posTrack(b, [0, 1.1, 2.2], [[0, bodyY, 0], [0, bodyY + 0.012, 0], [0, bodyY, 0]]),
+      quatTrack(b, [0, 2.2], [[0, 0, 0], [0, 0, 0]]),
+      quatTrack(h, [0, 0.8, 1.6, 2.2], [
+        [0, 0, 0],
+        [-0.04, 0.16, 0.04],
+        [0.03, -0.14, -0.03],
+        [0, 0, 0],
+      ]),
+      quatTrack(t1, [0, 0.55, 1.1, 1.65, 2.2], [
+        [0, 0, wagAmplitude],
+        [0, 0, -wagAmplitude],
+        [0, 0, wagAmplitude],
+        [0, 0, -wagAmplitude],
+        [0, 0, wagAmplitude],
+      ]),
+      quatTrack(t2, [0, 0.55, 1.1, 1.65, 2.2], [
+        [0, 0, wagAmplitude * 1.15],
+        [0, 0, -wagAmplitude * 1.15],
+        [0, 0, wagAmplitude * 1.15],
+        [0, 0, -wagAmplitude * 1.15],
+        [0, 0, wagAmplitude * 1.15],
+      ]),
+      quatTrack(fl, [0, 2.2], [[0, 0, 0], [0, 0, 0]]),
+      quatTrack(fr, [0, 2.2], [[0, 0, 0], [0, 0, 0]]),
+      quatTrack(bl, [0, 2.2], [[0, 0, 0], [0, 0, 0]]),
+      quatTrack(br, [0, 2.2], [[0, 0, 0], [0, 0, 0]]),
+    ]);
+
+    const tw = [0, 0.13, 0.26, 0.39, 0.52];
+    const walkClip = new THREE.AnimationClip('walk', 0.52, [
+      posTrack(b, tw, [
+        [0, bodyY, 0],
+        [0, bodyY + 0.026, 0],
+        [0, bodyY, 0],
+        [0, bodyY + 0.026, 0],
+        [0, bodyY, 0],
+      ]),
+      quatTrack(b, tw, [
+        [0, 0.035, 0.035],
+        [0, 0, 0],
+        [0, -0.035, -0.035],
+        [0, 0, 0],
+        [0, 0.035, 0.035],
+      ]),
+      quatTrack(fl, tw, [[-0.58, 0, 0], [0, 0, 0], [0.58, 0, 0], [0, 0, 0], [-0.58, 0, 0]]),
+      quatTrack(br, tw, [[-0.58, 0, 0], [0, 0, 0], [0.58, 0, 0], [0, 0, 0], [-0.58, 0, 0]]),
+      quatTrack(fr, tw, [[0.58, 0, 0], [0, 0, 0], [-0.58, 0, 0], [0, 0, 0], [0.58, 0, 0]]),
+      quatTrack(bl, tw, [[0.58, 0, 0], [0, 0, 0], [-0.58, 0, 0], [0, 0, 0], [0.58, 0, 0]]),
+      quatTrack(t1, tw, [
+        [0.14, 0, wagAmplitude],
+        [0.14, 0, 0],
+        [0.14, 0, -wagAmplitude],
+        [0.14, 0, 0],
+        [0.14, 0, wagAmplitude],
+      ]),
+    ]);
+
+    const climbClip = new THREE.AnimationClip('climb', 0.46, [
+      posTrack(b, [0, 0.23, 0.46], [[0, bodyY - 0.01, 0], [0, bodyY + 0.06, 0], [0, bodyY - 0.01, 0]]),
+      quatTrack(b, [0, 0.23, 0.46], [[-0.28, 0, 0], [-0.36, 0, 0], [-0.28, 0, 0]]),
+      quatTrack(fl, [0, 0.23, 0.46], [[-0.75, 0, 0], [0.45, 0, 0], [-0.75, 0, 0]]),
+      quatTrack(fr, [0, 0.23, 0.46], [[-0.65, 0, 0], [0.5, 0, 0], [-0.65, 0, 0]]),
+      quatTrack(bl, [0, 0.23, 0.46], [[0.55, 0, 0], [-0.6, 0, 0], [0.55, 0, 0]]),
+      quatTrack(br, [0, 0.23, 0.46], [[0.55, 0, 0], [-0.6, 0, 0], [0.55, 0, 0]]),
+    ]);
+
+    const sitClip = new THREE.AnimationClip('sit', 2.2, [
+      posTrack(b, [0, 1.1, 2.2], [[0, bodyY - 0.055, 0], [0, bodyY - 0.045, 0], [0, bodyY - 0.055, 0]]),
+      quatTrack(b, [0, 2.2], [[-0.42, 0, 0], [-0.42, 0, 0]]),
+      quatTrack(h, [0, 1.1, 2.2], [[0.35, 0, 0], [0.35, 0.14, 0], [0.35, 0, 0]]),
+      quatTrack(bl, [0, 2.2], [[-1.1, 0, 0], [-1.1, 0, 0]]),
+      quatTrack(br, [0, 2.2], [[-1.1, 0, 0], [-1.1, 0, 0]]),
+      quatTrack(fl, [0, 2.2], [[0.35, 0, 0], [0.35, 0, 0]]),
+      quatTrack(fr, [0, 2.2], [[0.35, 0, 0], [0.35, 0, 0]]),
+      quatTrack(t1, [0, 1.1, 2.2], [[-0.85, 0, 0.3], [-0.85, 0, 0.55], [-0.85, 0, 0.3]]),
+    ]);
+
+    const napClip = new THREE.AnimationClip('nap', 2.6, [
+      posTrack(b, [0, 1.3, 2.6], [[0, bodyY * 0.48, 0], [0, bodyY * 0.53, 0], [0, bodyY * 0.48, 0]]),
+      quatTrack(b, [0, 2.6], [[0, 0, 0.18], [0, 0, 0.18]]),
+      quatTrack(h, [0, 2.6], [[0.22, 0.45, -0.12], [0.22, 0.45, -0.12]]),
+      quatTrack(fl, [0, 2.6], [[1.25, 0, 0], [1.25, 0, 0]]),
+      quatTrack(fr, [0, 2.6], [[1.25, 0, 0], [1.25, 0, 0]]),
+      quatTrack(bl, [0, 2.6], [[-1.25, 0, 0], [-1.25, 0, 0]]),
+      quatTrack(br, [0, 2.6], [[-1.25, 0, 0], [-1.25, 0, 0]]),
+      quatTrack(t1, [0, 2.6], [[-1.1, 0.6, 0.4], [-1.1, 0.6, 0.4]]),
+    ]);
+
+    const eatClip = new THREE.AnimationClip('eat', 1.0, [
+      posTrack(b, [0, 0.5, 1.0], [[0, bodyY - 0.025, 0], [0, bodyY - 0.035, 0], [0, bodyY - 0.025, 0]]),
+      quatTrack(h, [0, 0.5, 1.0], [[0.55, 0, 0], [0.72, 0, 0], [0.55, 0, 0]]),
+      quatTrack(t1, [0, 0.5, 1.0], [[0.2, 0, wagAmplitude], [0.2, 0, -wagAmplitude], [0.2, 0, wagAmplitude]]),
+    ]);
+
+    const talkClip = new THREE.AnimationClip('talk', 1.0, [
+      posTrack(b, [0, 0.5, 1.0], [[0, bodyY, 0], [0, bodyY + 0.02, 0], [0, bodyY, 0]]),
+      quatTrack(h, [0, 0.35, 0.7, 1.0], [
+        [0, 0, 0],
+        [-0.14, 0.14, 0.08],
+        [-0.05, -0.14, -0.06],
+        [0, 0, 0],
+      ]),
+      quatTrack(t1, [0, 0.25, 0.5, 0.75, 1.0], [
+        [0.18, 0, wagAmplitude * 1.4],
+        [0.18, 0, -wagAmplitude * 1.4],
+        [0.18, 0, wagAmplitude * 1.4],
+        [0.18, 0, -wagAmplitude * 1.4],
+        [0.18, 0, wagAmplitude * 1.4],
+      ]),
+    ]);
+
+    return {
+      idle: idleClip,
+      walk: walkClip,
+      climb: climbClip,
+      sit: sitClip,
+      nap: napClip,
+      eat: eatClip,
+      talk: talkClip,
+    };
+  }
+
+  /**
+   * Raja — Sleek athletic silver-brown spotted/mackerel tabby (#958b7e) with
+   * crisp dark stripes (#292421), creamy belly (#ddd3c4), solid black tail tip,
+   * chartreuse eyes (#c8df5c), pink tongue blep (#ee7c91), & floating golden angel halo!
+   */
+  private buildRajaProcedural(): {
+    mesh: THREE.Group;
+    clips: Record<RigClipName, THREE.AnimationClip>;
+  } {
+    const tabbyMat = stdMat(0x958b7e, 0.84);
+    const stripeMat = stdMat(0x292421, 0.86);
+    const bellyMat = stdMat(0xddd3c4, 0.88);
+    const eyeMat = stdMat(0xc8df5c, 0.18);
+    const pupilMat = stdMat(0x141414, 0.1);
+    const noseMat = stdMat(0xd9786a, 0.55);
+    const blepMat = stdMat(0xee7c91, 0.4);
+
+    const cat = new THREE.Group();
+    cat.name = 'raja_root';
+
+    const body = new THREE.Group();
+    body.name = 'rj_body';
+    body.position.set(0, 0.25, 0);
+    cat.add(body);
+
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.19, 0.45), tabbyMat);
+    torso.castShadow = true;
+    body.add(torso);
+
+    // Creamy belly
+    const belly = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.36), bellyMat);
+    belly.position.set(0, -0.085, 0.01);
+    body.add(belly);
+
+    // Mackerel tabby stripes & spots along back and flanks
+    for (const sz of [-0.14, -0.04, 0.06, 0.14]) {
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.212, 0.05, 0.032), stripeMat);
+      stripe.position.set(0, 0.075, sz);
+      body.add(stripe);
+    }
+    const spotL = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.05, 0.06), stripeMat);
+    spotL.position.set(0.102, 0.0, -0.06);
+    const spotR = spotL.clone();
+    spotR.position.set(-0.102, 0.01, 0.04);
+    body.add(spotL, spotR);
+
+    // Head
+    const head = new THREE.Group();
+    head.name = 'rj_head';
+    head.position.set(0, 0.1, 0.25);
+    body.add(head);
+
+    const cranium = new THREE.Mesh(new THREE.BoxGeometry(0.195, 0.18, 0.2), tabbyMat);
+    cranium.position.set(0, 0.07, 0.05);
+    cranium.castShadow = true;
+    head.add(cranium);
+
+    // Forehead tabby "M" stripes
+    const browStripe = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.035, 0.02), stripeMat);
+    browStripe.position.set(0, 0.125, 0.148);
+    head.add(browStripe);
+
+    const muzzle = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.06, 0.055), bellyMat);
+    muzzle.position.set(0, 0.03, 0.155);
+    head.add(muzzle);
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.017, 8, 8), noseMat);
+    nose.position.set(0, 0.046, 0.185);
+    head.add(nose);
+
+    // Signature tiny pink tongue BLEP!
+    const blep = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.018, 0.022), blepMat);
+    blep.position.set(0, 0.012, 0.184);
+    head.add(blep);
+
+    // Bright chartreuse yellow-green eyes
+    for (const side of [-1, 1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.027, 10, 10), eyeMat);
+      eye.position.set(side * 0.05, 0.088, 0.145);
+      head.add(eye);
+      const pupil = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.034, 0.012), pupilMat);
+      pupil.position.set(side * 0.05, 0.088, 0.169);
+      head.add(pupil);
+    }
+
+    // Tall pointed ears
+    const earGeo = new THREE.ConeGeometry(0.045, 0.12, 4);
+    const earL = new THREE.Mesh(earGeo, tabbyMat);
+    earL.position.set(0.068, 0.21, 0.04);
+    earL.rotation.z = -0.14;
+    const earR = new THREE.Mesh(earGeo, tabbyMat);
+    earR.position.set(-0.068, 0.21, 0.04);
+    earR.rotation.z = 0.14;
+    head.add(earL, earR);
+
+    // Floating Golden Angel Halo!
+    head.add(this.createAngelHalo(0.32));
+
+    // Sleek tabby legs
+    const buildLeg = (name: string, x: number, z: number) => {
+      const leg = new THREE.Group();
+      leg.name = name;
+      leg.position.set(x, -0.05, z);
+      body.add(leg);
+      const limb = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.026, 0.185, 8), tabbyMat);
+      limb.position.set(0, -0.09, 0);
+      limb.castShadow = true;
+      leg.add(limb);
+      const paw = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 8), bellyMat);
+      paw.scale.set(1, 0.65, 1.25);
+      paw.position.set(0, -0.185, 0.012);
+      leg.add(paw);
+    };
+    buildLeg('rj_legFL', 0.07, 0.16);
+    buildLeg('rj_legFR', -0.07, 0.16);
+    buildLeg('rj_legBL', 0.07, -0.16);
+    buildLeg('rj_legBR', -0.07, -0.16);
+
+    // Sleek tail with SOLID BLACK tail tip!
+    const tail1 = new THREE.Group();
+    tail1.name = 'rj_tail1';
+    tail1.position.set(0, 0.04, -0.22);
+    body.add(tail1);
+    const tMesh1 = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.034, 0.19, 8), tabbyMat);
+    tMesh1.position.set(0, 0.09, -0.03);
+    tMesh1.rotation.x = -0.35;
+    tail1.add(tMesh1);
+
+    const tail2 = new THREE.Group();
+    tail2.name = 'rj_tail2';
+    tail2.position.set(0, 0.17, -0.06);
+    tail1.add(tail2);
+    const tMesh2 = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.028, 0.19, 8), stripeMat);
+    tMesh2.position.set(0, 0.09, -0.02);
+    tMesh2.rotation.x = -0.2;
+    tail2.add(tMesh2);
+
+    return { mesh: cat, clips: this.buildQuadrupedClips('rj', 0.25, 0.28) };
+  }
+
+  /**
+   * Billie — Broad, stocky, jowly old black tomcat (#2a2629 with warm espresso
+   * sheen #493c37), wise seafoam-mint green eyes (#9dcab1), signature V-shaped
+   * battle notch in his left ear, & floating golden angel halo!
+   */
+  private buildBillieProcedural(): {
+    mesh: THREE.Group;
+    clips: Record<RigClipName, THREE.AnimationClip>;
+  } {
+    const blackMat = stdMat(0x2a2629, 0.8);
+    const espressoSheenMat = stdMat(0x493c37, 0.78);
+    const eyeMat = stdMat(0x9dcab1, 0.2);
+    const pupilMat = stdMat(0x111111, 0.1);
+    const noseMat = stdMat(0x3f363a, 0.55);
+
+    const cat = new THREE.Group();
+    cat.name = 'billie_root';
+
+    const body = new THREE.Group();
+    body.name = 'b_body';
+    body.position.set(0, 0.26, 0);
+    cat.add(body);
+
+    // Broad stocky tomcat torso
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.23, 0.47), blackMat);
+    torso.castShadow = true;
+    body.add(torso);
+
+    // Subtle warm espresso sunlight sheen across shoulders/back
+    const sheen = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.05, 0.3), espressoSheenMat);
+    sheen.position.set(0, 0.098, 0.02);
+    body.add(sheen);
+
+    // Broad sturdy chest
+    const chest = new THREE.Mesh(new THREE.SphereGeometry(0.135, 10, 10), blackMat);
+    chest.position.set(0, -0.01, 0.19);
+    body.add(chest);
+
+    // Broad jowly tomcat head
+    const head = new THREE.Group();
+    head.name = 'b_head';
+    head.position.set(0, 0.11, 0.25);
+    body.add(head);
+
+    const cranium = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.21, 0.21), blackMat);
+    cranium.position.set(0, 0.075, 0.05);
+    cranium.castShadow = true;
+    head.add(cranium);
+
+    // Signature wide jowly cheeks!
+    for (const side of [-1, 1]) {
+      const jowl = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 10), blackMat);
+      jowl.position.set(side * 0.095, 0.032, 0.095);
+      head.add(jowl);
+    }
+
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 8), noseMat);
+    nose.position.set(0, 0.048, 0.168);
+    head.add(nose);
+
+    // Wise pale seafoam-mint green eyes
+    for (const side of [-1, 1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.026, 10, 10), eyeMat);
+      eye.position.set(side * 0.058, 0.095, 0.152);
+      head.add(eye);
+      const pupil = new THREE.Mesh(new THREE.BoxGeometry(0.011, 0.03, 0.012), pupilMat);
+      pupil.position.set(side * 0.058, 0.095, 0.175);
+      head.add(pupil);
+    }
+
+    // Right ear (intact)
+    const earR = new THREE.Mesh(new THREE.ConeGeometry(0.048, 0.095, 4), blackMat);
+    earR.position.set(-0.082, 0.205, 0.04);
+    earR.rotation.z = 0.2;
+    head.add(earR);
+
+    // Left ear (+X) with SIGNATURE V-SHAPED BATTLE NOTCH!
+    const earLBase = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.048, 0.042), blackMat);
+    earLBase.position.set(0.082, 0.19, 0.04);
+    const earLInner = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.05, 4), blackMat);
+    earLInner.position.set(0.062, 0.228, 0.04);
+    earLInner.rotation.z = 0.15;
+    const earLOuter = new THREE.Mesh(new THREE.ConeGeometry(0.02, 0.036, 4), blackMat);
+    earLOuter.position.set(0.102, 0.22, 0.04);
+    earLOuter.rotation.z = -0.25;
+    head.add(earLBase, earLInner, earLOuter);
+
+    // Floating Golden Angel Halo!
+    head.add(this.createAngelHalo(0.32));
+
+    // Sturdy tomcat legs
+    const buildLeg = (name: string, x: number, z: number) => {
+      const leg = new THREE.Group();
+      leg.name = name;
+      leg.position.set(x, -0.06, z);
+      body.add(leg);
+      const limb = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.038, 0.19, 8), blackMat);
+      limb.position.set(0, -0.095, 0);
+      limb.castShadow = true;
+      leg.add(limb);
+      const paw = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 8), espressoSheenMat);
+      paw.scale.set(1, 0.65, 1.25);
+      paw.position.set(0, -0.19, 0.012);
+      leg.add(paw);
+    };
+    buildLeg('b_legFL', 0.092, 0.16);
+    buildLeg('b_legFR', -0.092, 0.16);
+    buildLeg('b_legBL', 0.092, -0.16);
+    buildLeg('b_legBR', -0.092, -0.16);
+
+    // Thick sturdy tail
+    const tail1 = new THREE.Group();
+    tail1.name = 'b_tail1';
+    tail1.position.set(0, 0.04, -0.23);
+    body.add(tail1);
+    const tMesh1 = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.045, 0.18, 8), blackMat);
+    tMesh1.position.set(0, 0.085, -0.03);
+    tMesh1.rotation.x = -0.3;
+    tail1.add(tMesh1);
+
+    const tail2 = new THREE.Group();
+    tail2.name = 'b_tail2';
+    tail2.position.set(0, 0.16, -0.055);
+    tail1.add(tail2);
+    const tMesh2 = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.038, 0.16, 8), espressoSheenMat);
+    tMesh2.position.set(0, 0.08, -0.02);
+    tMesh2.rotation.x = -0.18;
+    tail2.add(tMesh2);
+
+    return { mesh: cat, clips: this.buildQuadrupedClips('b', 0.26, 0.14) };
+  }
+
+  /**
+   * Milo — Small nimble blue-merle & tan Chihuahua (#9097a2 with #3f4550 merle
+   * dapples, sandy-tan #d4ab7c cheeks/eyebrows/legs, crisp white chest),
+   * HUGE radar Chihuahua ears, turquoise collar, jaunty teal bow tie with pink
+   * knot accent, and tiny glossy green bell!
+   */
+  private buildMiloProcedural(): {
+    mesh: THREE.Group;
+    clips: Record<RigClipName, THREE.AnimationClip>;
+  } {
+    const merleMat = stdMat(0x9097a2, 0.84);
+    const dappleMat = stdMat(0x3f4550, 0.86);
+    const tanMat = stdMat(0xd4ab7c, 0.84);
+    const whiteMat = stdMat(0xf8fafc, 0.86);
+    const earInnerMat = stdMat(0xe8b4b8, 0.78);
+    const eyeMat = stdMat(0x1c1411, 0.12);
+    const collarMat = stdMat(0x14b8a6, 0.45);
+    const bowMat = stdMat(0x0d9488, 0.4);
+    const pinkKnotMat = stdMat(0xf472b6, 0.4);
+    const bellMat = new THREE.MeshStandardMaterial({
+      color: 0x22c55e,
+      metalness: 0.6,
+      roughness: 0.2,
+    });
+
+    const dog = new THREE.Group();
+    dog.name = 'milo_root';
+
+    const body = new THREE.Group();
+    body.name = 'm_body';
+    body.position.set(0, 0.2, 0);
+    dog.add(body);
+
+    // Compact Chihuahua torso
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.155, 0.34), merleMat);
+    torso.castShadow = true;
+    body.add(torso);
+
+    // Crisp white chest
+    const chest = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 10), whiteMat);
+    chest.position.set(0, -0.01, 0.145);
+    body.add(chest);
+
+    // Blue-merle dark dapples on back & flanks
+    const dap1 = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.06, 0.11), dappleMat);
+    dap1.position.set(0.045, 0.055, -0.03);
+    const dap2 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.07, 0.09), dappleMat);
+    dap2.position.set(-0.05, 0.03, 0.07);
+    const dap3 = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.06, 0.08), dappleMat);
+    dap3.position.set(-0.04, 0.04, -0.11);
+    body.add(dap1, dap2, dap3);
+
+    // Turquoise collar + jaunty bow tie with pink knot + glossy green bell!
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.072, 0.016, 8, 16), collarMat);
+    collar.position.set(0, 0.04, 0.165);
+    collar.rotation.x = 0.55;
+    body.add(collar);
+
+    const bowGroup = new THREE.Group();
+    bowGroup.position.set(0, 0.005, 0.228);
+    const wingL = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.055, 4), bowMat);
+    wingL.rotation.z = -Math.PI / 2;
+    wingL.position.set(0.028, 0, 0);
+    const wingR = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.055, 4), bowMat);
+    wingR.rotation.z = Math.PI / 2;
+    wingR.position.set(-0.028, 0, 0);
+    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 8), pinkKnotMat);
+    const bell = new THREE.Mesh(new THREE.SphereGeometry(0.017, 8, 8), bellMat);
+    bell.position.set(0, -0.028, 0.008);
+    bowGroup.add(wingL, wingR, knot, bell);
+    body.add(bowGroup);
+
+    // Chihuahua apple-dome head
+    const head = new THREE.Group();
+    head.name = 'm_head';
+    head.position.set(0, 0.095, 0.19);
+    body.add(head);
+
+    const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 12), merleMat);
+    cranium.position.set(0, 0.07, 0.03);
+    cranium.castShadow = true;
+    head.add(cranium);
+
+    // Sandy-tan cheeks & expressive eyebrows
+    for (const side of [-1, 1]) {
+      const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), tanMat);
+      cheek.position.set(side * 0.058, 0.042, 0.082);
+      head.add(cheek);
+
+      const brow = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 8), tanMat);
+      brow.position.set(side * 0.042, 0.118, 0.108);
+      head.add(brow);
+
+      // Glossy dark espresso eyes
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.026, 10, 10), eyeMat);
+      eye.position.set(side * 0.046, 0.082, 0.112);
+      head.add(eye);
+    }
+
+    // Short cute Chihuahua muzzle & nose
+    const muzzle = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.05, 0.065), tanMat);
+    muzzle.position.set(0, 0.044, 0.125);
+    head.add(muzzle);
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 8), eyeMat);
+    nose.position.set(0, 0.056, 0.158);
+    head.add(nose);
+
+    // HUGE RADAR CHIHUAHUA EARS!
+    for (const side of [-1, 1]) {
+      const ear = new THREE.Group();
+      ear.position.set(side * 0.082, 0.145, 0.02);
+      ear.rotation.z = -side * 0.52;
+      ear.rotation.x = 0.12;
+      const outer = new THREE.Mesh(new THREE.ConeGeometry(0.058, 0.165, 4), dappleMat);
+      outer.scale.set(1.0, 1.0, 0.45);
+      outer.position.y = 0.06;
+      const inner = new THREE.Mesh(new THREE.ConeGeometry(0.038, 0.125, 4), earInnerMat);
+      inner.scale.set(1.0, 1.0, 0.4);
+      inner.position.set(0, 0.05, 0.012);
+      ear.add(outer, inner);
+      head.add(ear);
+    }
+
+    // Nimble sandy-tan Chihuahua legs
+    const buildLeg = (name: string, x: number, z: number) => {
+      const leg = new THREE.Group();
+      leg.name = name;
+      leg.position.set(x, -0.045, z);
+      body.add(leg);
+      const limb = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.019, 0.145, 8), tanMat);
+      limb.position.set(0, -0.072, 0);
+      limb.castShadow = true;
+      leg.add(limb);
+      const paw = new THREE.Mesh(new THREE.SphereGeometry(0.024, 8, 8), whiteMat);
+      paw.scale.set(1, 0.65, 1.25);
+      paw.position.set(0, -0.145, 0.01);
+      leg.add(paw);
+    };
+    buildLeg('m_legFL', 0.058, 0.12);
+    buildLeg('m_legFR', -0.058, 0.12);
+    buildLeg('m_legBL', 0.058, -0.12);
+    buildLeg('m_legBR', -0.058, -0.12);
+
+    // Perky wagging curved Chihuahua tail
+    const tail1 = new THREE.Group();
+    tail1.name = 'm_tail1';
+    tail1.position.set(0, 0.045, -0.17);
+    body.add(tail1);
+    const tMesh1 = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.024, 0.12, 8), merleMat);
+    tMesh1.position.set(0, 0.06, -0.015);
+    tMesh1.rotation.x = 0.25;
+    tail1.add(tMesh1);
+
+    const tail2 = new THREE.Group();
+    tail2.name = 'm_tail2';
+    tail2.position.set(0, 0.11, 0.0);
+    tail1.add(tail2);
+    const tMesh2 = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.018, 0.09, 8), whiteMat);
+    tMesh2.position.set(0, 0.04, 0.015);
+    tMesh2.rotation.x = 0.55;
+    tail2.add(tMesh2);
+
+    return { mesh: dog, clips: this.buildQuadrupedClips('m', 0.2, 0.46) };
+  }
+
   private mapActivityToClip(state: AgentActivityState): RigClipName {
     switch (state) {
       case 'walking':
@@ -878,6 +1492,13 @@ export class CharacterRig {
     }
 
     this.mixer.update(dt);
+
+    // Gentle magical floating bob for Raja & Billie's angel halos!
+    if (this.haloMesh) {
+      this.elapsed += dt;
+      this.haloMesh.position.y = this.haloBaseY + Math.sin(this.elapsed * 2.6) * 0.018;
+      this.haloMesh.rotation.z = this.elapsed * 0.7;
+    }
   }
 
   getHeadWorldPosition(out = new THREE.Vector3()): THREE.Vector3 {

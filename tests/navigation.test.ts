@@ -102,4 +102,31 @@ describe('2-Floor NavGrid, Multi-Floor A* & Build/Move Mode', () => {
     expect(kandy.path.length).toBeGreaterThan(0);
     expect(isPathStillValid(grid, kandy.path, kandy.waypointIndex, kandy.getCurrentTile())).toBe(true);
   });
+
+  it('places Milo blanket & kitchen corner cleanly and routes all 5 household cast tiles', () => {
+    const grid = new NavGrid();
+    const world = new WorldRegistry(grid, true);
+
+    const blanket = world.get('milo_blanket_1');
+    const miloCorner = world.get('milo_corner_1');
+    expect(blanket).toBeDefined();
+    expect(miloCorner).toBeDefined();
+    expect(world.resolveSlots(blanket!, 'dog').length).toBeGreaterThanOrEqual(1);
+    expect(world.resolveSlots(miloCorner!, 'dog').length).toBeGreaterThanOrEqual(1);
+
+    // Verify all 5 household start tiles are walkable and can route upstairs
+    const starts = [
+      { floor: 0 as const, x: 16, z: 7 }, // Kandy
+      { floor: 0 as const, x: 19, z: 3 }, // Rani
+      { floor: 0 as const, x: 12, z: 7 }, // Raja
+      { floor: 0 as const, x: 4, z: 8 }, // Billie
+      { floor: 0 as const, x: 15, z: 9 }, // Milo
+    ];
+    for (const start of starts) {
+      expect(grid.isWalkable(start.floor, start.x, start.z)).toBe(true);
+      const upstairs = findSmoothPath(grid, start, { floor: 1, x: 14, z: 7 });
+      expect(upstairs).not.toBeNull();
+      expect(upstairs![upstairs!.length - 1].floor).toBe(1);
+    }
+  });
 });

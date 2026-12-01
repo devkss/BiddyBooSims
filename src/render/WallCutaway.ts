@@ -336,13 +336,18 @@ export class WallCutawaySystem {
    */
   private addWallDecorDetails(): void {
     const northKitchen = this.wallParts.find((w) => w.def.id === 'f0_north_kitchen');
+    const westKitchen = this.wallParts.find((w) => w.def.id === 'f0_west');
     const northLiving = this.wallParts.find((w) => w.def.id === 'f0_north_living');
 
-    if (northKitchen) {
-      // 1. Askew glowing "KITCHEN DISCO" neon sign (PROJECT_BIBLE.md Section 4)
+    if (westKitchen) {
+      // 1. Askew glowing "KITCHEN DISCO" neon sign mounted directly above the West Kitchen window (Z: 3..6 -> z=2.25m)!
+      const discoGroup = new THREE.Group();
+      discoGroup.position.set(0.105, 2.47, 2.25);
+      discoGroup.rotation.y = Math.PI / 2; // faces +X cleanly into the Kitchen!
+
       const discoTex = makeSignTexture('KITCHEN DISCO', '#241332', '#ff5cc8', true);
       const discoMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(1.38, 0.38, 0.05),
+        new THREE.BoxGeometry(1.18, 0.34, 0.05),
         new THREE.MeshStandardMaterial({
           map: discoTex,
           emissive: 0xff44b8,
@@ -351,14 +356,16 @@ export class WallCutawaySystem {
           roughness: 0.3,
         })
       );
-      discoMesh.position.set(2.8, 2.22, 0.11);
       discoMesh.rotation.z = -0.05; // signature slightly askew tilt!
-      northKitchen.fullGroup.add(discoMesh);
+      discoGroup.add(discoMesh);
+      westKitchen.fullGroup.add(discoGroup);
+    }
 
-      // 2. Digital UK Wall Clock on pastel green kitchen wall
+    if (northKitchen) {
+      // 2. Digital UK Wall Clock cleanly above the left oak wall cupboards
       const clockTex = makeSignTexture('UK 14:30', '#111827', '#38bdf8', true);
       const clockMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(0.64, 0.22, 0.05),
+        new THREE.BoxGeometry(0.62, 0.21, 0.05),
         new THREE.MeshStandardMaterial({
           map: clockTex,
           emissive: 0x38bdf8,
@@ -366,7 +373,7 @@ export class WallCutawaySystem {
           roughness: 0.25,
         })
       );
-      clockMesh.position.set(1.35, 2.22, 0.11);
+      clockMesh.position.set(1.35, 2.42, 0.11);
       northKitchen.fullGroup.add(clockMesh);
     }
 

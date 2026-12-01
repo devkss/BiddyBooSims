@@ -66,6 +66,7 @@ export const FURNITURE_ASSET_MANIFEST: Record<string, FurnitureAssetEntry> = {
   kitchen_counter: { glbUrl: null },
   kitchen_cooker_run: { glbUrl: null },
   kitchen_sink_washer_run: { glbUrl: null },
+  kitchen_right_return: { glbUrl: null },
   fridge: { glbUrl: null },
   pedal_bin: { glbUrl: null },
   bakers_rack: { glbUrl: null },

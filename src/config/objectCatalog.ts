@@ -363,6 +363,28 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
     needEffects: { hygiene: 15, fun: 4 },
   },
 
+  kitchen_right_return: {
+    defId: 'kitchen_right_return',
+    name: 'Fitted Kitchen Corner Return',
+    icon: '☕',
+    category: 'appliance',
+    footprint: { w: 2, h: 3 },
+    movable: false,
+    topSurfaceHeight: 0.9,
+    interactionSlots: [
+      {
+        id: 'prep_brew',
+        label: 'Make a Brew on Counter',
+        approachOffset: { x: -1, z: 1 },
+        anchorOffset: { x: -0.65, z: 1.5, y: 0 },
+        facingYaw: Math.PI / 2,
+        posture: 'stand',
+        allowedSpecies: ['human'],
+      },
+    ],
+    needEffects: { hunger: 12, energy: 10 },
+  },
+
   fridge: {
     defId: 'fridge',
     name: 'Fridge',
@@ -733,9 +755,10 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
 };
 
 export const INITIAL_PLACEMENTS: InitialPlacement[] = [
-  // Downstairs — Kitchen (Cleared open floor + real-life L-shaped fitted kitchen!)
+  // Downstairs — Kitchen (Cleared open floor + real-life U-shaped fitted kitchen!)
   { instanceId: 'kitchen_sink_washer_1', defId: 'kitchen_sink_washer_run', floor: 0, x: 0, z: 0, rotation: 0 },
   { instanceId: 'kitchen_cooker_1', defId: 'kitchen_cooker_run', floor: 0, x: 2, z: 0, rotation: 0 },
+  { instanceId: 'kitchen_right_return_1', defId: 'kitchen_right_return', floor: 0, x: 8, z: 2, rotation: 0 },
 
   // Downstairs — Living Room (Wall TV is mounted under the open stairs on the North wall!)
   { instanceId: 'coffee_table_1', defId: 'coffee_table', floor: 0, x: 18, z: 5, rotation: 0 },

@@ -64,7 +64,13 @@ export interface RoomZone {
   h: number;
   floorColor: number;
   floorAccentColor: number;
-  floorPattern: 'wood' | 'check_tile' | 'bath_tile' | 'carpet';
+  floorPattern:
+    | 'wood'
+    | 'check_tile'
+    | 'bath_tile'
+    | 'carpet'
+    | 'slate_herringbone'
+    | 'oak_strip';
 }
 
 export interface StaircaseDef {
@@ -109,9 +115,9 @@ export const ROOM_ZONES: RoomZone[] = [
     z: 0,
     w: 10,
     h: 14,
-    floorColor: 0xf4ead8,
-    floorAccentColor: 0xe3d2b6,
-    floorPattern: 'check_tile',
+    floorColor: 0x6b7077,
+    floorAccentColor: 0x5c6168,
+    floorPattern: 'slate_herringbone',
   },
   {
     id: 'living_room',
@@ -121,9 +127,9 @@ export const ROOM_ZONES: RoomZone[] = [
     z: 0,
     w: 14,
     h: 14,
-    floorColor: 0xc99663,
-    floorAccentColor: 0xb6824e,
-    floorPattern: 'wood',
+    floorColor: 0xb6905e,
+    floorAccentColor: 0x9b7547,
+    floorPattern: 'oak_strip',
   },
   {
     id: 'bathroom',

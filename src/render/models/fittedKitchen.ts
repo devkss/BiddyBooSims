@@ -88,10 +88,97 @@ function createOakDoorTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function createBrushedSilverTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+
+  const grad = ctx.createLinearGradient(0, 0, 128, 128);
+  grad.addColorStop(0, '#eef2f6');
+  grad.addColorStop(0.45, '#d5dde6');
+  grad.addColorStop(0.75, '#e5ebf1');
+  grad.addColorStop(1, '#c8d2dc');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+
+  // Fine horizontal brushed stainless-steel micro-grain lines
+  for (let y = 0; y < 128; y += 2) {
+    ctx.fillStyle =
+      y % 4 === 0 ? 'rgba(255, 255, 255, 0.24)' : 'rgba(100, 116, 139, 0.12)';
+    ctx.fillRect(0, y, 128, 1);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Creates a wall-flush truncated rectangular pyramid canopy skirt
+ * (flat vertical back at z=0, tapering cleanly inward from front & sides up to the chimney stack).
+ */
+function createHoodPyramidGeometry(
+  botW: number,
+  botD: number,
+  topW: number,
+  topD: number,
+  height: number
+): THREE.BufferGeometry {
+  const bw = botW / 2;
+  const tw = topW / 2;
+  const y0 = 0;
+  const y1 = height;
+
+  const bl: [number, number, number] = [-bw, y0, 0];
+  const br: [number, number, number] = [bw, y0, 0];
+  const fr: [number, number, number] = [bw, y0, botD];
+  const fl: [number, number, number] = [-bw, y0, botD];
+
+  const tbl: [number, number, number] = [-tw, y1, 0];
+  const tbr: [number, number, number] = [tw, y1, 0];
+  const tfr: [number, number, number] = [tw, y1, topD];
+  const tfl: [number, number, number] = [-tw, y1, topD];
+
+  const verts = [
+    // Front sloped face (+Z, +Y)
+    ...fl, ...fr, ...tfr,
+    ...fl, ...tfr, ...tfl,
+    // Right sloped face (+X, +Y)
+    ...fr, ...br, ...tbr,
+    ...fr, ...tbr, ...tfr,
+    // Left sloped face (-X, +Y)
+    ...bl, ...fl, ...tfl,
+    ...bl, ...tfl, ...tbl,
+    // Back flush wall face (-Z)
+    ...br, ...bl, ...tbl,
+    ...br, ...tbl, ...tbr,
+    // Top cap (+Y)
+    ...tfl, ...tfr, ...tbr,
+    ...tfl, ...tbr, ...tbl,
+    // Bottom cap (-Y)
+    ...fl, ...bl, ...br,
+    ...fl, ...br, ...fr,
+  ];
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+  const uvs: number[] = [];
+  for (let i = 0; i < verts.length; i += 3) {
+    uvs.push((verts[i] + bw) / Math.max(botW, 0.01), verts[i + 1] / Math.max(height, 0.01));
+  }
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function createMaterials() {
   const hasDoc = typeof document !== 'undefined';
   const graniteTex = hasDoc ? createGraniteWorktopTexture() : undefined;
   const oakTex = hasDoc ? createOakDoorTexture() : undefined;
+  const silverTex = hasDoc ? createBrushedSilverTexture() : undefined;
 
   return {
     worktop: new THREE.MeshStandardMaterial({
@@ -117,6 +204,28 @@ function createMaterials() {
       color: 0xcbd5e1,
       metalness: 0.72,
       roughness: 0.28,
+    }),
+    silverHood: new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: silverTex,
+      metalness: 0.44,
+      roughness: 0.25,
+    }),
+    silverHoodFilter: new THREE.MeshStandardMaterial({
+      color: 0xb0bac5,
+      metalness: 0.38,
+      roughness: 0.48,
+    }),
+    hoodLed: new THREE.MeshStandardMaterial({
+      color: 0xfff8dc,
+      emissive: 0xffeeb0,
+      emissiveIntensity: 0.95,
+      roughness: 0.2,
+    }),
+    greenLed: new THREE.MeshStandardMaterial({
+      color: 0x4ade80,
+      emissive: 0x22c55e,
+      emissiveIntensity: 0.9,
     }),
     chrome: new THREE.MeshStandardMaterial({
       color: 0xe2e8f0,
@@ -258,16 +367,29 @@ export function buildKitchenCookerRunMesh(wTiles: number, hTiles: number): THREE
   addOakBaseUnitZ(g, mats, 0.64, 0.88, counterDepth - 0.03, counterCenterZ);
   addOakBaseUnitZ(g, mats, 1.54, 0.9, counterDepth - 0.03, counterCenterZ);
 
-  // 4. Matching Medium-Oak Shaker Upper Wall Cupboard (Right side, matching Photo 2!)
+  // 4. Matching Medium-Oak Shaker Upper Wall Cupboards on BOTH Left & Right of the Hob Splashback!
   const wallCabY = 1.82;
   const wallCabD = 0.34;
   const wallCabZ = wallBackZ + wallCabD / 2;
-  for (const cx of [0.95, 1.58]) {
-    g.add(makeBox(0.6, 0.72, wallCabD, mats.oak, cx, wallCabY, wallCabZ));
-    g.add(makeBox(0.46, 0.56, 0.015, mats.oakPanel, cx, wallCabY, wallCabZ + wallCabD / 2 + 0.002));
-    g.add(makeBox(0.018, 0.24, 0.03, mats.steel, cx - 0.21, wallCabY - 0.12, wallCabZ + wallCabD / 2 + 0.018));
-    // Under-pelmet cornice strip
-    g.add(makeBox(0.62, 0.03, wallCabD + 0.03, mats.oak, cx, wallCabY - 0.37, wallCabZ + 0.015));
+  // Left wall cupboards (Red Circle #1 — spanning from NW corner right up to the raised hob tiles!)
+  for (const [cx, cw, handleSide] of [
+    [-1.7, 0.58, 1],
+    [-1.1, 0.58, -1],
+  ] as const) {
+    g.add(makeBox(cw, 0.72, wallCabD, mats.oak, cx, wallCabY, wallCabZ));
+    g.add(makeBox(cw - 0.14, 0.56, 0.015, mats.oakPanel, cx, wallCabY, wallCabZ + wallCabD / 2 + 0.002));
+    g.add(makeBox(0.018, 0.24, 0.03, mats.steel, cx + handleSide * 0.2, wallCabY - 0.12, wallCabZ + wallCabD / 2 + 0.018));
+    g.add(makeBox(cw + 0.02, 0.03, wallCabD + 0.03, mats.oak, cx, wallCabY - 0.37, wallCabZ + 0.015));
+  }
+  // Right wall cupboards (Blue Circle — flanking right side of hob into NE corner!)
+  for (const [cx, cw, handleSide] of [
+    [0.95, 0.6, -1],
+    [1.58, 0.62, -1],
+  ] as const) {
+    g.add(makeBox(cw, 0.72, wallCabD, mats.oak, cx, wallCabY, wallCabZ));
+    g.add(makeBox(cw - 0.14, 0.56, 0.015, mats.oakPanel, cx, wallCabY, wallCabZ + wallCabD / 2 + 0.002));
+    g.add(makeBox(0.018, 0.24, 0.03, mats.steel, cx + handleSide * 0.21, wallCabY - 0.12, wallCabZ + wallCabD / 2 + 0.018));
+    g.add(makeBox(cw + 0.02, 0.03, wallCabD + 0.03, mats.oak, cx, wallCabY - 0.37, wallCabZ + 0.015));
   }
 
   // 5. Crisp White & Pale-Sage Ceramic Tile Backsplash + Raised Square Hob Splashback (Photo 1!)
@@ -292,6 +414,63 @@ export function buildKitchenCookerRunMesh(wTiles: number, hTiles: number): THREE
   }
   g.add(makeBox(0.18, 0.09, 0.02, mats.socketWhite, 0.42, 1.16, wallBackZ + 0.028));
   g.add(makeBox(0.035, 0.045, 0.025, mats.switchRed, 0.44, 1.16, wallBackZ + 0.031));
+
+  // 6. Brushed-Silver Stainless-Steel Chimney Cooker Extractor Hood directly above the Hob!
+  const hoodW = 0.84;
+  const hoodD = 0.52;
+  const hoodBaseY = 1.72; // Crowns the raised square hob tile splashback cleanly!
+  const hoodRimH = 0.07;
+  const hoodSkirtH = 0.21;
+  const chimneyW = 0.31;
+  const chimneyD = 0.27;
+
+  // Slim horizontal brushed-silver canopy lip
+  g.add(
+    makeBox(hoodW, hoodRimH, hoodD, mats.silverHood, ovenX, hoodBaseY + hoodRimH / 2, wallBackZ + hoodD / 2)
+  );
+  // Sloped pyramid stainless-steel hood skirt (flat vertical back flush against North wall)
+  const skirtMesh = new THREE.Mesh(
+    createHoodPyramidGeometry(hoodW - 0.01, hoodD - 0.01, chimneyW, chimneyD, hoodSkirtH),
+    mats.silverHood
+  );
+  skirtMesh.position.set(ovenX, hoodBaseY + hoodRimH, wallBackZ);
+  skirtMesh.castShadow = true;
+  skirtMesh.receiveShadow = true;
+  g.add(skirtMesh);
+
+  // Two-piece telescopic vertical brushed-silver chimney flue rising cleanly to top of wall
+  const chimneyStartY = hoodBaseY + hoodRimH + hoodSkirtH; // 2.00m
+  g.add(makeBox(chimneyW, 0.36, chimneyD, mats.silverHood, ovenX, chimneyStartY + 0.18, wallBackZ + chimneyD / 2));
+  g.add(
+    makeBox(
+      chimneyW - 0.014,
+      0.35,
+      chimneyD - 0.012,
+      mats.silverHood,
+      ovenX,
+      chimneyStartY + 0.36 + 0.175,
+      wallBackZ + (chimneyD - 0.012) / 2
+    )
+  );
+  // Crisp thin telescopic collar seam & upper side vent detail
+  g.add(makeBox(chimneyW + 0.008, 0.012, chimneyD + 0.008, mats.silverHoodFilter, ovenX, chimneyStartY + 0.36, wallBackZ + chimneyD / 2));
+
+  // Front canopy control buttons (5 metallic push buttons + tiny green power LED)
+  const fasciaZ = wallBackZ + hoodD + 0.004;
+  for (let b = 0; b < 5; b++) {
+    g.add(
+      makeBox(0.022, 0.018, 0.012, mats.chrome, ovenX + 0.14 + b * 0.036, hoodBaseY + 0.034, fasciaZ)
+    );
+  }
+  g.add(makeBox(0.014, 0.01, 0.012, mats.greenLed, ovenX + 0.105, hoodBaseY + 0.034, fasciaZ));
+
+  // Underside recessed aluminium grease filter panels + twin warm LED hob downlights
+  for (const fx of [-0.18, 0.18]) {
+    g.add(makeBox(0.32, 0.008, 0.34, mats.silverHoodFilter, ovenX + fx, hoodBaseY - 0.002, wallBackZ + 0.28));
+  }
+  for (const lx of [-0.24, 0.24]) {
+    g.add(makeBox(0.08, 0.008, 0.045, mats.hoodLed, ovenX + lx, hoodBaseY - 0.003, wallBackZ + 0.08));
+  }
 
   return g;
 }
@@ -415,12 +594,80 @@ export function buildKitchenSinkWasherRunMesh(wTiles: number, hTiles: number): T
 
   // North corner wall tiles (connects seamlessly to kitchen_cooker_run backsplash!)
   g.add(makeBox(totalW, 0.54, 0.025, tileMatCornerNorth, 0, 1.175, -totalD / 2 + 0.092));
+  // NW corner upper oak wall cupboard completing Red Circle #1 all the way into the NW corner!
+  const nwCabY = 1.82;
+  const nwCabD = 0.34;
+  const nwCabZ = -totalD / 2 + 0.08 + nwCabD / 2;
+  g.add(makeBox(0.84, 0.72, nwCabD, mats.oak, 0.06, nwCabY, nwCabZ));
+  g.add(makeBox(0.68, 0.56, 0.015, mats.oakPanel, 0.06, nwCabY, nwCabZ + nwCabD / 2 + 0.002));
+  g.add(makeBox(0.018, 0.24, 0.03, mats.steel, 0.34, nwCabY - 0.12, nwCabZ + nwCabD / 2 + 0.018));
+  g.add(makeBox(0.86, 0.03, nwCabD + 0.03, mats.oak, 0.06, nwCabY - 0.37, nwCabZ + 0.015));
+
   // West wall tiles North of window (zLocal: -2.42 -> -1.0)
   g.add(makeBox(0.025, 0.54, 1.42, tileMatWestSide, wallLeftX + 0.012, 1.175, -1.71));
   // Low tile strip cleanly below window sill (zLocal: -1.0 -> +0.5, y: 0.90 -> 1.03)
   g.add(makeBox(0.025, 0.14, 1.52, tileMatSill, wallLeftX + 0.012, 0.97, -0.25));
   // West wall tiles South of window above washing machine (zLocal: +0.5 -> +2.46)
   g.add(makeBox(0.025, 0.54, 1.96, tileMatWestSide, wallLeftX + 0.012, 1.175, 1.48));
+
+  return g;
+}
+
+/**
+ * East Kitchen Return Run (`X: 8..9, Z: 2..4`, `2 x 3` tiles = `1.0m W x 1.5m D`):
+ * - Extends the dark speckled granite worktop & oak Shaker base cupboards seamlessly
+ *   around the North-East kitchen corner along the dividing wall up to the archway (Yellow Line!)
+ * - Adds matching medium-oak Shaker upper wall cupboards along the dividing wall (Red Circle #2!)
+ * - Continues the white & pale-sage ceramic backsplash tiles right up to the archway frame!
+ */
+export function buildKitchenRightReturnMesh(wTiles: number, hTiles: number): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'FittedKitchen_RightReturn';
+  const mats = createMaterials();
+
+  const totalW = wTiles * TILE_SIZE; // 1.0m
+  const totalD = hTiles * TILE_SIZE; // 1.5m (world Z: 1.0 -> 2.5m; center z = 1.75m)
+  const wallRightX = totalW / 2 - 0.08; // flush against Kitchen dividing wall (X = 10)
+  const counterDepth = 0.76;
+  const counterCenterX = wallRightX - counterDepth / 2;
+  const frontX = wallRightX - counterDepth;
+
+  // 1. Continuous Dark Speckled Granite Worktop bridging seamlessly from North wall counter (zLocal: -0.92 -> +0.72)
+  g.add(makeBox(counterDepth + 0.03, 0.046, totalD + 0.18, mats.worktop, counterCenterX - 0.015, 0.883, -0.09));
+
+  // 2. Two Warm Honey-Oak Shaker Base Cupboards + Top Drawers facing West (-X) into Kitchen
+  for (const cz of [-0.36, 0.36]) {
+    g.add(makeBox(counterDepth - 0.04, 0.76, 0.7, mats.oak, counterCenterX + 0.01, 0.48, cz));
+    g.add(makeBox(counterDepth - 0.1, 0.1, 0.68, mats.plinth, counterCenterX + 0.04, 0.05, cz));
+    // Top drawer + steel bar handle
+    g.add(makeBox(0.024, 0.15, 0.66, mats.oak, frontX, 0.77, cz));
+    g.add(makeBox(0.032, 0.018, 0.3, mats.steel, frontX - 0.02, 0.77, cz));
+    // Lower Shaker door + recessed inner panel + vertical bar handle
+    g.add(makeBox(0.024, 0.54, 0.66, mats.oak, frontX, 0.4, cz));
+    g.add(makeBox(0.012, 0.42, 0.52, mats.oakPanel, frontX - 0.008, 0.4, cz));
+    g.add(makeBox(0.032, 0.22, 0.018, mats.steel, frontX - 0.02, 0.5, cz + 0.22));
+  }
+  // Clean oak end-cheek finishing the counter flush beside the archway frame
+  g.add(makeBox(counterDepth - 0.02, 0.86, 0.03, mats.oak, counterCenterX, 0.43, totalD / 2 - 0.02));
+
+  // 3. Matching Honey-Oak Shaker Upper Wall Cupboards on Dividing Wall (Red Circle #2!)
+  const wallCabY = 1.82;
+  const wallCabD = 0.34;
+  const wallCabX = wallRightX - wallCabD / 2;
+  for (const cz of [-0.34, 0.32]) {
+    g.add(makeBox(wallCabD, 0.72, 0.62, mats.oak, wallCabX, wallCabY, cz));
+    g.add(makeBox(0.015, 0.56, 0.48, mats.oakPanel, wallCabX - wallCabD / 2 - 0.002, wallCabY, cz));
+    g.add(makeBox(0.03, 0.24, 0.018, mats.steel, wallCabX - wallCabD / 2 - 0.018, wallCabY - 0.12, cz + 0.2));
+    g.add(makeBox(wallCabD + 0.03, 0.03, 0.64, mats.oak, wallCabX - 0.015, wallCabY - 0.37, cz));
+  }
+
+  // 4. White & Pale-Sage Ceramic Backsplash Tiles continuing cleanly along dividing wall up to archway!
+  const tileMatReturn = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: typeof document !== 'undefined' ? createKitchenTileTexture(2.1, 1.15) : undefined,
+    roughness: 0.25,
+  });
+  g.add(makeBox(0.025, 0.54, totalD + 0.14, tileMatReturn, wallRightX - 0.012, 1.175, -0.07));
 
   return g;
 }

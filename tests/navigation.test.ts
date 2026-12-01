@@ -37,8 +37,8 @@ describe('2-Floor NavGrid, Multi-Floor A* & Build/Move Mode', () => {
     // Open archway at z = 6 must be passable
     expect(grid.canStep(0, 9, 6, 10, 6)).toBe(true);
 
-    // Path from Kitchen (8, 3) to Living Room (11, 3) must detour through archway
-    const path = findTilePath(grid, { floor: 0, x: 8, z: 3 }, { floor: 0, x: 11, z: 3 });
+    // Path from Kitchen (7, 3) beside the right corner return to Living Room (11, 3) must detour through archway
+    const path = findTilePath(grid, { floor: 0, x: 7, z: 3 }, { floor: 0, x: 11, z: 3 });
     expect(path).not.toBeNull();
     const crossesWallThroughArch = path!.some(
       (t, idx) =>
@@ -104,19 +104,24 @@ describe('2-Floor NavGrid, Multi-Floor A* & Build/Move Mode', () => {
     expect(isPathStillValid(grid, kandy.path, kandy.waypointIndex, kandy.getCurrentTile())).toBe(true);
   });
 
-  it('places L-shaped fitted kitchen cleanly and routes all 5 household cast tiles', () => {
+  it('places U-shaped fitted kitchen cleanly and routes all 5 household cast tiles', () => {
     const grid = new NavGrid();
     const world = new WorldRegistry(grid, true);
 
     const blanket = world.get('milo_blanket_1');
     const cookerRun = world.get('kitchen_cooker_1');
     const sinkWasherRun = world.get('kitchen_sink_washer_1');
+    const rightReturn = world.get('kitchen_right_return_1');
     expect(blanket).toBeDefined();
     expect(cookerRun).toBeDefined();
     expect(sinkWasherRun).toBeDefined();
+    expect(rightReturn).toBeDefined();
     expect(world.resolveSlots(blanket!, 'dog').length).toBeGreaterThanOrEqual(1);
     expect(world.resolveSlots(cookerRun!, 'human').length).toBeGreaterThanOrEqual(1);
     expect(world.resolveSlots(sinkWasherRun!, 'human').length).toBeGreaterThanOrEqual(2);
+    expect(world.resolveSlots(rightReturn!, 'human').length).toBeGreaterThanOrEqual(1);
+    // Archway right beside the corner return stays fully open & passable
+    expect(grid.canStep(0, 9, 5, 10, 5)).toBe(true);
     // Cleared open kitchen center is freely walkable for custom furnishing!
     expect(grid.isWalkable(0, 5, 10)).toBe(true);
     expect(grid.isWalkable(0, 3, 6)).toBe(true);

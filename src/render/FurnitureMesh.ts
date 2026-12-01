@@ -6,6 +6,7 @@ import type { PlacedObject } from '../sim/WorldRegistry';
 import { buildBakersRackMesh } from './models/bakersRack';
 import {
   buildKitchenCookerRunMesh,
+  buildKitchenRightReturnMesh,
   buildKitchenSinkWasherRunMesh,
 } from './models/fittedKitchen';
 import { buildWickerRainbowDrawerMesh } from './models/wickerRainbowDrawer';
@@ -462,6 +463,11 @@ export function buildStylizedFurnitureMesh(defId: string, wTiles: number, hTiles
 
     case 'kitchen_sink_washer_run': {
       g.add(buildKitchenSinkWasherRunMesh(wTiles, hTiles));
+      break;
+    }
+
+    case 'kitchen_right_return': {
+      g.add(buildKitchenRightReturnMesh(wTiles, hTiles));
       break;
     }
 

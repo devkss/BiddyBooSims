@@ -14,7 +14,316 @@ import { WallCutawaySystem, type WallCutawayMode } from './WallCutaway';
 
 export type FloorViewMode = 'downstairs' | 'upstairs' | 'both';
 
+function seededRand(seed: number): () => number {
+  let s = (seed >>> 0) || 1;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 0xffffffff;
+  };
+}
+
+/**
+ * Generates a 100% seamlessly tileable 45° diagonal 3:1 herringbone slate-grey
+ * porcelain/ceramic floor tile texture matching Kandy's real kitchen floor.
+ */
+function createSlateHerringboneTexture(zone: RoomZone): THREE.CanvasTexture {
+  const SIZE = 512;
+  const SPAN = 12; // Exact periodic domain: multiple of 6 in X and 2 in Y
+  const canvas = document.createElement('canvas');
+  canvas.width = SIZE;
+  canvas.height = SIZE;
+  const ctx = canvas.getContext('2d')!;
+
+  // Crisp light-medium stone grout base visible between slate tiles
+  ctx.fillStyle = '#9ca2a9';
+  ctx.fillRect(0, 0, SIZE, SIZE);
+
+  // Rotate herringbone pattern 90° left (counter-clockwise from top-down view)
+  // while keeping square canvas tiling isotropic and un-stretched!
+  ctx.save();
+  ctx.translate(0, SIZE);
+  ctx.rotate(-Math.PI / 2);
+
+  const slatePalette = [
+    '#666b72',
+    '#70757c',
+    '#5c6168',
+    '#767b82',
+    '#62676e',
+    '#6b7078',
+    '#585d64',
+    '#72777e',
+  ];
+
+  const toPx = (u: number, v: number): [number, number] => [
+    ((u - v) / SPAN) * SIZE,
+    ((u + v) / SPAN) * SIZE,
+  ];
+
+  const grout = 0.025; // Clean crisp grout line inset in brick (u,v) space
+
+  const drawBrick = (u0: number, v0: number, du: number, dv: number, isH: boolean) => {
+    const xMin = u0 - (v0 + dv);
+    const xMax = u0 + du - v0;
+    const yMin = u0 + v0;
+    const yMax = u0 + du + v0 + dv;
+    if (xMax < -0.5 || xMin > SPAN + 0.5 || yMax < -0.5 || yMin > SPAN + 0.5) {
+      return;
+    }
+
+    // Canonical wrapped key ensures bricks crossing canvas edges match identically
+    const cx = (((u0 - v0) % SPAN) + SPAN) % SPAN;
+    const cy = (((u0 + v0) % SPAN) + SPAN) % SPAN;
+    const rand = seededRand((cx + 3) * 131 + (cy + 7) * 977 + (isH ? 17 : 53));
+
+    const p0 = toPx(u0 + grout, v0 + grout);
+    const p1 = toPx(u0 + du - grout, v0 + grout);
+    const p2 = toPx(u0 + du - grout, v0 + dv - grout);
+    const p3 = toPx(u0 + grout, v0 + dv - grout);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(p0[0], p0[1]);
+    ctx.lineTo(p1[0], p1[1]);
+    ctx.lineTo(p2[0], p2[1]);
+    ctx.lineTo(p3[0], p3[1]);
+    ctx.closePath();
+
+    // Base slate tone + subtle diagonal ceramic stone sheen
+    const baseHex = slatePalette[Math.floor(rand() * slatePalette.length)];
+    ctx.fillStyle = baseHex;
+    ctx.fill();
+
+    ctx.clip();
+
+    const grad = ctx.createLinearGradient(p0[0], p0[1], p2[0], p2[1]);
+    grad.addColorStop(0, 'rgba(255,255,255,0.065)');
+    grad.addColorStop(0.5, 'rgba(255,255,255,0.0)');
+    grad.addColorStop(1, 'rgba(18,22,28,0.085)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(
+      Math.min(p0[0], p1[0], p2[0], p3[0]) - 2,
+      Math.min(p0[1], p1[1], p2[1], p3[1]) - 2,
+      SIZE,
+      SIZE
+    );
+
+    // Subtle natural slate stone mineral mottling (in brick-local coordinates so wraps match)
+    for (let i = 0; i < 14; i++) {
+      const su = grout + rand() * (du - 2 * grout);
+      const sv = grout + rand() * (dv - 2 * grout);
+      const [mx, my] = toPx(u0 + su, v0 + sv);
+      const r = 4 + rand() * 14;
+      const light = rand() > 0.45;
+      ctx.fillStyle = light
+        ? `rgba(220, 226, 232, ${(0.03 + rand() * 0.045).toFixed(3)})`
+        : `rgba(26, 30, 36, ${(0.035 + rand() * 0.05).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(mx, my, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Fine ceramic micro-bevel along tile edges
+    ctx.strokeStyle = 'rgba(34, 38, 44, 0.35)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    ctx.restore();
+  };
+
+  // Exact 3:1 herringbone lattice covering the 12x12 rotated periodic tile
+  for (let m = -2; m <= 4; m++) {
+    for (let k = -16; k <= 16; k++) {
+      drawBrick(k + 6 * m, k, 3, 1, true);
+      drawBrick(k + 6 * m, k + 1, 1, 3, false);
+    }
+  }
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  // ~1.25m per 12x12 repeat => authentic ~15cm x 44cm herringbone tiles, crisp from overview!
+  tex.repeat.set(zone.w / 2.5, zone.h / 2.5);
+  tex.anisotropy = 8;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Generates narrow vertical (North-South / front-to-back) staggered warm honey-oak
+ * hardwood strip floorboards with dark V-bevel seams matching Kandy's living room photo.
+ */
+function createOakStripTexture(zone: RoomZone): THREE.CanvasTexture {
+  const SIZE = 512;
+  const COLS = 16;
+  const colW = SIZE / COLS;
+  const canvas = document.createElement('canvas');
+  canvas.width = SIZE;
+  canvas.height = SIZE;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#a88151';
+  ctx.fillRect(0, 0, SIZE, SIZE);
+
+  // Rotate narrow oak strip floorboards 90° left (counter-clockwise -> West-East planks)
+  ctx.save();
+  ctx.translate(0, SIZE);
+  ctx.rotate(-Math.PI / 2);
+
+  const oakPalette = [
+    '#c6a374',
+    '#bc9765',
+    '#b58f5c',
+    '#ad8553',
+    '#a37b4a',
+    '#987042',
+    '#c19e6e',
+    '#b18b59',
+    '#a8804f',
+    '#8e693f',
+  ];
+
+  const drawPlankSegment = (
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    baseColor: string,
+    plankSeed: number
+  ) => {
+    const rand = seededRand(plankSeed);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+
+    // Base plank colour
+    ctx.fillStyle = baseColor;
+    ctx.fillRect(x, y, w, h);
+
+    // Gentle longitudinal plank tonal modulation
+    const vGrad = ctx.createLinearGradient(x, y, x, y + h);
+    vGrad.addColorStop(0, 'rgba(65, 42, 20, 0.10)');
+    vGrad.addColorStop(0.22, 'rgba(255, 240, 210, 0.05)');
+    vGrad.addColorStop(0.78, 'rgba(255, 240, 210, 0.03)');
+    vGrad.addColorStop(1, 'rgba(55, 36, 18, 0.11)');
+    ctx.fillStyle = vGrad;
+    ctx.fillRect(x, y, w, h);
+
+    // Subtle transverse crown across the narrow strip
+    const hGrad = ctx.createLinearGradient(x, y, x + w, y);
+    hGrad.addColorStop(0, 'rgba(55, 36, 18, 0.12)');
+    hGrad.addColorStop(0.2, 'rgba(255, 245, 225, 0.06)');
+    hGrad.addColorStop(0.82, 'rgba(255, 245, 225, 0.02)');
+    hGrad.addColorStop(1, 'rgba(55, 36, 18, 0.14)');
+    ctx.fillStyle = hGrad;
+    ctx.fillRect(x, y, w, h);
+
+    // Fine natural vertical oak woodgrain lines
+    const grainCount = 6 + Math.floor(rand() * 5);
+    for (let g = 0; g < grainCount; g++) {
+      const gx = x + 3 + rand() * (w - 6);
+      const dark = rand() > 0.35;
+      ctx.strokeStyle = dark
+        ? `rgba(74, 48, 24, ${(0.08 + rand() * 0.11).toFixed(3)})`
+        : `rgba(235, 210, 168, ${(0.07 + rand() * 0.09).toFixed(3)})`;
+      ctx.lineWidth = 0.8 + rand() * 1.1;
+      ctx.beginPath();
+      ctx.moveTo(gx, y);
+      const wave = (rand() - 0.5) * 4.5;
+      ctx.bezierCurveTo(
+        gx + wave,
+        y + h * 0.33,
+        gx - wave * 0.8,
+        y + h * 0.66,
+        gx + wave * 0.3,
+        y + h
+      );
+      ctx.stroke();
+    }
+
+    // Occasional subtle darker heartwood streak or tiny character mark
+    if (rand() > 0.68) {
+      const kx = x + 6 + rand() * (w - 12);
+      const ky = y + 16 + rand() * Math.max(12, h - 32);
+      ctx.fillStyle = 'rgba(72, 46, 22, 0.22)';
+      ctx.beginPath();
+      ctx.ellipse(kx, ky, 1.5 + rand() * 1.5, 6 + rand() * 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Crisp horizontal butt-joint V-bevel at plank start & end
+    ctx.fillStyle = 'rgba(58, 42, 26, 0.82)';
+    ctx.fillRect(x, y, w, 1.6);
+    ctx.fillStyle = 'rgba(230, 205, 165, 0.20)';
+    ctx.fillRect(x, y + 1.6, w, 1.0);
+
+    ctx.restore();
+  };
+
+  for (let col = 0; col < COLS; col++) {
+    const x = col * colW;
+    const colRand = seededRand(col * 919 + 37);
+    const numPlanks = col % 3 === 0 ? 2 : 3;
+
+    // Build plank lengths summing cleanly to SIZE (512px) for seamless vertical wrap
+    const weights: number[] = [];
+    let wSum = 0;
+    for (let p = 0; p < numPlanks; p++) {
+      const wt = 0.72 + colRand() * 0.58;
+      weights.push(wt);
+      wSum += wt;
+    }
+    const lengths: number[] = [];
+    let used = 0;
+    for (let p = 0; p < numPlanks; p++) {
+      const len = p === numPlanks - 1 ? SIZE - used : Math.round((weights[p] / wSum) * SIZE);
+      lengths.push(len);
+      used += len;
+    }
+
+    // Stagger each column's starting Y so neighbouring butt joints never align
+    let curY = (col * 197 + 41) % SIZE;
+    for (let p = 0; p < numPlanks; p++) {
+      const len = lengths[p];
+      const baseColor = oakPalette[Math.floor(colRand() * oakPalette.length)];
+      const plankSeed = col * 1009 + p * 271 + 11;
+
+      drawPlankSegment(x, curY, colW, len, baseColor, plankSeed);
+      if (curY + len > SIZE) {
+        drawPlankSegment(x, curY - SIZE, colW, len, baseColor, plankSeed);
+      }
+      curY = (curY + len) % SIZE;
+    }
+
+    // Crisp dark vertical V-bevel groove along every long strip seam
+    ctx.fillStyle = 'rgba(56, 40, 24, 0.80)';
+    ctx.fillRect(x, 0, 1.8, SIZE);
+    ctx.fillStyle = 'rgba(232, 208, 170, 0.16)';
+    ctx.fillRect(x + 1.8, 0, 0.9, SIZE);
+  }
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  // ~1.75m per repeat => ~11cm wide narrow oak strips running left-to-right (West-East)!
+  tex.repeat.set(zone.w / 3.5, zone.h / 3.5);
+  tex.anisotropy = 8;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function createFloorPatternTexture(zone: RoomZone): THREE.CanvasTexture {
+  if (zone.floorPattern === 'slate_herringbone') {
+    return createSlateHerringboneTexture(zone);
+  }
+  if (zone.floorPattern === 'oak_strip') {
+    return createOakStripTexture(zone);
+  }
+
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 256;
@@ -233,7 +542,18 @@ export class DollhouseScene {
 
     for (const zone of ROOM_ZONES) {
       const tex = createFloorPatternTexture(zone);
-      const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.82 });
+      const roughness =
+        zone.floorPattern === 'slate_herringbone'
+          ? 0.54
+          : zone.floorPattern === 'oak_strip'
+            ? 0.58
+            : 0.82;
+      const mat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: tex,
+        roughness,
+        metalness: zone.floorPattern === 'slate_herringbone' ? 0.06 : 0.02,
+      });
       const yTop = zone.floor * FLOOR_HEIGHT;
 
       // On Floor 1 Bedroom (X: 10..24, Z: 0..14), split cleanly around the

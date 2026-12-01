@@ -31,10 +31,12 @@ export class HudController {
   private exitBuildBtn = document.getElementById('btn-exit-build') as HTMLButtonElement;
 
   private catalogDrawer = document.getElementById('catalog-drawer') as HTMLElement;
+  private catalogSearch = document.getElementById('catalog-search') as HTMLInputElement;
   private catalogTabs = document.getElementById('catalog-tabs') as HTMLDivElement;
   private catalogGrid = document.getElementById('catalog-grid') as HTMLDivElement;
   private catalogCount = document.getElementById('catalog-count') as HTMLSpanElement;
   private activeCategory: 'all' | SmartObjectDef['category'] = 'all';
+  private searchQuery = '';
   private placedCounts: Record<string, number> = {};
   private onSelectCatalogItem: (defId: string) => void;
 
@@ -96,6 +98,11 @@ export class HudController {
     this.navDebugBtn.addEventListener('click', () => handlers.onToggleNavDebug());
     this.resetCamBtn.addEventListener('click', () => handlers.onResetCamera());
 
+    this.catalogSearch.addEventListener('input', () => {
+      this.searchQuery = this.catalogSearch.value.trim().toLowerCase();
+      this.renderCatalogGrid();
+    });
+
     this.renderCatalogTabs();
     this.renderCatalogGrid();
   }
@@ -132,11 +139,25 @@ export class HudController {
   }
 
   private renderCatalogGrid(): void {
-    const allDefs = Object.values(OBJECT_CATALOG);
-    const filtered =
-      this.activeCategory === 'all'
-        ? allDefs
-        : allDefs.filter((d) => d.category === this.activeCategory);
+    // Surface custom / newly crafted items right at the very top so they are immediately visible!
+    const featuredOrder = ['bakers_rack', 'rainbow_wicker_drawer', 'cat_tree', 'bookcase'];
+    const allDefs = Object.values(OBJECT_CATALOG).sort((a, b) => {
+      const ia = featuredOrder.indexOf(a.defId);
+      const ib = featuredOrder.indexOf(b.defId);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return 0;
+    });
+
+    const filtered = allDefs.filter((d) => {
+      const matchCat = this.activeCategory === 'all' || d.category === this.activeCategory;
+      const matchSearch =
+        !this.searchQuery ||
+        d.name.toLowerCase().includes(this.searchQuery) ||
+        d.category.toLowerCase().includes(this.searchQuery);
+      return matchCat && matchSearch;
+    });
 
     this.catalogCount.textContent = `${filtered.length} items`;
     this.catalogGrid.innerHTML = '';

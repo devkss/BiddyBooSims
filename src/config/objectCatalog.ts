@@ -688,8 +688,7 @@ export const INITIAL_PLACEMENTS: InitialPlacement[] = [
   { instanceId: 'pet_bowls_1', defId: 'pet_bowls', floor: 0, x: 2, z: 12, rotation: 0 },
   { instanceId: 'kitchen_table_1', defId: 'kitchen_table', floor: 0, x: 5, z: 10, rotation: 0 },
 
-  // Downstairs — Living Room
-  { instanceId: 'tv_console_1', defId: 'tv_console', floor: 0, x: 19, z: 0, rotation: 0 },
+  // Downstairs — Living Room (Wall TV is mounted under the open stairs on the North wall!)
   { instanceId: 'coffee_table_1', defId: 'coffee_table', floor: 0, x: 18, z: 5, rotation: 0 },
   { instanceId: 'navy_sofa_1', defId: 'navy_sofa', floor: 0, x: 17, z: 9, rotation: 0 },
   { instanceId: 'navy_armchair_1', defId: 'navy_armchair', floor: 0, x: 13, z: 5, rotation: 0 },

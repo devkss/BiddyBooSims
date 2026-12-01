@@ -236,15 +236,13 @@ export class DollhouseScene {
       const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.82 });
       const yTop = zone.floor * FLOOR_HEIGHT;
 
-      // On Floor 1 Bedroom (X: 10..24, Z: 0..14), split into pieces around the
-      // stairwell opening (X: 11..17, Z: 0..2) so the cutout is physically open!
+      // On Floor 1 Bedroom (X: 10..24, Z: 0..14), split cleanly around the
+      // stairwell opening (X: 10..16, Z: 0..2) so the cutout is physically open!
       if (zone.floor === 1 && zone.id === 'bedroom') {
         const subRects = [
-          // Top landing strip west of stairwell: X 10..11, Z 0..2
-          { x: 10, z: 0, w: 1, h: 2 },
-          // Strip east of stairwell: X 17..24, Z 0..2
+          // Top landing & bedroom north strip east of stairwell: X 16..24, Z 0..2
           { x: st.x + st.w, z: 0, w: 24 - (st.x + st.w), h: 2 },
-          // Main bedroom expanse south of stairwell: X 10..24, Z 2..14
+          // Main bedroom & landing expanse south of stairwell: X 10..24, Z 2..14
           { x: 10, z: 2, w: 14, h: 12 },
         ];
         for (const r of subRects) {
@@ -285,97 +283,244 @@ export class DollhouseScene {
     this.floorContainers[floor].add(mesh);
   }
 
+  private createBrownCarpetTexture(): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#8b7768';
+    ctx.fillRect(0, 0, 128, 128);
+    // Soft plush warm taupe-brown carpet pile stippling (matching real photo!)
+    for (let y = 0; y < 128; y += 4) {
+      for (let x = 0; x < 128; x += 4) {
+        const shade = (x * 7 + y * 13) % 3;
+        ctx.fillStyle =
+          shade === 0
+            ? 'rgba(176, 154, 138, 0.42)'
+            : shade === 1
+              ? 'rgba(104, 86, 74, 0.32)'
+              : 'rgba(148, 128, 112, 0.25)';
+        ctx.fillRect(x, y, 3, 3);
+      }
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(2, 2);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  /**
+   * Builds Kandy's signature Left-to-Right (West -> East) open-underneath staircase:
+   * - Plush brown carpeted steps & 2 angled bottom-left winder steps
+   * - Crisp white painted square newel post with flat cap & lower side panel
+   * - Three bold parallel white diagonal bars (outer stringer + middle rail + top handrail)
+   * - Smooth sloped white soffit leaving the floor & wall TV space open underneath!
+   */
   private buildStaircase(): void {
     const stairGroup = new THREE.Group();
     stairGroup.name = 'Working_Staircase';
 
     const st = STAIRCASE.footprint;
-    const totalLen = st.w * TILE_SIZE; // 3.0m
-    const width = st.h * TILE_SIZE; // 1.0m
-    const steps = STAIRCASE.stepCount;
-    const stepLen = totalLen / steps;
-    const stepH = FLOOR_HEIGHT / steps;
-    const startX = (st.x + st.w) * TILE_SIZE; // East bottom edge (x = 8.5m)
+    const leftX = st.x * TILE_SIZE; // x = 5.0m (flush with Kitchen divider wall)
+    const rightX = (st.x + st.w) * TILE_SIZE; // x = 8.0m (top of stairs)
+    const width = st.h * TILE_SIZE; // 1.0m depth (z: 0.0 -> 1.0m)
     const centerZ = (st.z + st.h / 2) * TILE_SIZE; // z = 0.5m
+    const frontZ = (st.z + st.h) * TILE_SIZE; // z = 1.0m (Living Room facing side)
 
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0xb47b47, roughness: 0.72 });
-    const riserMat = new THREE.MeshStandardMaterial({ color: 0xf4ead8, roughness: 0.82 });
-    const railMat = new THREE.MeshStandardMaterial({ color: 0x7c4d25, roughness: 0.65 });
+    const carpetTex = this.createBrownCarpetTexture();
+    const carpetMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff, // Full texture brightness so warm taupe-brown reads clearly!
+      map: carpetTex,
+      roughness: 0.92,
+    });
+    const carpetDarkMat = new THREE.MeshStandardMaterial({
+      color: 0xd9cfc6,
+      map: carpetTex,
+      roughness: 0.95,
+    });
+    const whitePaintMat = new THREE.MeshStandardMaterial({
+      color: 0xf4f3ef,
+      roughness: 0.52,
+      metalness: 0.02,
+    });
 
-    for (let i = 0; i < steps; i++) {
-      const treadY = (i + 1) * stepH;
-      const xCenter = startX - (i + 0.5) * stepLen;
+    // 1. Bottom-left 2 carpeted winder turn steps (wider 0.86m opening — newel post shifted right for extra room!)
+    const winderW = 0.86;
+    // Winder Step 1 (bottom entry pad facing South into Living Room)
+    const winder1 = new THREE.Mesh(
+      new THREE.BoxGeometry(winderW, 0.24, width + 0.06),
+      carpetMat
+    );
+    winder1.position.set(leftX + winderW / 2, 0.12, centerZ + 0.03);
+    winder1.castShadow = true;
+    winder1.receiveShadow = true;
+    stairGroup.add(winder1);
 
-      // Step riser body
-      const body = new THREE.Mesh(
-        new THREE.BoxGeometry(stepLen + 0.01, treadY, width - 0.04),
-        riserMat
-      );
-      body.position.set(xCenter, treadY / 2, centerZ);
-      body.castShadow = true;
-      body.receiveShadow = true;
-      stairGroup.add(body);
+    // Winder Step 2 (upper corner angled turn step)
+    const winder2 = new THREE.Mesh(
+      new THREE.BoxGeometry(winderW, 0.24, width * 0.62),
+      carpetMat
+    );
+    winder2.position.set(leftX + winderW / 2, 0.36, 0.33);
+    winder2.castShadow = true;
+    winder2.receiveShadow = true;
+    stairGroup.add(winder2);
 
-      // Warm timber tread cap
+    // Angled diagonal winder nose strip for authentic curved-turn feel
+    const winderDiag = new THREE.Mesh(
+      new THREE.BoxGeometry(0.74, 0.235, 0.28),
+      carpetDarkMat
+    );
+    winderDiag.position.set(leftX + winderW * 0.56, 0.358, 0.64);
+    winderDiag.rotation.y = 0.55;
+    stairGroup.add(winderDiag);
+
+    // Small crisp white side enclosure panel right under the newel post (just like photo!)
+    const basePanel = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, 0.72, 0.06),
+      whitePaintMat
+    );
+    basePanel.position.set(leftX + winderW + 0.11, 0.36, frontZ - 0.04);
+    basePanel.castShadow = true;
+    basePanel.receiveShadow = true;
+    stairGroup.add(basePanel);
+
+    // 2. Main Open-Underneath Flight (10 brown-carpeted steps rising Left -> Right)
+    const flightStartX = leftX + winderW; // x = 5.86m (shifted right for generous bottom stair room!)
+    const flightRun = rightX - flightStartX; // 2.35m
+    const flightStartY = 0.48;
+    const flightRise = FLOOR_HEIGHT - flightStartY; // 2.52m
+    const mainSteps = STAIRCASE.stepCount - 2; // 10 steps
+    const stepRun = flightRun / mainSteps;
+    const stepRise = flightRise / mainSteps;
+
+    for (let i = 0; i < mainSteps; i++) {
+      const treadY = flightStartY + (i + 1) * stepRise;
+      const xCenter = flightStartX + (i + 0.5) * stepRun;
+
+      // Plush brown carpeted tread & riser step block (OPEN underneath — does not touch y=0!)
       const tread = new THREE.Mesh(
-        new THREE.BoxGeometry(stepLen + 0.03, 0.05, width),
-        woodMat
+        new THREE.BoxGeometry(stepRun + 0.03, 0.065, width - 0.08),
+        carpetMat
       );
-      tread.position.set(xCenter, treadY, centerZ);
+      tread.position.set(xCenter, treadY - 0.03, centerZ);
       tread.castShadow = true;
       tread.receiveShadow = true;
       stairGroup.add(tread);
-    }
 
-    // Sloped handrail on the south side of the staircase
-    const railLen = Math.hypot(totalLen, FLOOR_HEIGHT);
-    const railAngle = Math.atan2(FLOOR_HEIGHT, totalLen);
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(railLen, 0.06, 0.06), railMat);
-    rail.position.set(startX - totalLen / 2, FLOOR_HEIGHT / 2 + 0.78, centerZ + width / 2 - 0.04);
-    rail.rotation.z = -railAngle;
-    rail.castShadow = true;
-    stairGroup.add(rail);
-
-    // Baluster posts along south edge of stairs
-    for (let p = 0; p <= 4; p++) {
-      const t = p / 4;
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.82, 8), railMat);
-      post.position.set(
-        startX - t * totalLen,
-        t * FLOOR_HEIGHT + 0.4,
-        centerZ + width / 2 - 0.04
+      const riser = new THREE.Mesh(
+        new THREE.BoxGeometry(0.055, stepRise + 0.03, width - 0.08),
+        carpetDarkMat
       );
-      stairGroup.add(post);
+      riser.position.set(xCenter - stepRun / 2 + 0.02, treadY - stepRise / 2, centerZ);
+      riser.castShadow = true;
+      riser.receiveShadow = true;
+      stairGroup.add(riser);
     }
 
-    // Add stairs to Floor 0 container (always visible in Downstairs & Full Cutaway)
+    // 3. Smooth Sloped White Painted Underside Soffit (leaving floor & TV open beneath!)
+    const slopeLen = Math.hypot(flightRun, flightRise);
+    const slopeAngle = Math.atan2(flightRise, flightRun); // positive angle rising Left -> Right!
+    const midFlightX = (flightStartX + rightX) / 2;
+    const midFlightY = (flightStartY + FLOOR_HEIGHT) / 2;
+
+    const soffit = new THREE.Mesh(
+      new THREE.BoxGeometry(slopeLen + 0.16, 0.16, width - 0.06),
+      whitePaintMat
+    );
+    soffit.position.set(midFlightX, midFlightY - 0.16, centerZ);
+    soffit.rotation.z = slopeAngle;
+    soffit.castShadow = true;
+    soffit.receiveShadow = true;
+    stairGroup.add(soffit);
+
+    // 4. Crisp White Square Newel Post + Flat Cap at Bottom-Left of Flight
+    const newelX = flightStartX - 0.02;
+    const newelH = 1.66;
+    const newel = new THREE.Mesh(
+      new THREE.BoxGeometry(0.095, newelH, 0.095),
+      whitePaintMat
+    );
+    newel.position.set(newelX, newelH / 2, frontZ - 0.045);
+    newel.castShadow = true;
+    newel.receiveShadow = true;
+    stairGroup.add(newel);
+
+    const newelCap = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.032, 0.14),
+      whitePaintMat
+    );
+    newelCap.position.set(newelX, newelH + 0.016, frontZ - 0.045);
+    newelCap.castShadow = true;
+    stairGroup.add(newelCap);
+
+    // 5. Iconic 3 Bold Parallel White Diagonal Bars — each trimmed cleanly FLUSH at the ceiling (y = 2.86m) just like the photo!
+    const slopeTan = flightRise / flightRun;
+    const ceilingY = FLOOR_HEIGHT - SLAB_THICKNESS; // 2.82m (underside of Floor 1 slab)
+    const railSpecs = [
+      { yStart: 0.56, yEnd: ceilingY + 0.08, height: 0.26, depth: 0.058 }, // Wide outer white stringer
+      { yStart: 1.04, yEnd: ceilingY + 0.02, height: 0.12, depth: 0.048 }, // Middle parallel white rail
+      { yStart: 1.48, yEnd: ceilingY + 0.02, height: 0.11, depth: 0.068 }, // Top white handrail
+    ];
+    for (const r of railSpecs) {
+      const xStart = newelX;
+      const xEnd = xStart + (r.yEnd - r.yStart) / slopeTan;
+      const barLen = Math.hypot(xEnd - xStart, r.yEnd - r.yStart);
+      const bar = new THREE.Mesh(
+        new THREE.BoxGeometry(barLen, r.height, r.depth),
+        whitePaintMat
+      );
+      bar.position.set(
+        (xStart + xEnd) / 2,
+        (r.yStart + r.yEnd) / 2,
+        frontZ - 0.045
+      );
+      bar.rotation.z = slopeAngle;
+      bar.castShadow = true;
+      bar.receiveShadow = true;
+      stairGroup.add(bar);
+    }
+
+    // Add stairs to Floor 0 container (visible in Downstairs & Full Cutaway)
     this.floorContainers[0].add(stairGroup);
 
-    // Upstairs safety balustrade around the stairwell cutout (Floor 1)
+    // 6. Matching Crisp White Modern Upstairs Balustrade around Stairwell Opening (Floor 1)
     const balustrade = new THREE.Group();
-    const topBar = new THREE.Mesh(
-      new THREE.BoxGeometry(totalLen + 0.06, 0.06, 0.07),
-      railMat
+    const totalLen = st.w * TILE_SIZE; // 3.0m
+    // Top + mid horizontal white rails along south edge of cutout (matching downstairs modern bars!)
+    const topRail = new THREE.Mesh(
+      new THREE.BoxGeometry(totalLen + 0.06, 0.08, 0.07),
+      whitePaintMat
     );
-    topBar.position.set(startX - totalLen / 2, FLOOR_HEIGHT + 0.78, (st.z + st.h) * TILE_SIZE);
-    balustrade.add(topBar);
+    topRail.position.set(leftX + totalLen / 2, FLOOR_HEIGHT + 0.84, frontZ);
+    topRail.castShadow = true;
+    balustrade.add(topRail);
 
-    for (let i = 0; i <= 6; i++) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.78, 8), railMat);
-      post.position.set(
-        st.x * TILE_SIZE + (i / 6) * totalLen,
-        FLOOR_HEIGHT + 0.39,
-        (st.z + st.h) * TILE_SIZE
-      );
-      balustrade.add(post);
-    }
-    // East edge railing of stairwell opening
-    const eastBar = new THREE.Mesh(
-      new THREE.BoxGeometry(0.07, 0.06, width + 0.06),
-      railMat
+    const midRail = new THREE.Mesh(
+      new THREE.BoxGeometry(totalLen + 0.04, 0.08, 0.05),
+      whitePaintMat
     );
-    eastBar.position.set(startX, FLOOR_HEIGHT + 0.78, centerZ);
-    balustrade.add(eastBar);
+    midRail.position.set(leftX + totalLen / 2, FLOOR_HEIGHT + 0.46, frontZ);
+    balustrade.add(midRail);
+
+    const baseCurb = new THREE.Mesh(
+      new THREE.BoxGeometry(totalLen + 0.06, 0.12, 0.06),
+      whitePaintMat
+    );
+    baseCurb.position.set(leftX + totalLen / 2, FLOOR_HEIGHT + 0.06, frontZ);
+    balustrade.add(baseCurb);
+
+    // End square newel posts on Floor 1 landing
+    for (const px of [leftX + 0.05, rightX]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.9, 0.09), whitePaintMat);
+      post.position.set(px, FLOOR_HEIGHT + 0.45, frontZ);
+      post.castShadow = true;
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.03, 0.13), whitePaintMat);
+      cap.position.set(px, FLOOR_HEIGHT + 0.915, frontZ);
+      balustrade.add(post, cap);
+    }
     this.floorContainers[1].add(balustrade);
   }
 

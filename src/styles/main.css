@@ -344,6 +344,22 @@ body,
   color: #e2e8f0;
 }
 
+.catalog-search {
+  width: 100%;
+  padding: 7px 11px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(15, 23, 42, 0.72);
+  color: var(--text-main);
+  font-size: 12px;
+  outline: none;
+  user-select: text;
+}
+
+.catalog-search:focus {
+  border-color: var(--accent-teal);
+}
+
 .catalog-tabs {
   display: flex;
   flex-wrap: wrap;

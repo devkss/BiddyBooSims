@@ -300,21 +300,17 @@ export class NavGrid {
     if (slideZ) {
       return { x: from.x, y: desired.y, z: desired.z };
     }
-    // If starting point itself was slightly tight (e.g. near stair landing), allow moving if strictly closer to tile center
-    const tile = {
-      x: Math.floor(desired.x / TILE_SIZE),
-      z: Math.floor(desired.z / TILE_SIZE),
-    };
-    if (this.isWalkable(floor, tile.x, tile.z)) {
-      const prevDist = Math.hypot(
-        from.x - (tile.x + 0.5) * TILE_SIZE,
-        from.z - (tile.z + 0.5) * TILE_SIZE
-      );
-      const nextDist = Math.hypot(
-        desired.x - (tile.x + 0.5) * TILE_SIZE,
-        desired.z - (tile.z + 0.5) * TILE_SIZE
-      );
-      if (nextDist < prevDist) {
+    // Escape hatch: if `from` itself is inside a tight/non-clear spot (e.g., stepping off stairs
+    // or nudged near a wall), allow moving whenever `desired` enters a walkable tile!
+    if (!this.isWorldPointClear(floor, from.x, from.z, clearance)) {
+      const destTileX = Math.floor(desired.x / TILE_SIZE);
+      const destTileZ = Math.floor(desired.z / TILE_SIZE);
+      if (this.isWalkable(floor, destTileX, destTileZ)) {
+        return desired;
+      }
+      const fromTileX = Math.floor(from.x / TILE_SIZE);
+      const fromTileZ = Math.floor(from.z / TILE_SIZE);
+      if (!this.isWalkable(floor, fromTileX, fromTileZ)) {
         return desired;
       }
     }

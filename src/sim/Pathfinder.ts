@@ -279,7 +279,9 @@ export function findSmoothPath(
 
     const segment = raw.slice(runStart, runEnd + 1);
     const smoothed = smoothSameFloorRun(grid, segment);
-    for (const tile of smoothed) {
+    const startIdx = runStart > 0 && smoothed.length > 1 ? 1 : 0;
+    for (let s = startIdx; s < smoothed.length; s++) {
+      const tile = smoothed[s];
       result.push({
         pos: tileToWorld(tile.x, tile.z, tile.floor),
         floor: tile.floor,
@@ -297,10 +299,17 @@ export function findSmoothPath(
         ? STAIRCASE.climbWaypoints
         : [...STAIRCASE.climbWaypoints].reverse();
 
-      // Skip first/last point because landings are already added by the runs
-      for (let i = 1; i < climbPts.length - 1; i++) {
+      // Include the arrival landing point as the final `isStairStep: true` waypoint
+      // so the agent steps completely off the stair footprint onto clear flat floor
+      // BEFORE flat-floor collision clamping engages (prevents bottom-of-stair freeze!).
+      for (let i = 1; i < climbPts.length; i++) {
         const pt = climbPts[i];
-        const midFloor: FloorIndex = pt.y >= 1.5 ? 1 : 0;
+        const isArrivalLanding = i === climbPts.length - 1;
+        const midFloor: FloorIndex = isArrivalLanding
+          ? toTile.floor
+          : pt.y >= 1.5
+            ? 1
+            : 0;
         result.push({
           pos: { ...pt },
           floor: midFloor,

@@ -72,8 +72,8 @@ describe('2-Floor NavGrid, Multi-Floor A* & Build/Move Mode', () => {
     const grid = new NavGrid();
     const world = new WorldRegistry(grid, true);
 
-    // Reject moving coffee table onto reserved staircase bottom landing (17, 1)
-    const blockedLanding = world.moveObject('coffee_table_1', 0, 16, 0, 0);
+    // Reject moving coffee table onto reserved staircase bottom landing (10, 2)
+    const blockedLanding = world.moveObject('coffee_table_1', 0, 10, 2, 0);
     expect(blockedLanding.valid).toBe(false);
 
     // Reject slicing coffee table through the Kitchen/Living partition wall at x = 9..11
@@ -135,9 +135,12 @@ describe('2-Floor NavGrid, Multi-Floor A* & Build/Move Mode', () => {
     const grid = new NavGrid();
     new WorldRegistry(grid, true);
 
-    // 1-tile upstairs top landing (10, 1) must be clear at its tile center
-    const topLandingWorld = tileToWorld(10, 1, 1);
+    // Upstairs top landing (16, 1) must be clear at its tile center, and stairs ascend Left -> Right!
+    const topLandingWorld = tileToWorld(STAIRCASE.topLanding.x, STAIRCASE.topLanding.z, 1);
     expect(grid.isWorldPointClear(1, topLandingWorld.x, topLandingWorld.z, 0.16)).toBe(true);
+    expect(
+      STAIRCASE.climbWaypoints[STAIRCASE.climbWaypoints.length - 1].x
+    ).toBeGreaterThan(STAIRCASE.climbWaypoints[0].x);
 
     // Pushing right against outer West wall (x = 0.08m) must be blocked
     expect(grid.isWorldPointClear(0, 0.08, 3.0, 0.14)).toBe(false);
@@ -223,5 +226,44 @@ describe('2-Floor NavGrid, Multi-Floor A* & Build/Move Mode', () => {
     expect(director.isBowlGuardActive).toBe(false);
     expect(billie.inScriptOverride).toBe(false);
     expect(milo.inScriptOverride).toBe(false);
+  });
+
+  it('smoothly walks Kandy and cats DOWN the left-to-right stairs without getting stuck at the bottom', () => {
+    const grid = new NavGrid();
+    const world = new WorldRegistry(grid, true);
+
+    const kandy = new CharacterAgent({
+      id: 'kandy',
+      displayName: 'Kandy',
+      species: 'human',
+      startTile: { floor: 1, x: 16, z: 3 },
+      maxSpeed: 1.75,
+      radius: 0.24,
+    });
+    const billie = new CharacterAgent({
+      id: 'billie',
+      displayName: 'Billie',
+      species: 'cat',
+      startTile: { floor: 1, x: 15, z: 3 },
+      maxSpeed: 1.2,
+      radius: 0.18,
+    });
+
+    const peers = [kandy, billie];
+    expect(kandy.walkToTile(grid, { floor: 0, x: 15, z: 7 })).toBe(true);
+    expect(billie.walkToTile(grid, { floor: 0, x: 6, z: 7 })).toBe(true);
+
+    // Step 22 seconds of live physics ticks (0.05s) so BOTH walk downstairs sequentially and arrive cleanly!
+    for (let i = 0; i < 440; i++) {
+      for (const p of peers) p.update(0.05, grid, world, peers, false);
+    }
+
+    expect(kandy.floor).toBe(0);
+    expect(kandy.path.length).toBe(0);
+    expect(kandy.getCurrentTile()).toEqual({ floor: 0, x: 15, z: 7 });
+
+    expect(billie.floor).toBe(0);
+    expect(billie.path.length).toBe(0);
+    expect(billie.getCurrentTile()).toEqual({ floor: 0, x: 6, z: 7 });
   });
 });

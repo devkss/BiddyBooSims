@@ -161,44 +161,48 @@ export function getRoomAtTile(floor: FloorIndex, x: number, z: number): RoomId {
 }
 
 /**
- * Staircase occupies X: 11..16, Z: 0..1.
- * Ascends from East (bottomLanding at (17, 1) on floor 0)
- * to West (topLanding at (10, 1) on floor 1).
+ * Staircase occupies X: 10..15, Z: 0..1 (flush against Kitchen dividing wall at X=10).
+ * Ascends LEFT -> RIGHT (West -> East) from bottom carpeted winder steps
+ * (bottomLanding at (10, 2) on floor 0) up to topLanding at (16, 1) on floor 1,
+ * with open space underneath featuring the wall-mounted Living Room TV!
  */
 export const STAIRCASE: StaircaseDef = (() => {
   const stepCount = 12;
-  const startX = 17.0 * TILE_SIZE; // West edge of tile 17
-  const endX = 11.0 * TILE_SIZE; // East edge of tile 10
-  const centerZ = 1.0 * TILE_SIZE; // Center of Z: 0..1 (2 tiles wide = 1.0m)
+  const winderX = 10.72 * TILE_SIZE; // Wider bottom carpeted winder entry (newel post shifted right!)
+  const startFlightX = 11.72 * TILE_SIZE; // Main flight starts cleanly past the wider winder (x = 5.86m)
+  const endFlightX = 16.0 * TILE_SIZE; // Top edge at X = 16 (8.0m)
+  const centerZ = 1.0 * TILE_SIZE; // Center of Z: 0..1 (z = 0.5m)
 
   const climbWaypoints: Vec3[] = [
-    tileToWorld(17, 1, 0),
-    { x: startX, y: 0.0, z: centerZ },
+    tileToWorld(10, 2, 0),
+    { x: winderX, y: 0.24, z: 1.55 * TILE_SIZE },
+    { x: winderX + 0.24, y: 0.48, z: centerZ },
   ];
 
-  for (let i = 1; i <= stepCount; i++) {
-    const t = i / stepCount;
+  const mainSteps = stepCount - 2;
+  for (let i = 1; i <= mainSteps; i++) {
+    const t = i / mainSteps;
     climbWaypoints.push({
-      x: startX + (endX - startX) * t,
-      y: FLOOR_HEIGHT * t,
+      x: startFlightX + (endFlightX - startFlightX) * t,
+      y: 0.48 + (FLOOR_HEIGHT - 0.48) * t,
       z: centerZ,
     });
   }
 
-  climbWaypoints.push(tileToWorld(10, 1, 1));
+  climbWaypoints.push(tileToWorld(16, 1, 1));
 
   return {
-    footprint: { x: 11, z: 0, w: 6, h: 2 },
-    bottomLanding: { floor: 0, x: 17, z: 1 },
-    topLanding: { floor: 1, x: 10, z: 1 },
+    footprint: { x: 10, z: 0, w: 6, h: 2 },
+    bottomLanding: { floor: 0, x: 10, z: 2 },
+    topLanding: { floor: 1, x: 16, z: 1 },
     reservedTiles: [
-      { floor: 0, x: 17, z: 0 },
-      { floor: 0, x: 17, z: 1 },
-      { floor: 0, x: 17, z: 2 },
-      { floor: 0, x: 18, z: 1 },
-      { floor: 1, x: 10, z: 0 },
-      { floor: 1, x: 10, z: 1 },
-      { floor: 1, x: 10, z: 2 },
+      { floor: 0, x: 10, z: 2 },
+      { floor: 0, x: 11, z: 2 },
+      { floor: 0, x: 10, z: 3 },
+      { floor: 1, x: 16, z: 0 },
+      { floor: 1, x: 16, z: 1 },
+      { floor: 1, x: 16, z: 2 },
+      { floor: 1, x: 15, z: 2 },
       // Keep doorways clear
       { floor: 0, x: 0, z: 10 },
       { floor: 0, x: 0, z: 11 },

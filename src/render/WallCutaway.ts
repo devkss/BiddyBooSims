@@ -266,10 +266,64 @@ export class WallCutawaySystem {
   }
 
   /**
+   * Paints a crisp sports / golf living-room broadcast texture for the
+   * wall-mounted TV tucked under the open staircase (matching Kandy's photo!).
+   */
+  private makeUnderStairTvTexture(): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 288;
+    const ctx = canvas.getContext('2d')!;
+
+    // Bright sky gradient
+    const sky = ctx.createLinearGradient(0, 0, 0, 155);
+    sky.addColorStop(0, '#4f9be8');
+    sky.addColorStop(1, '#cbe7ff');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, 512, 160);
+
+    // Distant trees silhouette
+    ctx.fillStyle = '#3d7c58';
+    for (let x = 0; x < 512; x += 28) {
+      const h = 42 + ((x * 13) % 36);
+      ctx.beginPath();
+      ctx.arc(x + 14, 152 - h * 0.45, 22, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Lush sunlit green fairway
+    const grass = ctx.createLinearGradient(0, 148, 0, 288);
+    grass.addColorStop(0, '#8ad376');
+    grass.addColorStop(1, '#4ea34d');
+    ctx.fillStyle = grass;
+    ctx.fillRect(0, 148, 512, 140);
+
+    // Subtle putting green highlight
+    ctx.fillStyle = '#a7e38f';
+    ctx.beginPath();
+    ctx.ellipse(240, 232, 150, 32, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Broadcast scoreboard pill in top-right corner
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+    ctx.fillRect(346, 22, 146, 36);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(346, 22, 6, 36);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 14px "Segoe UI", sans-serif';
+    ctx.fillText('LIVE SPORT HD', 362, 45);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  /**
    * Adds iconic BiddyBoo north-wall details:
    * - Askew glowing "KITCHEN DISCO" neon sign in the Kitchen
-   * - Live UK Wall Clock placeholder in the Kitchen
-   * - Marvel Trading Card Wall Display frame in the Living Room
+   * - Live UK Wall Clock in the Kitchen
+   * - Large Wall-Mounted Flat-Screen TV tucked right UNDER the open staircase!
+   * - Marvel Trading Card Wall Display on the Living Room wall
    */
   private addWallDecorDetails(): void {
     const northF0 = this.wallParts.find((w) => w.def.id === 'f0_north');
@@ -305,16 +359,43 @@ export class WallCutawaySystem {
     clockMesh.position.set(1.15, 2.12, 0.11);
     northF0.fullGroup.add(clockMesh);
 
-    // 3. Marvel Trading Card Wall Display next to Living Room TV
+    // 3. Slim Wall-Mounted Flat-Screen TV mounted right UNDER the open staircase!
+    // Staircase rises x=5.86m (y=0.48m) -> x=8.0m (y=3.0m).
+    // Placing the TV at x=7.85m, y=0.98m keeps clean clearance beneath the sloped soffit!
+    const tvGroup = new THREE.Group();
+    tvGroup.position.set(7.85, 0.98, 0.11);
+    const bezel = new THREE.Mesh(
+      new THREE.BoxGeometry(1.66, 0.94, 0.045),
+      new THREE.MeshStandardMaterial({ color: 0x161920, roughness: 0.32, metalness: 0.2 })
+    );
+    bezel.castShadow = true;
+    tvGroup.add(bezel);
+
+    const tvTex = this.makeUnderStairTvTexture();
+    const screen = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.6, 0.88),
+      new THREE.MeshStandardMaterial({
+        map: tvTex,
+        emissiveMap: tvTex,
+        emissive: 0xffffff,
+        emissiveIntensity: 0.42,
+        roughness: 0.18,
+      })
+    );
+    screen.position.z = 0.025;
+    tvGroup.add(screen);
+    northF0.fullGroup.add(tvGroup);
+
+    // 4. Marvel Trading Card Wall Display to the right of the stairs & TV
     const marvelTex = makeSignTexture('MARVEL CARDS', '#991b1b', '#fef08a', false);
     const marvelMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(0.96, 0.64, 0.05),
+      new THREE.BoxGeometry(1.0, 0.66, 0.05),
       new THREE.MeshStandardMaterial({
         map: marvelTex,
         roughness: 0.45,
       })
     );
-    marvelMesh.position.set(9.15, 2.02, 0.11);
+    marvelMesh.position.set(10.15, 1.88, 0.11);
     northF0.fullGroup.add(marvelMesh);
   }
 

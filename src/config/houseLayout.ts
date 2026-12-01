@@ -180,7 +180,8 @@ export const STAIRCASE: StaircaseDef = (() => {
   const centerZ = 1.0 * TILE_SIZE; // Center of Z: 0..1 (z = 0.5m)
 
   const climbWaypoints: Vec3[] = [
-    tileToWorld(10, 2, 0),
+    // Centered cleanly in front of the widened bottom winder, clear of the X=10 dividing wall!
+    { x: 10.8 * TILE_SIZE, y: 0, z: 2.64 * TILE_SIZE },
     { x: winderX, y: 0.24, z: 1.55 * TILE_SIZE },
     { x: winderX + 0.24, y: 0.48, z: centerZ },
   ];

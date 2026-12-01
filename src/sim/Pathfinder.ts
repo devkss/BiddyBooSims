@@ -282,8 +282,15 @@ export function findSmoothPath(
     const startIdx = runStart > 0 && smoothed.length > 1 ? 1 : 0;
     for (let s = startIdx; s < smoothed.length; s++) {
       const tile = smoothed[s];
+      // Use the widened, wall-clear bottom-landing world point right before entering the stairs!
+      const isBottomStairApproach =
+        runEnd + 1 < raw.length &&
+        s === smoothed.length - 1 &&
+        sameTile(tile, STAIRCASE.bottomLanding);
       result.push({
-        pos: tileToWorld(tile.x, tile.z, tile.floor),
+        pos: isBottomStairApproach
+          ? { ...STAIRCASE.climbWaypoints[0] }
+          : tileToWorld(tile.x, tile.z, tile.floor),
         floor: tile.floor,
         tile,
         isStairStep: false,

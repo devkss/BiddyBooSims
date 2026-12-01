@@ -37,7 +37,8 @@ export function computeSteeringStep(
   isStairStep: boolean,
   peers: readonly SteeringBody[],
   dt: number,
-  grid?: NavGrid
+  grid?: NavGrid,
+  relaxPeerSeparation = false
 ): { nextPos: Vec3; nextYaw: number; speed: number; arrived: boolean } {
   const dx = target.x - body.position.x;
   const dy = target.y - body.position.y;
@@ -74,12 +75,15 @@ export function computeSteeringStep(
     }
   }
 
-  let dirX = dx / (dist3D || 1);
-  let dirY = dy / (dist3D || 1);
-  let dirZ = dz / (dist3D || 1);
+  const goalDirX = dx / (dist3D || 1);
+  const goalDirY = dy / (dist3D || 1);
+  const goalDirZ = dz / (dist3D || 1);
+  let dirX = goalDirX;
+  let dirY = goalDirY;
+  let dirZ = goalDirZ;
 
-  // Agent-to-agent separation on flat floors (disabled on narrow stairs & ignores elevated sofa/bed seats)
-  if (!isStairStep && !body.onStairs) {
+  // Smooth tangential pass-around separation on flat floors (never overpowers goal direction -> zero shuddering!)
+  if (!isStairStep && !body.onStairs && !relaxPeerSeparation) {
     let sepX = 0;
     let sepZ = 0;
     for (const peer of peers) {
@@ -88,18 +92,45 @@ export function computeSteeringStep(
       const ox = body.position.x - peer.position.x;
       const oz = body.position.z - peer.position.z;
       const d = Math.hypot(ox, oz);
-      const minSep = body.radius + peer.radius + 0.18;
-      if (d > 0.001 && d < minSep) {
+      const minSep = body.radius + peer.radius + 0.16;
+      if (d < minSep) {
         const proximity = (minSep - d) / minSep;
-        // Stronger push when bodies are nearly touching so walking characters arc around sitting/idle peers!
-        const strength = d < body.radius + peer.radius + 0.06 ? 1.15 : 0.65;
-        const push = proximity * strength;
-        sepX += (ox / d) * push;
-        sepZ += (oz / d) * push;
+        const nx = d > 0.002 ? ox / d : body.id < peer.id ? 1 : -1;
+        const nz = d > 0.002 ? oz / d : 0;
+
+        // Gentle radial cushion (capped strictly below 1.0 so two peers never bounce back-and-forth!)
+        const radialWeight = (isFinalWaypoint ? 0.45 : 0.32) * proximity;
+        sepX += nx * radialWeight;
+        sepZ += nz * radialWeight;
+
+        // Deterministic right-hand tangential sidestep so approaching agents glide smoothly around each other!
+        const approaching = -(goalDirX * nx + goalDirZ * nz);
+        if (approaching > 0.15) {
+          const tangentWeight = 0.48 * proximity;
+          sepX += -nz * tangentWeight;
+          sepZ += nx * tangentWeight;
+        }
       }
     }
-    const combX = dirX + sepX;
-    const combZ = dirZ + sepZ;
+
+    // Clamp total separation magnitude so forward progress toward waypoint is ALWAYS preserved
+    const sepMag = Math.hypot(sepX, sepZ);
+    const maxSep = isFinalWaypoint ? 0.65 : 0.55;
+    if (sepMag > maxSep) {
+      sepX = (sepX / sepMag) * maxSep;
+      sepZ = (sepZ / sepMag) * maxSep;
+    }
+
+    let combX = goalDirX + sepX;
+    let combZ = goalDirZ + sepZ;
+    // Guarantee we never reverse backward against our own path leg (eliminates choke-point shudder!)
+    const forwardDot = combX * goalDirX + combZ * goalDirZ;
+    if (forwardDot < 0.3) {
+      const boost = 0.3 - forwardDot;
+      combX += goalDirX * boost;
+      combZ += goalDirZ * boost;
+    }
+
     const combLen = Math.hypot(combX, combZ);
     if (combLen > 0.001) {
       dirX = combX / combLen;
@@ -142,7 +173,7 @@ export function computeSteeringStep(
     const moveDx = nextPos.x - body.position.x;
     const moveDz = nextPos.z - body.position.z;
     const targetYaw =
-      Math.hypot(moveDx, moveDz) > 0.002 ? Math.atan2(moveDx, moveDz) : Math.atan2(dx, dz);
+      Math.hypot(moveDx, moveDz) > 0.004 ? Math.atan2(moveDx, moveDz) : Math.atan2(dx, dz);
     nextYaw = dampAngle(body.yaw, targetYaw, isStairStep ? 14 : 10, dt);
   }
 

@@ -75,6 +75,9 @@ export class CharacterAgent {
   private activityTimer = 0;
   private autonomyTimer = 2.5;
   private talkTimer = 0;
+  private stuckTimer = 0;
+  private relaxSeparationTimer = 0;
+  private lastProgressPos: Vec3;
   private lastKnownWalkableTile: TileCoord;
 
   onBlocked?: (agent: CharacterAgent) => void;
@@ -88,6 +91,7 @@ export class CharacterAgent {
     this.energyLevel = cfg.energyLevel ?? 'normal';
     this.floor = cfg.startTile.floor;
     this.position = tileToWorld(cfg.startTile.x, cfg.startTile.z, cfg.startTile.floor);
+    this.lastProgressPos = { ...this.position };
     this.lastKnownWalkableTile = { ...cfg.startTile };
     this.autonomyTimer =
       this.energyLevel === 'high' ? 1.2 : this.energyLevel === 'chill' ? 4.2 : 2.5;
@@ -215,6 +219,8 @@ export class CharacterAgent {
     this.state = 'walking';
     this.statusLabel = label;
     this.activityTimer = 0;
+    this.stuckTimer = 0;
+    this.lastProgressPos = { ...this.position };
     return true;
   }
 
@@ -335,19 +341,80 @@ export class CharacterAgent {
         this.state = 'idle';
       }
     }
+    if (this.relaxSeparationTimer > 0) {
+      this.relaxSeparationTimer = Math.max(0, this.relaxSeparationTimer - dt);
+    }
 
     // Active path locomotion
     if (this.path.length > 0 && this.waypointIndex < this.path.length) {
       const wp = this.path[this.waypointIndex];
       const isFinal = this.waypointIndex === this.path.length - 1;
 
-      // Polite stair-yield check: avoid two agents crossing on the narrow stairs simultaneously
-      const enteringStairs = wp.isStairStep && !this.onStairs;
-      if (enteringStairs && peers.some((p) => p.id !== this.id && p.onStairs)) {
-        this.speed = 0;
-        this.state = 'idle';
-        this.statusLabel = 'Waiting for stairs';
-        return;
+      // Polite stair-yield check: wait BACK from the stair landing (~1.1m) so descending/ascending
+      // agents have a 100% clear exit tile and never collide or shudder at the bottom of the stairs!
+      const stairUser = peers.find((p) => p.id !== this.id && p.onStairs);
+      if (stairUser && !this.onStairs) {
+        const enteringStairs = wp.isStairStep;
+        const approachingStairLanding =
+          !wp.isStairStep &&
+          this.waypointIndex + 1 < this.path.length &&
+          this.path[this.waypointIndex + 1].isStairStep;
+        const distToLanding = Math.hypot(
+          wp.pos.x - this.position.x,
+          wp.pos.z - this.position.z
+        );
+
+        // If we are standing right ON the stair exit while someone is coming toward our floor,
+        // politely step aside 1 tile into open room space so they exit cleanly!
+        const stairComingToOurFloor =
+          (stairUser.state === 'climbing_down' && this.floor === 0) ||
+          (stairUser.state === 'climbing_up' && this.floor === 1);
+        const bottomPt = STAIRCASE.climbWaypoints[0];
+        const topPt = STAIRCASE.climbWaypoints[STAIRCASE.climbWaypoints.length - 1];
+        const exitPt = this.floor === 0 ? bottomPt : topPt;
+        const distToExit = Math.hypot(
+          this.position.x - exitPt.x,
+          this.position.z - exitPt.z
+        );
+
+        if (stairComingToOurFloor && distToExit < 0.72) {
+          // Step back onto the approach waypoint before stepping aside so we re-enter cleanly through the winder!
+          if (wp.isStairStep && this.waypointIndex > 0) {
+            this.waypointIndex--;
+          }
+          const stepAsideTarget: Vec3 =
+            this.floor === 0
+              ? tileToWorld(11, 3, 0)
+              : tileToWorld(16, 2, 1);
+          const asideStep = computeSteeringStep(
+            this.toSteeringBody(),
+            stepAsideTarget,
+            true,
+            false,
+            [],
+            dt,
+            grid,
+            true
+          );
+          this.position = asideStep.nextPos;
+          this.yaw = asideStep.nextYaw;
+          this.speed = asideStep.speed;
+          this.state = 'walking';
+          this.statusLabel = 'Making room at stairs';
+          return;
+        }
+
+        if (enteringStairs || (approachingStairLanding && distToLanding < 1.15)) {
+          this.speed = 0;
+          this.state = 'idle';
+          this.statusLabel = 'Waiting for stairs';
+          this.stuckTimer = 0;
+          this.ensureNaturalIdleFacing(grid);
+          if (this.desiredIdleYaw !== null) {
+            this.yaw = dampAngle(this.yaw, this.desiredIdleYaw, 7, dt);
+          }
+          return;
+        }
       }
 
       const peerBodies = peers.map((p) => p.toSteeringBody());
@@ -358,7 +425,8 @@ export class CharacterAgent {
         wp.isStairStep,
         peerBodies,
         dt,
-        grid
+        grid,
+        this.relaxSeparationTimer > 0
       );
 
       this.position = step.nextPos;
@@ -374,15 +442,47 @@ export class CharacterAgent {
         this.state = wp.stairDirection === 'up' ? 'climbing_up' : 'climbing_down';
         this.statusLabel =
           wp.stairDirection === 'up' ? 'Heading upstairs' : 'Heading downstairs';
+        this.stuckTimer = 0;
+        this.lastProgressPos = { ...this.position };
       } else {
         this.state = 'walking';
         const currTile = this.getCurrentTile();
         if (grid.isWalkable(currTile.floor, currTile.x, currTile.z)) {
           this.lastKnownWalkableTile = currTile;
         }
+
+        // Anti-shudder progress watchdog: if trapped by a peer/corner for >1s, smoothly relax
+        // peer separation so the agent slips past cleanly instead of ever vibrating in place!
+        const moved = Math.hypot(
+          this.position.x - this.lastProgressPos.x,
+          this.position.z - this.lastProgressPos.z
+        );
+        if (moved > 0.06) {
+          this.lastProgressPos = { ...this.position };
+          this.stuckTimer = 0;
+        } else {
+          this.stuckTimer += dt;
+          if (this.stuckTimer > 1.0 && this.relaxSeparationTimer <= 0) {
+            this.relaxSeparationTimer = 1.2;
+          }
+          if (this.stuckTimer > 2.6) {
+            // Re-route cleanly from nearest open tile if genuinely obstructed
+            this.stuckTimer = 0;
+            this.path = [];
+            this.goalTile = null;
+            this.pendingSlot = null;
+            this.state = 'idle';
+            this.speed = 0;
+            this.autonomyTimer = 0.4;
+            this.ensureNaturalIdleFacing(grid);
+            return;
+          }
+        }
       }
 
       if (step.arrived) {
+        this.stuckTimer = 0;
+        this.lastProgressPos = { ...this.position };
         this.waypointIndex++;
         if (this.waypointIndex >= this.path.length) {
           this.onArriveAtGoal(grid, peers);

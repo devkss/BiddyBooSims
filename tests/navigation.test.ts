@@ -474,4 +474,67 @@ describe('2-Floor NavGrid, Multi-Floor A* & Build/Move Mode', () => {
     }
     expect(rani.measureSightlineDepth(grid, rani.yaw)).toBeGreaterThanOrEqual(1.48);
   });
+
+  it('prevents Kandy and Raja from shuddering or pushing heads into the wall when crossing at bottom of stairs', () => {
+    const grid = new NavGrid();
+    const world = new WorldRegistry(grid, true);
+
+    // Kandy starts right near the bottom of stairs heading UP while Raja starts upstairs heading DOWN,
+    // and Billie also queues at the bottom of stairs heading UP!
+    const kandy = new CharacterAgent({
+      id: 'kandy',
+      displayName: 'Kandy',
+      species: 'human',
+      startTile: { floor: 0, x: 10, z: 2 },
+      maxSpeed: 1.75,
+      radius: 0.24,
+    });
+    const raja = new CharacterAgent({
+      id: 'raja',
+      displayName: 'Raja',
+      species: 'cat',
+      startTile: { floor: 1, x: 16, z: 1 },
+      maxSpeed: 2.05,
+      radius: 0.16,
+    });
+    const billie = new CharacterAgent({
+      id: 'billie',
+      displayName: 'Billie',
+      species: 'cat',
+      startTile: { floor: 0, x: 11, z: 3 },
+      maxSpeed: 1.15,
+      radius: 0.18,
+    });
+    const peers = [raja, kandy, billie];
+
+    expect(raja.walkToTile(grid, { floor: 0, x: 15, z: 7 }, 'Downstairs', peers)).toBe(true);
+    expect(kandy.walkToTile(grid, { floor: 1, x: 14, z: 7 }, 'Upstairs', peers)).toBe(true);
+    expect(billie.walkToTile(grid, { floor: 1, x: 12, z: 5 }, 'Upstairs', peers)).toBe(true);
+
+    // Also test NavGrid.resolveWorldMovement never lets peer push shove a cat deeper into the dividing wall (x = 5.07m)
+    const nearWallFrom = { x: 5.21, y: 0, z: 1.25 };
+    const pushedIntoWall = { x: 5.05, y: 0, z: 1.25 };
+    const clamped = grid.resolveWorldMovement(0, nearWallFrom, pushedIntoWall, 0.14);
+    expect(clamped.x).toBeGreaterThanOrEqual(nearWallFrom.x);
+
+    // Step 26 seconds of live simulation — ALL 3 must cross the bottom of the stairs cleanly with ZERO head-in-wall!
+    let minRajaXNearDividingWall = Infinity;
+    for (let i = 0; i < 520; i++) {
+      for (const p of peers) p.update(0.05, grid, world, peers, false);
+      if (raja.floor === 0 && !raja.onStairs && raja.position.z < 2.5 && raja.position.x >= 5.0) {
+        minRajaXNearDividingWall = Math.min(minRajaXNearDividingWall, raja.position.x);
+      }
+    }
+
+    // Raja must arrive downstairs cleanly and never be shoved into the X=10 (x=5.07m) dividing wall!
+    expect(raja.floor).toBe(0);
+    expect(raja.path.length).toBe(0);
+    expect(minRajaXNearDividingWall).toBeGreaterThanOrEqual(5.19);
+
+    // Kandy and Billie must BOTH cleanly finish climbing upstairs without getting stuck or shuddering!
+    expect(kandy.floor).toBe(1);
+    expect(kandy.path.length).toBe(0);
+    expect(billie.floor).toBe(1);
+    expect(billie.path.length).toBe(0);
+  });
 });

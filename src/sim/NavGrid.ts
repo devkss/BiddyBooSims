@@ -341,6 +341,53 @@ export class NavGrid {
   }
 
   /**
+   * Computes the minimum distance from (wx, wz) to any exterior wall, interior wall edge,
+   * or adjacent non-walkable furniture/stair tile (negative if already inside a wall/solid).
+   */
+  getObstacleClearanceDistance(floor: FloorIndex, wx: number, wz: number): number {
+    const wallHalf = WALL_THICKNESS / 2;
+    let minClear = Math.min(
+      wx - wallHalf,
+      this.width * TILE_SIZE - wallHalf - wx,
+      wz - wallHalf,
+      this.depth * TILE_SIZE - wallHalf - wz
+    );
+
+    const cx = Math.floor(wx / TILE_SIZE);
+    const cz = Math.floor(wz / TILE_SIZE);
+    const cell = this.getCell(floor, cx, cz);
+    if (!cell || !this.isWalkable(floor, cx, cz)) {
+      return -1;
+    }
+
+    const localX = wx - cx * TILE_SIZE;
+    const localZ = wz - cz * TILE_SIZE;
+    if ((cell.wallEdges & EDGE_W) !== 0) minClear = Math.min(minClear, localX - wallHalf);
+    if ((cell.wallEdges & EDGE_E) !== 0) minClear = Math.min(minClear, TILE_SIZE - localX - wallHalf);
+    if ((cell.wallEdges & EDGE_N) !== 0) minClear = Math.min(minClear, localZ - wallHalf);
+    if ((cell.wallEdges & EDGE_S) !== 0) minClear = Math.min(minClear, TILE_SIZE - localZ - wallHalf);
+
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dz === 0) continue;
+        const nx = cx + dx;
+        const nz = cz + dz;
+        if (this.isWalkable(floor, nx, nz)) continue;
+
+        const rx0 = nx * TILE_SIZE;
+        const rx1 = rx0 + TILE_SIZE;
+        const rz0 = nz * TILE_SIZE;
+        const rz1 = rz0 + TILE_SIZE;
+        const nearestX = Math.max(rx0, Math.min(wx, rx1));
+        const nearestZ = Math.max(rz0, Math.min(wz, rz1));
+        minClear = Math.min(minClear, Math.hypot(wx - nearestX, wz - nearestZ));
+      }
+    }
+
+    return minClear;
+  }
+
+  /**
    * Resolves a continuous movement step against walls & furniture so steering
    * or agent-to-agent separation can never shove a character into a wall or table.
    * Slides cleanly along unobstructed axes when brushing near an obstacle.
@@ -363,13 +410,22 @@ export class NavGrid {
     if (slideZ) {
       return { x: from.x, y: desired.y, z: desired.z };
     }
-    // Escape hatch: if `from` itself is inside a tight/non-clear spot (e.g., stepping off stairs
-    // or nudged near a wall), allow moving whenever `desired` enters a walkable tile!
+    // Strict directional escape hatch: if `from` itself is inside a tight margin (e.g., stepping
+    // off stairs), ONLY allow movement that strictly INCREASES clearance away from walls/obstacles
+    // (never allows peer separation to push a cat's head deeper into a wall!).
     if (!this.isWorldPointClear(floor, from.x, from.z, clearance)) {
-      const destTileX = Math.floor(desired.x / TILE_SIZE);
-      const destTileZ = Math.floor(desired.z / TILE_SIZE);
-      if (this.isWalkable(floor, destTileX, destTileZ)) {
+      const fromClear = this.getObstacleClearanceDistance(floor, from.x, from.z);
+      const destClear = this.getObstacleClearanceDistance(floor, desired.x, desired.z);
+      if (destClear > fromClear + 0.001) {
         return desired;
+      }
+      const slideXClear = this.getObstacleClearanceDistance(floor, desired.x, from.z);
+      const slideZClear = this.getObstacleClearanceDistance(floor, from.x, desired.z);
+      if (slideXClear > fromClear + 0.001 && slideXClear >= slideZClear) {
+        return { x: desired.x, y: desired.y, z: from.z };
+      }
+      if (slideZClear > fromClear + 0.001) {
+        return { x: from.x, y: desired.y, z: desired.z };
       }
       const fromTileX = Math.floor(from.x / TILE_SIZE);
       const fromTileZ = Math.floor(from.z / TILE_SIZE);

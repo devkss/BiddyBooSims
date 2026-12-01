@@ -203,9 +203,11 @@ export const STAIRCASE: StaircaseDef = (() => {
       { floor: 1, x: 16, z: 1 },
       { floor: 1, x: 16, z: 2 },
       { floor: 1, x: 15, z: 2 },
-      // Keep doorways clear
-      { floor: 0, x: 0, z: 10 },
+      // Keep doorways clear (including bottom-left Kitchen Back Door at Z: 11..12)
       { floor: 0, x: 0, z: 11 },
+      { floor: 0, x: 0, z: 12 },
+      { floor: 0, x: 1, z: 11 },
+      { floor: 0, x: 1, z: 12 },
       { floor: 0, x: 18, z: 13 },
       { floor: 0, x: 19, z: 13 },
       { floor: 1, x: 9, z: 4 },
@@ -221,31 +223,52 @@ export const STAIRCASE: StaircaseDef = (() => {
 export const WALL_SEGMENTS: WallSegmentDef[] = [
   // ---------- FLOOR 0 (DOWNSTAIRS) ----------
   {
-    id: 'f0_north',
+    id: 'f0_north_kitchen',
     floor: 0,
     x1: 0,
+    z1: 0,
+    x2: 10,
+    z2: 0,
+    outwardNormal: { x: 0, z: -1 },
+    exterior: true,
+    innerColor: 0xb7ccb9, // Soft pastel sage green matching Kandy's real kitchen!
+    outerColor: 0xe6d4bc,
+  },
+  {
+    id: 'f0_north_living',
+    floor: 0,
+    x1: 10,
     z1: 0,
     x2: 24,
     z2: 0,
     outwardNormal: { x: 0, z: -1 },
     exterior: true,
-    openings: [{ start: 3, end: 6, kind: 'window' }],
     innerColor: 0xf7efe1,
     outerColor: 0xe6d4bc,
   },
   {
-    id: 'f0_south',
+    id: 'f0_south_kitchen',
     floor: 0,
     x1: 0,
+    z1: 14,
+    x2: 10,
+    z2: 14,
+    outwardNormal: { x: 0, z: 1 },
+    exterior: true,
+    openings: [{ start: 3, end: 6, kind: 'window' }],
+    innerColor: 0xb7ccb9,
+    outerColor: 0xe6d4bc,
+  },
+  {
+    id: 'f0_south_living',
+    floor: 0,
+    x1: 10,
     z1: 14,
     x2: 24,
     z2: 14,
     outwardNormal: { x: 0, z: 1 },
     exterior: true,
-    openings: [
-      { start: 3, end: 6, kind: 'window' },
-      { start: 18, end: 20, kind: 'door', label: 'KANDY' },
-    ],
+    openings: [{ start: 8, end: 10, kind: 'door', label: 'KANDY' }],
     innerColor: 0xf7efe1,
     outerColor: 0xe6d4bc,
   },
@@ -258,8 +281,11 @@ export const WALL_SEGMENTS: WallSegmentDef[] = [
     z2: 14,
     outwardNormal: { x: -1, z: 0 },
     exterior: true,
-    openings: [{ start: 10, end: 12, kind: 'door', hasCatFlap: true }],
-    innerColor: 0xf4ebd9,
+    openings: [
+      { start: 3, end: 6, kind: 'window' }, // Kitchen window directly above the sink!
+      { start: 11, end: 13, kind: 'door', hasCatFlap: true }, // Back door moved to bottom-left corner!
+    ],
+    innerColor: 0xb7ccb9, // Pastel green kitchen wall
     outerColor: 0xe6d4bc,
   },
   {
@@ -285,8 +311,8 @@ export const WALL_SEGMENTS: WallSegmentDef[] = [
     outwardNormal: { x: 1, z: 0 },
     exterior: false,
     openings: [{ start: 5, end: 10, kind: 'archway' }],
-    innerColor: 0xf2e8d7,
-    outerColor: 0xf2e8d7,
+    innerColor: 0xb7ccb9, // Pastel green on Kitchen (-X) side
+    outerColor: 0xf2e8d7, // Warm cream on Living Room (+X) side
   },
 
   // ---------- FLOOR 1 (UPSTAIRS) ----------

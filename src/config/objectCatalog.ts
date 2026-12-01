@@ -310,6 +310,59 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
     needEffects: { hunger: 25, energy: 10 },
   },
 
+  kitchen_cooker_run: {
+    defId: 'kitchen_cooker_run',
+    name: 'Fitted Oak Cooker & Cupboards',
+    icon: '🔥',
+    category: 'appliance',
+    footprint: { w: 8, h: 2 },
+    movable: false,
+    topSurfaceHeight: 0.9,
+    interactionSlots: [
+      {
+        id: 'cook_dinner',
+        label: 'Cook at Double Oven & Hob',
+        approachOffset: { x: 3, z: 2 },
+        anchorOffset: { x: 3.85, z: 2.65, y: 0 },
+        facingYaw: Math.PI,
+        posture: 'stand',
+        allowedSpecies: ['human'],
+      },
+    ],
+    needEffects: { hunger: 35 },
+  },
+
+  kitchen_sink_washer_run: {
+    defId: 'kitchen_sink_washer_run',
+    name: 'Fitted Sink, Corner & Washer',
+    icon: '🫧',
+    category: 'appliance',
+    footprint: { w: 2, h: 10 },
+    movable: false,
+    topSurfaceHeight: 0.9,
+    interactionSlots: [
+      {
+        id: 'wash_up_sink',
+        label: 'Wash Up at Kitchen Sink',
+        approachOffset: { x: 2, z: 4 },
+        anchorOffset: { x: 2.65, z: 4.5, y: 0 },
+        facingYaw: -Math.PI / 2,
+        posture: 'stand',
+        allowedSpecies: ['human'],
+      },
+      {
+        id: 'run_washer',
+        label: 'Load Washing Machine',
+        approachOffset: { x: 2, z: 7 },
+        anchorOffset: { x: 2.65, z: 7.05, y: 0 },
+        facingYaw: -Math.PI / 2,
+        posture: 'stand',
+        allowedSpecies: ['human'],
+      },
+    ],
+    needEffects: { hygiene: 15, fun: 4 },
+  },
+
   fridge: {
     defId: 'fridge',
     name: 'Fridge',
@@ -680,13 +733,9 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
 };
 
 export const INITIAL_PLACEMENTS: InitialPlacement[] = [
-  // Downstairs — Kitchen
-  { instanceId: 'counter_main', defId: 'kitchen_counter', floor: 0, x: 2, z: 0, rotation: 0 },
-  { instanceId: 'fridge_1', defId: 'fridge', floor: 0, x: 0, z: 2, rotation: 0 },
-  { instanceId: 'bin_1', defId: 'pedal_bin', floor: 0, x: 0, z: 5, rotation: 0 },
-  { instanceId: 'milo_corner_1', defId: 'milo_corner', floor: 0, x: 0, z: 8, rotation: 0 },
-  { instanceId: 'pet_bowls_1', defId: 'pet_bowls', floor: 0, x: 2, z: 12, rotation: 0 },
-  { instanceId: 'kitchen_table_1', defId: 'kitchen_table', floor: 0, x: 5, z: 10, rotation: 0 },
+  // Downstairs — Kitchen (Cleared open floor + real-life L-shaped fitted kitchen!)
+  { instanceId: 'kitchen_sink_washer_1', defId: 'kitchen_sink_washer_run', floor: 0, x: 0, z: 0, rotation: 0 },
+  { instanceId: 'kitchen_cooker_1', defId: 'kitchen_cooker_run', floor: 0, x: 2, z: 0, rotation: 0 },
 
   // Downstairs — Living Room (Wall TV is mounted under the open stairs on the North wall!)
   { instanceId: 'coffee_table_1', defId: 'coffee_table', floor: 0, x: 18, z: 5, rotation: 0 },

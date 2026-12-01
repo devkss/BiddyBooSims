@@ -199,12 +199,12 @@ export class DollhouseScene {
       this.scene.add(stone);
     }
 
-    // Back patio slab outside Kitchen Back Door (West wall X: 0, Z: 10..12)
+    // Back patio slab aligned right outside bottom-left Kitchen Back Door (West wall X: 0, Z: 11..13)
     const patio = new THREE.Mesh(
-      new THREE.BoxGeometry(2.2, 0.08, 3.4),
+      new THREE.BoxGeometry(2.2, 0.08, 3.2),
       new THREE.MeshStandardMaterial({ color: 0xc9b9a3, roughness: 0.88 })
     );
-    patio.position.set(-1.3, -0.08, 5.2);
+    patio.position.set(-1.3, -0.08, 5.8);
     patio.receiveShadow = true;
     this.scene.add(patio);
 

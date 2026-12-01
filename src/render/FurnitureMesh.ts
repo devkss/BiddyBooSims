@@ -4,6 +4,10 @@ import { FURNITURE_ASSET_MANIFEST } from '../config/assetManifest';
 import { TILE_SIZE } from '../config/houseLayout';
 import type { PlacedObject } from '../sim/WorldRegistry';
 import { buildBakersRackMesh } from './models/bakersRack';
+import {
+  buildKitchenCookerRunMesh,
+  buildKitchenSinkWasherRunMesh,
+} from './models/fittedKitchen';
 import { buildWickerRainbowDrawerMesh } from './models/wickerRainbowDrawer';
 
 const gltfLoader = new GLTFLoader();
@@ -448,6 +452,16 @@ export function buildStylizedFurnitureMesh(defId: string, wTiles: number, hTiles
 
     case 'rainbow_wicker_drawer': {
       g.add(buildWickerRainbowDrawerMesh());
+      break;
+    }
+
+    case 'kitchen_cooker_run': {
+      g.add(buildKitchenCookerRunMesh(wTiles, hTiles));
+      break;
+    }
+
+    case 'kitchen_sink_washer_run': {
+      g.add(buildKitchenSinkWasherRunMesh(wTiles, hTiles));
       break;
     }
 

@@ -119,7 +119,14 @@ export class WallCutawaySystem {
     const baseY = def.floor * FLOOR_HEIGHT;
     const fullGroup = new THREE.Group();
     const cutawayGroup = new THREE.Group();
-    const wallMat = makeWallMaterial(def.innerColor);
+    const innerMat = makeWallMaterial(def.innerColor);
+    const outerMat =
+      def.outerColor !== def.innerColor ? makeWallMaterial(def.outerColor) : innerMat;
+    // Two-sided interior partition walls (e.g. pastel green Kitchen side vs cream Living Room side!)
+    const wallMat: THREE.Material | THREE.Material[] =
+      !def.exterior && !isHorizontal && outerMat !== innerMat
+        ? [outerMat, innerMat, innerMat, innerMat, innerMat, innerMat] // +X Living Room cream, -X Kitchen pastel green
+        : innerMat;
     const frameMat = createFrameMat();
     const glassMat = createWindowGlassMat();
 
@@ -132,7 +139,7 @@ export class WallCutawaySystem {
       endTile: number,
       yBottom: number,
       yTop: number,
-      mat: THREE.Material,
+      mat: THREE.Material | THREE.Material[],
       thickness = WALL_THICKNESS
     ) => {
       const span = (endTile - startTile) * TILE_SIZE;
@@ -166,13 +173,15 @@ export class WallCutawaySystem {
       }
 
       if (op.kind === 'window') {
-        // Sill + Header + Window Glass + White Frame
-        addBox(fullGroup, op.start, op.end, 0, 0.92, wallMat);
-        addBox(fullGroup, op.start, op.end, 2.15, WALL_HEIGHT, wallMat);
-        addBox(fullGroup, op.start, op.end, 0.92, 2.15, glassMat, 0.04);
-        // Window frame sill & top bar
-        addBox(fullGroup, op.start, op.end, 0.89, 0.96, frameMat, WALL_THICKNESS + 0.05);
-        addBox(fullGroup, op.start, op.end, 2.12, 2.18, frameMat, WALL_THICKNESS + 0.04);
+        // Sill + Header + Window Glass + White Double-Casement Frame
+        addBox(fullGroup, op.start, op.end, 0, 1.04, wallMat);
+        addBox(fullGroup, op.start, op.end, 2.18, WALL_HEIGHT, wallMat);
+        addBox(fullGroup, op.start, op.end, 1.04, 2.18, glassMat, 0.04);
+        // Window frame sill, top bar, & center vertical mullion (authentic UK double casement!)
+        addBox(fullGroup, op.start, op.end, 1.0, 1.07, frameMat, WALL_THICKNESS + 0.05);
+        addBox(fullGroup, op.start, op.end, 2.15, 2.21, frameMat, WALL_THICKNESS + 0.04);
+        const mid = (op.start + op.end) / 2;
+        addBox(fullGroup, mid - 0.06, mid + 0.06, 1.04, 2.18, frameMat, WALL_THICKNESS + 0.02);
         // Cutaway stub stays solid below windows
         addBox(cutawayGroup, op.start, op.end, 0, WALL_CUTAWAY_HEIGHT, wallMat);
       } else if (op.kind === 'door') {
@@ -326,77 +335,81 @@ export class WallCutawaySystem {
    * - Marvel Trading Card Wall Display on the Living Room wall
    */
   private addWallDecorDetails(): void {
-    const northF0 = this.wallParts.find((w) => w.def.id === 'f0_north');
-    if (!northF0) return;
+    const northKitchen = this.wallParts.find((w) => w.def.id === 'f0_north_kitchen');
+    const northLiving = this.wallParts.find((w) => w.def.id === 'f0_north_living');
 
-    // 1. Askew glowing "KITCHEN DISCO" neon sign (PROJECT_BIBLE.md Section 4)
-    const discoTex = makeSignTexture('KITCHEN DISCO', '#241332', '#ff5cc8', true);
-    const discoMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(1.45, 0.42, 0.05),
-      new THREE.MeshStandardMaterial({
-        map: discoTex,
-        emissive: 0xff44b8,
-        emissiveMap: discoTex,
-        emissiveIntensity: 0.55,
-        roughness: 0.3,
-      })
-    );
-    discoMesh.position.set(3.8, 2.15, 0.11);
-    discoMesh.rotation.z = -0.06; // signature slightly askew tilt!
-    northF0.fullGroup.add(discoMesh);
+    if (northKitchen) {
+      // 1. Askew glowing "KITCHEN DISCO" neon sign (PROJECT_BIBLE.md Section 4)
+      const discoTex = makeSignTexture('KITCHEN DISCO', '#241332', '#ff5cc8', true);
+      const discoMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(1.38, 0.38, 0.05),
+        new THREE.MeshStandardMaterial({
+          map: discoTex,
+          emissive: 0xff44b8,
+          emissiveMap: discoTex,
+          emissiveIntensity: 0.55,
+          roughness: 0.3,
+        })
+      );
+      discoMesh.position.set(2.8, 2.22, 0.11);
+      discoMesh.rotation.z = -0.05; // signature slightly askew tilt!
+      northKitchen.fullGroup.add(discoMesh);
 
-    // 2. Digital UK Wall Clock above kitchen counter
-    const clockTex = makeSignTexture('UK 14:30', '#111827', '#38bdf8', true);
-    const clockMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(0.68, 0.24, 0.05),
-      new THREE.MeshStandardMaterial({
-        map: clockTex,
-        emissive: 0x38bdf8,
-        emissiveIntensity: 0.35,
-        roughness: 0.25,
-      })
-    );
-    clockMesh.position.set(1.15, 2.12, 0.11);
-    northF0.fullGroup.add(clockMesh);
+      // 2. Digital UK Wall Clock on pastel green kitchen wall
+      const clockTex = makeSignTexture('UK 14:30', '#111827', '#38bdf8', true);
+      const clockMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.64, 0.22, 0.05),
+        new THREE.MeshStandardMaterial({
+          map: clockTex,
+          emissive: 0x38bdf8,
+          emissiveIntensity: 0.35,
+          roughness: 0.25,
+        })
+      );
+      clockMesh.position.set(1.35, 2.22, 0.11);
+      northKitchen.fullGroup.add(clockMesh);
+    }
 
-    // 3. Slim Wall-Mounted Flat-Screen TV mounted right UNDER the open staircase!
-    // Staircase rises x=5.86m (y=0.48m) -> x=8.0m (y=3.0m).
-    // Placing the TV at x=7.85m, y=0.98m keeps clean clearance beneath the sloped soffit!
-    const tvGroup = new THREE.Group();
-    tvGroup.position.set(7.85, 0.98, 0.11);
-    const bezel = new THREE.Mesh(
-      new THREE.BoxGeometry(1.66, 0.94, 0.045),
-      new THREE.MeshStandardMaterial({ color: 0x161920, roughness: 0.32, metalness: 0.2 })
-    );
-    bezel.castShadow = true;
-    tvGroup.add(bezel);
+    if (northLiving) {
+      // 3. Slim Wall-Mounted Flat-Screen TV mounted right UNDER the open staircase!
+      // Staircase rises x=5.86m (y=0.48m) -> x=8.0m (y=3.0m).
+      // Placing the TV at x=7.85m, y=0.98m keeps clean clearance beneath the sloped soffit!
+      const tvGroup = new THREE.Group();
+      tvGroup.position.set(7.85, 0.98, 0.11);
+      const bezel = new THREE.Mesh(
+        new THREE.BoxGeometry(1.66, 0.94, 0.045),
+        new THREE.MeshStandardMaterial({ color: 0x161920, roughness: 0.32, metalness: 0.2 })
+      );
+      bezel.castShadow = true;
+      tvGroup.add(bezel);
 
-    const tvTex = this.makeUnderStairTvTexture();
-    const screen = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.6, 0.88),
-      new THREE.MeshStandardMaterial({
-        map: tvTex,
-        emissiveMap: tvTex,
-        emissive: 0xffffff,
-        emissiveIntensity: 0.42,
-        roughness: 0.18,
-      })
-    );
-    screen.position.z = 0.025;
-    tvGroup.add(screen);
-    northF0.fullGroup.add(tvGroup);
+      const tvTex = this.makeUnderStairTvTexture();
+      const screen = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.6, 0.88),
+        new THREE.MeshStandardMaterial({
+          map: tvTex,
+          emissiveMap: tvTex,
+          emissive: 0xffffff,
+          emissiveIntensity: 0.42,
+          roughness: 0.18,
+        })
+      );
+      screen.position.z = 0.025;
+      tvGroup.add(screen);
+      northLiving.fullGroup.add(tvGroup);
 
-    // 4. Marvel Trading Card Wall Display to the right of the stairs & TV
-    const marvelTex = makeSignTexture('MARVEL CARDS', '#991b1b', '#fef08a', false);
-    const marvelMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(1.0, 0.66, 0.05),
-      new THREE.MeshStandardMaterial({
-        map: marvelTex,
-        roughness: 0.45,
-      })
-    );
-    marvelMesh.position.set(10.15, 1.88, 0.11);
-    northF0.fullGroup.add(marvelMesh);
+      // 4. Marvel Trading Card Wall Display to the right of the stairs & TV
+      const marvelTex = makeSignTexture('MARVEL CARDS', '#991b1b', '#fef08a', false);
+      const marvelMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(1.0, 0.66, 0.05),
+        new THREE.MeshStandardMaterial({
+          map: marvelTex,
+          roughness: 0.45,
+        })
+      );
+      marvelMesh.position.set(10.15, 1.88, 0.11);
+      northLiving.fullGroup.add(marvelMesh);
+    }
   }
 
   /**

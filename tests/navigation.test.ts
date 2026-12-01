@@ -104,16 +104,22 @@ describe('2-Floor NavGrid, Multi-Floor A* & Build/Move Mode', () => {
     expect(isPathStillValid(grid, kandy.path, kandy.waypointIndex, kandy.getCurrentTile())).toBe(true);
   });
 
-  it('places Milo blanket & kitchen corner cleanly and routes all 5 household cast tiles', () => {
+  it('places L-shaped fitted kitchen cleanly and routes all 5 household cast tiles', () => {
     const grid = new NavGrid();
     const world = new WorldRegistry(grid, true);
 
     const blanket = world.get('milo_blanket_1');
-    const miloCorner = world.get('milo_corner_1');
+    const cookerRun = world.get('kitchen_cooker_1');
+    const sinkWasherRun = world.get('kitchen_sink_washer_1');
     expect(blanket).toBeDefined();
-    expect(miloCorner).toBeDefined();
+    expect(cookerRun).toBeDefined();
+    expect(sinkWasherRun).toBeDefined();
     expect(world.resolveSlots(blanket!, 'dog').length).toBeGreaterThanOrEqual(1);
-    expect(world.resolveSlots(miloCorner!, 'dog').length).toBeGreaterThanOrEqual(1);
+    expect(world.resolveSlots(cookerRun!, 'human').length).toBeGreaterThanOrEqual(1);
+    expect(world.resolveSlots(sinkWasherRun!, 'human').length).toBeGreaterThanOrEqual(2);
+    // Cleared open kitchen center is freely walkable for custom furnishing!
+    expect(grid.isWalkable(0, 5, 10)).toBe(true);
+    expect(grid.isWalkable(0, 3, 6)).toBe(true);
 
     // Verify all 5 household start tiles are walkable and can route upstairs
     const starts = [
@@ -164,7 +170,7 @@ describe('2-Floor NavGrid, Multi-Floor A* & Build/Move Mode', () => {
     expect(removed.valid).toBe(true);
     expect(grid.isWalkable(0, 11, 7)).toBe(true);
 
-    const rackPlaced = world.placeNew('bakers_rack_test', 'bakers_rack', 0, 8, 1, 90);
+    const rackPlaced = world.placeNew('bakers_rack_test', 'bakers_rack', 0, 5, 9, 90);
     expect(rackPlaced.valid).toBe(true);
     expect(world.resolveSlots(world.get('bakers_rack_test')!, 'human').length).toBeGreaterThanOrEqual(1);
     expect(world.removeObject('bakers_rack_test').valid).toBe(true);
@@ -174,12 +180,16 @@ describe('2-Floor NavGrid, Multi-Floor A* & Build/Move Mode', () => {
     expect(world.resolveSlots(world.get('rainbow_drawer_test')!, 'cat').length).toBeGreaterThanOrEqual(1);
     expect(world.removeObject('rainbow_drawer_test').valid).toBe(true);
 
-    // Simulate Milo sneaking food from cat bowls (`pet_bowls_1`) -> Billie warns him off!
+    // Place cat bowls & Milo's bowl from catalog into the empty kitchen to test Billie Bowl Guardian!
+    expect(world.placeNew('pet_bowls_test', 'pet_bowls', 0, 4, 12, 0).valid).toBe(true);
+    expect(world.placeNew('milo_corner_test', 'milo_corner', 0, 6, 10, 0).valid).toBe(true);
+
+    // Simulate Milo sneaking food from cat bowls -> Billie warns him off!
     const billie = new CharacterAgent({
       id: 'billie',
       displayName: 'Billie',
       species: 'cat',
-      startTile: { floor: 0, x: 4, z: 10 },
+      startTile: { floor: 0, x: 5, z: 10 },
       maxSpeed: 1.15,
       radius: 0.18,
       energyLevel: 'chill',
@@ -188,7 +198,7 @@ describe('2-Floor NavGrid, Multi-Floor A* & Build/Move Mode', () => {
       id: 'milo',
       displayName: 'Milo',
       species: 'dog',
-      startTile: { floor: 0, x: 3, z: 10 },
+      startTile: { floor: 0, x: 4, z: 10 },
       maxSpeed: 2.15,
       radius: 0.14,
       energyLevel: 'high',
@@ -203,7 +213,7 @@ describe('2-Floor NavGrid, Multi-Floor A* & Build/Move Mode', () => {
       energyLevel: 'high',
     });
 
-    const catBowl = world.get('pet_bowls_1')!;
+    const catBowl = world.get('pet_bowls_test')!;
     const dogSlot = world.resolveSlots(catBowl, 'dog')[0];
     expect(milo.goToSlot(grid, dogSlot)).toBe(true);
 

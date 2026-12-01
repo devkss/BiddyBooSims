@@ -1,0 +1,426 @@
+import * as THREE from 'three';
+import { TILE_SIZE } from '../../config/houseLayout';
+
+function createGraniteWorktopTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  // Dark charcoal granite-effect base (matches Kandy's real kitchen photos!)
+  ctx.fillStyle = '#2d3135';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Fine mineral quartz & grey-white speckles
+  for (let i = 0; i < 950; i++) {
+    const x = (i * 73 + (i % 17) * 11) % 256;
+    const y = (i * 137 + (i % 23) * 7) % 256;
+    const size = i % 9 === 0 ? 3 : i % 3 === 0 ? 2 : 1;
+    const tone = i % 5;
+    ctx.fillStyle =
+      tone === 0
+        ? 'rgba(225, 228, 232, 0.36)'
+        : tone === 1
+          ? 'rgba(148, 154, 160, 0.32)'
+          : tone === 2
+            ? 'rgba(182, 174, 160, 0.22)'
+            : 'rgba(22, 24, 28, 0.42)';
+    ctx.fillRect(x, y, size, size);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 1);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createKitchenTileTexture(repeatX: number, repeatY: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+
+  // Subtle grey grout background
+  ctx.fillStyle = '#c8cbc7';
+  ctx.fillRect(0, 0, 256, 128);
+
+  // Crisp square white tiles with scattered muted pastel sage-green accent tiles (Photos 1 & 2!)
+  const tilePx = 32;
+  const cols = 256 / tilePx;
+  const rows = 128 / tilePx;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const hash = (r * 17 + c * 31 + r * c * 7) % 11;
+      ctx.fillStyle =
+        hash === 2 || hash === 7
+          ? '#d2ded4' // soft sage accent tile
+          : hash === 5
+            ? '#eaece8'
+            : '#f5f5f1'; // crisp warm-white ceramic tile
+      ctx.fillRect(c * tilePx + 1.5, r * tilePx + 1.5, tilePx - 3, tilePx - 3);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createOakDoorTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#b47843'; // Warm honey-medium oak matching Kandy's real kitchen cupboards!
+  ctx.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 32; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(92, 54, 22, 0.16)' : 'rgba(218, 168, 114, 0.16)';
+    ctx.fillRect(i * 4, 0, 2, 128);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createMaterials() {
+  const hasDoc = typeof document !== 'undefined';
+  const graniteTex = hasDoc ? createGraniteWorktopTexture() : undefined;
+  const oakTex = hasDoc ? createOakDoorTexture() : undefined;
+
+  return {
+    worktop: new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: graniteTex,
+      roughness: 0.36,
+      metalness: 0.08,
+    }),
+    oak: new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: oakTex,
+      roughness: 0.62,
+      metalness: 0.03,
+    }),
+    oakPanel: new THREE.MeshStandardMaterial({
+      color: 0xebd9c6,
+      map: oakTex,
+      roughness: 0.66,
+      metalness: 0.03,
+    }),
+    plinth: new THREE.MeshStandardMaterial({ color: 0x5c3a1f, roughness: 0.8 }),
+    steel: new THREE.MeshStandardMaterial({
+      color: 0xcbd5e1,
+      metalness: 0.72,
+      roughness: 0.28,
+    }),
+    chrome: new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      metalness: 0.85,
+      roughness: 0.16,
+    }),
+    blackGlass: new THREE.MeshStandardMaterial({
+      color: 0x11151b,
+      roughness: 0.14,
+      metalness: 0.28,
+    }),
+    whiteAppliance: new THREE.MeshStandardMaterial({
+      color: 0xf4f5f7,
+      roughness: 0.36,
+      metalness: 0.06,
+    }),
+    socketWhite: new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 }),
+    switchRed: new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4 }),
+    blueLed: new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 0.9,
+    }),
+  };
+}
+
+function makeBox(
+  w: number,
+  h: number,
+  d: number,
+  mat: THREE.Material,
+  x: number,
+  y: number,
+  z: number
+): THREE.Mesh {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z);
+  m.castShadow = true;
+  m.receiveShadow = true;
+  return m;
+}
+
+/**
+ * Adds a medium-oak Shaker base unit (top drawer + recessed-panel cupboard door + steel bar handles)
+ * facing +Z.
+ */
+function addOakBaseUnitZ(
+  parent: THREE.Group,
+  mats: ReturnType<typeof createMaterials>,
+  xCenter: number,
+  width: number,
+  depth: number,
+  zCenter: number
+): void {
+  const frontZ = zCenter + depth / 2;
+  // Carcass & recessed kickboard
+  parent.add(makeBox(width - 0.01, 0.76, depth - 0.04, mats.oak, xCenter, 0.48, zCenter - 0.01));
+  parent.add(makeBox(width - 0.02, 0.1, depth - 0.1, mats.plinth, xCenter, 0.05, zCenter - 0.04));
+
+  // Top oak drawer + horizontal steel handle
+  parent.add(makeBox(width - 0.03, 0.15, 0.024, mats.oak, xCenter, 0.77, frontZ));
+  parent.add(makeBox(width * 0.44, 0.018, 0.032, mats.steel, xCenter, 0.77, frontZ + 0.02));
+
+  // Lower Shaker door frame + recessed oak inner panel + vertical/horizontal handle
+  parent.add(makeBox(width - 0.03, 0.54, 0.024, mats.oak, xCenter, 0.4, frontZ));
+  parent.add(makeBox(width - 0.14, 0.42, 0.012, mats.oakPanel, xCenter, 0.4, frontZ + 0.008));
+  parent.add(makeBox(0.018, 0.22, 0.032, mats.steel, xCenter + width * 0.34, 0.5, frontZ + 0.02));
+}
+
+/**
+ * Back-wall Fitted Kitchen Run (`X: 2..9, Z: 0..1`, `8 x 2` tiles = `4.0m W x 1.0m D`):
+ * - Continuous dark charcoal speckled granite worktop
+ * - Center stainless steel built-in double oven + 4-ring black glass ceramic hob
+ * - Warm medium-oak Shaker cupboards & drawers with brushed steel bar handles
+ * - Matching oak upper wall cupboards + white/sage ceramic tile backsplash + raised hob splashback + UK sockets!
+ */
+export function buildKitchenCookerRunMesh(wTiles: number, hTiles: number): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'FittedKitchen_CookerRun';
+  const mats = createMaterials();
+
+  const totalW = wTiles * TILE_SIZE; // 4.0m
+  const totalD = hTiles * TILE_SIZE; // 1.0m
+  const wallBackZ = -totalD / 2 + 0.08; // flush against North wall inner surface
+  const counterDepth = 0.76;
+  const counterCenterZ = wallBackZ + counterDepth / 2;
+  const frontZ = wallBackZ + counterDepth;
+
+  // 1. Continuous Dark Speckled Granite Worktop (runs full 4.0m to join West corner run seamlessly!)
+  g.add(makeBox(totalW, 0.046, counterDepth + 0.03, mats.worktop, 0, 0.883, counterCenterZ + 0.015));
+
+  // 2. Center Built-In Stainless Double Oven & 4-Ring Glass Ceramic Hob (Photo 1!)
+  const ovenX = -0.15;
+  const ovenW = 0.68;
+  // Hob glass plate + stainless side trim + 4 cooking rings + 4 right-side control knobs
+  g.add(makeBox(ovenW + 0.04, 0.016, 0.58, mats.steel, ovenX, 0.912, counterCenterZ));
+  g.add(makeBox(ovenW - 0.02, 0.02, 0.54, mats.blackGlass, ovenX - 0.02, 0.914, counterCenterZ));
+  const ringMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.4 });
+  for (const [rx, rz, r] of [
+    [-0.17, -0.12, 0.1],
+    [0.06, -0.12, 0.08],
+    [-0.17, 0.12, 0.08],
+    [0.06, 0.12, 0.105],
+  ]) {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(r - 0.012, r, 20), ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(ovenX + rx, 0.926, counterCenterZ + rz);
+    g.add(ring);
+  }
+  for (let k = 0; k < 4; k++) {
+    const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.018, 0.022, 10), mats.blackGlass);
+    knob.position.set(ovenX + 0.26, 0.93, counterCenterZ - 0.14 + k * 0.09);
+    g.add(knob);
+  }
+
+  // Stainless steel double oven front body
+  g.add(makeBox(ovenW, 0.85, counterDepth - 0.04, mats.steel, ovenX, 0.435, counterCenterZ - 0.01));
+  // Digital clock panel + 2 chrome rotary dials at top fascia
+  g.add(makeBox(0.2, 0.055, 0.025, mats.blackGlass, ovenX, 0.805, frontZ - 0.008));
+  g.add(makeBox(0.06, 0.022, 0.028, mats.blueLed, ovenX, 0.805, frontZ - 0.005));
+  for (const side of [-1, 1]) {
+    const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.032, 12), mats.chrome);
+    dial.rotation.x = Math.PI / 2;
+    dial.position.set(ovenX + side * 0.2, 0.805, frontZ + 0.004);
+    g.add(dial);
+  }
+  // Upper grill/oven black glass door + curved stainless bar handle
+  g.add(makeBox(ovenW - 0.05, 0.25, 0.026, mats.blackGlass, ovenX, 0.62, frontZ - 0.004));
+  g.add(makeBox(ovenW - 0.14, 0.022, 0.045, mats.chrome, ovenX, 0.71, frontZ + 0.024));
+  // Lower main oven black glass door + stainless bar handle
+  g.add(makeBox(ovenW - 0.05, 0.38, 0.026, mats.blackGlass, ovenX, 0.27, frontZ - 0.004));
+  g.add(makeBox(ovenW - 0.14, 0.022, 0.045, mats.chrome, ovenX, 0.42, frontZ + 0.024));
+
+  // 3. Flanking Warm Medium-Oak Shaker Base Cupboards & Drawers (Left & Right of Double Oven)
+  // Left of oven: x from -2.0 to -0.49 (width 1.51m -> 2 neat cupboards!)
+  addOakBaseUnitZ(g, mats, -1.62, 0.74, counterDepth - 0.03, counterCenterZ);
+  addOakBaseUnitZ(g, mats, -0.87, 0.74, counterDepth - 0.03, counterCenterZ);
+  // Right of oven: x from +0.19 to +2.0 (width 1.81m -> 2 generous oak cupboards!)
+  addOakBaseUnitZ(g, mats, 0.64, 0.88, counterDepth - 0.03, counterCenterZ);
+  addOakBaseUnitZ(g, mats, 1.54, 0.9, counterDepth - 0.03, counterCenterZ);
+
+  // 4. Matching Medium-Oak Shaker Upper Wall Cupboard (Right side, matching Photo 2!)
+  const wallCabY = 1.82;
+  const wallCabD = 0.34;
+  const wallCabZ = wallBackZ + wallCabD / 2;
+  for (const cx of [0.95, 1.58]) {
+    g.add(makeBox(0.6, 0.72, wallCabD, mats.oak, cx, wallCabY, wallCabZ));
+    g.add(makeBox(0.46, 0.56, 0.015, mats.oakPanel, cx, wallCabY, wallCabZ + wallCabD / 2 + 0.002));
+    g.add(makeBox(0.018, 0.24, 0.03, mats.steel, cx - 0.21, wallCabY - 0.12, wallCabZ + wallCabD / 2 + 0.018));
+    // Under-pelmet cornice strip
+    g.add(makeBox(0.62, 0.03, wallCabD + 0.03, mats.oak, cx, wallCabY - 0.37, wallCabZ + 0.015));
+  }
+
+  // 5. Crisp White & Pale-Sage Ceramic Tile Backsplash + Raised Square Hob Splashback (Photo 1!)
+  const tileMatMain = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: typeof document !== 'undefined' ? createKitchenTileTexture(5, 1.15) : undefined,
+    roughness: 0.25,
+  });
+  const tileMatHood = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: typeof document !== 'undefined' ? createKitchenTileTexture(1.0, 0.6) : undefined,
+    roughness: 0.25,
+  });
+  // Main horizontal tile run above worktop
+  g.add(makeBox(totalW, 0.54, 0.025, tileMatMain, 0, 1.175, wallBackZ + 0.012));
+  // Signature raised square tile panel directly behind the cooker!
+  g.add(makeBox(0.84, 0.32, 0.026, tileMatHood, ovenX, 1.6, wallBackZ + 0.012));
+
+  // Authentic UK double wall plug sockets & red cooker isolator switch on the backsplash!
+  for (const sx of [-1.05, 1.05]) {
+    g.add(makeBox(0.16, 0.09, 0.02, mats.socketWhite, sx, 1.05, wallBackZ + 0.028));
+  }
+  g.add(makeBox(0.18, 0.09, 0.02, mats.socketWhite, 0.42, 1.16, wallBackZ + 0.028));
+  g.add(makeBox(0.035, 0.045, 0.025, mats.switchRed, 0.44, 1.16, wallBackZ + 0.031));
+
+  return g;
+}
+
+/**
+ * Corner + West Wall Fitted Kitchen Run (`X: 0..1, Z: 0..9`, `2 x 10` tiles = `1.0m W x 5.0m D`):
+ * - Seamless NW corner dark speckled granite worktop connecting directly to the back-wall cooker run
+ * - Stainless steel 1.5-bowl sink + ribbed drainer + tall chrome mixer tap centered right under the West window!
+ * - White front-loading Samsung-style washing machine tucked under the worktop heading toward the bottom-left back door
+ * - Warm medium-oak Shaker cupboard under sink + narrow oak end-cubby next to washer
+ * - Continuous white & pale-sage ceramic tile backsplash wrapping around the corner & window!
+ */
+export function buildKitchenSinkWasherRunMesh(wTiles: number, hTiles: number): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'FittedKitchen_SinkWasherRun';
+  const mats = createMaterials();
+
+  const totalW = wTiles * TILE_SIZE; // 1.0m
+  const totalD = hTiles * TILE_SIZE; // 5.0m (Z world: 0.0 -> 5.0m; center z = 2.5m)
+  const wallLeftX = -totalW / 2 + 0.08; // flush against West wall inner surface
+  const counterDepth = 0.76;
+  const counterCenterX = wallLeftX + counterDepth / 2;
+  const frontX = wallLeftX + counterDepth;
+
+  // 1. Continuous Dark Speckled Granite Worktop along West wall + NW corner bridge to Cooker run!
+  g.add(makeBox(counterDepth + 0.03, 0.046, totalD - 0.08, mats.worktop, counterCenterX + 0.015, 0.883, 0.04));
+  // NW Corner extension piece meeting `kitchen_cooker_run` flush at X = +0.50m (world x = 1.0m)
+  g.add(makeBox(0.24, 0.046, 0.80, mats.worktop, 0.4, 0.883, -totalD / 2 + 0.48));
+
+  // 2. NW Corner Oak Base Cabinet (Z local: -2.42 -> -1.15)
+  g.add(makeBox(counterDepth - 0.02, 0.86, 1.28, mats.oak, counterCenterX, 0.43, -1.78));
+  g.add(makeBox(0.24, 0.86, 0.74, mats.oak, 0.4, 0.43, -totalD / 2 + 0.45));
+
+  // 3. Under-Window Oak Shaker Base Cupboard & Stainless 1.5-Bowl Sink + Drainer + Mixer Tap!
+  // Window spans world Z: 1.5m .. 3.0m -> local Z: -1.0m .. +0.5m (center zLocal = -0.25m)!
+  const sinkZ = -0.25;
+  // Base oak cupboard beneath sink (facing +X into Kitchen)
+  g.add(makeBox(counterDepth - 0.04, 0.76, 1.48, mats.oak, counterCenterX - 0.01, 0.48, sinkZ));
+  g.add(makeBox(counterDepth - 0.1, 0.1, 1.44, mats.plinth, counterCenterX - 0.04, 0.05, sinkZ));
+  // Drawer + Shaker cupboard front panels facing +X
+  g.add(makeBox(0.024, 0.15, 1.42, mats.oak, frontX, 0.77, sinkZ));
+  g.add(makeBox(0.032, 0.018, 0.46, mats.steel, frontX + 0.02, 0.77, sinkZ));
+  g.add(makeBox(0.024, 0.54, 0.68, mats.oak, frontX, 0.4, sinkZ - 0.36));
+  g.add(makeBox(0.012, 0.42, 0.54, mats.oakPanel, frontX + 0.008, 0.4, sinkZ - 0.36));
+  g.add(makeBox(0.024, 0.54, 0.68, mats.oak, frontX, 0.4, sinkZ + 0.36));
+  g.add(makeBox(0.012, 0.42, 0.54, mats.oakPanel, frontX + 0.008, 0.4, sinkZ + 0.36));
+  g.add(makeBox(0.032, 0.22, 0.018, mats.steel, frontX + 0.02, 0.5, sinkZ - 0.08));
+  g.add(makeBox(0.032, 0.22, 0.018, mats.steel, frontX + 0.02, 0.5, sinkZ + 0.08));
+
+  // Stainless steel 1.5-bowl sink + ribbed drainer inset right under the window (Photo 2!)
+  g.add(makeBox(0.54, 0.02, 1.18, mats.steel, counterCenterX + 0.02, 0.912, sinkZ));
+  // Main bowl (North side) + half bowl (center) recessed dark metallic basins
+  const basinMat = new THREE.MeshStandardMaterial({ color: 0x7b8694, metalness: 0.7, roughness: 0.28 });
+  g.add(makeBox(0.42, 0.026, 0.42, basinMat, counterCenterX + 0.04, 0.914, sinkZ - 0.32));
+  g.add(makeBox(0.32, 0.026, 0.18, basinMat, counterCenterX + 0.04, 0.914, sinkZ + 0.02));
+  // Drainer ribs (South side, toward washing machine — exact layout of Photo 2!)
+  for (let r = 0; r < 6; r++) {
+    g.add(makeBox(0.018, 0.008, 0.36, mats.chrome, counterCenterX - 0.12 + r * 0.055, 0.924, sinkZ + 0.36));
+  }
+  // Tall curved chrome swan-neck mixer tap centered behind the bowls!
+  const tapStem = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.024, 0.28, 12), mats.chrome);
+  tapStem.position.set(counterCenterX - 0.2, 1.05, sinkZ - 0.12);
+  const tapSpout = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, 0.2, 10), mats.chrome);
+  tapSpout.rotation.z = Math.PI / 2 - 0.22;
+  tapSpout.position.set(counterCenterX - 0.11, 1.18, sinkZ - 0.12);
+  g.add(tapStem, tapSpout);
+
+  // 4. White Front-Loading Washing Machine tucked under worktop beside Sink (Photo 2!)
+  const washerZ = 1.02;
+  const washerW = 0.7; // Z-span
+  const washerD = 0.68; // X-depth
+  // White appliance cabinet
+  g.add(makeBox(washerD, 0.84, washerW, mats.whiteAppliance, counterCenterX, 0.42, washerZ));
+  // Top detergent drawer seam + silver central program dial + sleek LED readout strip
+  g.add(makeBox(0.02, 0.14, 0.2, mats.socketWhite, frontX - 0.03, 0.74, washerZ + 0.2));
+  const progDial = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.04, 0.035, 16), mats.chrome);
+  progDial.rotation.z = Math.PI / 2;
+  progDial.position.set(frontX - 0.01, 0.74, washerZ);
+  g.add(progDial);
+  g.add(makeBox(0.02, 0.055, 0.18, mats.blackGlass, frontX - 0.03, 0.74, washerZ - 0.2));
+
+  // Glossy black circular front-loader porthole door + silver inner drum!
+  const doorRing = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.045, 24), mats.blackGlass);
+  doorRing.rotation.z = Math.PI / 2;
+  doorRing.position.set(frontX - 0.015, 0.37, washerZ);
+  doorRing.castShadow = true;
+  const drumGlass = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.175, 0.175, 0.052, 20),
+    new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.55, roughness: 0.2 })
+  );
+  drumGlass.rotation.z = Math.PI / 2;
+  drumGlass.position.set(frontX - 0.014, 0.37, washerZ);
+  g.add(doorRing, drumGlass);
+
+  // 5. Oak End-Slot Cubby & Counter Finish between Washing Machine and Bottom-Left Back Door (Photo 2!)
+  const endCupZ = 1.92;
+  g.add(makeBox(counterDepth - 0.04, 0.85, 0.96, mats.oak, counterCenterX - 0.01, 0.425, endCupZ));
+  // Narrow open oak tray/wine cubby slot right next to washing machine
+  g.add(makeBox(0.06, 0.78, 0.22, mats.plinth, frontX - 0.04, 0.42, 1.54));
+  // End oak cupboard door
+  g.add(makeBox(0.024, 0.68, 0.6, mats.oak, frontX, 0.44, 2.08));
+  g.add(makeBox(0.012, 0.52, 0.46, mats.oakPanel, frontX + 0.008, 0.44, 2.08));
+  g.add(makeBox(0.032, 0.22, 0.018, mats.steel, frontX + 0.02, 0.52, 1.88));
+
+  // 6. White & Pale-Sage Ceramic Tile Backsplash wrapping the NW Corner & framing the West Window!
+  const tileMatWestSide = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: typeof document !== 'undefined' ? createKitchenTileTexture(2.2, 1.15) : undefined,
+    roughness: 0.25,
+  });
+  const tileMatSill = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: typeof document !== 'undefined' ? createKitchenTileTexture(2.0, 0.3) : undefined,
+    roughness: 0.25,
+  });
+  const tileMatCornerNorth = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: typeof document !== 'undefined' ? createKitchenTileTexture(1.3, 1.15) : undefined,
+    roughness: 0.25,
+  });
+
+  // North corner wall tiles (connects seamlessly to kitchen_cooker_run backsplash!)
+  g.add(makeBox(totalW, 0.54, 0.025, tileMatCornerNorth, 0, 1.175, -totalD / 2 + 0.092));
+  // West wall tiles North of window (zLocal: -2.42 -> -1.0)
+  g.add(makeBox(0.025, 0.54, 1.42, tileMatWestSide, wallLeftX + 0.012, 1.175, -1.71));
+  // Low tile strip cleanly below window sill (zLocal: -1.0 -> +0.5, y: 0.90 -> 1.03)
+  g.add(makeBox(0.025, 0.14, 1.52, tileMatSill, wallLeftX + 0.012, 0.97, -0.25));
+  // West wall tiles South of window above washing machine (zLocal: +0.5 -> +2.46)
+  g.add(makeBox(0.025, 0.54, 1.96, tileMatWestSide, wallLeftX + 0.012, 1.175, 1.48));
+
+  return g;
+}

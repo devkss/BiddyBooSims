@@ -13,6 +13,58 @@ function stdMat(color: number, roughness = 0.72, metalness = 0.04): THREE.MeshSt
   return new THREE.MeshStandardMaterial({ color, roughness, metalness });
 }
 
+let cachedSparkleTex: THREE.CanvasTexture | null = null;
+
+/**
+ * Generates a delicate 4-point star glint sprite texture used for Queen Rani's
+ * tiara sparkle and Raja & Billie's subtle angel halo shimmer.
+ */
+function getSparkleTexture(): THREE.CanvasTexture | undefined {
+  if (typeof document === 'undefined') return undefined;
+  if (cachedSparkleTex) return cachedSparkleTex;
+
+  const size = 64;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const mid = size / 2;
+
+  // Soft warm golden-white core glow
+  const core = ctx.createRadialGradient(mid, mid, 0, mid, mid, mid * 0.65);
+  core.addColorStop(0, 'rgba(255, 255, 255, 1.0)');
+  core.addColorStop(0.28, 'rgba(255, 248, 210, 0.85)');
+  core.addColorStop(0.65, 'rgba(253, 224, 71, 0.22)');
+  core.addColorStop(1, 'rgba(253, 224, 71, 0)');
+  ctx.fillStyle = core;
+  ctx.fillRect(0, 0, size, size);
+
+  // Crisp 4-point diamond star rays
+  ctx.save();
+  ctx.translate(mid, mid);
+  for (let i = 0; i < 2; i++) {
+    ctx.rotate(i * (Math.PI / 2));
+    const ray = ctx.createLinearGradient(-mid, 0, mid, 0);
+    ray.addColorStop(0, 'rgba(255,255,255,0)');
+    ray.addColorStop(0.42, 'rgba(255,252,235,0.7)');
+    ray.addColorStop(0.5, 'rgba(255,255,255,1)');
+    ray.addColorStop(0.58, 'rgba(255,252,235,0.7)');
+    ray.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = ray;
+    ctx.beginPath();
+    ctx.moveTo(-mid + 2, 0);
+    ctx.quadraticCurveTo(0, -3.2, mid - 2, 0);
+    ctx.quadraticCurveTo(0, 3.2, -mid + 2, 0);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedSparkleTex = tex;
+  return tex;
+}
+
 function quatTrack(
   nodeName: string,
   times: number[],
@@ -50,8 +102,25 @@ export class CharacterRig {
   private actions = new Map<RigClipName, THREE.AnimationAction>();
   private currentClip: RigClipName = 'idle';
   private characterId: HouseholdCharacterId;
-  private haloMesh: THREE.Object3D | null = null;
+
+  // Movement-driven celestial glow & spin for Raja & Billie's angel halos
+  private haloGroup: THREE.Group | null = null;
+  private haloMat: THREE.MeshStandardMaterial | null = null;
+  private haloAuraMesh: THREE.Mesh | null = null;
+  private haloAuraMat: THREE.MeshBasicMaterial | null = null;
+  private haloGlintSprite: THREE.Sprite | null = null;
   private haloBaseY = 0;
+  private haloGlowAmount = 0;
+  private haloSpinRate = 0;
+  private haloSpinAngle = 0;
+
+  // Movement-driven royal sparkle for Queen Rani's tiara
+  private tiaraGoldMat: THREE.MeshStandardMaterial | null = null;
+  private tiaraGemMat: THREE.MeshStandardMaterial | null = null;
+  private tiaraSparkles: Array<{ sprite: THREE.Sprite; anchor: THREE.Vector3 }> = [];
+  private tiaraActivity = 0;
+  private tiaraPhase = 0;
+
   private elapsed = 0;
 
   constructor(characterId: HouseholdCharacterId) {
@@ -563,13 +632,28 @@ export class CharacterRig {
     const pupilMat = stdMat(0x141414, 0.1);
     const noseMat = stdMat(0xd98a7c, 0.55);
     const goldTiaraMat = new THREE.MeshStandardMaterial({
-      color: 0xf7c948,
-      metalness: 0.72,
-      roughness: 0.22,
-      emissive: 0x784e00,
-      emissiveIntensity: 0.2,
+      color: 0xfad24d,
+      metalness: 0.62,
+      roughness: 0.2,
+      emissive: 0xb87400,
+      emissiveIntensity: 0.28,
     });
-    const gemMat = stdMat(0xec4899, 0.15, 0.3);
+    const gemMat = new THREE.MeshStandardMaterial({
+      color: 0xf43f8e,
+      metalness: 0.28,
+      roughness: 0.14,
+      emissive: 0xec4899,
+      emissiveIntensity: 0.35,
+    });
+    const sideGemMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      metalness: 0.2,
+      roughness: 0.1,
+      emissive: 0xfef08a,
+      emissiveIntensity: 0.28,
+    });
+    this.tiaraGoldMat = goldTiaraMat;
+    this.tiaraGemMat = gemMat;
 
     const cat = new THREE.Group();
     cat.name = 'rani_root';
@@ -646,29 +730,69 @@ export class CharacterRig {
     earR.rotation.z = 0.18;
     head.add(earL, earR);
 
-    // Golden Royal Tiara!
+    // Bigger, Regal Golden Royal Tiara with 5 sculpted spires, jewels & subtle periodic sparkle!
     const tiara = new THREE.Group();
-    tiara.position.set(0, 0.175, 0.065);
+    tiara.position.set(0, 0.178, 0.068);
     const band = new THREE.Mesh(
-      new THREE.TorusGeometry(0.055, 0.011, 8, 16, Math.PI * 1.4),
+      new THREE.TorusGeometry(0.082, 0.014, 10, 20, Math.PI * 1.45),
       goldTiaraMat
     );
     band.rotation.x = Math.PI / 2;
-    band.rotation.z = -Math.PI * 0.2;
+    band.rotation.z = -Math.PI * 0.225;
     tiara.add(band);
 
-    for (const [tx, th, tz] of [
-      [-0.035, 0.045, 0.035],
-      [0, 0.065, 0.048],
-      [0.035, 0.045, 0.035],
-    ]) {
-      const spire = new THREE.Mesh(new THREE.ConeGeometry(0.014, th, 4), goldTiaraMat);
+    // 5-spire royal tiara silhouette (tall center peak + 2 medium inner + 2 outer spires)
+    const spires: Array<[number, number, number, number, number]> = [
+      [0, 0.105, 0.072, 0.02, 0.012],
+      [-0.046, 0.076, 0.058, 0.016, 0.009],
+      [0.046, 0.076, 0.058, 0.016, 0.009],
+      [-0.074, 0.052, 0.03, 0.013, 0],
+      [0.074, 0.052, 0.03, 0.013, 0],
+    ];
+    for (const [tx, th, tz, radius, pearlR] of spires) {
+      const spire = new THREE.Mesh(new THREE.ConeGeometry(radius, th, 4), goldTiaraMat);
       spire.position.set(tx, th / 2, tz);
       tiara.add(spire);
+      if (pearlR > 0) {
+        const pearl = new THREE.Mesh(new THREE.SphereGeometry(pearlR, 8, 8), goldTiaraMat);
+        pearl.position.set(tx, th + pearlR * 0.45, tz);
+        tiara.add(pearl);
+      }
     }
-    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.015), gemMat);
-    gem.position.set(0, 0.032, 0.056);
+
+    // Center rose-ruby gem + twin diamond-white side gems
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.024), gemMat);
+    gem.position.set(0, 0.046, 0.084);
     tiara.add(gem);
+    for (const side of [-1, 1]) {
+      const sideGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.014), sideGemMat);
+      sideGem.position.set(side * 0.046, 0.034, 0.068);
+      tiara.add(sideGem);
+    }
+
+    // Subtle 4-point star glint sprites placed at key crown jewel spots (hidden between sparkles)
+    const sparkleTex = getSparkleTexture();
+    const sparkleAnchors = [
+      new THREE.Vector3(0, 0.112, 0.084),
+      new THREE.Vector3(-0.048, 0.082, 0.066),
+      new THREE.Vector3(0.048, 0.082, 0.066),
+    ];
+    for (const anchor of sparkleAnchors) {
+      const sMat = new THREE.SpriteMaterial({
+        map: sparkleTex,
+        color: 0xfff8dc,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(sMat);
+      sprite.position.copy(anchor);
+      sprite.scale.set(0.001, 0.001, 1);
+      sprite.visible = false;
+      tiara.add(sprite);
+      this.tiaraSparkles.push({ sprite, anchor });
+    }
     head.add(tiara);
 
     // 4 Articulated Cat Legs (with SIGNATURE creamy-blonde FRONT-LEFT paw tip!)
@@ -849,20 +973,55 @@ export class CharacterRig {
     };
   }
 
-  private createAngelHalo(yPos: number): THREE.Mesh {
+  private createAngelHalo(yPos: number): THREE.Group {
+    const group = new THREE.Group();
+    group.position.set(0, yPos, 0.04);
+
     const haloMat = new THREE.MeshStandardMaterial({
       color: 0xfde047,
       emissive: 0xf59e0b,
-      emissiveIntensity: 0.75,
-      metalness: 0.65,
-      roughness: 0.2,
+      emissiveIntensity: 0.72,
+      metalness: 0.58,
+      roughness: 0.18,
     });
-    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.088, 0.015, 10, 24), haloMat);
-    halo.rotation.x = Math.PI / 2;
-    halo.position.set(0, yPos, 0.04);
-    this.haloMesh = halo;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.092, 0.015, 10, 28), haloMat);
+    ring.rotation.x = Math.PI / 2;
+    group.add(ring);
+
+    // Subtle soft golden aura sheath that blooms gently during periodic celestial glow moments
+    const auraMat = new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.11,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const aura = new THREE.Mesh(new THREE.TorusGeometry(0.092, 0.028, 8, 28), auraMat);
+    aura.rotation.x = Math.PI / 2;
+    group.add(aura);
+
+    // Delicate star glint that sweeps smoothly around the halo rim during its glow/spin moment
+    const glintMat = new THREE.SpriteMaterial({
+      map: getSparkleTexture(),
+      color: 0xfffbeb,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const glint = new THREE.Sprite(glintMat);
+    glint.position.set(0.092, 0.008, 0);
+    glint.scale.set(0.001, 0.001, 1);
+    glint.visible = false;
+    group.add(glint);
+
+    this.haloGroup = group;
+    this.haloMat = haloMat;
+    this.haloAuraMesh = aura;
+    this.haloAuraMat = auraMat;
+    this.haloGlintSprite = glint;
     this.haloBaseY = yPos;
-    return halo;
+    return group;
   }
 
   private buildQuadrupedClips(
@@ -1476,7 +1635,8 @@ export class CharacterRig {
     position: { x: number; y: number; z: number },
     yaw: number,
     state: AgentActivityState,
-    speed: number
+    speed: number,
+    playBoost = false
   ): void {
     this.root.position.set(position.x, position.y, position.z);
     this.root.rotation.y = yaw;
@@ -1492,12 +1652,97 @@ export class CharacterRig {
     }
 
     this.mixer.update(dt);
+    this.elapsed += dt;
 
-    // Gentle magical floating bob for Raja & Billie's angel halos!
-    if (this.haloMesh) {
-      this.elapsed += dt;
-      this.haloMesh.position.y = this.haloBaseY + Math.sin(this.elapsed * 2.6) * 0.018;
-      this.haloMesh.rotation.z = this.elapsed * 0.7;
+    const isMoving =
+      (state === 'walking' || state === 'climbing_up' || state === 'climbing_down') &&
+      speed > 0.05;
+
+    // 1. Raja & Billie: calm floating halo when idle; glows & spins while moving (faster during Raja+Milo play-chase!)
+    if (this.haloGroup && this.haloMat && this.haloAuraMesh && this.haloAuraMat) {
+      const smooth = 1 - Math.exp(-5.5 * dt);
+      const targetGlow = isMoving ? (playBoost ? 1.25 : 0.88) : 0;
+      const targetSpinRate = isMoving ? (playBoost ? 8.4 : 2.6) : 0;
+
+      this.haloGlowAmount += (targetGlow - this.haloGlowAmount) * smooth;
+      this.haloSpinRate += (targetSpinRate - this.haloSpinRate) * smooth;
+      this.haloSpinAngle += this.haloSpinRate * dt;
+
+      const glow = this.haloGlowAmount;
+      const tiltStrength = Math.min(1, this.haloSpinRate / 4.2);
+      const wobbleX = Math.sin(this.haloSpinAngle) * 0.14 * tiltStrength;
+      const wobbleZ = Math.cos(this.haloSpinAngle) * 0.11 * tiltStrength;
+
+      this.haloGroup.position.y =
+        this.haloBaseY + Math.sin(this.elapsed * 2.4) * 0.014 + glow * 0.015;
+      this.haloGroup.rotation.set(wobbleX, this.haloSpinAngle, wobbleZ);
+
+      // Serene steady gold when idle; warm glowing bloom while moving/chasing
+      this.haloMat.emissiveIntensity = 0.65 + glow * 0.85;
+      this.haloAuraMat.opacity = glow > 0.02 ? 0.06 + glow * 0.28 : 0;
+      const auraScale = 1 + glow * 0.12;
+      this.haloAuraMesh.scale.set(auraScale, auraScale, 1 + glow * 0.22);
+
+      if (this.haloGlintSprite) {
+        const gMat = this.haloGlintSprite.material as THREE.SpriteMaterial;
+        if (glow > 0.04) {
+          this.haloGlintSprite.visible = true;
+          const rimAngle = this.haloSpinAngle * 1.4;
+          this.haloGlintSprite.position.set(
+            Math.cos(rimAngle) * 0.092,
+            0.01,
+            Math.sin(rimAngle) * 0.092
+          );
+          const s = 0.028 + Math.min(1.2, glow) * 0.075;
+          this.haloGlintSprite.scale.set(s, s, 1);
+          gMat.opacity = Math.min(1, glow * 0.88);
+          gMat.rotation = this.haloSpinAngle * 0.5;
+        } else {
+          this.haloGlintSprite.visible = false;
+          gMat.opacity = 0;
+        }
+      }
+    }
+
+    // 2. Queen Rani: calm regal crown when idle; subtle sparkling star glints & shimmer while moving!
+    if (this.tiaraGoldMat && this.tiaraGemMat && this.tiaraSparkles.length > 0) {
+      const smooth = 1 - Math.exp(-6.0 * dt);
+      const targetActivity = isMoving ? 1 : 0;
+      this.tiaraActivity += (targetActivity - this.tiaraActivity) * smooth;
+
+      let shimmerPeak = 0;
+      if (this.tiaraActivity > 0.02) {
+        this.tiaraPhase += dt * 2.1;
+        for (let i = 0; i < this.tiaraSparkles.length; i++) {
+          const sp = this.tiaraSparkles[i].sprite;
+          const mat = sp.material as THREE.SpriteMaterial;
+          // Staggered delicate twinkle wave across the 3 crown jewel points while Rani struts
+          const wave = Math.sin(this.tiaraPhase + i * ((Math.PI * 2) / 3));
+          const env = wave > 0 ? Math.pow(wave, 2.2) * this.tiaraActivity : 0;
+          if (env > shimmerPeak) shimmerPeak = env;
+
+          if (env > 0.03) {
+            sp.visible = true;
+            const sz = 0.02 + env * 0.11;
+            sp.scale.set(sz, sz, 1);
+            mat.opacity = env * 0.94;
+            mat.rotation = this.tiaraPhase * 0.6 + i;
+          } else {
+            sp.visible = false;
+            mat.opacity = 0;
+          }
+        }
+      } else {
+        for (const item of this.tiaraSparkles) {
+          item.sprite.visible = false;
+          (item.sprite.material as THREE.SpriteMaterial).opacity = 0;
+        }
+      }
+
+      this.tiaraGoldMat.emissiveIntensity =
+        0.26 + this.tiaraActivity * 0.22 + shimmerPeak * 0.34;
+      this.tiaraGemMat.emissiveIntensity =
+        0.34 + this.tiaraActivity * 0.28 + shimmerPeak * 0.62;
     }
   }
 

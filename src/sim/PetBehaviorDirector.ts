@@ -1,6 +1,11 @@
 import type { TileCoord } from '../config/houseLayout';
 import type { CharacterAgent } from './CharacterAgent';
 import type { NavGrid } from './NavGrid';
+import {
+  findNearestUnoccupiedOpenIdleTile,
+  getSlotOccupant,
+  isTileOccupiedByPeer,
+} from './Occupancy';
 import type { WorldRegistry } from './WorldRegistry';
 
 export interface PetBubbleCallback {
@@ -57,14 +62,15 @@ export class PetBehaviorDirector {
     milo: CharacterAgent,
     raja: CharacterAgent,
     autonomyEnabled: boolean,
-    showBubble: PetBubbleCallback
+    showBubble: PetBubbleCallback,
+    allAgents: readonly CharacterAgent[] = [billie, milo, raja]
   ): void {
     if (this.bowlGuardCooldown > 0) this.bowlGuardCooldown -= dt;
     if (this.playCooldown > 0) this.playCooldown -= dt;
 
-    this.updateBowlGuardian(dt, grid, registry, billie, milo, raja, showBubble);
+    this.updateBowlGuardian(dt, grid, registry, billie, milo, raja, showBubble, allAgents);
     if (autonomyEnabled) {
-      this.updateRajaMiloPlay(dt, grid, billie, milo, raja, showBubble);
+      this.updateRajaMiloPlay(dt, grid, billie, milo, raja, showBubble, allAgents);
     }
   }
 
@@ -75,7 +81,8 @@ export class PetBehaviorDirector {
     billie: CharacterAgent,
     milo: CharacterAgent,
     raja: CharacterAgent,
-    showBubble: PetBubbleCallback
+    showBubble: PetBubbleCallback,
+    allAgents: readonly CharacterAgent[]
   ): void {
     const miloEatingCatBowl =
       milo.state === 'eating' && milo.getActiveSlot()?.defId === 'pet_bowls';
@@ -87,8 +94,9 @@ export class PetBehaviorDirector {
         if (this.playActive) this.teardownPlayChase(raja, milo);
 
         const miloTile = milo.getCurrentTile();
-        const interceptTile = this.findAdjacentOpenTile(grid, miloTile, 2) ?? miloTile;
-        const ok = billie.walkToTile(grid, interceptTile, 'Marching to warn Milo!');
+        const interceptTile =
+          this.findAdjacentOpenTile(grid, miloTile, 2, allAgents, billie.id) ?? miloTile;
+        const ok = billie.walkToTile(grid, interceptTile, 'Marching to warn Milo!', allAgents);
         if (ok) {
           this.bowlGuardPhase = 'billie_approaching';
           this.bowlGuardHardTimeout = 16.0;
@@ -157,7 +165,7 @@ export class PetBehaviorDirector {
           'YIP!! Going to my own turquoise bowl! 🎀',
           2.8
         );
-        this.sendMiloToOwnSpot(grid, registry, milo);
+        this.sendMiloToOwnSpot(grid, registry, milo, allAgents);
         billie.statusLabel = 'Guarding the cat bowls';
         this.bowlGuardPhase = 'billie_holding';
         this.bowlGuardTimer = 2.0;
@@ -165,12 +173,25 @@ export class PetBehaviorDirector {
       return;
     }
 
-    // 4. Billie holds guard briefly, then cleanly releases back to normal AI
+    // 4. Billie holds guard briefly, then strolls cleanly into open floor space & releases back to normal AI
     if (this.bowlGuardPhase === 'billie_holding') {
       this.bowlGuardTimer -= dt;
       if (this.bowlGuardTimer <= 0) {
         showBubble('billie', '👼 Billie', '#334155', 'Mrow. Bowls secured.', 2.2);
         this.teardownBowlGuard(billie, milo);
+        const billieTile = billie.getCurrentTile();
+        if (!grid.isOpenIdleTile(billieTile.floor, billieTile.x, billieTile.z)) {
+          const openSpot = findNearestUnoccupiedOpenIdleTile(
+            grid,
+            billieTile,
+            allAgents,
+            billie.id,
+            6
+          );
+          if (openSpot) {
+            billie.walkToTile(grid, openSpot, 'Strolling away from bowls', allAgents);
+          }
+        }
         this.bowlGuardCooldown = 8.0;
       }
     }
@@ -179,29 +200,34 @@ export class PetBehaviorDirector {
   private sendMiloToOwnSpot(
     grid: NavGrid,
     registry: WorldRegistry,
-    milo: CharacterAgent
+    milo: CharacterAgent,
+    allAgents: readonly CharacterAgent[]
   ): void {
     // Prefer Milo's own turquoise bowl (`milo_corner`), else plaid blanket (`milo_blanket`), else open floor
     const allObjs = registry.getAll();
     const ownBowl = allObjs.find((o) => o.def.defId === 'milo_corner');
     if (ownBowl) {
-      const slots = registry.resolveSlots(ownBowl, 'dog');
-      if (slots.length > 0 && milo.goToSlot(grid, slots[0])) {
+      const slots = registry
+        .resolveSlots(ownBowl, 'dog')
+        .filter((s) => !getSlotOccupant(s, allAgents, milo.id, true));
+      if (slots.length > 0 && milo.goToSlot(grid, slots[0], allAgents)) {
         milo.statusLabel = 'Retreating to own bowl!';
         return;
       }
     }
     const blanket = allObjs.find((o) => o.def.defId === 'milo_blanket');
     if (blanket) {
-      const slots = registry.resolveSlots(blanket, 'dog');
-      if (slots.length > 0 && milo.goToSlot(grid, slots[0])) {
+      const slots = registry
+        .resolveSlots(blanket, 'dog')
+        .filter((s) => !getSlotOccupant(s, allAgents, milo.id, true));
+      if (slots.length > 0 && milo.goToSlot(grid, slots[0], allAgents)) {
         milo.statusLabel = 'Scurrying to plaid blanket!';
         return;
       }
     }
-    const safeTile = this.pickOpenFloorTile(grid, milo.floor, milo.getCurrentTile(), 4);
+    const safeTile = this.pickOpenFloorTile(grid, milo.floor, milo.getCurrentTile(), 4, allAgents, milo.id);
     if (safeTile) {
-      milo.walkToTile(grid, safeTile, 'Retreating from Billie!');
+      milo.walkToTile(grid, safeTile, 'Retreating from Billie!', allAgents);
     }
   }
 
@@ -219,7 +245,8 @@ export class PetBehaviorDirector {
     _billie: CharacterAgent,
     milo: CharacterAgent,
     raja: CharacterAgent,
-    showBubble: PetBubbleCallback
+    showBubble: PetBubbleCallback,
+    allAgents: readonly CharacterAgent[]
   ): void {
     if (this.bowlGuardPhase !== 'idle') return;
 
@@ -253,11 +280,12 @@ export class PetBehaviorDirector {
 
     this.playNextDashTimer -= dt;
     if (this.playNextDashTimer <= 0 || milo.path.length === 0) {
-      const target = this.pickOpenFloorTile(grid, milo.floor, milo.getCurrentTile(), 4);
+      const target = this.pickOpenFloorTile(grid, milo.floor, milo.getCurrentTile(), 4, allAgents, milo.id);
       if (target) {
-        milo.walkToTile(grid, target, 'Playing tag with Raja!');
-        const chaseSpot = this.findAdjacentOpenTile(grid, target, 2) ?? target;
-        raja.walkToTile(grid, chaseSpot, 'Chasing best pal Milo!');
+        milo.walkToTile(grid, target, 'Playing tag with Raja!', allAgents);
+        const chaseSpot =
+          this.findAdjacentOpenTile(grid, target, 2, allAgents, raja.id) ?? target;
+        raja.walkToTile(grid, chaseSpot, 'Chasing best pal Milo!', allAgents);
       }
       this.playNextDashTimer = 1.9;
     }
@@ -274,7 +302,9 @@ export class PetBehaviorDirector {
   private findAdjacentOpenTile(
     grid: NavGrid,
     center: TileCoord,
-    radius: number
+    radius: number,
+    peers: readonly CharacterAgent[] = [],
+    selfId?: string
   ): TileCoord | null {
     const candidates: TileCoord[] = [];
     for (let dz = -radius; dz <= radius; dz++) {
@@ -284,7 +314,10 @@ export class PetBehaviorDirector {
         const nx = center.x + dx;
         const nz = center.z + dz;
         if (grid.isWalkable(center.floor, nx, nz)) {
-          candidates.push({ floor: center.floor, x: nx, z: nz });
+          const tile: TileCoord = { floor: center.floor, x: nx, z: nz };
+          if (!isTileOccupiedByPeer(tile, peers, selfId, 0.95)) {
+            candidates.push(tile);
+          }
         }
       }
     }
@@ -301,15 +334,25 @@ export class PetBehaviorDirector {
     grid: NavGrid,
     floor: 0 | 1,
     awayFrom: TileCoord,
-    minDistTiles: number
+    minDistTiles: number,
+    peers: readonly CharacterAgent[] = [],
+    selfId?: string
   ): TileCoord | null {
     const all = grid.getAllWalkableTiles(floor);
-    const openFar = all.filter(
+    const free = all.filter((t) => !isTileOccupiedByPeer(t, peers, selfId, 1.15));
+    const base = free.length > 0 ? free : all;
+    const strictOpenFar = base.filter(
       (t) =>
-        grid.getProximityPenalty(t.floor, t.x, t.z) === 0 &&
+        grid.isOpenIdleTile(t.floor, t.x, t.z) &&
         Math.hypot(t.x - awayFrom.x, t.z - awayFrom.z) >= minDistTiles
     );
-    const pool = openFar.length > 0 ? openFar : all;
+    const strictOpenAny = base.filter((t) => grid.isOpenIdleTile(t.floor, t.x, t.z));
+    const pool =
+      strictOpenFar.length > 0
+        ? strictOpenFar
+        : strictOpenAny.length > 0
+          ? strictOpenAny
+          : base;
     if (pool.length === 0) return null;
     return pool[Math.floor(Math.random() * pool.length)];
   }

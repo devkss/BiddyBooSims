@@ -12,6 +12,12 @@ import {
 import type { AgentSpecies, PostureType } from '../config/objectCatalog';
 import type { NavGrid } from './NavGrid';
 import {
+  findNearestUnoccupiedOpenIdleTile,
+  findNearestUnoccupiedWalkableTile,
+  getSlotOccupant,
+  isTileOccupiedByPeer,
+} from './Occupancy';
+import {
   findSmoothPath,
   isPathStillValid,
   type PathWaypoint,
@@ -95,6 +101,10 @@ export class CharacterAgent {
     return this.pendingSlot;
   }
 
+  getGoalTile(): TileCoord | null {
+    return this.goalTile;
+  }
+
   faceToward(targetPos: Vec3): void {
     const dx = targetPos.x - this.position.x;
     const dz = targetPos.z - this.position.z;
@@ -130,6 +140,8 @@ export class CharacterAgent {
       maxSpeed: this.maxSpeed,
       radius: this.radius,
       onStairs: this.onStairs,
+      stationary: this.path.length === 0 && !this.onStairs,
+      inSlot: this.activeSlot !== null,
     };
   }
 
@@ -151,24 +163,37 @@ export class CharacterAgent {
     );
   }
 
-  private releaseActiveSlot(grid: NavGrid): void {
+  private releaseActiveSlot(grid: NavGrid, peers: readonly CharacterAgent[] = []): void {
     if (!this.activeSlot) return;
     const exitTile =
-      grid.findNearestWalkable(this.activeSlot.approachTile, 3) ??
+      (peers.length > 0
+        ? findNearestUnoccupiedWalkableTile(grid, this.activeSlot.approachTile, peers, this.id, 3)
+        : grid.findNearestWalkable(this.activeSlot.approachTile, 3)) ??
       this.getStartTileForPathing(grid);
     this.position = tileToWorld(exitTile.x, exitTile.z, exitTile.floor);
     this.floor = exitTile.floor;
     this.activeSlot = null;
+    this.ensureNaturalIdleFacing(grid);
   }
 
-  walkToTile(grid: NavGrid, target: TileCoord, label = 'Walking'): boolean {
+  walkToTile(
+    grid: NavGrid,
+    target: TileCoord,
+    label = 'Walking',
+    peers: readonly CharacterAgent[] = []
+  ): boolean {
     if (this.onStairs) return false;
-    const validGoal = grid.isWalkable(target.floor, target.x, target.z)
+    let validGoal = grid.isWalkable(target.floor, target.x, target.z)
       ? target
       : grid.findNearestWalkable(target, 2);
     if (!validGoal) {
       this.onBlocked?.(this);
       return false;
+    }
+
+    if (peers.length > 0 && isTileOccupiedByPeer(validGoal, peers, this.id, 0.95)) {
+      const openGoal = findNearestUnoccupiedWalkableTile(grid, validGoal, peers, this.id, 3);
+      if (openGoal) validGoal = openGoal;
     }
 
     const start = this.getStartTileForPathing(grid);
@@ -179,7 +204,7 @@ export class CharacterAgent {
     }
 
     if (this.activeSlot) {
-      this.releaseActiveSlot(grid);
+      this.releaseActiveSlot(grid, peers);
     }
 
     this.pendingSlot = null;
@@ -193,9 +218,16 @@ export class CharacterAgent {
     return true;
   }
 
-  goToSlot(grid: NavGrid, slot: ResolvedInteractionSlot): boolean {
+  goToSlot(
+    grid: NavGrid,
+    slot: ResolvedInteractionSlot,
+    peers: readonly CharacterAgent[] = []
+  ): boolean {
     if (this.onStairs) return false;
-    const ok = this.walkToTile(grid, slot.approachTile, `Heading to ${slot.objectName}`);
+    if (peers.length > 0 && getSlotOccupant(slot, peers, this.id, true)) {
+      return false;
+    }
+    const ok = this.walkToTile(grid, slot.approachTile, `Heading to ${slot.objectName}`, peers);
     if (ok) {
       this.pendingSlot = slot;
     }
@@ -353,7 +385,7 @@ export class CharacterAgent {
       if (step.arrived) {
         this.waypointIndex++;
         if (this.waypointIndex >= this.path.length) {
-          this.onArriveAtGoal(grid);
+          this.onArriveAtGoal(grid, peers);
         }
       }
       return;
@@ -366,24 +398,45 @@ export class CharacterAgent {
       if (autonomyEnabled && !this.inScriptOverride) {
         this.activityTimer -= dt;
         if (this.activityTimer <= 0) {
-          this.releaseActiveSlot(grid);
+          this.releaseActiveSlot(grid, peers);
+          const exitTile = this.getCurrentTile();
+          // Don't linger right beside the bath/furniture after finishing — stroll into open floor space!
+          if (!grid.isOpenIdleTile(exitTile.floor, exitTile.x, exitTile.z)) {
+            const openSpot = findNearestUnoccupiedOpenIdleTile(
+              grid,
+              exitTile,
+              peers,
+              this.id,
+              6
+            );
+            if (openSpot && this.walkToTile(grid, openSpot, 'Stretching legs', peers)) {
+              return;
+            }
+          }
           this.state = 'idle';
           this.statusLabel = 'Stretching legs';
           this.autonomyTimer = this.nextIdlePauseDuration();
+          this.ensureNaturalIdleFacing(grid);
         }
       }
       return;
     }
 
-    // Idle & Autonomous Roaming (with smooth head-clearance yaw adjustment!)
+    // Idle & Autonomous Roaming (with open-room sightline facing & soft idle separation!)
     this.speed = 0;
+    this.resolveIdlePeerOverlap(dt, grid, peers);
+    if (this.desiredIdleYaw === null && (this.state === 'idle' || this.state === 'talking')) {
+      if (this.measureSightlineDepth(grid, this.yaw) < 1.15) {
+        this.ensureNaturalIdleFacing(grid);
+      }
+    }
     if (this.desiredIdleYaw !== null) {
       this.yaw = dampAngle(this.yaw, this.desiredIdleYaw, 7, dt);
     }
     if (autonomyEnabled && !this.inScriptOverride) {
       this.autonomyTimer -= dt;
       if (this.autonomyTimer <= 0) {
-        this.pickAutonomousGoal(grid, registry);
+        this.pickAutonomousGoal(grid, registry, peers);
       }
     }
   }
@@ -409,40 +462,105 @@ export class CharacterAgent {
   }
 
   /**
-   * Prevents long-bodied pets (cats/dogs) from stopping nose-first into a wall or table:
-   * checks a point 0.40m ahead along current yaw, and if blocked, rotates smoothly
-   * toward the clearest open angle into the room.
+   * Measures unobstructed forward sightline distance (up to 1.85m) from the agent's
+   * current position along `angle`, stopping as soon as a wall or piece of furniture is hit.
    */
-  private ensureHeadClearOfObstacles(grid: NavGrid): void {
-    const snoutDist = this.species === 'human' ? 0.28 : 0.42;
-    const isAngleClear = (angle: number): boolean => {
-      const hx = this.position.x + Math.sin(angle) * snoutDist;
-      const hz = this.position.z + Math.cos(angle) * snoutDist;
-      return grid.isWorldPointClear(this.floor, hx, hz, 0.08);
-    };
+  measureSightlineDepth(grid: NavGrid, angle: number): number {
+    const probes = [0.32, 0.58, 0.85, 1.15, 1.48, 1.85];
+    let clearDepth = 0;
+    for (const dist of probes) {
+      const hx = this.position.x + Math.sin(angle) * dist;
+      const hz = this.position.z + Math.cos(angle) * dist;
+      if (!grid.isWorldPointClear(this.floor, hx, hz, 0.13)) {
+        break;
+      }
+      clearDepth = dist;
+    }
+    return clearDepth;
+  }
 
-    if (isAngleClear(this.yaw)) {
+  /**
+   * Prevents characters & pets from ever idling while staring into a wall, bathtub,
+   * or nearby furniture: checks unobstructed sightline depth and smoothly rotates
+   * them to face outward into the clearest open room direction.
+   */
+  ensureNaturalIdleFacing(grid: NavGrid): void {
+    const currentDepth = this.measureSightlineDepth(grid, this.yaw);
+    if (currentDepth >= 1.15) {
       this.desiredIdleYaw = null;
       return;
     }
 
-    // Sample 8 candidate directions and pick the one closest to current yaw that keeps nose clear
+    // Sample 16 candidate directions around 360° and pick the clearest open-room sightline
+    // (tie-breaking gently toward smaller turns from current yaw so movement feels natural)
     let bestYaw = this.yaw + Math.PI;
-    let bestDelta = Infinity;
-    for (let i = 0; i < 8; i++) {
-      const candidate = (i * Math.PI) / 4;
-      if (!isAngleClear(candidate)) continue;
+    let bestScore = -Infinity;
+    for (let i = 0; i < 16; i++) {
+      const candidate = (i * Math.PI) / 8;
+      const depth = this.measureSightlineDepth(grid, candidate);
       let delta = Math.abs(candidate - this.yaw);
       if (delta > Math.PI) delta = Math.PI * 2 - delta;
-      if (delta < bestDelta) {
-        bestDelta = delta;
+      const score = depth * 10 - delta * 0.25;
+      if (score > bestScore) {
+        bestScore = score;
         bestYaw = candidate;
       }
     }
     this.desiredIdleYaw = bestYaw;
   }
 
-  private onArriveAtGoal(grid: NavGrid): void {
+  /**
+   * Gently nudges two overlapping idle/standing agents apart on the same floor
+   * while strictly respecting wall & furniture clearance via `grid.resolveWorldMovement`.
+   */
+  private resolveIdlePeerOverlap(
+    dt: number,
+    grid: NavGrid,
+    peers: readonly CharacterAgent[]
+  ): void {
+    if (this.onStairs || this.activeSlot) return;
+
+    let pushX = 0;
+    let pushZ = 0;
+    for (const peer of peers) {
+      if (peer.id === this.id || peer.floor !== this.floor || peer.onStairs) continue;
+      if (Math.abs(peer.position.y - this.position.y) > 0.3) continue;
+
+      const ox = this.position.x - peer.position.x;
+      const oz = this.position.z - peer.position.z;
+      const d = Math.hypot(ox, oz);
+      const minSep = this.radius + peer.radius + 0.12;
+      if (d < minSep) {
+        const overlap = minSep - d;
+        if (d > 0.002) {
+          pushX += (ox / d) * overlap;
+          pushZ += (oz / d) * overlap;
+        } else {
+          // Deterministic tie-breaker if two agents share exact coordinates
+          const sign = this.id < peer.id ? 1 : -1;
+          pushX += sign * minSep * 0.5;
+        }
+      }
+    }
+
+    const pushLen = Math.hypot(pushX, pushZ);
+    if (pushLen > 0.002) {
+      const step = Math.min(pushLen, 0.9 * dt);
+      const targetPos: Vec3 = {
+        x: this.position.x + (pushX / pushLen) * step,
+        y: this.position.y,
+        z: this.position.z + (pushZ / pushLen) * step,
+      };
+      this.position = grid.resolveWorldMovement(
+        this.floor,
+        this.position,
+        targetPos,
+        Math.min(0.16, Math.max(0.13, this.radius * 0.72))
+      );
+    }
+  }
+
+  private onArriveAtGoal(grid: NavGrid, peers: readonly CharacterAgent[]): void {
     this.path = [];
     this.goalTile = null;
     this.speed = 0;
@@ -450,6 +568,24 @@ export class CharacterAgent {
     if (this.pendingSlot) {
       const slot = this.pendingSlot;
       this.pendingSlot = null;
+
+      // Arrival double-check: never sit/nap/eat directly on top of another character!
+      const occupant = getSlotOccupant(slot, peers, this.id, false);
+      if (occupant) {
+        const curr = this.getCurrentTile();
+        const openSpot = !grid.isOpenIdleTile(curr.floor, curr.x, curr.z)
+          ? findNearestUnoccupiedOpenIdleTile(grid, curr, peers, this.id, 6)
+          : null;
+        if (openSpot && this.walkToTile(grid, openSpot, `Spot taken by ${occupant.displayName}!`, peers)) {
+          return;
+        }
+        this.state = 'idle';
+        this.statusLabel = `Spot taken by ${occupant.displayName}!`;
+        this.autonomyTimer = 0.5;
+        this.ensureNaturalIdleFacing(grid);
+        return;
+      }
+
       this.activeSlot = slot;
       this.desiredIdleYaw = null;
       this.position = { ...slot.anchorPos };
@@ -462,7 +598,7 @@ export class CharacterAgent {
       this.statusLabel =
         this.floor === 1 ? 'Exploring upstairs' : 'Chilling downstairs';
       this.autonomyTimer = this.nextIdlePauseDuration();
-      this.ensureHeadClearOfObstacles(grid);
+      this.ensureNaturalIdleFacing(grid);
     }
   }
 
@@ -479,7 +615,11 @@ export class CharacterAgent {
     }
   }
 
-  private pickAutonomousGoal(grid: NavGrid, registry: WorldRegistry): void {
+  private pickAutonomousGoal(
+    grid: NavGrid,
+    registry: WorldRegistry,
+    peers: readonly CharacterAgent[]
+  ): void {
     // High-energy pets (Milo & Raja) roam & zoomie more often; chill pets lounge more!
     const useObjectChance =
       this.energyLevel === 'high' ? 0.48 : this.energyLevel === 'chill' ? 0.72 : 0.62;
@@ -487,7 +627,11 @@ export class CharacterAgent {
     if (useObject) {
       const allSlots: ResolvedInteractionSlot[] = [];
       for (const obj of registry.getAll()) {
-        allSlots.push(...registry.resolveSlots(obj, this.species));
+        for (const slot of registry.resolveSlots(obj, this.species)) {
+          if (!getSlotOccupant(slot, peers, this.id, true)) {
+            allSlots.push(slot);
+          }
+        }
       }
       if (allSlots.length > 0) {
         // Canon Milo 50/50 Hungry Bowl Temptation: when picking a food bowl,
@@ -499,7 +643,7 @@ export class CharacterAgent {
           const bowlPool = sneakCatBowl ? catBowls : ownBowls;
           if (bowlPool.length > 0) {
             const chosenBowl = bowlPool[Math.floor(Math.random() * bowlPool.length)];
-            if (this.goToSlot(grid, chosenBowl)) return;
+            if (this.goToSlot(grid, chosenBowl, peers)) return;
           }
         }
 
@@ -512,20 +656,33 @@ export class CharacterAgent {
             ? otherFloorSlots
             : allSlots;
         const chosen = pool[Math.floor(Math.random() * pool.length)];
-        if (this.goToSlot(grid, chosen)) {
+        if (this.goToSlot(grid, chosen, peers)) {
           return;
         }
       }
     }
 
-    // Fallback: pick an open interior walkable tile (avoid stopping dead-against walls!)
+    // Fallback: pick a genuine open-floor idle tile (never hugging walls, bath, or furniture!)
     const targetFloor: FloorIndex =
       Math.random() < 0.25 ? (this.floor === 0 ? 1 : 0) : this.floor;
     const walkables = grid.getAllWalkableTiles(targetFloor);
-    const openTiles = walkables.filter(
+    const freeWalkables = walkables.filter(
+      (t) => !isTileOccupiedByPeer(t, peers, this.id, 1.15)
+    );
+    const strictOpenTiles = freeWalkables.filter((t) =>
+      grid.isOpenIdleTile(t.floor, t.x, t.z)
+    );
+    const fallbackOpenTiles = freeWalkables.filter(
       (t) => grid.getProximityPenalty(t.floor, t.x, t.z) === 0
     );
-    const pool = openTiles.length > 0 ? openTiles : walkables;
+    const pool =
+      strictOpenTiles.length > 0
+        ? strictOpenTiles
+        : fallbackOpenTiles.length > 0
+          ? fallbackOpenTiles
+          : freeWalkables.length > 0
+            ? freeWalkables
+            : walkables;
     if (pool.length > 0) {
       const tile = pool[Math.floor(Math.random() * pool.length)];
       this.walkToTile(
@@ -537,7 +694,8 @@ export class CharacterAgent {
             ? 'Zoomies patrol!'
             : this.species === 'cat'
               ? 'Prowling regally'
-              : 'Strolling around'
+              : 'Strolling around',
+        peers
       );
     } else {
       this.autonomyTimer = 2.0;

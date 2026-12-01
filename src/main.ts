@@ -16,6 +16,7 @@ import { CharacterRig, type HouseholdCharacterId } from './render/CharacterRig';
 import { createFurnitureMeshGroup } from './render/FurnitureMesh';
 import { CharacterAgent } from './sim/CharacterAgent';
 import { NavGrid } from './sim/NavGrid';
+import { getSlotOccupant } from './sim/Occupancy';
 import { PetBehaviorDirector } from './sim/PetBehaviorDirector';
 import { ShuffleBag } from './sim/ShuffleBag';
 import { WorldRegistry, type PlacedObject } from './sim/WorldRegistry';
@@ -475,7 +476,12 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   if (clickedObj) {
     const slots = worldRegistry.resolveSlots(clickedObj, activeAgent.species);
     if (slots.length === 1) {
-      if (activeAgent.goToSlot(navGrid, slots[0])) {
+      const occupant = getSlotOccupant(slots[0], agents, activeAgent.id, true);
+      if (occupant) {
+        hud.showToast(`${slots[0].label} is currently taken by ${occupant.displayName}!`);
+        return;
+      }
+      if (activeAgent.goToSlot(navGrid, slots[0], agents)) {
         dollhouse.showMoveMarker(
           tileToWorld(
             slots[0].approachTile.x,
@@ -487,13 +493,25 @@ renderer.domElement.addEventListener('pointerup', (e) => {
       return;
     }
     if (slots.length > 1) {
-      hud.showObjectMenu(e.clientX, e.clientY, clickedObj.def.name, slots, (slot) => {
-        if (activeAgent.goToSlot(navGrid, slot)) {
-          dollhouse.showMoveMarker(
-            tileToWorld(slot.approachTile.x, slot.approachTile.z, slot.approachTile.floor)
-          );
-        }
-      });
+      hud.showObjectMenu(
+        e.clientX,
+        e.clientY,
+        clickedObj.def.name,
+        slots,
+        (slot) => {
+          const occupant = getSlotOccupant(slot, agents, activeAgent.id, true);
+          if (occupant) {
+            hud.showToast(`${slot.label} is currently taken by ${occupant.displayName}!`);
+            return;
+          }
+          if (activeAgent.goToSlot(navGrid, slot, agents)) {
+            dollhouse.showMoveMarker(
+              tileToWorld(slot.approachTile.x, slot.approachTile.z, slot.approachTile.floor)
+            );
+          }
+        },
+        (slot) => getSlotOccupant(slot, agents, activeAgent.id, true)?.displayName ?? null
+      );
       return;
     }
   }
@@ -502,7 +520,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   const floorHit = raycastFloor();
   if (floorHit) {
     const tile = worldToTile(floorHit.point.x, floorHit.point.z, floorHit.floor);
-    if (activeAgent.walkToTile(navGrid, tile, `Walking to floor ${tile.floor + 1}`)) {
+    if (activeAgent.walkToTile(navGrid, tile, `Walking to floor ${tile.floor + 1}`, agents)) {
       dollhouse.showMoveMarker(tileToWorld(tile.x, tile.z, tile.floor));
     }
   }
@@ -546,9 +564,9 @@ window.addEventListener('resize', () => {
 // ---------- 7. Kickoff Welcome Walk & Fixed-Delta Animation Loop ----------
 // Send Kandy & the pets moving right away so the whole 5-star household feels alive!
 setTimeout(() => {
-  kandyAgent.walkToTile(navGrid, { floor: 0, x: 20, z: 3 }, 'Strolling past Coffee Table');
-  rajaAgent.walkToTile(navGrid, { floor: 0, x: 17, z: 4 }, 'Zooming past Coffee Table');
-  miloAgent.walkToTile(navGrid, { floor: 0, x: 15, z: 10 }, 'Checking his plaid blanket');
+  kandyAgent.walkToTile(navGrid, { floor: 0, x: 20, z: 3 }, 'Strolling past Coffee Table', agents);
+  rajaAgent.walkToTile(navGrid, { floor: 0, x: 17, z: 3 }, 'Zooming past Coffee Table', agents);
+  miloAgent.walkToTile(navGrid, { floor: 0, x: 15, z: 8 }, 'Exploring the Living Room', agents);
   triggerHouseholdChat(['kandy', 'rani']);
 }, 900);
 
@@ -584,13 +602,22 @@ function animate(): void {
     autonomyEnabled,
     (speakerId, label, color, text, dur) => {
       speechOverlay.showSingleBubble(speakerId, label, color, text, dur ?? 2.6);
-    }
+    },
+    agents
   );
 
   for (const agent of agents) {
     agent.update(dt, navGrid, worldRegistry, agents, autonomyEnabled);
     const rig = rigs.get(agent.id as HouseholdCharacterId)!;
-    rig.syncAndUpdate(dt, agent.position, agent.yaw, agent.state, agent.speed);
+    const isRajaPlayingWithMilo = agent.id === 'raja' && petDirector.isPlayChaseActive;
+    rig.syncAndUpdate(
+      dt,
+      agent.position,
+      agent.yaw,
+      agent.state,
+      agent.speed,
+      isRajaPlayingWithMilo
+    );
 
     // Hide upstairs characters cleanly when viewing Downstairs-only
     const floorMode = dollhouse.getFloorMode();

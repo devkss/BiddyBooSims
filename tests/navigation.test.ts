@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { STAIRCASE, tileToWorld } from '../src/config/houseLayout';
 import { CharacterAgent } from '../src/sim/CharacterAgent';
 import { NavGrid } from '../src/sim/NavGrid';
+import { getSlotOccupant } from '../src/sim/Occupancy';
 import { findSmoothPath, findTilePath, isPathStillValid } from '../src/sim/Pathfinder';
 import { PetBehaviorDirector } from '../src/sim/PetBehaviorDirector';
 import { WorldRegistry } from '../src/sim/WorldRegistry';
@@ -280,5 +281,197 @@ describe('2-Floor NavGrid, Multi-Floor A* & Build/Move Mode', () => {
     expect(billie.floor).toBe(0);
     expect(billie.path.length).toBe(0);
     expect(billie.getCurrentTile()).toEqual({ floor: 0, x: 6, z: 7 });
+  });
+
+  it('prevents cats and Kandy from claiming or sitting on top of the same furniture slot', () => {
+    const grid = new NavGrid();
+    const world = new WorldRegistry(grid, true);
+    expect(world.placeNew('pet_bowls_overlap', 'pet_bowls', 0, 4, 11, 0).valid).toBe(true);
+
+    const kandy = new CharacterAgent({
+      id: 'kandy',
+      displayName: 'Kandy',
+      species: 'human',
+      startTile: { floor: 0, x: 16, z: 7 },
+      maxSpeed: 1.75,
+      radius: 0.24,
+    });
+    const rani = new CharacterAgent({
+      id: 'rani',
+      displayName: 'Queen Rani',
+      species: 'cat',
+      startTile: { floor: 0, x: 15, z: 6 },
+      maxSpeed: 1.35,
+      radius: 0.17,
+    });
+    const raja = new CharacterAgent({
+      id: 'raja',
+      displayName: 'Raja',
+      species: 'cat',
+      startTile: { floor: 0, x: 16, z: 6 },
+      maxSpeed: 2.05,
+      radius: 0.16,
+    });
+    const billie = new CharacterAgent({
+      id: 'billie',
+      displayName: 'Billie',
+      species: 'cat',
+      startTile: { floor: 0, x: 5, z: 9 },
+      maxSpeed: 1.2,
+      radius: 0.18,
+    });
+    const peers = [kandy, rani, raja, billie];
+
+    // 1. Rani claims Navy Armchair -> neither Raja (cat) nor Kandy (human) can claim or snap onto it!
+    const armchair = world.get('navy_armchair_1')!;
+    const chairSlot = world.resolveSlots(armchair, 'cat')[0];
+    expect(rani.goToSlot(grid, chairSlot, peers)).toBe(true);
+    // While Rani is still walking toward it (pendingSlot), Raja and Kandy are immediately blocked
+    expect(getSlotOccupant(chairSlot, peers, raja.id, true)?.id).toBe('rani');
+    expect(raja.goToSlot(grid, chairSlot, peers)).toBe(false);
+    expect(kandy.goToSlot(grid, chairSlot, peers)).toBe(false);
+
+    // Step until Rani sits down
+    for (let i = 0; i < 60; i++) {
+      for (const p of peers) p.update(0.05, grid, world, peers, false);
+    }
+    expect(rani.state).toBe('sitting');
+    expect(rani.getActiveSlot()?.objectId).toBe('navy_armchair_1');
+
+    // Even if Raja bypasses pre-check (simulated arrival race condition), arrival guard blocks stacking!
+    expect(raja.goToSlot(grid, chairSlot)).toBe(true);
+    for (let i = 0; i < 80; i++) {
+      for (const p of peers) p.update(0.05, grid, world, peers, false);
+    }
+    expect(raja.getActiveSlot()).toBeNull();
+    expect(raja.state).toBe('idle');
+    expect(
+      Math.hypot(raja.position.x - rani.position.x, raja.position.z - rani.position.z)
+    ).toBeGreaterThan(0.35);
+
+    // 2. Two distinct Navy Sofa cushions CAN be shared by Kandy (Left) + Raja (Right), while Billie is blocked from both
+    const sofa = world.get('navy_sofa_1')!;
+    const sofaSlots = world.resolveSlots(sofa, 'human');
+    expect(sofaSlots.length).toBe(2);
+    expect(kandy.goToSlot(grid, sofaSlots[0], peers)).toBe(true);
+    expect(raja.goToSlot(grid, sofaSlots[1], peers)).toBe(true);
+    expect(billie.goToSlot(grid, sofaSlots[0], peers)).toBe(false);
+    expect(billie.goToSlot(grid, sofaSlots[1], peers)).toBe(false);
+
+    // 3. Cross-species anchor conflict: Billie eating at cat bowls blocks Kandy's overlapping refill_bowl slot!
+    const bowls = world.get('pet_bowls_overlap')!;
+    const catEatSlot = world.resolveSlots(bowls, 'cat')[0];
+    const humanRefillSlot = world.resolveSlots(bowls, 'human')[0];
+    expect(billie.goToSlot(grid, catEatSlot, peers)).toBe(true);
+    expect(getSlotOccupant(humanRefillSlot, peers, kandy.id, true)?.id).toBe('billie');
+  });
+
+  it('prevents idling and walking characters from stopping on top of each other on open floor', () => {
+    const grid = new NavGrid();
+    const world = new WorldRegistry(grid, true);
+
+    const rani = new CharacterAgent({
+      id: 'rani',
+      displayName: 'Queen Rani',
+      species: 'cat',
+      startTile: { floor: 0, x: 5, z: 7 },
+      maxSpeed: 1.35,
+      radius: 0.17,
+    });
+    const raja = new CharacterAgent({
+      id: 'raja',
+      displayName: 'Raja',
+      species: 'cat',
+      startTile: { floor: 0, x: 3, z: 7 },
+      maxSpeed: 2.0,
+      radius: 0.16,
+    });
+    const kandy = new CharacterAgent({
+      id: 'kandy',
+      displayName: 'Kandy',
+      species: 'human',
+      startTile: { floor: 0, x: 7, z: 7 },
+      maxSpeed: 1.75,
+      radius: 0.24,
+    });
+    const peers = [rani, raja, kandy];
+
+    // Command both Raja and Kandy directly onto Rani's exact occupied floor tile (5, 7)
+    expect(raja.walkToTile(grid, { floor: 0, x: 5, z: 7 }, 'Walk', peers)).toBe(true);
+    expect(kandy.walkToTile(grid, { floor: 0, x: 5, z: 7 }, 'Walk', peers)).toBe(true);
+
+    for (let i = 0; i < 120; i++) {
+      for (const p of peers) p.update(0.05, grid, world, peers, false);
+    }
+
+    // All three must finish cleanly separated without overlapping each other!
+    for (let i = 0; i < peers.length; i++) {
+      for (let j = i + 1; j < peers.length; j++) {
+        const a = peers[i];
+        const b = peers[j];
+        const dist = Math.hypot(a.position.x - b.position.x, a.position.z - b.position.z);
+        expect(dist).toBeGreaterThanOrEqual(a.radius + b.radius + 0.05);
+      }
+    }
+  });
+
+  it('prevents Kandy and cats from idling against walls/bathtub or staring into obstacles', () => {
+    const grid = new NavGrid();
+    const world = new WorldRegistry(grid, true);
+
+    // 1. Open-idle tile validation: rejects perimeter walls, bath-adjacent tiles, and furniture corners
+    expect(grid.isOpenIdleTile(0, 0, 10)).toBe(false); // West exterior wall
+    expect(grid.isOpenIdleTile(1, 2, 2)).toBe(false); // Directly in front of bathtub (X:0..3, Z:0..1)
+    expect(grid.isOpenIdleTile(1, 4, 2)).toBe(false); // Diagonally touching bathtub & sink
+    expect(grid.isOpenIdleTile(1, 5, 5)).toBe(true); // Open Bathroom center
+    expect(grid.isOpenIdleTile(0, 5, 8)).toBe(true); // Open Kitchen center
+
+    // 2. After finishing a shower at the Bathtub, Kandy steps away to an open Bathroom spot (never idling staring at the bath!)
+    const kandy = new CharacterAgent({
+      id: 'kandy',
+      displayName: 'Kandy',
+      species: 'human',
+      startTile: { floor: 1, x: 5, z: 5 },
+      maxSpeed: 1.75,
+      radius: 0.24,
+      energyLevel: 'high',
+    });
+    const bathtub = world.get('bathtub_1')!;
+    const showerSlot = world.resolveSlots(bathtub, 'human')[0];
+    expect(kandy.goToSlot(grid, showerSlot, [kandy])).toBe(true);
+
+    // Step until Kandy reaches the bathtub, finishes the shower, and steps into his idle spot
+    let sawActiveShower = false;
+    let steppedOutToOpenIdle = false;
+    for (let i = 0; i < 320; i++) {
+      kandy.update(0.05, grid, world, [kandy], true);
+      if (kandy.getActiveSlot()?.objectId === 'bathtub_1') {
+        sawActiveShower = true;
+      } else if (sawActiveShower && kandy.state === 'idle' && kandy.path.length === 0) {
+        const t = kandy.getCurrentTile();
+        expect(grid.isOpenIdleTile(t.floor, t.x, t.z)).toBe(true);
+        expect(kandy.measureSightlineDepth(grid, kandy.yaw)).toBeGreaterThanOrEqual(1.15);
+        steppedOutToOpenIdle = true;
+        break;
+      }
+    }
+    expect(sawActiveShower).toBe(true);
+    expect(steppedOutToOpenIdle).toBe(true);
+
+    // 3. A cat placed near the West wall staring directly into the wall smoothly turns around into open room space!
+    const rani = new CharacterAgent({
+      id: 'rani',
+      displayName: 'Queen Rani',
+      species: 'cat',
+      startTile: { floor: 0, x: 1, z: 10 },
+      maxSpeed: 1.35,
+      radius: 0.17,
+    });
+    rani.yaw = -Math.PI / 2; // Staring directly West into outer wall!
+    expect(rani.measureSightlineDepth(grid, rani.yaw)).toBeLessThan(0.9);
+    for (let i = 0; i < 40; i++) {
+      rani.update(0.05, grid, world, [rani], false);
+    }
+    expect(rani.measureSightlineDepth(grid, rani.yaw)).toBeGreaterThanOrEqual(1.48);
   });
 });

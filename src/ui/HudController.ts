@@ -256,7 +256,8 @@ export class HudController {
     screenY: number,
     title: string,
     slots: readonly ResolvedInteractionSlot[],
-    onChoose: (slot: ResolvedInteractionSlot) => void
+    onChoose: (slot: ResolvedInteractionSlot) => void,
+    getOccupiedBy?: (slot: ResolvedInteractionSlot) => string | null
   ): void {
     this.objectMenuTitle.textContent = title;
     this.objectMenuActions.innerHTML = '';
@@ -264,15 +265,23 @@ export class HudController {
     for (const slot of slots) {
       const btn = document.createElement('button');
       btn.className = 'object-menu-btn';
-      btn.textContent = slot.label;
-      btn.addEventListener('click', () => {
-        this.hideObjectMenu();
-        onChoose(slot);
-      });
+      const takenBy = getOccupiedBy?.(slot) ?? null;
+      if (takenBy) {
+        btn.textContent = `${slot.label} (Taken by ${takenBy})`;
+        btn.disabled = true;
+        btn.style.opacity = '0.5';
+        btn.style.cursor = 'not-allowed';
+      } else {
+        btn.textContent = slot.label;
+        btn.addEventListener('click', () => {
+          this.hideObjectMenu();
+          onChoose(slot);
+        });
+      }
       this.objectMenuActions.appendChild(btn);
     }
 
-    const left = Math.min(window.innerWidth - 205, Math.max(12, screenX + 10));
+    const left = Math.min(window.innerWidth - 235, Math.max(12, screenX + 10));
     const top = Math.min(window.innerHeight - 170, Math.max(70, screenY - 12));
     this.objectMenu.style.left = `${left}px`;
     this.objectMenu.style.top = `${top}px`;

@@ -10,6 +10,8 @@ export interface SteeringBody {
   maxSpeed: number;
   radius: number;
   onStairs: boolean;
+  stationary?: boolean;
+  inSlot?: boolean;
 }
 
 export function normalizeAngle(a: number): number {
@@ -53,22 +55,45 @@ export function computeSteeringStep(
     };
   }
 
+  // Polite final-stop guard: if another stationary character is already occupying the exact
+  // final floor destination and we're right beside them, arrive cleanly here instead of pushing inside them!
+  if (isFinalWaypoint && !isStairStep && !body.onStairs) {
+    for (const peer of peers) {
+      if (peer.id === body.id || peer.floor !== body.floor || peer.onStairs) continue;
+      if (!peer.stationary || Math.abs(peer.position.y - target.y) > 0.3) continue;
+      const peerToTarget = Math.hypot(peer.position.x - target.x, peer.position.z - target.z);
+      const minClear = body.radius + peer.radius + 0.08;
+      if (peerToTarget < minClear && distXZ <= minClear + 0.18) {
+        return {
+          nextPos: { ...body.position },
+          nextYaw: body.yaw,
+          speed: 0,
+          arrived: true,
+        };
+      }
+    }
+  }
+
   let dirX = dx / (dist3D || 1);
   let dirY = dy / (dist3D || 1);
   let dirZ = dz / (dist3D || 1);
 
-  // Soft agent-to-agent separation on flat floors (disabled on narrow stairs)
+  // Agent-to-agent separation on flat floors (disabled on narrow stairs & ignores elevated sofa/bed seats)
   if (!isStairStep && !body.onStairs) {
     let sepX = 0;
     let sepZ = 0;
     for (const peer of peers) {
       if (peer.id === body.id || peer.floor !== body.floor || peer.onStairs) continue;
+      if (Math.abs(peer.position.y - body.position.y) > 0.3) continue;
       const ox = body.position.x - peer.position.x;
       const oz = body.position.z - peer.position.z;
       const d = Math.hypot(ox, oz);
-      const minSep = body.radius + peer.radius + 0.16;
+      const minSep = body.radius + peer.radius + 0.18;
       if (d > 0.001 && d < minSep) {
-        const push = ((minSep - d) / minSep) * 0.55;
+        const proximity = (minSep - d) / minSep;
+        // Stronger push when bodies are nearly touching so walking characters arc around sitting/idle peers!
+        const strength = d < body.radius + peer.radius + 0.06 ? 1.15 : 0.65;
+        const push = proximity * strength;
         sepX += (ox / d) * push;
         sepZ += (oz / d) * push;
       }

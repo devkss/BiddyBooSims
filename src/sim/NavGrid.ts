@@ -221,6 +221,69 @@ export class NavGrid {
   }
 
   /**
+   * Returns true only when (floor, x, z) is a genuine open-floor idling spot:
+   * - Walkable and NOT a reserved doorway / stair landing
+   * - Not touching any exterior house wall (at least 1 tile inward from all 4 outer walls)
+   * - Not touching any interior wall edge
+   * - Surrounded on all 8 cardinal + diagonal neighbor tiles by walkable floor (no furniture hugging!)
+   */
+  isOpenIdleTile(floor: FloorIndex, x: number, z: number): boolean {
+    if (x < 1 || x > this.width - 2 || z < 1 || z > this.depth - 2) return false;
+    const cell = this.getCell(floor, x, z);
+    if (!cell || !cell.baseWalkable || cell.occupantId !== null || cell.reserved) {
+      return false;
+    }
+    if (cell.wallEdges !== 0) return false;
+
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dz === 0) continue;
+        const nx = x + dx;
+        const nz = z + dz;
+        if (!this.isWalkable(floor, nx, nz)) return false;
+        if (dx === 0 || dz === 0) {
+          if (this.isBlockedByWallEdge(floor, x, z, nx, nz)) return false;
+        } else {
+          // Ensure diagonal corners don't cross an interior wall edge
+          if (
+            this.isBlockedByWallEdge(floor, x + dx, z, nx, nz) ||
+            this.isBlockedByWallEdge(floor, x, z + dz, nx, nz)
+          ) {
+            return false;
+          }
+        }
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Finds the closest genuine open-floor idle tile (away from walls & furniture) to `origin`.
+   */
+  findNearestOpenIdleTile(origin: TileCoord, maxRadius = 6): TileCoord | null {
+    let best: TileCoord | null = null;
+    let bestDist = Infinity;
+
+    for (let r = 0; r <= maxRadius; r++) {
+      for (let dz = -r; dz <= r; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+          const nx = origin.x + dx;
+          const nz = origin.z + dz;
+          if (!this.isOpenIdleTile(origin.floor, nx, nz)) continue;
+          const d = Math.hypot(dx, dz);
+          if (d < bestDist) {
+            bestDist = d;
+            best = { floor: origin.floor, x: nx, z: nz };
+          }
+        }
+      }
+      if (best) return best;
+    }
+    return null;
+  }
+
+  /**
    * Checks whether a continuous world-space circle (wx, wz, clearance) stays
    * strictly outside exterior walls, interior wall edges, and solid furniture.
    */

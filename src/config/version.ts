@@ -3,4 +3,4 @@
  * Bumped on every change (V1.05, V1.06, ...) so both the 3D Dollhouse
  * top-left pill and Conversation Lab always reflect the exact build.
  */
-export const APP_VERSION = 'V1.14';
+export const APP_VERSION = 'V1.18';

@@ -3,6 +3,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { FURNITURE_ASSET_MANIFEST } from '../config/assetManifest';
 import { TILE_SIZE } from '../config/houseLayout';
 import type { PlacedObject } from '../sim/WorldRegistry';
+import { buildBakersRackMesh } from './models/bakersRack';
+import { buildWickerRainbowDrawerMesh } from './models/wickerRainbowDrawer';
 
 const gltfLoader = new GLTFLoader();
 
@@ -436,6 +438,16 @@ export function buildStylizedFurnitureMesh(defId: string, wTiles: number, hTiles
       );
       shade.position.set(0, 1.54, 0);
       g.add(shade);
+      break;
+    }
+
+    case 'bakers_rack': {
+      g.add(buildBakersRackMesh());
+      break;
+    }
+
+    case 'rainbow_wicker_drawer': {
+      g.add(buildWickerRainbowDrawerMesh());
       break;
     }
 

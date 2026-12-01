@@ -153,13 +153,23 @@ describe('2-Floor NavGrid, Multi-Floor A* & Build/Move Mode', () => {
     const grid = new NavGrid();
     const world = new WorldRegistry(grid, true);
 
-    // Place a brand-new Cat Tree from catalog and then remove it cleanly
+    // Place a brand-new Cat Tree and Wrought-Iron Baker's Rack from catalog and remove them cleanly
     const placed = world.placeNew('cat_tree_test', 'cat_tree', 0, 11, 7, 0);
     expect(placed.valid).toBe(true);
     expect(grid.isWalkable(0, 11, 7)).toBe(false);
     const removed = world.removeObject('cat_tree_test');
     expect(removed.valid).toBe(true);
     expect(grid.isWalkable(0, 11, 7)).toBe(true);
+
+    const rackPlaced = world.placeNew('bakers_rack_test', 'bakers_rack', 0, 8, 1, 90);
+    expect(rackPlaced.valid).toBe(true);
+    expect(world.resolveSlots(world.get('bakers_rack_test')!, 'human').length).toBeGreaterThanOrEqual(1);
+    expect(world.removeObject('bakers_rack_test').valid).toBe(true);
+
+    const drawerPlaced = world.placeNew('rainbow_drawer_test', 'rainbow_wicker_drawer', 0, 14, 2, 0);
+    expect(drawerPlaced.valid).toBe(true);
+    expect(world.resolveSlots(world.get('rainbow_drawer_test')!, 'cat').length).toBeGreaterThanOrEqual(1);
+    expect(world.removeObject('rainbow_drawer_test').valid).toBe(true);
 
     // Simulate Milo sneaking food from cat bowls (`pet_bowls_1`) -> Billie warns him off!
     const billie = new CharacterAgent({
@@ -198,17 +208,19 @@ describe('2-Floor NavGrid, Multi-Floor A* & Build/Move Mode', () => {
     const bubbles: Array<{ id: string; text: string }> = [];
     const peers = [billie, milo, raja];
 
-    // Step simulation cleanly for ~14 seconds so Milo eats, Billie marches over, warns him off, and both release!
-    for (let i = 0; i < 280; i++) {
+    // Step simulation cleanly for ~9 seconds with autonomyEnabled=false on play-chase
+    // to verify Billie intercepts Milo at the cat bowls even on direct user commands and cleanly tears down!
+    for (let i = 0; i < 180; i++) {
       const dt = 0.05;
-      director.update(dt, grid, world, billie, milo, raja, true, (id, _l, _c, text) => {
+      director.update(dt, grid, world, billie, milo, raja, false, (id, _l, _c, text) => {
         bubbles.push({ id, text });
       });
-      for (const p of peers) p.update(dt, grid, world, peers, true);
+      for (const p of peers) p.update(dt, grid, world, peers, false);
     }
 
     expect(bubbles.some((b) => b.id === 'billie' && b.text.includes('cat bowls'))).toBe(true);
     expect(bubbles.some((b) => b.id === 'milo' && b.text.includes('own turquoise bowl'))).toBe(true);
+    expect(director.isBowlGuardActive).toBe(false);
     expect(billie.inScriptOverride).toBe(false);
     expect(milo.inScriptOverride).toBe(false);
   });

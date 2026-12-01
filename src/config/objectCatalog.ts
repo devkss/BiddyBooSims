@@ -191,6 +191,37 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
     needEffects: { fun: 4 },
   },
 
+  rainbow_wicker_drawer: {
+    defId: 'rainbow_wicker_drawer',
+    name: 'Wicker & Rainbow Drawer Unit',
+    icon: '🌈',
+    category: 'decor',
+    footprint: { w: 3, h: 1 },
+    movable: true,
+    topSurfaceHeight: 0.84,
+    interactionSlots: [
+      {
+        id: 'check_rainbow_drawers',
+        label: 'Check Rainbow Drawers',
+        approachOffset: { x: 1, z: 1 },
+        anchorOffset: { x: 1.5, z: 1.75, y: 0 },
+        facingYaw: Math.PI,
+        posture: 'stand',
+        allowedSpecies: ['human'],
+      },
+      {
+        id: 'peek_wicker_basket',
+        label: 'Sniff Wicker Baskets',
+        approachOffset: { x: 1, z: 1 },
+        anchorOffset: { x: 1.5, z: 1.75, y: 0 },
+        facingYaw: Math.PI,
+        posture: 'stand',
+        allowedSpecies: ['cat'],
+      },
+    ],
+    needEffects: { fun: 10 },
+  },
+
   bookcase: {
     defId: 'bookcase',
     name: 'Bookcase',
@@ -320,6 +351,28 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
       },
     ],
     needEffects: { hygiene: 5 },
+  },
+
+  bakers_rack: {
+    defId: 'bakers_rack',
+    name: "Wrought-Iron Baker's Rack",
+    icon: '🥐',
+    category: 'appliance',
+    footprint: { w: 2, h: 1 },
+    movable: true,
+    topSurfaceHeight: 0.9,
+    interactionSlots: [
+      {
+        id: 'inspect_bakers_rack',
+        label: "Browse Baker's Rack",
+        approachOffset: { x: 1, z: 1 },
+        anchorOffset: { x: 1.0, z: 1.75, y: 0 },
+        facingYaw: Math.PI,
+        posture: 'stand',
+        allowedSpecies: ['human', 'cat'],
+      },
+    ],
+    needEffects: { hunger: 8, fun: 6 },
   },
 
   pet_bowls: {

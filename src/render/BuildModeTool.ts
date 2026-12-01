@@ -145,12 +145,17 @@ export class BuildModeTool {
 
     const ghost = new THREE.Group();
     const mesh = buildStylizedFurnitureMesh(def.defId, def.footprint.w, def.footprint.h);
+    const makeTranslucent = (m: THREE.Material): THREE.Material => {
+      const cloned = m.clone();
+      cloned.transparent = true;
+      cloned.opacity = 0.74;
+      return cloned;
+    };
     mesh.traverse((child) => {
       if (child instanceof THREE.Mesh) {
-        const clonedMat = (child.material as THREE.MeshStandardMaterial).clone();
-        clonedMat.transparent = true;
-        clonedMat.opacity = 0.74;
-        child.material = clonedMat;
+        child.material = Array.isArray(child.material)
+          ? child.material.map(makeTranslucent)
+          : makeTranslucent(child.material);
         child.castShadow = false;
       }
     });

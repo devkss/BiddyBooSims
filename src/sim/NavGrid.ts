@@ -2,10 +2,13 @@ import {
   GRID_DEPTH,
   GRID_WIDTH,
   STAIRCASE,
+  TILE_SIZE,
   WALL_SEGMENTS,
+  WALL_THICKNESS,
   isInsideHouse,
   type FloorIndex,
   type TileCoord,
+  type Vec3,
 } from '../config/houseLayout';
 
 export const EDGE_N = 1; // -Z
@@ -193,8 +196,8 @@ export class NavGrid {
   }
 
   /**
-   * Small soft penalty for hugging furniture/walls so characters glide naturally
-   * down corridors and give coffee tables comfortable elbow room.
+   * Soft penalty for hugging furniture/walls so characters glide naturally
+   * down corridors and give coffee tables & walls generous head clearance.
    */
   getProximityPenalty(floor: FloorIndex, x: number, z: number): number {
     let penalty = 0;
@@ -211,10 +214,111 @@ export class NavGrid {
         !this.isWalkable(floor, nx, nz) ||
         this.isBlockedByWallEdge(floor, x, z, nx, nz)
       ) {
-        penalty += 0.14;
+        penalty += 0.26;
       }
     }
     return penalty;
+  }
+
+  /**
+   * Checks whether a continuous world-space circle (wx, wz, clearance) stays
+   * strictly outside exterior walls, interior wall edges, and solid furniture.
+   */
+  isWorldPointClear(
+    floor: FloorIndex,
+    wx: number,
+    wz: number,
+    clearance: number
+  ): boolean {
+    const wallHalf = WALL_THICKNESS / 2;
+    const minBound = wallHalf + clearance;
+    const maxX = this.width * TILE_SIZE - wallHalf - clearance;
+    const maxZ = this.depth * TILE_SIZE - wallHalf - clearance;
+
+    if (wx < minBound || wx > maxX || wz < minBound || wz > maxZ) {
+      return false;
+    }
+
+    const cx = Math.floor(wx / TILE_SIZE);
+    const cz = Math.floor(wz / TILE_SIZE);
+    if (!this.isWalkable(floor, cx, cz)) return false;
+
+    const localX = wx - cx * TILE_SIZE;
+    const localZ = wz - cz * TILE_SIZE;
+    const cell = this.getCell(floor, cx, cz);
+    if (!cell) return false;
+
+    // Check thin interior wall edges with wall half-thickness + clearance
+    const edgeMargin = wallHalf + clearance;
+    if ((cell.wallEdges & EDGE_W) !== 0 && localX < edgeMargin) return false;
+    if ((cell.wallEdges & EDGE_E) !== 0 && TILE_SIZE - localX < edgeMargin) return false;
+    if ((cell.wallEdges & EDGE_N) !== 0 && localZ < edgeMargin) return false;
+    if ((cell.wallEdges & EDGE_S) !== 0 && TILE_SIZE - localZ < edgeMargin) return false;
+
+    // Check nearby occupied/non-walkable furniture tiles (circle-vs-AABB)
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dz === 0) continue;
+        const nx = cx + dx;
+        const nz = cz + dz;
+        if (this.isWalkable(floor, nx, nz)) continue;
+
+        const rx0 = nx * TILE_SIZE;
+        const rx1 = rx0 + TILE_SIZE;
+        const rz0 = nz * TILE_SIZE;
+        const rz1 = rz0 + TILE_SIZE;
+        const nearestX = Math.max(rx0, Math.min(wx, rx1));
+        const nearestZ = Math.max(rz0, Math.min(wz, rz1));
+        const dist = Math.hypot(wx - nearestX, wz - nearestZ);
+        if (dist < clearance) return false;
+      }
+    }
+
+    return true;
+  }
+
+  /**
+   * Resolves a continuous movement step against walls & furniture so steering
+   * or agent-to-agent separation can never shove a character into a wall or table.
+   * Slides cleanly along unobstructed axes when brushing near an obstacle.
+   */
+  resolveWorldMovement(
+    floor: FloorIndex,
+    from: Vec3,
+    desired: Vec3,
+    clearance: number
+  ): Vec3 {
+    if (this.isWorldPointClear(floor, desired.x, desired.z, clearance)) {
+      return desired;
+    }
+    // Try sliding along X only or Z only
+    const slideX = this.isWorldPointClear(floor, desired.x, from.z, clearance);
+    if (slideX) {
+      return { x: desired.x, y: desired.y, z: from.z };
+    }
+    const slideZ = this.isWorldPointClear(floor, from.x, desired.z, clearance);
+    if (slideZ) {
+      return { x: from.x, y: desired.y, z: desired.z };
+    }
+    // If starting point itself was slightly tight (e.g. near stair landing), allow moving if strictly closer to tile center
+    const tile = {
+      x: Math.floor(desired.x / TILE_SIZE),
+      z: Math.floor(desired.z / TILE_SIZE),
+    };
+    if (this.isWalkable(floor, tile.x, tile.z)) {
+      const prevDist = Math.hypot(
+        from.x - (tile.x + 0.5) * TILE_SIZE,
+        from.z - (tile.z + 0.5) * TILE_SIZE
+      );
+      const nextDist = Math.hypot(
+        desired.x - (tile.x + 0.5) * TILE_SIZE,
+        desired.z - (tile.z + 0.5) * TILE_SIZE
+      );
+      if (nextDist < prevDist) {
+        return desired;
+      }
+    }
+    return { x: from.x, y: desired.y, z: from.z };
   }
 
   clearOccupant(instanceId: string): void {

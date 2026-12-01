@@ -1,4 +1,5 @@
 import type { Vec3 } from '../config/houseLayout';
+import type { NavGrid } from './NavGrid';
 
 export interface SteeringBody {
   id: string;
@@ -33,7 +34,8 @@ export function computeSteeringStep(
   isFinalWaypoint: boolean,
   isStairStep: boolean,
   peers: readonly SteeringBody[],
-  dt: number
+  dt: number,
+  grid?: NavGrid
 ): { nextPos: Vec3; nextYaw: number; speed: number; arrived: boolean } {
   const dx = target.x - body.position.x;
   const dy = target.y - body.position.y;
@@ -91,15 +93,31 @@ export function computeSteeringStep(
   const nextSpeed = body.speed + (desiredSpeed - body.speed) * (1 - Math.exp(-9 * dt));
   const stepDist = Math.min(nextSpeed * dt, dist3D);
 
-  const nextPos: Vec3 = {
+  const rawNextPos: Vec3 = {
     x: body.position.x + dirX * stepDist,
     y: isStairStep ? body.position.y + dirY * stepDist : target.y,
     z: body.position.z + dirZ * stepDist,
   };
 
+  // Enforce physical wall & furniture clearance on flat floors so agent separation
+  // or corner rounding never shoves a body/head into a wall or solid table,
+  // while keeping 1-tile doorways & landings (0.5m wide) smoothly passable!
+  const nextPos =
+    !isStairStep && !body.onStairs && grid
+      ? grid.resolveWorldMovement(
+          body.floor,
+          body.position,
+          rawNextPos,
+          Math.min(0.16, Math.max(0.13, body.radius * 0.72))
+        )
+      : rawNextPos;
+
   let nextYaw = body.yaw;
   if (distXZ > 0.015) {
-    const targetYaw = Math.atan2(dx, dz);
+    const moveDx = nextPos.x - body.position.x;
+    const moveDz = nextPos.z - body.position.z;
+    const targetYaw =
+      Math.hypot(moveDx, moveDz) > 0.002 ? Math.atan2(moveDx, moveDz) : Math.atan2(dx, dz);
     nextYaw = dampAngle(body.yaw, targetYaw, isStairStep ? 14 : 10, dt);
   }
 

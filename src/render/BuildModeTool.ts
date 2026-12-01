@@ -5,35 +5,41 @@ import {
   worldToTile,
   type FloorIndex,
 } from '../config/houseLayout';
-import type { RotationDeg } from '../config/objectCatalog';
+import {
+  OBJECT_CATALOG,
+  type RotationDeg,
+  type SmartObjectDef,
+} from '../config/objectCatalog';
 import {
   getRotatedFootprint,
-  type PlacedObject,
   type WorldRegistry,
 } from '../sim/WorldRegistry';
 import { buildStylizedFurnitureMesh } from './FurnitureMesh';
 
 export interface BuildModeCallbacks {
-  onStatusChange: (hint: string, holdingObject: boolean) => void;
-  onObjectCommitted: (instanceId: string) => void;
+  onStatusChange: (hint: string, holdingExisting: boolean, holdingNew: boolean) => void;
+  onObjectCommitted: (instanceId: string, isNew: boolean) => void;
+  onObjectDeleted: (instanceId: string, objectName: string) => void;
   onToast: (message: string) => void;
 }
 
 export class BuildModeTool {
   active = false;
   holdingId: string | null = null;
+  placingNewDefId: string | null = null;
 
   private registry: WorldRegistry;
   private scene: THREE.Scene;
   private furnitureMeshes: Map<string, THREE.Group>;
   private callbacks: BuildModeCallbacks;
+  private nextSpawnSeq = 1;
 
   private previewGroup: THREE.Group | null = null;
   private previewPad: THREE.Mesh | null = null;
 
   private currentFloor: FloorIndex = 0;
-  private currentX = 0;
-  private currentZ = 0;
+  private currentX = 14;
+  private currentZ = 6;
   private currentRotation: RotationDeg = 0;
   private currentValid = false;
   private currentReason = '';
@@ -50,14 +56,29 @@ export class BuildModeTool {
     this.callbacks = callbacks;
   }
 
+  get isHoldingAnything(): boolean {
+    return this.holdingId !== null || this.placingNewDefId !== null;
+  }
+
+  private getActiveDef(): SmartObjectDef | null {
+    if (this.holdingId) {
+      return this.registry.get(this.holdingId)?.def ?? null;
+    }
+    if (this.placingNewDefId) {
+      return OBJECT_CATALOG[this.placingNewDefId] ?? null;
+    }
+    return null;
+  }
+
   setActive(on: boolean): void {
     if (this.active === on) return;
-    if (!on && this.holdingId) {
+    if (!on && this.isHoldingAnything) {
       this.cancelHold();
     }
     this.active = on;
     this.callbacks.onStatusChange(
-      on ? 'Click any movable furniture to pick it up' : '',
+      on ? 'Click placed furniture to move, or pick a new item from the Catalog →' : '',
+      false,
       false
     );
   }
@@ -71,43 +92,64 @@ export class BuildModeTool {
       return false;
     }
 
-    if (this.holdingId) {
+    if (this.isHoldingAnything) {
       this.cancelHold();
     }
 
     this.holdingId = instanceId;
+    this.placingNewDefId = null;
     this.currentFloor = obj.floor;
     this.currentX = obj.x;
     this.currentZ = obj.z;
     this.currentRotation = obj.rotation;
 
-    // Hide original mesh while holding ghost preview
     const origMesh = this.furnitureMeshes.get(instanceId);
     if (origMesh) origMesh.visible = false;
 
-    this.createGhostPreview(obj);
+    this.createGhostPreview(obj.def);
     this.refreshGhostTransform();
-    this.callbacks.onStatusChange(
-      `Moving ${obj.def.name} — Move cursor, press R to rotate 90°, Click to place`,
-      true
-    );
     return true;
   }
 
-  private createGhostPreview(obj: PlacedObject): void {
+  /**
+   * Starts placing a brand-new furniture copy chosen from the Furniture Catalog Drawer!
+   */
+  startPlacingNew(defId: string, defaultFloor: FloorIndex): boolean {
+    const def = OBJECT_CATALOG[defId];
+    if (!def) return false;
+    if (!def.movable) {
+      this.callbacks.onToast(`${def.name} is a built-in fixture.`);
+      return false;
+    }
+    if (!this.active) {
+      this.setActive(true);
+    }
+    if (this.isHoldingAnything) {
+      this.cancelHold();
+    }
+
+    this.holdingId = null;
+    this.placingNewDefId = defId;
+    this.currentFloor = defaultFloor;
+    this.currentX = 14;
+    this.currentZ = 6;
+    this.currentRotation = 0;
+
+    this.createGhostPreview(def);
+    this.refreshGhostTransform();
+    return true;
+  }
+
+  private createGhostPreview(def: SmartObjectDef): void {
     this.disposeGhost();
 
     const ghost = new THREE.Group();
-    const mesh = buildStylizedFurnitureMesh(
-      obj.def.defId,
-      obj.def.footprint.w,
-      obj.def.footprint.h
-    );
+    const mesh = buildStylizedFurnitureMesh(def.defId, def.footprint.w, def.footprint.h);
     mesh.traverse((child) => {
       if (child instanceof THREE.Mesh) {
         const clonedMat = (child.material as THREE.MeshStandardMaterial).clone();
         clonedMat.transparent = true;
-        clonedMat.opacity = 0.72;
+        clonedMat.opacity = 0.74;
         child.material = clonedMat;
         child.castShadow = false;
       }
@@ -116,10 +158,7 @@ export class BuildModeTool {
     ghost.add(mesh);
 
     const pad = new THREE.Mesh(
-      new THREE.PlaneGeometry(
-        obj.def.footprint.w * TILE_SIZE,
-        obj.def.footprint.h * TILE_SIZE
-      ),
+      new THREE.PlaneGeometry(def.footprint.w * TILE_SIZE, def.footprint.h * TILE_SIZE),
       new THREE.MeshBasicMaterial({
         color: 0x34d399,
         transparent: true,
@@ -145,11 +184,11 @@ export class BuildModeTool {
   }
 
   updateHoverPoint(worldPoint: THREE.Vector3, floor: FloorIndex): void {
-    if (!this.active || !this.holdingId) return;
-    const obj = this.registry.get(this.holdingId);
-    if (!obj) return;
+    if (!this.active || !this.isHoldingAnything) return;
+    const def = this.getActiveDef();
+    if (!def) return;
 
-    const { w, h } = getRotatedFootprint(obj.def, this.currentRotation);
+    const { w, h } = getRotatedFootprint(def, this.currentRotation);
     const hovered = worldToTile(worldPoint.x, worldPoint.z, floor);
     const nextX = hovered.x - Math.floor(w / 2);
     const nextZ = hovered.z - Math.floor(h / 2);
@@ -167,24 +206,23 @@ export class BuildModeTool {
   }
 
   rotate90(): void {
-    if (!this.active || !this.holdingId) return;
+    if (!this.active || !this.isHoldingAnything) return;
     this.currentRotation = ((this.currentRotation + 90) % 360) as RotationDeg;
     this.refreshGhostTransform();
   }
 
   private refreshGhostTransform(): void {
-    if (!this.holdingId || !this.previewGroup || !this.previewPad) return;
-    const obj = this.registry.get(this.holdingId);
-    if (!obj) return;
+    const def = this.getActiveDef();
+    if (!def || !this.previewGroup || !this.previewPad) return;
 
-    const { w, h } = getRotatedFootprint(obj.def, this.currentRotation);
+    const { w, h } = getRotatedFootprint(def, this.currentRotation);
     const check = this.registry.validateObjectPlacement(
-      obj.def,
+      def,
       this.currentFloor,
       this.currentX,
       this.currentZ,
       this.currentRotation,
-      this.holdingId
+      this.holdingId ?? undefined
     );
     this.currentValid = check.valid;
     this.currentReason = check.reason ?? '';
@@ -199,50 +237,117 @@ export class BuildModeTool {
     const padMat = this.previewPad.material as THREE.MeshBasicMaterial;
     padMat.color.setHex(check.valid ? 0x34d399 : 0xf43f5e);
 
+    const isNew = this.placingNewDefId !== null;
     this.callbacks.onStatusChange(
       check.valid
-        ? `Placing ${obj.def.name} (${this.currentRotation}°) — Click to drop, R to rotate`
-        : `Blocked: ${this.currentReason} — Move or press R to rotate`,
-      true
+        ? `${isNew ? 'Adding' : 'Moving'} ${def.name} (${this.currentRotation}°) — Click to drop, R to rotate`
+        : `Blocked: ${this.currentReason} — Move cursor or press R to rotate`,
+      this.holdingId !== null,
+      isNew
     );
   }
 
   commitPlacement(): boolean {
-    if (!this.active || !this.holdingId) return false;
+    if (!this.active || !this.isHoldingAnything) return false;
     if (!this.currentValid) {
       this.callbacks.onToast(`Can't place there: ${this.currentReason}`);
       return false;
     }
 
+    if (this.holdingId) {
+      const id = this.holdingId;
+      const res = this.registry.moveObject(
+        id,
+        this.currentFloor,
+        this.currentX,
+        this.currentZ,
+        this.currentRotation
+      );
+      if (!res.valid) {
+        this.callbacks.onToast(res.reason ?? 'Invalid placement');
+        return false;
+      }
+
+      this.disposeGhost();
+      const mesh = this.furnitureMeshes.get(id);
+      if (mesh) mesh.visible = true;
+
+      this.holdingId = null;
+      this.callbacks.onObjectCommitted(id, false);
+      this.callbacks.onStatusChange(
+        'Moved! Click another item, pick from Catalog, or press Done (B)',
+        false,
+        false
+      );
+      return true;
+    }
+
+    if (this.placingNewDefId) {
+      const defId = this.placingNewDefId;
+      const newId = `${defId}_custom_${this.nextSpawnSeq++}`;
+      const res = this.registry.placeNew(
+        newId,
+        defId,
+        this.currentFloor,
+        this.currentX,
+        this.currentZ,
+        this.currentRotation
+      );
+      if (!res.valid) {
+        this.callbacks.onToast(res.reason ?? 'Invalid placement');
+        return false;
+      }
+
+      this.disposeGhost();
+      this.placingNewDefId = null;
+      this.callbacks.onObjectCommitted(newId, true);
+      this.callbacks.onStatusChange(
+        'Placed new item! Pick another from Catalog or press Done (B)',
+        false,
+        false
+      );
+      return true;
+    }
+
+    return false;
+  }
+
+  deleteHeld(): boolean {
+    if (!this.active || !this.holdingId) return false;
     const id = this.holdingId;
-    const res = this.registry.moveObject(
-      id,
-      this.currentFloor,
-      this.currentX,
-      this.currentZ,
-      this.currentRotation
-    );
+    const obj = this.registry.get(id);
+    if (!obj) return false;
+
+    const res = this.registry.removeObject(id);
     if (!res.valid) {
-      this.callbacks.onToast(res.reason ?? 'Invalid placement');
+      this.callbacks.onToast(res.reason ?? 'Cannot remove item');
       return false;
     }
 
     this.disposeGhost();
-    const mesh = this.furnitureMeshes.get(id);
-    if (mesh) mesh.visible = true;
-
     this.holdingId = null;
-    this.callbacks.onObjectCommitted(id);
-    this.callbacks.onStatusChange('Placed! Click another item or press Done (B)', false);
+    this.callbacks.onObjectDeleted(id, obj.def.name);
+    this.callbacks.onStatusChange(
+      `Removed ${obj.def.name} — Pick another item or add from Catalog`,
+      false,
+      false
+    );
     return true;
   }
 
   cancelHold(): void {
-    if (!this.holdingId) return;
-    const mesh = this.furnitureMeshes.get(this.holdingId);
-    if (mesh) mesh.visible = true;
+    if (!this.isHoldingAnything) return;
+    if (this.holdingId) {
+      const mesh = this.furnitureMeshes.get(this.holdingId);
+      if (mesh) mesh.visible = true;
+    }
     this.disposeGhost();
     this.holdingId = null;
-    this.callbacks.onStatusChange('Cancelled — Click any movable furniture to pick it up', false);
+    this.placingNewDefId = null;
+    this.callbacks.onStatusChange(
+      'Cancelled — Click placed furniture to move, or pick from the Catalog →',
+      false,
+      false
+    );
   }
 }

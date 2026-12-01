@@ -1,3 +1,4 @@
+import { OBJECT_CATALOG, type SmartObjectDef } from '../config/objectCatalog';
 import type { WeatherKind } from '../dialogue/types';
 import type { HouseholdCharacterId } from '../render/CharacterRig';
 import type { FloorViewMode } from '../render/DollhouseScene';
@@ -9,7 +10,9 @@ export interface HudHandlers {
   onWallMode: (mode: WallCutawayMode) => void;
   onToggleBuildMode: () => void;
   onRotateHeld: () => void;
+  onDeleteHeld: () => void;
   onCancelHeld: () => void;
+  onSelectCatalogItem: (defId: string) => void;
   onSelectAgent: (agentId: HouseholdCharacterId) => void;
   onToggleAutonomy: () => void;
   onSparkChat: () => void;
@@ -23,8 +26,17 @@ export class HudController {
   private buildBanner = document.getElementById('build-banner') as HTMLDivElement;
   private buildHint = document.getElementById('build-hint') as HTMLSpanElement;
   private rotateBtn = document.getElementById('btn-rotate-obj') as HTMLButtonElement;
+  private deleteBtn = document.getElementById('btn-delete-obj') as HTMLButtonElement;
   private cancelBtn = document.getElementById('btn-cancel-obj') as HTMLButtonElement;
   private exitBuildBtn = document.getElementById('btn-exit-build') as HTMLButtonElement;
+
+  private catalogDrawer = document.getElementById('catalog-drawer') as HTMLElement;
+  private catalogTabs = document.getElementById('catalog-tabs') as HTMLDivElement;
+  private catalogGrid = document.getElementById('catalog-grid') as HTMLDivElement;
+  private catalogCount = document.getElementById('catalog-count') as HTMLSpanElement;
+  private activeCategory: 'all' | SmartObjectDef['category'] = 'all';
+  private placedCounts: Record<string, number> = {};
+  private onSelectCatalogItem: (defId: string) => void;
 
   private autonomyBtn = document.getElementById('btn-autonomy') as HTMLButtonElement;
   private chatBtn = document.getElementById('btn-chat-now') as HTMLButtonElement;
@@ -71,9 +83,11 @@ export class HudController {
       });
     });
 
+    this.onSelectCatalogItem = handlers.onSelectCatalogItem;
     this.buildBtn.addEventListener('click', () => handlers.onToggleBuildMode());
     this.exitBuildBtn.addEventListener('click', () => handlers.onToggleBuildMode());
     this.rotateBtn.addEventListener('click', () => handlers.onRotateHeld());
+    this.deleteBtn.addEventListener('click', () => handlers.onDeleteHeld());
     this.cancelBtn.addEventListener('click', () => handlers.onCancelHeld());
 
     this.autonomyBtn.addEventListener('click', () => handlers.onToggleAutonomy());
@@ -81,6 +95,78 @@ export class HudController {
     this.weatherBtn.addEventListener('click', () => handlers.onCycleWeather());
     this.navDebugBtn.addEventListener('click', () => handlers.onToggleNavDebug());
     this.resetCamBtn.addEventListener('click', () => handlers.onResetCamera());
+
+    this.renderCatalogTabs();
+    this.renderCatalogGrid();
+  }
+
+  private renderCatalogTabs(): void {
+    const categories: Array<{ id: 'all' | SmartObjectDef['category']; label: string }> = [
+      { id: 'all', label: 'All' },
+      { id: 'pet', label: 'Pets' },
+      { id: 'seating', label: 'Seating' },
+      { id: 'table', label: 'Tables' },
+      { id: 'decor', label: 'Decor' },
+      { id: 'appliance', label: 'Kitchen' },
+      { id: 'bedroom', label: 'Bedroom' },
+      { id: 'bathroom', label: 'Bath' },
+    ];
+    this.catalogTabs.innerHTML = '';
+    for (const cat of categories) {
+      const btn = document.createElement('button');
+      btn.className = 'catalog-tab';
+      if (this.activeCategory === cat.id) btn.classList.add('active');
+      btn.textContent = cat.label;
+      btn.addEventListener('click', () => {
+        this.activeCategory = cat.id;
+        this.renderCatalogTabs();
+        this.renderCatalogGrid();
+      });
+      this.catalogTabs.appendChild(btn);
+    }
+  }
+
+  refreshCatalogCounts(counts: Record<string, number>): void {
+    this.placedCounts = counts;
+    this.renderCatalogGrid();
+  }
+
+  private renderCatalogGrid(): void {
+    const allDefs = Object.values(OBJECT_CATALOG);
+    const filtered =
+      this.activeCategory === 'all'
+        ? allDefs
+        : allDefs.filter((d) => d.category === this.activeCategory);
+
+    this.catalogCount.textContent = `${filtered.length} items`;
+    this.catalogGrid.innerHTML = '';
+
+    for (const def of filtered) {
+      const card = document.createElement('button');
+      card.className = 'catalog-item';
+      card.disabled = !def.movable;
+
+      const count = this.placedCounts[def.defId] ?? 0;
+      const metaText = def.movable
+        ? count > 0
+          ? `${count} in house • + Add`
+          : 'Click to place'
+        : 'Fixed fixture';
+
+      card.innerHTML = `
+        <div class="catalog-item-top">
+          <span class="catalog-item-icon">${def.icon}</span>
+          <span class="catalog-item-size">${def.footprint.w}×${def.footprint.h}</span>
+        </div>
+        <div class="catalog-item-name">${def.name}</div>
+        <div class="catalog-item-meta">${metaText}</div>
+      `;
+
+      if (def.movable) {
+        card.addEventListener('click', () => this.onSelectCatalogItem(def.defId));
+      }
+      this.catalogGrid.appendChild(card);
+    }
   }
 
   setFloorModeActive(mode: FloorViewMode): void {
@@ -101,12 +187,20 @@ export class HudController {
     });
   }
 
-  setBuildModeUI(active: boolean, hint = '', holdingObject = false): void {
+  setBuildModeUI(
+    active: boolean,
+    hint = '',
+    holdingExisting = false,
+    holdingNew = false
+  ): void {
     this.buildBtn.classList.toggle('active', active);
     this.buildBanner.classList.toggle('hidden', !active);
+    this.catalogDrawer.classList.toggle('hidden', !active);
     if (hint) this.buildHint.textContent = hint;
-    this.rotateBtn.disabled = !holdingObject;
-    this.cancelBtn.disabled = !holdingObject;
+    const holdingAny = holdingExisting || holdingNew;
+    this.rotateBtn.disabled = !holdingAny;
+    this.cancelBtn.disabled = !holdingAny;
+    this.deleteBtn.disabled = !holdingExisting;
   }
 
   setAutonomyUI(on: boolean): void {

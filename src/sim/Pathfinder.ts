@@ -185,8 +185,8 @@ export function findTilePath(
 function hasClearLineOfSight(grid: NavGrid, a: TileCoord, b: TileCoord): boolean {
   if (a.floor !== b.floor) return false;
   const dist = Math.hypot(b.x - a.x, b.z - a.z);
-  const steps = Math.max(4, Math.ceil(dist * 6));
-  const margin = 0.28; // safety envelope in tile units (~14cm)
+  const steps = Math.max(6, Math.ceil(dist * 8));
+  const margin = 0.4; // generous safety envelope (~20cm) so long pet heads never clip corners
 
   let prevX = a.x;
   let prevZ = a.z;
@@ -209,12 +209,17 @@ function hasClearLineOfSight(grid: NavGrid, a: TileCoord, b: TileCoord): boolean
       prevZ = cz;
     }
 
-    // Check offset envelope points around segment center
+    // Check 8-point envelope around segment center (cardinals + diagonals)
+    const diag = margin * 0.72;
     const offsets = [
       [margin, 0],
       [-margin, 0],
       [0, margin],
       [0, -margin],
+      [diag, diag],
+      [-diag, diag],
+      [diag, -diag],
+      [-diag, -diag],
     ];
     for (const [ox, oz] of offsets) {
       const ex = Math.floor(fx + ox);

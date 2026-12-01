@@ -29,6 +29,7 @@ export interface NeedEffects {
 export interface SmartObjectDef {
   defId: string;
   name: string;
+  icon: string;
   category: 'seating' | 'table' | 'appliance' | 'pet' | 'bedroom' | 'bathroom' | 'decor';
   /** Width (X) and Depth (Z) in 0.5m tiles when rotation = 0 */
   footprint: { w: number; h: number };
@@ -54,6 +55,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
   coffee_table: {
     defId: 'coffee_table',
     name: 'Coffee Table',
+    icon: '☕',
     category: 'table',
     footprint: { w: 3, h: 2 },
     movable: true,
@@ -63,7 +65,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
         id: 'admire',
         label: 'Check Coffee Table',
         approachOffset: { x: 1, z: 2 },
-        anchorOffset: { x: 1.5, z: 2.35, y: 0 },
+        anchorOffset: { x: 1.5, z: 2.85, y: 0 },
         facingYaw: Math.PI,
         posture: 'stand',
         allowedSpecies: ['human', 'cat'],
@@ -75,6 +77,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
   navy_sofa: {
     defId: 'navy_sofa',
     name: 'Navy Sofa',
+    icon: '🛋️',
     category: 'seating',
     footprint: { w: 5, h: 2 },
     movable: true,
@@ -105,6 +108,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
   navy_armchair: {
     defId: 'navy_armchair',
     name: 'Navy Armchair',
+    icon: '🪑',
     category: 'seating',
     footprint: { w: 2, h: 2 },
     movable: true,
@@ -122,9 +126,31 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
     needEffects: { energy: 12, fun: 10 },
   },
 
+  ottoman: {
+    defId: 'ottoman',
+    name: 'Plush Ottoman Pouffe',
+    icon: '🟣',
+    category: 'seating',
+    footprint: { w: 2, h: 2 },
+    movable: true,
+    interactionSlots: [
+      {
+        id: 'perch_ottoman',
+        label: 'Lounge on Pouffe',
+        approachOffset: { x: 1, z: -1 },
+        anchorOffset: { x: 1.0, z: 1.0, y: 0.42 },
+        facingYaw: Math.PI,
+        posture: 'sit',
+        allowedSpecies: ['human', 'cat', 'dog'],
+      },
+    ],
+    needEffects: { energy: 10, fun: 8 },
+  },
+
   tv_console: {
     defId: 'tv_console',
     name: 'Wall TV & Console',
+    icon: '📺',
     category: 'decor',
     footprint: { w: 4, h: 2 },
     movable: true,
@@ -134,7 +160,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
         id: 'watch_tv',
         label: 'Watch TV',
         approachOffset: { x: 2, z: 2 },
-        anchorOffset: { x: 2.0, z: 2.5, y: 0 },
+        anchorOffset: { x: 2.0, z: 2.85, y: 0 },
         facingYaw: Math.PI,
         posture: 'stand',
         allowedSpecies: ['human', 'cat'],
@@ -146,6 +172,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
   wicker_sideboard: {
     defId: 'wicker_sideboard',
     name: 'Wicker Sideboard & Lamp',
+    icon: '🧺',
     category: 'decor',
     footprint: { w: 2, h: 3 },
     movable: true,
@@ -155,7 +182,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
         id: 'lamp_check',
         label: 'Adjust Dimmer Lamp',
         approachOffset: { x: -1, z: 1 },
-        anchorOffset: { x: -0.4, z: 1.5, y: 0 },
+        anchorOffset: { x: -0.65, z: 1.5, y: 0 },
         facingYaw: Math.PI / 2,
         posture: 'stand',
         allowedSpecies: ['human'],
@@ -164,9 +191,54 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
     needEffects: { fun: 4 },
   },
 
+  bookcase: {
+    defId: 'bookcase',
+    name: 'Bookcase',
+    icon: '📚',
+    category: 'decor',
+    footprint: { w: 3, h: 1 },
+    movable: true,
+    topSurfaceHeight: 1.75,
+    interactionSlots: [
+      {
+        id: 'browse_books',
+        label: 'Browse Books & Comics',
+        approachOffset: { x: 1, z: 1 },
+        anchorOffset: { x: 1.5, z: 1.72, y: 0 },
+        facingYaw: Math.PI,
+        posture: 'stand',
+        allowedSpecies: ['human'],
+      },
+    ],
+    needEffects: { fun: 18 },
+  },
+
+  houseplant: {
+    defId: 'houseplant',
+    name: 'Potted Monstera Plant',
+    icon: '🪴',
+    category: 'decor',
+    footprint: { w: 1, h: 1 },
+    movable: true,
+    interactionSlots: [],
+    needEffects: {},
+  },
+
+  floor_lamp: {
+    defId: 'floor_lamp',
+    name: 'Warm Floor Lamp',
+    icon: '💡',
+    category: 'decor',
+    footprint: { w: 1, h: 1 },
+    movable: true,
+    interactionSlots: [],
+    needEffects: {},
+  },
+
   pc_desk: {
     defId: 'pc_desk',
     name: 'PC Desk & Chair',
+    icon: '💻',
     category: 'table',
     footprint: { w: 3, h: 2 },
     movable: true,
@@ -188,6 +260,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
   kitchen_counter: {
     defId: 'kitchen_counter',
     name: 'Kitchen Counters & Hob',
+    icon: '🍳',
     category: 'appliance',
     footprint: { w: 6, h: 2 },
     movable: false,
@@ -197,7 +270,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
         id: 'brew_coffee',
         label: 'Make Coffee / Tea',
         approachOffset: { x: 3, z: 2 },
-        anchorOffset: { x: 3.5, z: 2.35, y: 0 },
+        anchorOffset: { x: 3.5, z: 2.65, y: 0 },
         facingYaw: Math.PI,
         posture: 'stand',
         allowedSpecies: ['human'],
@@ -209,6 +282,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
   fridge: {
     defId: 'fridge',
     name: 'Fridge',
+    icon: '🧊',
     category: 'appliance',
     footprint: { w: 2, h: 2 },
     movable: true,
@@ -218,7 +292,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
         id: 'open_fridge',
         label: 'Grab a Snack',
         approachOffset: { x: 2, z: 1 },
-        anchorOffset: { x: 2.35, z: 1.0, y: 0 },
+        anchorOffset: { x: 2.65, z: 1.0, y: 0 },
         facingYaw: -Math.PI / 2,
         posture: 'stand',
         allowedSpecies: ['human'],
@@ -230,6 +304,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
   pedal_bin: {
     defId: 'pedal_bin',
     name: 'Kitchen Pedal Bin',
+    icon: '🗑️',
     category: 'appliance',
     footprint: { w: 1, h: 1 },
     movable: true,
@@ -238,7 +313,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
         id: 'check_bin',
         label: 'Inspect Pedal Bin',
         approachOffset: { x: 1, z: 0 },
-        anchorOffset: { x: 1.3, z: 0.5, y: 0 },
+        anchorOffset: { x: 1.75, z: 0.5, y: 0 },
         facingYaw: -Math.PI / 2,
         posture: 'stand',
         allowedSpecies: ['human', 'cat'],
@@ -250,6 +325,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
   pet_bowls: {
     defId: 'pet_bowls',
     name: 'Cat Food & Water Bowls',
+    icon: '🥣',
     category: 'pet',
     footprint: { w: 2, h: 1 },
     movable: true,
@@ -258,7 +334,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
         id: 'eat_bowl',
         label: 'Nibble Cat Treats',
         approachOffset: { x: 1, z: -1 },
-        anchorOffset: { x: 1.0, z: -0.25, y: 0 },
+        anchorOffset: { x: 1.0, z: -0.68, y: 0 },
         facingYaw: 0,
         posture: 'eat',
         allowedSpecies: ['cat', 'dog'],
@@ -267,7 +343,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
         id: 'refill_bowl',
         label: 'Top Up Cat Bowls',
         approachOffset: { x: 1, z: -1 },
-        anchorOffset: { x: 1.0, z: -0.45, y: 0 },
+        anchorOffset: { x: 1.0, z: -0.75, y: 0 },
         facingYaw: 0,
         posture: 'stand',
         allowedSpecies: ['human'],
@@ -279,6 +355,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
   milo_corner: {
     defId: 'milo_corner',
     name: "Milo's Bowl & Pee Mat",
+    icon: '🦴',
     category: 'pet',
     footprint: { w: 2, h: 1 },
     movable: true,
@@ -287,7 +364,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
         id: 'eat_milo_bowl',
         label: 'Munch Turquoise Bowl',
         approachOffset: { x: 2, z: 0 },
-        anchorOffset: { x: 1.65, z: 0.5, y: 0 },
+        anchorOffset: { x: 2.15, z: 0.5, y: 0 },
         facingYaw: -Math.PI / 2,
         posture: 'eat',
         allowedSpecies: ['dog'],
@@ -296,7 +373,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
         id: 'refill_milo_bowl',
         label: "Top Up Milo's Bowl",
         approachOffset: { x: 2, z: 0 },
-        anchorOffset: { x: 2.1, z: 0.5, y: 0 },
+        anchorOffset: { x: 2.35, z: 0.5, y: 0 },
         facingYaw: -Math.PI / 2,
         posture: 'stand',
         allowedSpecies: ['human'],
@@ -308,6 +385,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
   milo_blanket: {
     defId: 'milo_blanket',
     name: "Milo's Plaid Blanket & Toys",
+    icon: '🧸',
     category: 'pet',
     footprint: { w: 2, h: 2 },
     movable: true,
@@ -325,7 +403,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
         id: 'play_ball',
         label: 'Play Ball with Milo',
         approachOffset: { x: 1, z: -1 },
-        anchorOffset: { x: 1.0, z: -0.35, y: 0 },
+        anchorOffset: { x: 1.0, z: -0.65, y: 0 },
         facingYaw: 0,
         posture: 'stand',
         allowedSpecies: ['human'],
@@ -334,9 +412,53 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
     needEffects: { energy: 40, fun: 25 },
   },
 
+  cat_tree: {
+    defId: 'cat_tree',
+    name: 'Cat Tree Tower',
+    icon: '🐾',
+    category: 'pet',
+    footprint: { w: 2, h: 2 },
+    movable: true,
+    topSurfaceHeight: 1.45,
+    interactionSlots: [
+      {
+        id: 'perch_cat_tree',
+        label: 'Lounge on Cat Tree',
+        approachOffset: { x: 1, z: 2 },
+        anchorOffset: { x: 1.0, z: 1.0, y: 1.15 },
+        facingYaw: 0,
+        posture: 'sit',
+        allowedSpecies: ['cat'],
+      },
+    ],
+    needEffects: { energy: 30, fun: 35 },
+  },
+
+  litter_tray: {
+    defId: 'litter_tray',
+    name: 'Cat Litter Tray',
+    icon: '🪣',
+    category: 'pet',
+    footprint: { w: 2, h: 1 },
+    movable: true,
+    interactionSlots: [
+      {
+        id: 'use_litter',
+        label: 'Use Litter Tray',
+        approachOffset: { x: 1, z: -1 },
+        anchorOffset: { x: 1.0, z: 0.5, y: 0.08 },
+        facingYaw: Math.PI,
+        posture: 'sit',
+        allowedSpecies: ['cat'],
+      },
+    ],
+    needEffects: { bladder: 45 },
+  },
+
   kitchen_table: {
     defId: 'kitchen_table',
     name: 'Kitchen Bistro Table',
+    icon: '🍽️',
     category: 'table',
     footprint: { w: 3, h: 2 },
     movable: true,
@@ -346,7 +468,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
         id: 'sit_kitchen',
         label: 'Sit at Kitchen Table',
         approachOffset: { x: 1, z: -1 },
-        anchorOffset: { x: 1.5, z: -0.35, y: 0.42 },
+        anchorOffset: { x: 1.5, z: -0.55, y: 0.42 },
         facingYaw: 0,
         posture: 'sit',
         allowedSpecies: ['human'],
@@ -358,6 +480,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
   double_bed: {
     defId: 'double_bed',
     name: 'Double Bed',
+    icon: '🛏️',
     category: 'bedroom',
     footprint: { w: 4, h: 4 },
     movable: true,
@@ -388,6 +511,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
   bedside_table: {
     defId: 'bedside_table',
     name: 'Bedside Lamp Table',
+    icon: '🛋️',
     category: 'bedroom',
     footprint: { w: 2, h: 2 },
     movable: true,
@@ -399,6 +523,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
   wardrobe: {
     defId: 'wardrobe',
     name: 'Wardrobe',
+    icon: '🚪',
     category: 'bedroom',
     footprint: { w: 4, h: 2 },
     movable: true,
@@ -407,7 +532,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
         id: 'check_outfits',
         label: 'Browse Outfits',
         approachOffset: { x: 2, z: -1 },
-        anchorOffset: { x: 2.0, z: -0.45, y: 0 },
+        anchorOffset: { x: 2.0, z: -0.68, y: 0 },
         facingYaw: 0,
         posture: 'stand',
         allowedSpecies: ['human'],
@@ -419,6 +544,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
   royal_pet_bed: {
     defId: 'royal_pet_bed',
     name: "Queen Rani's Velvet Bed",
+    icon: '👑',
     category: 'pet',
     footprint: { w: 2, h: 2 },
     movable: true,
@@ -439,6 +565,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
   bathtub: {
     defId: 'bathtub',
     name: 'Bathtub & Shower',
+    icon: '🛁',
     category: 'bathroom',
     footprint: { w: 4, h: 2 },
     movable: true,
@@ -447,7 +574,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
         id: 'freshen_up',
         label: 'Take a Warm Shower',
         approachOffset: { x: 2, z: 2 },
-        anchorOffset: { x: 2.0, z: 2.35, y: 0 },
+        anchorOffset: { x: 2.0, z: 2.65, y: 0 },
         facingYaw: Math.PI,
         posture: 'stand',
         allowedSpecies: ['human'],
@@ -459,6 +586,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
   bathroom_sink: {
     defId: 'bathroom_sink',
     name: 'Sink & Mirror',
+    icon: '🪞',
     category: 'bathroom',
     footprint: { w: 3, h: 2 },
     movable: true,
@@ -467,7 +595,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
         id: 'wash_hands',
         label: 'Wash Hands',
         approachOffset: { x: 1, z: 2 },
-        anchorOffset: { x: 1.5, z: 2.35, y: 0 },
+        anchorOffset: { x: 1.5, z: 2.65, y: 0 },
         facingYaw: Math.PI,
         posture: 'stand',
         allowedSpecies: ['human'],
@@ -479,6 +607,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
   toilet: {
     defId: 'toilet',
     name: 'Toilet',
+    icon: '🚽',
     category: 'bathroom',
     footprint: { w: 2, h: 2 },
     movable: true,

@@ -351,6 +351,94 @@ export function buildStylizedFurnitureMesh(defId: string, wTiles: number, hTiles
       break;
     }
 
+    case 'bookcase': {
+      // Warm oak bookcase filled with colourful novels & 1970s comic volumes!
+      g.add(box(w - 0.08, 1.72, d - 0.1, 0x8f623c, 0, 0.86, -0.02, 0.72));
+      const bookColors = [0xdc2626, 0x2563eb, 0xf59e0b, 0x16a34a, 0x9333ea, 0xea580c];
+      for (let shelf = 0; shelf < 4; shelf++) {
+        const sy = 0.24 + shelf * 0.39;
+        g.add(box(w - 0.14, 0.04, d - 0.06, 0x6f492a, 0, sy - 0.13, 0.02, 0.75));
+        for (let b = 0; b < 7; b++) {
+          const bx = -w / 2 + 0.18 + b * 0.185;
+          const bh = 0.22 + ((shelf + b) % 3) * 0.03;
+          g.add(
+            box(
+              0.12,
+              bh,
+              0.24,
+              bookColors[(shelf * 3 + b) % bookColors.length],
+              bx,
+              sy - 0.11 + bh / 2,
+              0.04,
+              0.78
+            )
+          );
+        }
+      }
+      break;
+    }
+
+    case 'cat_tree': {
+      // Multi-tier sisal cat tower with cosy plush perch & hanging pom-pom!
+      g.add(box(w - 0.12, 0.08, d - 0.12, 0xe7d8c5, 0, 0.04, 0, 0.92));
+      g.add(cyl(0.08, 0.08, 0.65, 0xc9a371, -0.22, 0.36, -0.15)); // sisal post 1
+      g.add(cyl(0.08, 0.08, 1.12, 0xc9a371, 0.16, 0.6, 0.12)); // sisal post 2
+      // Mid platform
+      g.add(box(0.54, 0.07, 0.46, 0xe7d8c5, -0.18, 0.7, -0.1, 0.92));
+      // Top royal plush cat perch
+      g.add(cyl(0.34, 0.36, 0.12, 0xf5e9d7, 0.08, 1.16, 0.06, 18));
+      g.add(cyl(0.28, 0.28, 0.06, 0xf59e0b, 0.08, 1.2, 0.06, 18));
+      break;
+    }
+
+    case 'litter_tray': {
+      g.add(box(w - 0.16, 0.16, d - 0.1, 0x64748b, 0, 0.08, 0, 0.65));
+      g.add(box(w - 0.26, 0.05, d - 0.2, 0xe2d5be, 0, 0.14, 0, 0.95));
+      break;
+    }
+
+    case 'houseplant': {
+      g.add(cyl(0.16, 0.12, 0.28, 0xc26d42, 0, 0.14, 0, 14)); // terracotta pot
+      g.add(cyl(0.14, 0.14, 0.04, 0x4b3621, 0, 0.27, 0, 12)); // soil
+      const leafMat = mat(0x2f855a, 0.65);
+      for (let i = 0; i < 6; i++) {
+        const ang = (i * Math.PI) / 3;
+        const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), leafMat);
+        leaf.scale.set(1.2, 0.28, 0.85);
+        leaf.position.set(Math.cos(ang) * 0.14, 0.48 + (i % 2) * 0.12, Math.sin(ang) * 0.14);
+        leaf.rotation.set(0.35, -ang, 0.25);
+        leaf.castShadow = true;
+        g.add(leaf);
+      }
+      break;
+    }
+
+    case 'ottoman': {
+      g.add(cyl(0.42, 0.44, 0.36, 0x6d28d9, 0, 0.22, 0, 20));
+      g.add(cyl(0.38, 0.42, 0.08, 0x7c3aed, 0, 0.41, 0, 20));
+      for (const [fx, fz] of [[-0.22, -0.22], [0.22, -0.22], [-0.22, 0.22], [0.22, 0.22]]) {
+        g.add(cyl(0.03, 0.025, 0.06, 0x5c3a1f, fx, 0.03, fz));
+      }
+      break;
+    }
+
+    case 'floor_lamp': {
+      g.add(cyl(0.15, 0.17, 0.05, 0x475569, 0, 0.025, 0, 16));
+      g.add(cyl(0.025, 0.025, 1.48, 0x64748b, 0, 0.76, 0, 10));
+      const shade = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.14, 0.23, 0.28, 16),
+        new THREE.MeshStandardMaterial({
+          color: 0xfff5d6,
+          emissive: 0xfbbf24,
+          emissiveIntensity: 0.55,
+          roughness: 0.55,
+        })
+      );
+      shade.position.set(0, 1.54, 0);
+      g.add(shade);
+      break;
+    }
+
     default: {
       g.add(box(w - 0.1, 0.6, d - 0.1, 0x94a3b8));
     }

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { STAIRCASE } from '../src/config/houseLayout';
+import { STAIRCASE, tileToWorld } from '../src/config/houseLayout';
 import { CharacterAgent } from '../src/sim/CharacterAgent';
 import { NavGrid } from '../src/sim/NavGrid';
 import { findSmoothPath, findTilePath, isPathStillValid } from '../src/sim/Pathfinder';
+import { PetBehaviorDirector } from '../src/sim/PetBehaviorDirector';
 import { WorldRegistry } from '../src/sim/WorldRegistry';
 
 describe('2-Floor NavGrid, Multi-Floor A* & Build/Move Mode', () => {
@@ -128,5 +129,87 @@ describe('2-Floor NavGrid, Multi-Floor A* & Build/Move Mode', () => {
       expect(upstairs).not.toBeNull();
       expect(upstairs![upstairs!.length - 1].floor).toBe(1);
     }
+  });
+
+  it('prevents wall/table clipping via world clearance while keeping 1-tile upstairs landing passable', () => {
+    const grid = new NavGrid();
+    new WorldRegistry(grid, true);
+
+    // 1-tile upstairs top landing (10, 1) must be clear at its tile center
+    const topLandingWorld = tileToWorld(10, 1, 1);
+    expect(grid.isWorldPointClear(1, topLandingWorld.x, topLandingWorld.z, 0.16)).toBe(true);
+
+    // Pushing right against outer West wall (x = 0.08m) must be blocked
+    expect(grid.isWorldPointClear(0, 0.08, 3.0, 0.14)).toBe(false);
+
+    // Pushing directly into Coffee Table (X: 18..20 => 9.0..10.5m, Z: 5..6 => 2.5..3.5m) must slide/stay clear
+    const outsideTable = { x: 9.75, y: 0, z: 3.75 };
+    const intoTable = { x: 9.75, y: 0, z: 3.45 };
+    const resolved = grid.resolveWorldMovement(0, outsideTable, intoTable, 0.15);
+    expect(resolved.z).toBeGreaterThanOrEqual(3.65);
+  });
+
+  it('supports catalog spawn & remove and Billie Bowl Guardian intercepting Milo at cat bowls', () => {
+    const grid = new NavGrid();
+    const world = new WorldRegistry(grid, true);
+
+    // Place a brand-new Cat Tree from catalog and then remove it cleanly
+    const placed = world.placeNew('cat_tree_test', 'cat_tree', 0, 11, 7, 0);
+    expect(placed.valid).toBe(true);
+    expect(grid.isWalkable(0, 11, 7)).toBe(false);
+    const removed = world.removeObject('cat_tree_test');
+    expect(removed.valid).toBe(true);
+    expect(grid.isWalkable(0, 11, 7)).toBe(true);
+
+    // Simulate Milo sneaking food from cat bowls (`pet_bowls_1`) -> Billie warns him off!
+    const billie = new CharacterAgent({
+      id: 'billie',
+      displayName: 'Billie',
+      species: 'cat',
+      startTile: { floor: 0, x: 4, z: 10 },
+      maxSpeed: 1.15,
+      radius: 0.18,
+      energyLevel: 'chill',
+    });
+    const milo = new CharacterAgent({
+      id: 'milo',
+      displayName: 'Milo',
+      species: 'dog',
+      startTile: { floor: 0, x: 3, z: 10 },
+      maxSpeed: 2.15,
+      radius: 0.14,
+      energyLevel: 'high',
+    });
+    const raja = new CharacterAgent({
+      id: 'raja',
+      displayName: 'Raja',
+      species: 'cat',
+      startTile: { floor: 0, x: 14, z: 7 },
+      maxSpeed: 2.05,
+      radius: 0.16,
+      energyLevel: 'high',
+    });
+
+    const catBowl = world.get('pet_bowls_1')!;
+    const dogSlot = world.resolveSlots(catBowl, 'dog')[0];
+    expect(milo.goToSlot(grid, dogSlot)).toBe(true);
+
+    const director = new PetBehaviorDirector();
+    const bubbles: Array<{ id: string; text: string }> = [];
+    const peers = [billie, milo, raja];
+
+    // Step simulation cleanly for ~14 seconds so Milo eats, Billie marches over, warns him off, and both release!
+    for (let i = 0; i < 280; i++) {
+      const dt = 0.05;
+      director.update(dt, grid, world, billie, milo, raja, true, (id, _l, _c, text) => {
+        bubbles.push({ id, text });
+      });
+      for (const p of peers) p.update(dt, grid, world, peers, true);
+    }
+
+    expect(bubbles.some((b) => b.id === 'billie' && b.text.includes('cat bowls'))).toBe(true);
+    expect(bubbles.some((b) => b.id === 'milo' && b.text.includes('own turquoise bowl'))).toBe(true);
+    expect(billie.inScriptOverride).toBe(false);
+    expect(milo.inScriptOverride).toBe(false);
   });
 });

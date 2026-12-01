@@ -16,6 +16,7 @@ import { CharacterRig, type HouseholdCharacterId } from './render/CharacterRig';
 import { createFurnitureMeshGroup } from './render/FurnitureMesh';
 import { CharacterAgent } from './sim/CharacterAgent';
 import { NavGrid } from './sim/NavGrid';
+import { PetBehaviorDirector } from './sim/PetBehaviorDirector';
 import { ShuffleBag } from './sim/ShuffleBag';
 import { WorldRegistry, type PlacedObject } from './sim/WorldRegistry';
 import { HudController } from './ui/HudController';
@@ -75,6 +76,7 @@ const kandyAgent = new CharacterAgent({
   startTile: { floor: 0, x: 16, z: 7 },
   maxSpeed: 1.75,
   radius: 0.24,
+  energyLevel: 'normal',
 });
 kandyAgent.statusLabel = 'Enjoying retired life';
 
@@ -83,8 +85,9 @@ const raniAgent = new CharacterAgent({
   displayName: 'Queen Rani',
   species: 'cat',
   startTile: { floor: 0, x: 19, z: 3 },
-  maxSpeed: 1.45,
+  maxSpeed: 1.32,
   radius: 0.16,
+  energyLevel: 'chill',
 });
 raniAgent.statusLabel = 'Surveying her kingdom';
 
@@ -93,8 +96,9 @@ const rajaAgent = new CharacterAgent({
   displayName: 'Raja',
   species: 'cat',
   startTile: { floor: 0, x: 12, z: 7 },
-  maxSpeed: 1.75,
+  maxSpeed: 2.05,
   radius: 0.16,
+  energyLevel: 'high',
 });
 rajaAgent.statusLabel = 'Ready for zoomies';
 
@@ -103,8 +107,9 @@ const billieAgent = new CharacterAgent({
   displayName: 'Billie',
   species: 'cat',
   startTile: { floor: 0, x: 4, z: 8 },
-  maxSpeed: 1.28,
+  maxSpeed: 1.15,
   radius: 0.18,
+  energyLevel: 'chill',
 });
 billieAgent.statusLabel = 'Guarding the bowls';
 
@@ -113,10 +118,11 @@ const miloAgent = new CharacterAgent({
   displayName: 'Milo',
   species: 'dog',
   startTile: { floor: 0, x: 15, z: 9 },
-  maxSpeed: 1.65,
+  maxSpeed: 2.15,
   radius: 0.14,
+  energyLevel: 'high',
 });
-miloAgent.statusLabel = 'Guarding his ball';
+miloAgent.statusLabel = 'Ready to play with Raja!';
 
 const agentById: Record<HouseholdCharacterId, CharacterAgent> = {
   kandy: kandyAgent,
@@ -145,10 +151,11 @@ for (const rig of rigs.values()) {
   dollhouse.scene.add(rig.root);
 }
 
-// ---------- 4. Bio-Driven Conversation Engine + 3D Speech Bubbles ----------
+// ---------- 4. Bio-Driven Conversation Engine + Pet Behavior Director ----------
 const bioRegistry = new BioRegistry();
 const convGen = new ConversationGenerator(bioRegistry);
 const speechOverlay = new SpeechOverlay(speechLayer);
+const petDirector = new PetBehaviorDirector();
 
 const householdPairBag = new ShuffleBag<HouseholdCharacterId[]>([
   ['kandy', 'rani'],
@@ -258,7 +265,12 @@ const hud = new HudController({
   },
   onToggleBuildMode: () => toggleBuildMode(),
   onRotateHeld: () => buildTool.rotate90(),
+  onDeleteHeld: () => buildTool.deleteHeld(),
   onCancelHeld: () => buildTool.cancelHold(),
+  onSelectCatalogItem: (defId) => {
+    const defaultFloor: FloorIndex = dollhouse.getFloorMode() === 'upstairs' ? 1 : 0;
+    buildTool.startPlacingNew(defId, defaultFloor);
+  },
   onSelectAgent: (id) => {
     selectedAgentId = id;
     const agent = agentById[id];
@@ -299,16 +311,44 @@ const hud = new HudController({
   },
 });
 
+function refreshCatalogPlacedCounts(): void {
+  const counts: Record<string, number> = {};
+  for (const placed of worldRegistry.getAll()) {
+    counts[placed.def.defId] = (counts[placed.def.defId] ?? 0) + 1;
+  }
+  hud.refreshCatalogCounts(counts);
+}
+refreshCatalogPlacedCounts();
+
 const buildTool = new BuildModeTool(dollhouse.scene, worldRegistry, furnitureMeshes, {
-  onStatusChange: (hint, holdingObject) => {
-    hud.setBuildModeUI(buildTool.active, hint, holdingObject);
+  onStatusChange: (hint, holdingExisting, holdingNew) => {
+    hud.setBuildModeUI(buildTool.active, hint, holdingExisting, holdingNew);
   },
-  onObjectCommitted: (instanceId) => {
+  onObjectCommitted: (instanceId, isNew) => {
     const placed = worldRegistry.get(instanceId);
     if (placed) {
+      if (isNew) {
+        const group = createFurnitureMeshGroup(placed);
+        furnitureMeshes.set(placed.instanceId, group);
+        dollhouse.floorContainers[placed.floor].add(group);
+      }
       syncFurnitureMeshTransform(placed);
-      hud.showToast(`Moved ${placed.def.name} — A* navigation grid updated live!`);
+      refreshCatalogPlacedCounts();
+      hud.showToast(
+        isNew
+          ? `Added ${placed.def.name} — A* navigation grid updated!`
+          : `Moved ${placed.def.name} — A* navigation grid updated live!`
+      );
     }
+  },
+  onObjectDeleted: (instanceId, objectName) => {
+    const mesh = furnitureMeshes.get(instanceId);
+    if (mesh) {
+      mesh.parent?.remove(mesh);
+      furnitureMeshes.delete(instanceId);
+    }
+    refreshCatalogPlacedCounts();
+    hud.showToast(`Removed ${objectName} from house.`);
   },
   onToast: (msg) => hud.showToast(msg),
 });
@@ -319,12 +359,14 @@ function toggleBuildMode(): void {
   dollhouse.setBuildGridVisible(next);
   hud.hideObjectMenu();
   if (next) {
-    hud.showToast('Build/Move Mode: Click Coffee Table, Sofa, or any furniture to move & rotate!');
+    refreshCatalogPlacedCounts();
+    hud.showToast('Build/Move Mode: Click furniture to move/remove, or add new items from the Catalog!');
   }
 }
 
-// Instant NavGrid & agent re-routing whenever furniture moves!
+// Instant NavGrid & agent re-routing whenever furniture is moved, added, or removed!
 worldRegistry.onChange(() => {
+  petDirector.cancelAll(billieAgent, miloAgent, rajaAgent);
   for (const agent of agents) {
     agent.handleWorldChanged(navGrid, worldRegistry);
   }
@@ -388,7 +430,7 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
 });
 
 renderer.domElement.addEventListener('pointermove', (e) => {
-  if (!buildTool.active || !buildTool.holdingId) return;
+  if (!buildTool.active || !buildTool.isHoldingAnything) return;
   updatePointerNDC(e);
   const hit = raycastFloor();
   if (hit) {
@@ -397,7 +439,7 @@ renderer.domElement.addEventListener('pointermove', (e) => {
 });
 
 renderer.domElement.addEventListener('contextmenu', (e) => {
-  if (buildTool.active && buildTool.holdingId) {
+  if (buildTool.active && buildTool.isHoldingAnything) {
     e.preventDefault();
     buildTool.rotate90();
   }
@@ -413,7 +455,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
 
   // Mode A: Build / Move Mode
   if (buildTool.active) {
-    if (buildTool.holdingId) {
+    if (buildTool.isHoldingAnything) {
       const hit = raycastFloor();
       if (hit) buildTool.updateHoverPoint(hit.point, hit.floor);
       buildTool.commitPlacement();
@@ -428,6 +470,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
 
   // Mode B: Live Sims Play Mode
   const activeAgent = agentById[selectedAgentId];
+  petDirector.cancelPlayForUserCommand(activeAgent.id, rajaAgent, miloAgent);
   const clickedObj = raycastFurniture();
   if (clickedObj) {
     const slots = worldRegistry.resolveSlots(clickedObj, activeAgent.species);
@@ -470,10 +513,12 @@ window.addEventListener('keydown', (e) => {
   const key = e.key.toLowerCase();
   if (key === 'b') {
     toggleBuildMode();
-  } else if (key === 'r' && buildTool.active && buildTool.holdingId) {
+  } else if (key === 'r' && buildTool.active && buildTool.isHoldingAnything) {
     buildTool.rotate90();
+  } else if ((key === 'delete' || key === 'backspace') && buildTool.active && buildTool.holdingId) {
+    buildTool.deleteHeld();
   } else if (key === 'escape') {
-    if (buildTool.holdingId) {
+    if (buildTool.isHoldingAnything) {
       buildTool.cancelHold();
     } else {
       hud.hideObjectMenu();
@@ -528,7 +573,20 @@ function animate(): void {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
 
-  // 1. Simulation update (paused cleanly only for agents? No — keep alive so re-routing shines!)
+  // 1. Simulation update + signature pet behaviors (Billie Bowl Guardian & Raja-Milo Play!)
+  petDirector.update(
+    dt,
+    navGrid,
+    worldRegistry,
+    billieAgent,
+    miloAgent,
+    rajaAgent,
+    autonomyEnabled,
+    (speakerId, label, color, text, dur) => {
+      speechOverlay.showSingleBubble(speakerId, label, color, text, dur ?? 2.6);
+    }
+  );
+
   for (const agent of agents) {
     agent.update(dt, navGrid, worldRegistry, agents, autonomyEnabled);
     const rig = rigs.get(agent.id as HouseholdCharacterId)!;

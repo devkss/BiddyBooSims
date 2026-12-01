@@ -30,6 +30,8 @@ export type AgentActivityState =
   | 'standing_use'
   | 'talking';
 
+export type EnergyLevel = 'high' | 'normal' | 'chill';
+
 export interface CharacterAgentConfig {
   id: string;
   displayName: string;
@@ -37,6 +39,7 @@ export interface CharacterAgentConfig {
   startTile: TileCoord;
   maxSpeed: number;
   radius: number;
+  energyLevel?: EnergyLevel;
 }
 
 export class CharacterAgent {
@@ -45,6 +48,7 @@ export class CharacterAgent {
   readonly species: AgentSpecies;
   readonly maxSpeed: number;
   readonly radius: number;
+  readonly energyLevel: EnergyLevel;
 
   position: Vec3;
   floor: FloorIndex;
@@ -53,11 +57,15 @@ export class CharacterAgent {
   state: AgentActivityState = 'idle';
   statusLabel = 'Relaxing';
 
+  /** True when a short scripted interaction (Billie Bowl Guardian / Raja-Milo play) owns movement */
+  inScriptOverride = false;
+
   path: PathWaypoint[] = [];
   waypointIndex = 0;
   private goalTile: TileCoord | null = null;
   private pendingSlot: ResolvedInteractionSlot | null = null;
   private activeSlot: ResolvedInteractionSlot | null = null;
+  private desiredIdleYaw: number | null = null;
   private activityTimer = 0;
   private autonomyTimer = 2.5;
   private talkTimer = 0;
@@ -71,9 +79,32 @@ export class CharacterAgent {
     this.species = cfg.species;
     this.maxSpeed = cfg.maxSpeed;
     this.radius = cfg.radius;
+    this.energyLevel = cfg.energyLevel ?? 'normal';
     this.floor = cfg.startTile.floor;
     this.position = tileToWorld(cfg.startTile.x, cfg.startTile.z, cfg.startTile.floor);
     this.lastKnownWalkableTile = { ...cfg.startTile };
+    this.autonomyTimer =
+      this.energyLevel === 'high' ? 1.2 : this.energyLevel === 'chill' ? 4.2 : 2.5;
+  }
+
+  getActiveSlot(): ResolvedInteractionSlot | null {
+    return this.activeSlot;
+  }
+
+  getPendingSlot(): ResolvedInteractionSlot | null {
+    return this.pendingSlot;
+  }
+
+  faceToward(targetPos: Vec3): void {
+    const dx = targetPos.x - this.position.x;
+    const dz = targetPos.z - this.position.z;
+    if (Math.hypot(dx, dz) > 0.01) {
+      this.desiredIdleYaw = Math.atan2(dx, dz);
+    }
+  }
+
+  clearScriptOverride(): void {
+    this.inScriptOverride = false;
   }
 
   get onStairs(): boolean {
@@ -152,6 +183,7 @@ export class CharacterAgent {
     }
 
     this.pendingSlot = null;
+    this.desiredIdleYaw = null;
     this.goalTile = validGoal;
     this.path = route;
     this.waypointIndex = route.length > 1 ? 1 : 0;
@@ -293,7 +325,8 @@ export class CharacterAgent {
         isFinal,
         wp.isStairStep,
         peerBodies,
-        dt
+        dt,
+        grid
       );
 
       this.position = step.nextPos;
@@ -320,7 +353,7 @@ export class CharacterAgent {
       if (step.arrived) {
         this.waypointIndex++;
         if (this.waypointIndex >= this.path.length) {
-          this.onArriveAtGoal();
+          this.onArriveAtGoal(grid);
         }
       }
       return;
@@ -330,21 +363,24 @@ export class CharacterAgent {
     if (this.activeSlot) {
       this.yaw = dampAngle(this.yaw, this.activeSlot.facingYaw, 8, dt);
       this.speed = 0;
-      if (autonomyEnabled) {
+      if (autonomyEnabled && !this.inScriptOverride) {
         this.activityTimer -= dt;
         if (this.activityTimer <= 0) {
           this.releaseActiveSlot(grid);
           this.state = 'idle';
           this.statusLabel = 'Stretching legs';
-          this.autonomyTimer = 2.0 + Math.random() * 2.5;
+          this.autonomyTimer = this.nextIdlePauseDuration();
         }
       }
       return;
     }
 
-    // Idle & Autonomous Roaming
+    // Idle & Autonomous Roaming (with smooth head-clearance yaw adjustment!)
     this.speed = 0;
-    if (autonomyEnabled) {
+    if (this.desiredIdleYaw !== null) {
+      this.yaw = dampAngle(this.yaw, this.desiredIdleYaw, 7, dt);
+    }
+    if (autonomyEnabled && !this.inScriptOverride) {
       this.autonomyTimer -= dt;
       if (this.autonomyTimer <= 0) {
         this.pickAutonomousGoal(grid, registry);
@@ -352,7 +388,61 @@ export class CharacterAgent {
     }
   }
 
-  private onArriveAtGoal(): void {
+  private nextIdlePauseDuration(): number {
+    if (this.energyLevel === 'high') {
+      return 0.9 + Math.random() * 1.4; // Milo & Raja stay zippy and lively!
+    }
+    if (this.energyLevel === 'chill') {
+      return 4.8 + Math.random() * 4.0; // Queen Rani & Billie take calm regal pauses
+    }
+    return 2.6 + Math.random() * 3.0;
+  }
+
+  private nextActivityDuration(): number {
+    if (this.energyLevel === 'high') {
+      return 3.8 + Math.random() * 3.2;
+    }
+    if (this.energyLevel === 'chill') {
+      return 8.5 + Math.random() * 6.5;
+    }
+    return 6.5 + Math.random() * 5.5;
+  }
+
+  /**
+   * Prevents long-bodied pets (cats/dogs) from stopping nose-first into a wall or table:
+   * checks a point 0.40m ahead along current yaw, and if blocked, rotates smoothly
+   * toward the clearest open angle into the room.
+   */
+  private ensureHeadClearOfObstacles(grid: NavGrid): void {
+    const snoutDist = this.species === 'human' ? 0.28 : 0.42;
+    const isAngleClear = (angle: number): boolean => {
+      const hx = this.position.x + Math.sin(angle) * snoutDist;
+      const hz = this.position.z + Math.cos(angle) * snoutDist;
+      return grid.isWorldPointClear(this.floor, hx, hz, 0.08);
+    };
+
+    if (isAngleClear(this.yaw)) {
+      this.desiredIdleYaw = null;
+      return;
+    }
+
+    // Sample 8 candidate directions and pick the one closest to current yaw that keeps nose clear
+    let bestYaw = this.yaw + Math.PI;
+    let bestDelta = Infinity;
+    for (let i = 0; i < 8; i++) {
+      const candidate = (i * Math.PI) / 4;
+      if (!isAngleClear(candidate)) continue;
+      let delta = Math.abs(candidate - this.yaw);
+      if (delta > Math.PI) delta = Math.PI * 2 - delta;
+      if (delta < bestDelta) {
+        bestDelta = delta;
+        bestYaw = candidate;
+      }
+    }
+    this.desiredIdleYaw = bestYaw;
+  }
+
+  private onArriveAtGoal(grid: NavGrid): void {
     this.path = [];
     this.goalTile = null;
     this.speed = 0;
@@ -361,16 +451,18 @@ export class CharacterAgent {
       const slot = this.pendingSlot;
       this.pendingSlot = null;
       this.activeSlot = slot;
+      this.desiredIdleYaw = null;
       this.position = { ...slot.anchorPos };
       this.floor = slot.approachTile.floor;
       this.state = this.postureToState(slot.posture);
       this.statusLabel = slot.label;
-      this.activityTimer = 7 + Math.random() * 7;
+      this.activityTimer = this.nextActivityDuration();
     } else {
       this.state = this.talkTimer > 0 ? 'talking' : 'idle';
       this.statusLabel =
         this.floor === 1 ? 'Exploring upstairs' : 'Chilling downstairs';
-      this.autonomyTimer = 3.0 + Math.random() * 4.0;
+      this.autonomyTimer = this.nextIdlePauseDuration();
+      this.ensureHeadClearOfObstacles(grid);
     }
   }
 
@@ -388,20 +480,35 @@ export class CharacterAgent {
   }
 
   private pickAutonomousGoal(grid: NavGrid, registry: WorldRegistry): void {
-    // 65% pick a fun Smart Object interaction (including across floors!), 35% stroll around
-    const useObject = Math.random() < 0.65;
+    // High-energy pets (Milo & Raja) roam & zoomie more often; chill pets lounge more!
+    const useObjectChance =
+      this.energyLevel === 'high' ? 0.48 : this.energyLevel === 'chill' ? 0.72 : 0.62;
+    const useObject = Math.random() < useObjectChance;
     if (useObject) {
       const allSlots: ResolvedInteractionSlot[] = [];
       for (const obj of registry.getAll()) {
         allSlots.push(...registry.resolveSlots(obj, this.species));
       }
       if (allSlots.length > 0) {
+        // Canon Milo 50/50 Hungry Bowl Temptation: when picking a food bowl,
+        // 50% own turquoise bowl vs 50% sneaking from the cat bowls (where Billie warns him off!)
+        if (this.id === 'milo' && Math.random() < 0.34) {
+          const ownBowls = allSlots.filter((s) => s.defId === 'milo_corner');
+          const catBowls = allSlots.filter((s) => s.defId === 'pet_bowls');
+          const sneakCatBowl = Math.random() < 0.5 && catBowls.length > 0;
+          const bowlPool = sneakCatBowl ? catBowls : ownBowls;
+          if (bowlPool.length > 0) {
+            const chosenBowl = bowlPool[Math.floor(Math.random() * bowlPool.length)];
+            if (this.goToSlot(grid, chosenBowl)) return;
+          }
+        }
+
         // Slightly encourage cross-floor exploration so users see stair climbing naturally
         const otherFloorSlots = allSlots.filter(
           (s) => s.approachTile.floor !== this.floor
         );
         const pool =
-          otherFloorSlots.length > 0 && Math.random() < 0.42
+          otherFloorSlots.length > 0 && Math.random() < 0.36
             ? otherFloorSlots
             : allSlots;
         const chosen = pool[Math.floor(Math.random() * pool.length)];
@@ -411,19 +518,29 @@ export class CharacterAgent {
       }
     }
 
-    // Fallback: pick a walkable tile (occasionally on the other floor)
+    // Fallback: pick an open interior walkable tile (avoid stopping dead-against walls!)
     const targetFloor: FloorIndex =
-      Math.random() < 0.3 ? (this.floor === 0 ? 1 : 0) : this.floor;
+      Math.random() < 0.25 ? (this.floor === 0 ? 1 : 0) : this.floor;
     const walkables = grid.getAllWalkableTiles(targetFloor);
-    if (walkables.length > 0) {
-      const tile = walkables[Math.floor(Math.random() * walkables.length)];
+    const openTiles = walkables.filter(
+      (t) => grid.getProximityPenalty(t.floor, t.x, t.z) === 0
+    );
+    const pool = openTiles.length > 0 ? openTiles : walkables;
+    if (pool.length > 0) {
+      const tile = pool[Math.floor(Math.random() * pool.length)];
       this.walkToTile(
         grid,
         tile,
-        this.species === 'cat' ? 'Prowling regally' : 'Strolling around'
+        this.id === 'milo'
+          ? 'Zooming around happily!'
+          : this.id === 'raja'
+            ? 'Zoomies patrol!'
+            : this.species === 'cat'
+              ? 'Prowling regally'
+              : 'Strolling around'
       );
     } else {
-      this.autonomyTimer = 3;
+      this.autonomyTimer = 2.0;
     }
   }
 }

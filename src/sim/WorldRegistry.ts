@@ -29,6 +29,7 @@ export interface ResolvedInteractionSlot {
   slotId: string;
   label: string;
   objectId: string;
+  defId: string;
   objectName: string;
   approachTile: TileCoord;
   anchorPos: Vec3;
@@ -176,6 +177,17 @@ export class WorldRegistry {
     return { valid: true };
   }
 
+  removeObject(instanceId: string): PlacementCheckResult {
+    const obj = this.objects.get(instanceId);
+    if (!obj) return { valid: false, reason: 'Object not found' };
+    if (!obj.def.movable) return { valid: false, reason: 'Object cannot be removed' };
+
+    this.grid.clearOccupant(instanceId);
+    this.objects.delete(instanceId);
+    this.emitChange();
+    return { valid: true };
+  }
+
   /**
    * Computes world-space center of an object's rotated tile footprint.
    */
@@ -239,6 +251,7 @@ export class WorldRegistry {
       slotId: slot.id,
       label: slot.label,
       objectId: obj.instanceId,
+      defId: obj.def.defId,
       objectName: obj.def.name,
       approachTile,
       anchorPos: {

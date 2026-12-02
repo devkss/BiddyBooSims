@@ -15,6 +15,7 @@ import {
   type WorldRegistry,
 } from '../sim/WorldRegistry';
 import { buildStylizedFurnitureMesh } from './FurnitureMesh';
+import { BAMBU_SPOOL_STACK_COLORS } from './models/bambuPrinter';
 
 export interface BuildModeCallbacks {
   onStatusChange: (hint: string, holdingExisting: boolean, holdingNew: boolean) => void;
@@ -27,6 +28,8 @@ export class BuildModeTool {
   active = false;
   holdingId: string | null = null;
   placingNewDefId: string | null = null;
+  private placingNewColorHex: number | undefined = undefined;
+  private nextSpoolColorIdx = 5; // Starts at Red -> Blue -> Yellow -> Green -> Orange -> White!
 
   private registry: WorldRegistry;
   private scene: THREE.Scene;
@@ -99,28 +102,34 @@ export class BuildModeTool {
 
   pickUp(instanceId: string): boolean {
     if (!this.active) return false;
-    const obj = this.registry.get(instanceId);
+    let obj = this.registry.get(instanceId);
     if (!obj) return false;
     if (!obj.def.movable) {
       this.callbacks.onToast(`${obj.def.name} is fixed in place.`);
       return false;
+    }
+    // For stacked items (e.g. Bambu filament spools), always pick up the TOP spool cleanly!
+    if (obj.def.stackable) {
+      const top = this.registry.getTopOfStack(obj.floor, obj.x, obj.z);
+      if (top) obj = top;
     }
 
     if (this.isHoldingAnything) {
       this.cancelHold();
     }
 
-    this.holdingId = instanceId;
+    this.holdingId = obj.instanceId;
     this.placingNewDefId = null;
+    this.placingNewColorHex = obj.colorHex;
     this.currentFloor = obj.floor;
     this.currentX = obj.x;
     this.currentZ = obj.z;
     this.currentRotation = obj.rotation;
 
-    const origMesh = this.furnitureMeshes.get(instanceId);
+    const origMesh = this.furnitureMeshes.get(obj.instanceId);
     if (origMesh) origMesh.visible = false;
 
-    this.createGhostPreview(obj.def);
+    this.createGhostPreview(obj.def, obj.colorHex);
     this.refreshGhostTransform();
     return true;
   }
@@ -144,21 +153,25 @@ export class BuildModeTool {
 
     this.holdingId = null;
     this.placingNewDefId = defId;
+    this.placingNewColorHex =
+      defId === 'bambu_spool'
+        ? BAMBU_SPOOL_STACK_COLORS[this.nextSpoolColorIdx % BAMBU_SPOOL_STACK_COLORS.length].hex
+        : undefined;
     this.currentFloor = defaultFloor;
     this.currentX = 14;
     this.currentZ = 6;
     this.currentRotation = 0;
 
-    this.createGhostPreview(def);
+    this.createGhostPreview(def, this.placingNewColorHex);
     this.refreshGhostTransform();
     return true;
   }
 
-  private createGhostPreview(def: SmartObjectDef): void {
+  private createGhostPreview(def: SmartObjectDef, colorHex?: number): void {
     this.disposeGhost();
 
     const ghost = new THREE.Group();
-    const mesh = buildStylizedFurnitureMesh(def.defId, def.footprint.w, def.footprint.h);
+    const mesh = buildStylizedFurnitureMesh(def.defId, def.footprint.w, def.footprint.h, colorHex);
     const makeTranslucent = (m: THREE.Material): THREE.Material => {
       const cloned = m.clone();
       cloned.transparent = true;
@@ -286,7 +299,15 @@ export class BuildModeTool {
 
     const cx = (this.currentX + w / 2) * TILE_SIZE;
     const cz = (this.currentZ + h / 2) * TILE_SIZE;
-    const cy = this.currentFloor * FLOOR_HEIGHT;
+    const stackBelow = def.stackable
+      ? this.registry.getStackAt(
+          this.currentFloor,
+          this.currentX,
+          this.currentZ,
+          this.holdingId ?? undefined
+        ).length
+      : 0;
+    const cy = this.currentFloor * FLOOR_HEIGHT + stackBelow * (def.stackHeight ?? 0);
 
     this.previewGroup.position.set(cx, cy, cz);
     this.previewGroup.rotation.y = (-this.currentRotation * Math.PI) / 180;
@@ -295,9 +316,10 @@ export class BuildModeTool {
     padMat.color.setHex(check.valid ? 0x34d399 : 0xf43f5e);
 
     const isNew = this.placingNewDefId !== null;
+    const stackHint = stackBelow > 0 ? ` [Stack #${stackBelow + 1}]` : '';
     this.callbacks.onStatusChange(
       check.valid
-        ? `${isNew ? 'Adding' : 'Moving'} ${def.name} (${this.currentRotation}°) — Click to drop, R to rotate`
+        ? `${isNew ? 'Adding' : 'Moving'} ${def.name}${stackHint} (${this.currentRotation}°) — Click to drop, R to rotate`
         : `Blocked: ${this.currentReason} — Move cursor or press R to rotate`,
       this.holdingId !== null,
       isNew
@@ -341,6 +363,7 @@ export class BuildModeTool {
 
     if (this.placingNewDefId) {
       const defId = this.placingNewDefId;
+      const colorHex = this.placingNewColorHex;
       const newId = `${defId}_custom_${this.nextSpawnSeq++}`;
       const res = this.registry.placeNew(
         newId,
@@ -348,15 +371,23 @@ export class BuildModeTool {
         this.currentFloor,
         this.currentX,
         this.currentZ,
-        this.currentRotation
+        this.currentRotation,
+        true,
+        colorHex
       );
       if (!res.valid) {
         this.callbacks.onToast(res.reason ?? 'Invalid placement');
         return false;
       }
 
+      if (defId === 'bambu_spool') {
+        this.nextSpoolColorIdx =
+          (this.nextSpoolColorIdx + BAMBU_SPOOL_STACK_COLORS.length - 1) %
+          BAMBU_SPOOL_STACK_COLORS.length;
+      }
       this.disposeGhost();
       this.placingNewDefId = null;
+      this.placingNewColorHex = undefined;
       this.callbacks.onObjectCommitted(newId, true);
       this.callbacks.onStatusChange(
         'Placed new item! Pick another from Catalog or press Done (B)',

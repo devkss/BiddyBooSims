@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   GRID_DEPTH,
   GRID_WIDTH,
+  LIVING_CHIMNEY_BREAST,
   STAIRCASE,
   TILE_SIZE,
   WALL_SEGMENTS,
@@ -14,7 +15,17 @@ import {
   type TileCoord,
 } from '../src/config/houseLayout';
 import { OBJECT_CATALOG, type RotationDeg } from '../src/config/objectCatalog';
+import { buildStylizedFurnitureMesh } from '../src/render/FurnitureMesh';
 import { buildBakersRackMesh } from '../src/render/models/bakersRack';
+import {
+  BAMBU_SPOOL_HEIGHT,
+  buildBambuP2SPrinterMesh,
+  buildBambuSpoolMesh,
+} from '../src/render/models/bambuPrinter';
+import {
+  buildAlcoveMakerShelvesMesh,
+  buildMakerPegboardMesh,
+} from '../src/render/models/makerAlcove';
 import { buildBathroomRadiatorMesh } from '../src/render/models/bathroomSuite';
 import {
   buildWhiteClosedWardrobeMesh,
@@ -23,6 +34,7 @@ import {
 import { buildOakWhiteDresserMesh } from '../src/render/models/oakWhiteDresser';
 import { buildMarvelBakersRackMesh } from '../src/render/models/marvelBakersRack';
 import { buildWickerRainbowDrawerMesh } from '../src/render/models/wickerRainbowDrawer';
+import { buildWroughtIronCoffeeTableMesh } from '../src/render/models/wroughtIronCoffeeTable';
 import { CharacterAgent } from '../src/sim/CharacterAgent';
 import { getCharacterEnvelope } from '../src/sim/CharacterBounds';
 import {
@@ -147,8 +159,19 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(world.get('kitchen_cooker_1')).toBeDefined();
     expect(world.get('kitchen_sink_washer_1')).toBeDefined();
     expect(world.get('kitchen_right_return_1')).toBeDefined();
-    expect(world.get('navy_sofa_1')).toBeDefined();
-    expect(world.get('navy_armchair_1')).toBeDefined();
+    expect(world.get('navy_sofa_1')).toMatchObject({ floor: 0, x: 14, z: 12, rotation: 0 });
+    expect(world.get('navy_armchair_1')).toMatchObject({ floor: 0, x: 11, z: 10, rotation: 0 });
+    expect(world.get('rustic_iron_coffee_table_1')).toMatchObject({ floor: 0, x: 15, z: 9, rotation: 0 });
+    expect(OBJECT_CATALOG.rustic_iron_coffee_table).toBeDefined();
+    expect(OBJECT_CATALOG.rustic_iron_coffee_table.movable).toBe(true);
+    // Clear walk-around space on ALL 4 sides of the centered coffee table (between sofa, armchair, & open floor!)
+    expect(grid.isWalkable(0, 16, 11)).toBe(true); // South aisle between sofa & coffee table!
+    expect(grid.isWalkable(0, 14, 10)).toBe(true); // West aisle between armchair & coffee table!
+    expect(grid.isWalkable(0, 18, 10)).toBe(true); // East open floor!
+    expect(grid.isWalkable(0, 16, 8)).toBe(true); // North open floor!
+    expect(world.resolveSlots(world.get('navy_sofa_1')!, 'human').length).toBe(2);
+    expect(world.resolveSlots(world.get('navy_armchair_1')!, 'human').length).toBe(1);
+    expect(world.resolveSlots(world.get('rustic_iron_coffee_table_1')!, 'human').length).toBe(1);
     expect(world.get('bathroom_sink_1')).toBeDefined();
     expect(world.get('bathtub_1')).toBeDefined();
     expect(world.get('toilet_1')).toBeDefined();
@@ -158,15 +181,66 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(world.get('white_open_wardrobe_1')).toBeDefined();
     expect(world.get('white_closed_wardrobe_1')).toBeDefined();
     expect(world.get('marvel_bakers_rack_1')).toMatchObject({ floor: 0, x: 18, z: 0, rotation: 0 });
-    expect(world.get('rainbow_wicker_drawer_1')).toMatchObject({ floor: 0, x: 21, z: 13, rotation: 180 });
+    expect(world.get('rainbow_wicker_drawer_1')).toMatchObject({ floor: 0, x: 19, z: 12, rotation: 180 });
     expect(OBJECT_CATALOG.bakers_rack).toBeDefined();
     expect(OBJECT_CATALOG.marvel_bakers_rack).toBeDefined();
     expect(OBJECT_CATALOG.marvel_bakers_rack.movable).toBe(true);
     expect(OBJECT_CATALOG.rainbow_wicker_drawer).toBeDefined();
+    // Living Room white chimney breast (X: 19..21, Z: 13) is solid non-walkable architecture & rejects placement!
+    expect(LIVING_CHIMNEY_BREAST).toEqual({ floor: 0, x: 19, z: 13, w: 3, h: 1 });
+    expect(grid.isWalkable(0, 19, 13)).toBe(false);
+    expect(grid.isWalkable(0, 20, 13)).toBe(false);
+    expect(grid.isWalkable(0, 21, 13)).toBe(false);
+    expect(world.placeNew('chimney_overlap_test', 'houseplant', 0, 20, 13, 0).valid).toBe(false);
     expect(world.resolveSlots(world.get('rainbow_wicker_drawer_1')!, 'human').length).toBeGreaterThanOrEqual(1);
     expect(world.resolveSlots(world.get('rainbow_wicker_drawer_1')!, 'cat').length).toBeGreaterThanOrEqual(1);
+
+    // South-East corner Bambu Lab P2S + AMS 2 printer & stack of 6 individual pick-up-able Bambu spools!
+    expect(OBJECT_CATALOG.bambu_p2s_printer).toBeDefined();
+    expect(OBJECT_CATALOG.bambu_p2s_printer.movable).toBe(true);
+    expect(OBJECT_CATALOG.bambu_spool).toBeDefined();
+    expect(OBJECT_CATALOG.bambu_spool.movable).toBe(true);
+    expect(OBJECT_CATALOG.bambu_spool.stackable).toBe(true);
+    expect(OBJECT_CATALOG.bambu_spool.pickupable).toBe(true);
+    expect(world.get('bambu_p2s_printer_1')).toMatchObject({ floor: 0, x: 24, z: 13, rotation: 180 });
+    expect(world.resolveSlots(world.get('bambu_p2s_printer_1')!, 'human').length).toBe(1);
+    expect(world.resolveSlots(world.get('bambu_p2s_printer_1')!, 'cat').length).toBe(1);
+
+    const spoolStack = world.getStackAt(0, 23, 13);
+    expect(spoolStack.length).toBe(6);
+    expect(spoolStack.map((s) => s.colorHex)).toEqual([
+      0xf4f5f7, // White (bottom)
+      0xf97316, // Orange
+      0x22a847, // Green
+      0xf2cb1d, // Yellow
+      0x1d63c6, // Blue
+      0xdc2626, // Red (top!)
+    ]);
+    for (let i = 0; i < 6; i++) {
+      expect(spoolStack[i].stackLevel).toBe(i);
+      expect(world.getWorldCenter(spoolStack[i]).y).toBeCloseTo(i * BAMBU_SPOOL_HEIGHT, 5);
+      // Only the top spool exposes interaction slots!
+      const slots = world.resolveSlots(spoolStack[i], 'human');
+      expect(slots.length).toBe(i === 5 ? 1 : 0);
+    }
+
+    // Wall-mounted 3-Tier Maker Alcove Shelves (above SE printer/spools) & East-wall SKÅDIS Pegboard!
+    expect(OBJECT_CATALOG.alcove_maker_shelves).toBeDefined();
+    expect(OBJECT_CATALOG.alcove_maker_shelves.wallMounted).toBe(true);
+    expect(OBJECT_CATALOG.maker_pegboard).toBeDefined();
+    expect(OBJECT_CATALOG.maker_pegboard.wallMounted).toBe(true);
+    expect(world.get('alcove_maker_shelves_1')).toMatchObject({ floor: 0, x: 22, z: 13, rotation: 180 });
+    expect(world.get('maker_pegboard_1')).toMatchObject({ floor: 0, x: 24, z: 11, rotation: 90 });
+    // Pegboard hangs high on East wall so floor tiles (24, 11..12) remain walkable to reach the 3D printer!
+    expect(grid.isWalkable(0, 24, 11)).toBe(true);
+    expect(grid.isWalkable(0, 24, 12)).toBe(true);
+    expect(world.resolveSlots(world.get('alcove_maker_shelves_1')!, 'human').length).toBe(1);
+    expect(world.resolveSlots(world.get('maker_pegboard_1')!, 'human').length).toBe(1);
+    // Reject placing a second wall-mounted item directly overlapping an existing wall-mounted item!
+    expect(world.placeNew('pegboard_overlap', 'maker_pegboard', 0, 24, 11, 90).valid).toBe(false);
+
     expect(world.getAll().filter((o) => o.floor === 1).length).toBe(8);
-    expect(world.getAll().length).toBe(15);
+    expect(world.getAll().length).toBe(25);
 
     expect(world.resolveSlots(world.get('kitchen_cooker_1')!, 'human').length).toBeGreaterThanOrEqual(1);
     expect(world.resolveSlots(world.get('kitchen_sink_washer_1')!, 'human').length).toBeGreaterThanOrEqual(2);
@@ -182,7 +256,7 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     const starts: TileCoord[] = [
       { floor: 0, x: 17, z: 6 }, // Kandy
       { floor: 0, x: 20, z: 4 }, // Rani
-      { floor: 0, x: 14, z: 12 }, // Raja
+      { floor: 0, x: 15, z: 6 }, // Raja
       { floor: 0, x: 5, z: 6 }, // Billie
       { floor: 0, x: 21, z: 8 }, // Milo
     ];
@@ -231,12 +305,12 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(grid.isWorldPointClear(1, 8.25, 3.0, 0.16)).toBe(true); // Bedroom 2 doorway moved 1m south (Z=6, X=16)
     expect(grid.isWorldPointClear(1, 7.45, 3.0, 0.16)).toBe(false); // Bedroom 2 doorway west jamb at Z=6
 
-    // Pushing into Navy Sofa (X: 15..19 => 7.5..10.0m, Z: 9..10 => 4.5..5.5m) must slide/stay clear
+    // Pushing into Navy Sofa (X: 14..18 => 7.0..9.5m, Z: 12..13 => 6.0..7.0m) must slide/stay clear
     expect(world.get('navy_sofa_1')).toBeDefined();
-    const outsideSofa = { x: 8.75, y: 0, z: 4.25 };
-    const intoSofa = { x: 8.75, y: 0, z: 4.46 };
+    const outsideSofa = { x: 8.25, y: 0, z: 5.75 };
+    const intoSofa = { x: 8.25, y: 0, z: 5.96 };
     const resolved = grid.resolveWorldMovement(0, outsideSofa, intoSofa, 0.15);
-    expect(resolved.z).toBeLessThanOrEqual(4.35);
+    expect(resolved.z).toBeLessThanOrEqual(5.85);
   });
 
   it('connects ALL 6 rooms (30 directed pairs) with zero wall-cutting along every sampled smooth segment', () => {
@@ -763,7 +837,7 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
       id: 'raja',
       displayName: 'Raja',
       species: 'cat',
-      startTile: { floor: 0, x: 14, z: 12 },
+      startTile: { floor: 0, x: 15, z: 6 },
       maxSpeed: 2.05,
       radius: 0.16,
       energyLevel: 'high',
@@ -915,7 +989,7 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(world1.placeNew('cat_tree_custom_1', 'cat_tree', 0, 22, 11, 0).valid).toBe(true);
     expect(world1.placeNew('double_bed_custom_2', 'double_bed', 1, 11, 7, 0).valid).toBe(true);
     expect(world1.moveObject('bathroom_radiator_1', 1, 5, 9, 180).valid).toBe(true);
-    expect(world1.moveObject('navy_sofa_1', 0, 16, 10, 0).valid).toBe(true);
+    expect(world1.moveObject('navy_sofa_1', 0, 13, 12, 0).valid).toBe(true);
     expect(world1.removeObject('navy_armchair_1').valid).toBe(true);
 
     expect(saveLayoutPlacements(world1.getAll(), mockStorage)).toBe(true);
@@ -931,10 +1005,10 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(world2.get('cat_tree_custom_1')).toBeDefined();
     expect(world2.get('double_bed_custom_2')).toBeDefined();
     expect(world2.get('bathroom_radiator_1')?.x).toBe(5);
-    expect(world2.get('navy_sofa_1')?.x).toBe(16);
-    expect(world2.get('navy_sofa_1')?.z).toBe(10);
+    expect(world2.get('navy_sofa_1')?.x).toBe(13);
+    expect(world2.get('navy_sofa_1')?.z).toBe(12);
     expect(world2.get('navy_armchair_1')).toBeUndefined(); // Deletion persisted!
-    expect(grid2.isWalkable(0, 12, 5)).toBe(true); // Old armchair footprint is now walkable!
+    expect(grid2.isWalkable(0, 11, 10)).toBe(true); // Old armchair footprint is now walkable!
     expect(grid2.isWalkable(1, 11, 7)).toBe(false); // Newly added Double Bed blocks its tiles!
 
     // Corrupted JSON falls back cleanly to null (defaults), and clearSavedLayout resets cleanly
@@ -1008,9 +1082,14 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(bedWin?.paneLayout).toBe('georgian_grid');
     expect(bedWin?.blindsTopQuarter).toBe(true);
 
-    // Living Room East front window: matches photo's Georgian 6-over-6 pane style
+    // Living Room East front window: positioned right beside the SKÅDIS pegboard, Georgian 6-over-6 panes + white blinds 1/5 down!
     const livingEastWin = wallById.get('f0_east_living')?.openings?.find((op) => op.kind === 'window');
+    expect(livingEastWin?.start).toBeCloseTo(6.8, 5);
+    expect(livingEastWin?.end).toBeCloseTo(10.8, 5);
     expect(livingEastWin?.paneLayout).toBe('georgian_grid');
+    expect(livingEastWin?.blindsTopQuarter).toBe(true);
+    expect(livingEastWin?.blindsDropFraction).toBeCloseTo(0.2, 5);
+    expect(livingEastWin?.blindsColor).toBe(0xfafaf8);
 
     // Bathroom West window: single pane with frosted privacy glass
     const bathWin = wallById.get('f1_west_bath')?.openings?.[0];
@@ -1318,11 +1397,13 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(world.placeNew('dresser_into_wall', 'oak_white_dresser', 1, 10, 7, 90).valid).toBe(true);
     expect(world.resolveSlots(world.get('dresser_into_wall')!).length).toBe(0);
 
-    // 5. Backwards Sofa placed along South Living Room wall facing South (180°) -> ZERO slots!
-    expect(world.placeNew('sofa_backwards', 'navy_sofa', 0, 15, 12, 180).valid).toBe(true);
-    expect(world.resolveSlots(world.get('sofa_backwards')!).length).toBe(0);
+    // 5. Backwards Sofa placed along South Living Room wall (West of chimney breast) facing South (180°) -> ZERO slots!
+    expect(world.moveObject('navy_sofa_1', 0, 14, 12, 180).valid).toBe(true);
+    expect(world.resolveSlots(world.get('navy_sofa_1')!).length).toBe(0);
 
-    // 6. LayoutStorage one-time migration auto-fixes an existing backwards South-wall Bathroom radiator (rot 0° -> 180°)!
+    // 6. LayoutStorage one-time migrations auto-fix a backwards South-wall Bathroom radiator (rot 0° -> 180°),
+    //    shift an existing V1.37 rainbow_wicker_drawer at (21, 13) forward against the white chimney breast (19, 12),
+    //    AND shift default V1.41 navy_sofa (15,9) & navy_armchair (12,5) against the South wall (14,12) & (11,8)!
     const store = new Map<string, string>();
     const mockStorage = {
       get length() {
@@ -1345,11 +1426,32 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
         savedAt: Date.now(),
         placements: [
           { instanceId: 'bathroom_radiator_custom_1', defId: 'bathroom_radiator', floor: 1, x: 3, z: 9, rotation: 0 },
+          { instanceId: 'rainbow_wicker_drawer_1', defId: 'rainbow_wicker_drawer', floor: 0, x: 21, z: 13, rotation: 180 },
+          { instanceId: 'navy_sofa_1', defId: 'navy_sofa', floor: 0, x: 15, z: 9, rotation: 0 },
+          { instanceId: 'navy_armchair_1', defId: 'navy_armchair', floor: 0, x: 12, z: 5, rotation: 0 },
         ],
       })
     );
     const healed = loadLayoutPlacements(mockStorage)!;
     expect(healed.find((p) => p.instanceId === 'bathroom_radiator_custom_1')?.rotation).toBe(180);
+    expect(healed.find((p) => p.instanceId === 'rainbow_wicker_drawer_1')).toMatchObject({
+      floor: 0,
+      x: 19,
+      z: 12,
+      rotation: 180,
+    });
+    expect(healed.find((p) => p.instanceId === 'navy_sofa_1')).toMatchObject({
+      floor: 0,
+      x: 14,
+      z: 12,
+      rotation: 0,
+    });
+    expect(healed.find((p) => p.instanceId === 'navy_armchair_1')).toMatchObject({
+      floor: 0,
+      x: 11,
+      z: 10,
+      rotation: 0,
+    });
   });
 
   it('prevents Billie and all characters from clipping heads/noses/halos into Bedroom door walls, Bedroom drawers, or ANY furniture/wall boundary', () => {
@@ -1378,6 +1480,53 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     const rainbowDrawerBox = new THREE.Box3().setFromObject(buildWickerRainbowDrawerMesh());
     expect(rainbowDrawerBox.min.z).toBeGreaterThanOrEqual(skirtingInnerZ);
     expect(rainbowDrawerBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
+    // SE corner Bambu Lab P2S + AMS 2 & individual Bambu Spool must clear BOTH side & back skirting boards!
+    const printerBox = new THREE.Box3().setFromObject(buildBambuP2SPrinterMesh());
+    expect(printerBox.min.z).toBeGreaterThanOrEqual(skirtingInnerZ);
+    expect(printerBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
+    expect(printerBox.min.x).toBeGreaterThanOrEqual(skirtingInnerZ);
+    expect(printerBox.max.x).toBeLessThanOrEqual(-skirtingInnerZ);
+    const spoolBox = new THREE.Box3().setFromObject(buildBambuSpoolMesh(0xdc2626));
+    expect(spoolBox.min.z).toBeGreaterThanOrEqual(skirtingInnerZ);
+    expect(spoolBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
+    expect(spoolBox.min.x).toBeGreaterThanOrEqual(skirtingInnerZ);
+    expect(spoolBox.max.x).toBeLessThanOrEqual(-skirtingInnerZ);
+    // Wall-mounted Alcove Maker Shelves & East-wall SKÅDIS Pegboard clear the wall face (-0.18m),
+    // stay strictly above the 0.67m Bambu Lab P2S + AMS 2 printer, and stay inside +0.25m & alcove bounds!
+    const wallPlasterZ = -TILE_SIZE / 2 + WALL_THICKNESS / 2;
+    const shelvesBox = new THREE.Box3().setFromObject(buildAlcoveMakerShelvesMesh());
+    expect(shelvesBox.min.z).toBeGreaterThanOrEqual(wallPlasterZ);
+    expect(shelvesBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
+    expect(shelvesBox.min.y).toBeGreaterThanOrEqual(0.68);
+    expect(shelvesBox.max.x - shelvesBox.min.x).toBeLessThanOrEqual(1.36);
+    const pegboardBox = new THREE.Box3().setFromObject(buildMakerPegboardMesh());
+    expect(pegboardBox.min.z).toBeGreaterThanOrEqual(wallPlasterZ);
+    expect(pegboardBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
+    expect(pegboardBox.min.y).toBeGreaterThanOrEqual(0.75);
+    // Navy Sofa flush against South wall & beside white chimney breast must clear BOTH South & side skirting!
+    const sofaBox = new THREE.Box3().setFromObject(buildStylizedFurnitureMesh('navy_sofa', 5, 2));
+    expect(sofaBox.max.z).toBeLessThanOrEqual(TILE_SIZE - WALL_THICKNESS / 2 - 0.0125);
+    expect(sofaBox.max.x).toBeLessThanOrEqual((5 * TILE_SIZE) / 2 - WALL_THICKNESS / 2 - 0.0125);
+    // Wrought-Iron & Pine Coffee Table stays cleanly inside its 3 x 2 tile footprint (1.5m x 1.0m)!
+    const ironTableBox = new THREE.Box3().setFromObject(buildWroughtIronCoffeeTableMesh());
+    expect(ironTableBox.min.x).toBeGreaterThanOrEqual(-(3 * TILE_SIZE) / 2);
+    expect(ironTableBox.max.x).toBeLessThanOrEqual((3 * TILE_SIZE) / 2);
+    expect(ironTableBox.min.z).toBeGreaterThanOrEqual(-TILE_SIZE);
+    expect(ironTableBox.max.z).toBeLessThanOrEqual(TILE_SIZE);
+
+    // Individual stacked spool top-pickup lifecycle (ready for future guests to grab the top spool!)
+    const stackGrid = new NavGrid();
+    const stackWorld = new WorldRegistry(stackGrid, true);
+    expect(stackGrid.isWalkable(0, 23, 13)).toBe(false);
+    const poppedColors: Array<number | undefined> = [];
+    for (let k = 0; k < 6; k++) {
+      const top = stackWorld.pickUpTopFromStack(0, 23, 13);
+      expect(top).not.toBeNull();
+      poppedColors.push(top!.colorHex);
+      expect(stackGrid.isWalkable(0, 23, 13)).toBe(k === 5); // Stays occupied until the last spool is lifted!
+    }
+    expect(poppedColors).toEqual([0xdc2626, 0x1d63c6, 0xf2cb1d, 0x22a847, 0xf97316, 0xf4f5f7]);
+    expect(stackWorld.pickUpTopFromStack(0, 23, 13)).toBeNull();
 
     // 2. Regression: Walk Billie from Upstairs Landing -> through Bedroom 1 door -> inspect Bedroom drawers ->
     //    back out through Bedroom 1 door -> into Bedroom 2 & Bathroom!

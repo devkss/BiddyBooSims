@@ -144,6 +144,14 @@ export class HudController {
   private renderCatalogGrid(): void {
     // Surface custom / newly crafted items right at the very top so they are immediately visible!
     const featuredOrder = [
+      'rustic_iron_coffee_table',
+      'alcove_maker_shelves',
+      'maker_pegboard',
+      'bambu_p2s_printer',
+      'bambu_spool',
+      'marvel_bakers_rack',
+      'rainbow_wicker_drawer',
+      'bakers_rack',
       'double_bed',
       'white_closed_wardrobe',
       'white_open_wardrobe',
@@ -153,8 +161,6 @@ export class HudController {
       'bathtub',
       'toilet',
       'bathroom_radiator',
-      'bakers_rack',
-      'rainbow_wicker_drawer',
       'cat_tree',
       'bookcase',
     ];

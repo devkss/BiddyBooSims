@@ -133,9 +133,57 @@ const DEFAULT_MIGRATIONS: ReadonlyArray<{
       instanceId: 'rainbow_wicker_drawer_1',
       defId: 'rainbow_wicker_drawer',
       floor: 0,
-      x: 21,
+      x: 19,
+      z: 12,
+      rotation: 180,
+    },
+    skipIfDefExistsOnFloor: true,
+  },
+  {
+    id: 'v1.39_bambu_p2s_printer',
+    placement: {
+      instanceId: 'bambu_p2s_printer_1',
+      defId: 'bambu_p2s_printer',
+      floor: 0,
+      x: 24,
       z: 13,
       rotation: 180,
+    },
+    skipIfDefExistsOnFloor: true,
+  },
+  {
+    id: 'v1.40_alcove_maker_shelves',
+    placement: {
+      instanceId: 'alcove_maker_shelves_1',
+      defId: 'alcove_maker_shelves',
+      floor: 0,
+      x: 22,
+      z: 13,
+      rotation: 180,
+    },
+    skipIfDefExistsOnFloor: true,
+  },
+  {
+    id: 'v1.40_maker_pegboard',
+    placement: {
+      instanceId: 'maker_pegboard_1',
+      defId: 'maker_pegboard',
+      floor: 0,
+      x: 24,
+      z: 11,
+      rotation: 90,
+    },
+    skipIfDefExistsOnFloor: true,
+  },
+  {
+    id: 'v1.44_rustic_iron_coffee_table',
+    placement: {
+      instanceId: 'rustic_iron_coffee_table_1',
+      defId: 'rustic_iron_coffee_table',
+      floor: 0,
+      x: 15,
+      z: 9,
+      rotation: 0,
     },
     skipIfDefExistsOnFloor: true,
   },
@@ -175,6 +223,8 @@ export function serializePlacements(objects: readonly PlacedObject[]): InitialPl
     x: obj.x,
     z: obj.z,
     rotation: obj.rotation,
+    ...(obj.colorHex !== undefined ? { colorHex: obj.colorHex } : {}),
+    ...(obj.def.stackable ? { stackLevel: obj.stackLevel } : {}),
   }));
 }
 
@@ -196,6 +246,10 @@ export function saveLayoutPlacements(
         ...DEFAULT_MIGRATIONS.map((m) => m.id),
         'v1.26_fix_south_radiator_rot',
         'v1.27_elongated_double_bed',
+        'v1.38_chimney_breast_drawer_shift',
+        'v1.39_bambu_spool_stack',
+        'v1.42_sofa_armchair_south_wall',
+        'v1.43_armchair_cozy_corner',
       ],
     };
     storage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(payload));
@@ -226,7 +280,7 @@ export function loadLayoutPlacements(
 
     for (const item of parsed.placements) {
       if (!item || typeof item !== 'object') continue;
-      const { instanceId, defId, floor, x, z, rotation } = item;
+      const { instanceId, defId, floor, x, z, rotation, colorHex, stackLevel } = item;
       if (typeof instanceId !== 'string' || instanceId.trim().length === 0) continue;
       if (seenIds.has(instanceId)) continue;
       if (typeof defId !== 'string' || !OBJECT_CATALOG[defId]) continue;
@@ -236,7 +290,18 @@ export function loadLayoutPlacements(
       if (!isValidRotation(rotation)) continue;
 
       seenIds.add(instanceId);
-      valid.push({ instanceId, defId, floor, x, z, rotation });
+      valid.push({
+        instanceId,
+        defId,
+        floor,
+        x,
+        z,
+        rotation,
+        ...(typeof colorHex === 'number' && Number.isFinite(colorHex) ? { colorHex } : {}),
+        ...(typeof stackLevel === 'number' && Number.isInteger(stackLevel) && stackLevel >= 0
+          ? { stackLevel }
+          : {}),
+      });
     }
 
     // Ensure built-in non-movable fixtures from INITIAL_PLACEMENTS are always restored
@@ -302,6 +367,92 @@ export function loadLayoutPlacements(
         }
       }
       applied.add('v1.27_elongated_double_bed');
+      migrated = true;
+    }
+
+    // One-time V1.38 migration: white chimney breast added at Living Room South wall (X: 19..21, Z: 13).
+    // Shift any previously placed V1.37 rainbow_wicker_drawer at (21, 13) forward & 1m West to (19, 12, rot=180)
+    // directly against the chimney breast underneath the 31-photo Family Mosaic!
+    if (!applied.has('v1.38_chimney_breast_drawer_shift')) {
+      for (const p of valid) {
+        if (
+          p.defId === 'rainbow_wicker_drawer' &&
+          p.floor === 0 &&
+          p.z === 13 &&
+          p.x >= 17 &&
+          p.x <= 21
+        ) {
+          p.x = 19;
+          p.z = 12;
+          p.rotation = 180;
+        }
+      }
+      applied.add('v1.38_chimney_breast_drawer_shift');
+      migrated = true;
+    }
+
+    // One-time V1.39 migration: add the stack of 6 individual Bambu Lab filament spools
+    // in the SE alcove right next to the Bambu Lab P2S printer (`x: 23, z: 13`) if none exist yet!
+    if (!applied.has('v1.39_bambu_spool_stack')) {
+      const hasSpoolsOnF0 = valid.some((p) => p.floor === 0 && p.defId === 'bambu_spool');
+      if (!hasSpoolsOnF0) {
+        const defaultSpools = INITIAL_PLACEMENTS.filter((p) => p.defId === 'bambu_spool');
+        for (const sp of defaultSpools) {
+          if (!seenIds.has(sp.instanceId)) {
+            seenIds.add(sp.instanceId);
+            valid.push({ ...sp });
+          }
+        }
+      }
+      applied.add('v1.39_bambu_spool_stack');
+      migrated = true;
+    }
+
+    // One-time V1.42 migration: tuck default Living Room Navy Sofa flush against the South wall
+    // under the Marvel Comic Wall beside the white chimney breast (14, 12) and shift the Navy
+    // Armchair by the exact same relative offset to (11, 8)!
+    if (!applied.has('v1.42_sofa_armchair_south_wall')) {
+      for (const p of valid) {
+        if (
+          p.defId === 'navy_sofa' &&
+          p.floor === 0 &&
+          p.x === 15 &&
+          p.z === 9 &&
+          p.rotation === 0
+        ) {
+          p.x = 14;
+          p.z = 12;
+        }
+        if (
+          p.defId === 'navy_armchair' &&
+          p.floor === 0 &&
+          p.x === 12 &&
+          p.z === 5 &&
+          p.rotation === 0
+        ) {
+          p.x = 11;
+          p.z = 10;
+        }
+      }
+      applied.add('v1.42_sofa_armchair_south_wall');
+      migrated = true;
+    }
+
+    // One-time V1.43 migration: tuck default V1.42 navy_armchair from (11, 8) to (11, 10)
+    // forming the exact cozy L-corner layout right beside the Navy Sofa!
+    if (!applied.has('v1.43_armchair_cozy_corner')) {
+      for (const p of valid) {
+        if (
+          p.defId === 'navy_armchair' &&
+          p.floor === 0 &&
+          p.x === 11 &&
+          p.z === 8 &&
+          p.rotation === 0
+        ) {
+          p.z = 10;
+        }
+      }
+      applied.add('v1.43_armchair_cozy_corner');
       migrated = true;
     }
 

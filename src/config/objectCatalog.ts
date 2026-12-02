@@ -38,6 +38,16 @@ export interface SmartObjectDef {
   topSurfaceHeight?: number;
   /** True if small pets can hide underneath in Phase 2 */
   petUnderClearance?: boolean;
+  /** True if multiple instances of this defId can stack vertically on the same tile */
+  stackable?: boolean;
+  /** Vertical height in meters added per stacked layer (used when stackable = true) */
+  stackHeight?: number;
+  /** Maximum items permitted in a single vertical stack (defaults to 8) */
+  maxStack?: number;
+  /** True if an individual top-of-stack item can be picked up by characters/future guests */
+  pickupable?: boolean;
+  /** True for high wall-mounted shelves/pegboards that hang above floor items without blocking floor walkability */
+  wallMounted?: boolean;
   interactionSlots: InteractionSlotDef[];
   needEffects: NeedEffects;
 }
@@ -49,6 +59,10 @@ export interface InitialPlacement {
   x: number;
   z: number;
   rotation: RotationDeg;
+  /** Optional per-instance colour variant (e.g. individual Bambu filament spool colour) */
+  colorHex?: number;
+  /** Optional vertical stack order (0 = floor base, 1 = on top of 0, ...) */
+  stackLevel?: number;
 }
 
 export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
@@ -81,6 +95,38 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
       },
     ],
     needEffects: { fun: 5 },
+  },
+
+  rustic_iron_coffee_table: {
+    defId: 'rustic_iron_coffee_table',
+    name: 'Wrought-Iron & Pine Coffee Table',
+    icon: '🪵',
+    category: 'table',
+    footprint: { w: 3, h: 2 },
+    movable: true,
+    topSurfaceHeight: 0.455,
+    petUnderClearance: true,
+    interactionSlots: [
+      {
+        id: 'admire_iron_table',
+        label: 'Rest Mug on Coffee Table',
+        approachOffset: { x: 1, z: -1 },
+        anchorOffset: { x: 1.5, z: -0.62, y: 0 },
+        facingYaw: 0,
+        posture: 'stand',
+        allowedSpecies: ['human'],
+      },
+      {
+        id: 'cat_inspect_iron_table',
+        label: 'Sniff Rustic Coffee Table',
+        approachOffset: { x: 1, z: -1 },
+        anchorOffset: { x: 1.5, z: -0.98, y: 0 },
+        facingYaw: 0,
+        posture: 'stand',
+        allowedSpecies: ['cat'],
+      },
+    ],
+    needEffects: { fun: 8 },
   },
 
   navy_sofa: {
@@ -515,6 +561,118 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
       },
     ],
     needEffects: { fun: 22 },
+  },
+
+  bambu_p2s_printer: {
+    defId: 'bambu_p2s_printer',
+    name: 'Bambu Lab P2S + AMS 2',
+    icon: '🖨️',
+    category: 'decor',
+    footprint: { w: 1, h: 1 },
+    movable: true,
+    topSurfaceHeight: 0.67,
+    interactionSlots: [
+      {
+        id: 'check_3d_print',
+        label: 'Check 3D Print & AMS 2',
+        approachOffset: { x: 0, z: 1 },
+        anchorOffset: { x: 0.5, z: 1.62, y: 0 },
+        facingYaw: Math.PI,
+        posture: 'stand',
+        allowedSpecies: ['human'],
+      },
+      {
+        id: 'cat_watch_printer',
+        label: 'Watch 3D Printer Nozzle',
+        approachOffset: { x: 0, z: 1 },
+        anchorOffset: { x: 0.5, z: 1.98, y: 0 },
+        facingYaw: Math.PI,
+        posture: 'stand',
+        allowedSpecies: ['cat'],
+      },
+    ],
+    needEffects: { fun: 20 },
+  },
+
+  bambu_spool: {
+    defId: 'bambu_spool',
+    name: 'Bambu Filament Spool',
+    icon: '🧵',
+    category: 'decor',
+    footprint: { w: 1, h: 1 },
+    movable: true,
+    stackable: true,
+    stackHeight: 0.068,
+    maxStack: 8,
+    pickupable: true,
+    topSurfaceHeight: 0.068,
+    interactionSlots: [
+      {
+        id: 'pick_top_spool',
+        label: 'Inspect / Pick Top Filament Spool',
+        approachOffset: { x: 0, z: 1 },
+        anchorOffset: { x: 0.5, z: 1.62, y: 0 },
+        facingYaw: Math.PI,
+        posture: 'stand',
+        allowedSpecies: ['human'],
+      },
+      {
+        id: 'cat_sniff_spools',
+        label: 'Sniff Filament Spools',
+        approachOffset: { x: 0, z: 1 },
+        anchorOffset: { x: 0.5, z: 1.98, y: 0 },
+        facingYaw: Math.PI,
+        posture: 'stand',
+        allowedSpecies: ['cat'],
+      },
+    ],
+    needEffects: { fun: 8 },
+  },
+
+  alcove_maker_shelves: {
+    defId: 'alcove_maker_shelves',
+    name: '3-Tier Maker Alcove Shelves',
+    icon: '🗄️',
+    category: 'decor',
+    footprint: { w: 3, h: 1 },
+    movable: true,
+    wallMounted: true,
+    topSurfaceHeight: 2.66,
+    interactionSlots: [
+      {
+        id: 'browse_alcove_shelves',
+        label: 'Browse Maker Shelves & Filament Boxes',
+        approachOffset: { x: 1, z: 1 },
+        anchorOffset: { x: 1.5, z: 1.62, y: 0 },
+        facingYaw: Math.PI,
+        posture: 'stand',
+        allowedSpecies: ['human'],
+      },
+    ],
+    needEffects: { fun: 16 },
+  },
+
+  maker_pegboard: {
+    defId: 'maker_pegboard',
+    name: 'SKÅDIS Maker Pegboard Wall',
+    icon: '🧰',
+    category: 'decor',
+    footprint: { w: 2, h: 1 },
+    movable: true,
+    wallMounted: true,
+    topSurfaceHeight: 2.26,
+    interactionSlots: [
+      {
+        id: 'organize_pegboard',
+        label: 'Grab Tools from Pegboard',
+        approachOffset: { x: 0, z: 1 },
+        anchorOffset: { x: 0.9, z: 1.62, y: 0 },
+        facingYaw: Math.PI,
+        posture: 'stand',
+        allowedSpecies: ['human'],
+      },
+    ],
+    needEffects: { fun: 14 },
   },
 
   pet_bowls: {
@@ -957,11 +1115,24 @@ export const INITIAL_PLACEMENTS: InitialPlacement[] = [
   { instanceId: 'kitchen_cooker_1', defId: 'kitchen_cooker_run', floor: 0, x: 2, z: 0, rotation: 0 },
   { instanceId: 'kitchen_right_return_1', defId: 'kitchen_right_return', floor: 0, x: 8, z: 2, rotation: 0 },
 
-  // Downstairs — Living Room (Navy Sofa, Navy Armchair, Marvel Baker's Rack & Rainbow Wicker Drawer under Family Photos!)
-  { instanceId: 'navy_sofa_1', defId: 'navy_sofa', floor: 0, x: 15, z: 9, rotation: 0 },
-  { instanceId: 'navy_armchair_1', defId: 'navy_armchair', floor: 0, x: 12, z: 5, rotation: 0 },
+  // Downstairs — Living Room (Navy Sofa flush against South wall under Marvel Comics beside Chimney Breast,
+  // Navy Armchair shifted relative to Sofa, Marvel Rack, Rainbow Drawer, & SE Corner Maker Alcove!)
+  { instanceId: 'navy_sofa_1', defId: 'navy_sofa', floor: 0, x: 14, z: 12, rotation: 0 },
+  { instanceId: 'navy_armchair_1', defId: 'navy_armchair', floor: 0, x: 11, z: 10, rotation: 0 },
+  { instanceId: 'rustic_iron_coffee_table_1', defId: 'rustic_iron_coffee_table', floor: 0, x: 15, z: 9, rotation: 0 },
   { instanceId: 'marvel_bakers_rack_1', defId: 'marvel_bakers_rack', floor: 0, x: 18, z: 0, rotation: 0 },
-  { instanceId: 'rainbow_wicker_drawer_1', defId: 'rainbow_wicker_drawer', floor: 0, x: 21, z: 13, rotation: 180 },
+  { instanceId: 'rainbow_wicker_drawer_1', defId: 'rainbow_wicker_drawer', floor: 0, x: 19, z: 12, rotation: 180 },
+  { instanceId: 'bambu_p2s_printer_1', defId: 'bambu_p2s_printer', floor: 0, x: 24, z: 13, rotation: 180 },
+  // 6 Individual Stackable Bambu Filament Spools (Bottom -> Top: White, Orange, Green, Yellow, Blue, Red!)
+  { instanceId: 'bambu_spool_white_1', defId: 'bambu_spool', floor: 0, x: 23, z: 13, rotation: 180, colorHex: 0xf4f5f7, stackLevel: 0 },
+  { instanceId: 'bambu_spool_orange_1', defId: 'bambu_spool', floor: 0, x: 23, z: 13, rotation: 180, colorHex: 0xf97316, stackLevel: 1 },
+  { instanceId: 'bambu_spool_green_1', defId: 'bambu_spool', floor: 0, x: 23, z: 13, rotation: 180, colorHex: 0x22a847, stackLevel: 2 },
+  { instanceId: 'bambu_spool_yellow_1', defId: 'bambu_spool', floor: 0, x: 23, z: 13, rotation: 180, colorHex: 0xf2cb1d, stackLevel: 3 },
+  { instanceId: 'bambu_spool_blue_1', defId: 'bambu_spool', floor: 0, x: 23, z: 13, rotation: 180, colorHex: 0x1d63c6, stackLevel: 4 },
+  { instanceId: 'bambu_spool_red_1', defId: 'bambu_spool', floor: 0, x: 23, z: 13, rotation: 180, colorHex: 0xdc2626, stackLevel: 5 },
+  // Wall-mounted 3-Tier Maker Shelves above SE alcove printer/spools + SKÅDIS Pegboard on adjacent East wall!
+  { instanceId: 'alcove_maker_shelves_1', defId: 'alcove_maker_shelves', floor: 0, x: 22, z: 13, rotation: 180 },
+  { instanceId: 'maker_pegboard_1', defId: 'maker_pegboard', floor: 0, x: 24, z: 11, rotation: 90 },
 
   // Upstairs — Bathroom (Default starting suite matching user's layout screenshot!)
   { instanceId: 'bathroom_sink_1', defId: 'bathroom_sink', floor: 1, x: 0, z: 0, rotation: 0 },

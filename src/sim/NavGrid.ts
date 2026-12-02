@@ -2,6 +2,7 @@ import {
   FLOOR_HEIGHT,
   GRID_DEPTH,
   GRID_WIDTH,
+  LIVING_CHIMNEY_BREAST,
   STAIRCASE,
   TILE_SIZE,
   WALL_SEGMENTS,
@@ -163,6 +164,43 @@ export class NavGrid {
         if (c0) c0.baseWalkable = false;
         if (c1) c1.baseWalkable = false;
       }
+    }
+
+    // 1b. Built-in Downstairs Living Room South-wall white chimney breast (X: 19..21, Z: 13):
+    //     Non-walkable solid architectural mass + continuous 2D wall edges around all 3 exposed faces
+    //     so characters never clip its corners/plaster and Build Mode never places items inside it!
+    const cb = LIVING_CHIMNEY_BREAST;
+    for (let z = cb.z; z < cb.z + cb.h; z++) {
+      for (let x = cb.x; x < cb.x + cb.w; x++) {
+        const cell = this.getRawCell(cb.floor, x, z);
+        if (cell) cell.baseWalkable = false;
+      }
+    }
+    const cbX1 = cb.x * TILE_SIZE;
+    const cbX2 = (cb.x + cb.w) * TILE_SIZE;
+    const cbZ1 = cb.z * TILE_SIZE;
+    const cbZ2 = (cb.z + cb.h) * TILE_SIZE;
+    this.solidWalls[cb.floor].push(
+      { x1: cbX1, z1: cbZ1, x2: cbX2, z2: cbZ1 }, // Front (-Z) chimney breast face
+      { x1: cbX1, z1: cbZ1, x2: cbX1, z2: cbZ2 }, // West (-X) chimney return wall
+      { x1: cbX2, z1: cbZ1, x2: cbX2, z2: cbZ2 } // East (+X) chimney return wall
+    );
+    for (let x = cb.x; x < cb.x + cb.w; x++) {
+      const northAdj = this.getCell(cb.floor, x, cb.z - 1);
+      const inside = this.getCell(cb.floor, x, cb.z);
+      if (northAdj) northAdj.wallEdges |= EDGE_S;
+      if (inside) inside.wallEdges |= EDGE_N;
+    }
+    for (let z = cb.z; z < cb.z + cb.h; z++) {
+      const westAdj = this.getCell(cb.floor, cb.x - 1, z);
+      const westIn = this.getCell(cb.floor, cb.x, z);
+      if (westAdj) westAdj.wallEdges |= EDGE_E;
+      if (westIn) westIn.wallEdges |= EDGE_W;
+
+      const eastIn = this.getCell(cb.floor, cb.x + cb.w - 1, z);
+      const eastAdj = this.getCell(cb.floor, cb.x + cb.w, z);
+      if (eastIn) eastIn.wallEdges |= EDGE_E;
+      if (eastAdj) eastAdj.wallEdges |= EDGE_W;
     }
 
     // 2. Mark reserved stair landings, kitchen walk-through, and doorways
@@ -827,7 +865,7 @@ export class NavGrid {
           return { valid: false, reason: 'Outside house bounds' };
         }
         if (!cell.baseWalkable) {
-          return { valid: false, reason: 'Blocks staircase' };
+          return { valid: false, reason: 'Blocks staircase or chimney breast' };
         }
         if (cell.reserved) {
           return { valid: false, reason: 'Blocks doorway or stair landing' };

@@ -113,7 +113,7 @@ const rajaAgent = new CharacterAgent({
   id: 'raja',
   displayName: 'Raja',
   species: 'cat',
-  startTile: { floor: 0, x: 14, z: 12 },
+  startTile: { floor: 0, x: 15, z: 6 },
   maxSpeed: 2.05,
   radius: 0.16,
   energyLevel: 'high',
@@ -362,7 +362,10 @@ const buildTool = new BuildModeTool(dollhouse.scene, worldRegistry, furnitureMes
         furnitureMeshes.set(placed.instanceId, group);
         dollhouse.floorContainers[placed.floor].add(group);
       }
-      syncFurnitureMeshTransform(placed);
+      // Re-sync all transforms so any stacked items re-settle immediately when one is lifted or dropped!
+      for (const item of worldRegistry.getAll()) {
+        syncFurnitureMeshTransform(item);
+      }
       refreshCatalogPlacedCounts();
       hud.showToast(
         isNew
@@ -376,6 +379,9 @@ const buildTool = new BuildModeTool(dollhouse.scene, worldRegistry, furnitureMes
     if (mesh) {
       mesh.parent?.remove(mesh);
       furnitureMeshes.delete(instanceId);
+    }
+    for (const item of worldRegistry.getAll()) {
+      syncFurnitureMeshTransform(item);
     }
     refreshCatalogPlacedCounts();
     hud.showToast(`Removed ${objectName} from house.`);
@@ -524,7 +530,11 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   petDirector.cancelPlayForUserCommand(activeAgent.id, rajaAgent, miloAgent);
   const clickedObj = raycastFurniture();
   if (clickedObj) {
-    const slots = worldRegistry.resolveSlots(clickedObj, activeAgent.species);
+    // When clicking anywhere on a vertical stack (e.g. Bambu spools), interact with the TOP spool!
+    const targetObj = clickedObj.def.stackable
+      ? worldRegistry.getTopOfStack(clickedObj.floor, clickedObj.x, clickedObj.z) ?? clickedObj
+      : clickedObj;
+    const slots = worldRegistry.resolveSlots(targetObj, activeAgent.species);
     if (slots.length === 1) {
       const occupant = getSlotOccupant(slots[0], agents, activeAgent.id, true);
       if (occupant) {

@@ -9,6 +9,7 @@ import {
   FLOOR_HEIGHT,
   GRID_DEPTH,
   GRID_WIDTH,
+  LIVING_CHIMNEY_BREAST,
   WALL_CUTAWAY_HEIGHT,
   WALL_HEIGHT,
   WALL_SEGMENTS,
@@ -455,16 +456,23 @@ export class WallCutawaySystem {
             blindsGroup.rotation.y = Math.PI;
           }
 
-          // Top quarter of 1.14m glass opening = 0.285m -> y = 1.895m .. 2.18m!
+          // Slatted Venetian blinds covering the configured fraction of the 1.14m glass opening
+          // (defaults to 0.25 = top quarter; e.g. 0.20 = 1/5 of the way down for Living Room East window!)
+          const dropFrac = Math.max(0.1, Math.min(0.95, op.blindsDropFraction ?? 0.25));
+          const dropH = 1.14 * dropFrac;
+          const botY = 2.18 - dropH;
+
           const headrail = new THREE.Mesh(new THREE.BoxGeometry(span, 0.042, 0.048), blindMat);
           headrail.position.set(0, 2.155, 0);
           headrail.castShadow = true;
           blindsGroup.add(headrail);
 
-          // 7 crisp tilted white horizontal Venetian slats cascading across the top quarter
-          const slatCount = 7;
+          // Crisp tilted horizontal Venetian slats cascading evenly from headrail down to bottom rail
+          const slatSpan = Math.max(0.04, 2.12 - (botY + 0.02));
+          const slatCount = Math.max(3, Math.round(slatSpan / 0.032) + 1);
+          const slatStep = slatCount > 1 ? slatSpan / (slatCount - 1) : 0;
           for (let s = 0; s < slatCount; s++) {
-            const sy = 2.12 - s * 0.032;
+            const sy = 2.12 - s * slatStep;
             const slat = new THREE.Mesh(new THREE.BoxGeometry(span - 0.01, 0.008, 0.036), blindMat);
             slat.position.set(0, sy, 0);
             slat.rotation.x = 0.26; // Subtle crisp Venetian slat tilt
@@ -472,16 +480,18 @@ export class WallCutawaySystem {
             blindsGroup.add(slat);
           }
 
-          // Weighted white bottom blind bar at exact 1/4 drop (y = 1.895m)
+          // Weighted bottom blind bar at exact drop fraction (e.g. y = 1.952m for 1/5, y = 1.895m for 1/4)
           const botRail = new THREE.Mesh(new THREE.BoxGeometry(span, 0.022, 0.04), blindMat);
-          botRail.position.set(0, 1.895, 0);
+          botRail.position.set(0, botY, 0);
           botRail.castShadow = true;
           blindsGroup.add(botRail);
 
-          // Twin vertical ladder cords + slim white tilt wand dangling cleanly down one side
+          // Twin vertical ladder cords + slim tilt wand dangling cleanly down one side
+          const cordLen = Math.max(0.08, 2.155 - botY);
+          const cordMidY = (2.155 + botY) / 2;
           for (const cx of [-span * 0.34, span * 0.34]) {
-            const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.26, 6), cordMat);
-            cord.position.set(cx, 2.025, 0);
+            const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, cordLen, 6), cordMat);
+            cord.position.set(cx, cordMidY, 0);
             blindsGroup.add(cord);
           }
           const wand = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.42, 8), blindMat);
@@ -999,17 +1009,99 @@ export class WallCutawaySystem {
     }
 
     if (southLiving) {
-      // 3c. Downstairs Living Room South Wall — 31-Photo Family Mosaic strictly EAST of the Navy Sofa
-      //     and mounted cleanly ABOVE the 0.84m-tall Wicker & Rainbow Drawer Unit (`x = 10.50..12.00m`)!
-      //     Spans x = 10.47..12.03m, y = 0.94..2.56m (+10cm gallery wall breathing above tabletop!)
+      // 3c. Downstairs Living Room South Wall — Projecting White Chimney Breast (`X: 19..21, Z: 13`)
+      //     with the 31-Photo Family Mosaic shifted 1.0m right (West, x = 10.25m) and mounted directly
+      //     on its front face (`z = 6.43m`), cleanly ABOVE the Wicker & Rainbow Drawer Unit (`x: 19, z: 12`)!
       const wallInnerZ = southLiving.def.z1 * TILE_SIZE - WALL_THICKNESS / 2; // 6.93m (-Z face into Living Room)
+      const cb = LIVING_CHIMNEY_BREAST;
+      const chimneyXMin = cb.x * TILE_SIZE - WALL_THICKNESS / 2; // 9.43m
+      const chimneyXMax = (cb.x + cb.w) * TILE_SIZE + WALL_THICKNESS / 2; // 11.07m
+      const chimneyW = chimneyXMax - chimneyXMin; // 1.64m
+      const chimneyCX = (chimneyXMin + chimneyXMax) / 2; // 10.25m
+      const chimneyFrontZ = cb.z * TILE_SIZE - WALL_THICKNESS / 2; // 6.43m (exact wall-thickness projection!)
+      const chimneyBackZ = southLiving.def.z1 * TILE_SIZE - 0.01; // 6.99m (merges seamlessly inside South wall!)
+      const chimneyD = chimneyBackZ - chimneyFrontZ; // 0.56m
+      const chimneyCZ = (chimneyFrontZ + chimneyBackZ) / 2; // 6.71m
+
+      const chimneyWhiteMat = new THREE.MeshStandardMaterial({
+        color: 0xfdfdfc, // Crisp bright white chimney breast contrasting gently with warm cream South wall!
+        roughness: 0.84,
+        metalness: 0.02,
+      });
+      const chimneySkirtMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.48,
+      });
+
+      const chimneyGroup = new THREE.Group();
+      chimneyGroup.name = 'LivingRoom_SouthWallChimneyBreast';
+
+      // Full-height white chimney breast body (y = 0 .. WALL_HEIGHT)
+      const chimneyBody = new THREE.Mesh(
+        new THREE.BoxGeometry(chimneyW, WALL_HEIGHT, chimneyD),
+        chimneyWhiteMat
+      );
+      chimneyBody.position.set(chimneyCX, WALL_HEIGHT / 2, chimneyCZ);
+      chimneyBody.castShadow = true;
+      chimneyBody.receiveShadow = true;
+      chimneyGroup.add(chimneyBody);
+
+      // Crisp white skirting board wrapping around all 3 exposed faces (meets South wall skirting cleanly!)
+      const skirtFrontZ = chimneyFrontZ - 0.0125; // 6.4175m
+      const skirtBackZ = wallInnerZ - 0.005; // 6.925m
+      const skirtD = skirtBackZ - skirtFrontZ;
+      const chimneySkirt = new THREE.Mesh(
+        new THREE.BoxGeometry(chimneyW + 0.025, 0.11, skirtD),
+        chimneySkirtMat
+      );
+      chimneySkirt.position.set(chimneyCX, 0.055, (skirtFrontZ + skirtBackZ) / 2);
+      chimneySkirt.castShadow = true;
+      chimneySkirt.receiveShadow = true;
+      chimneyGroup.add(chimneySkirt);
+
+      // Classic stepped UK plaster ceiling coving/cornice wrapping around all 3 exposed top edges (Photo 2!)
+      const covingBackZ = wallInnerZ + 0.002;
+      const covingLowerFrontZ = chimneyFrontZ - 0.012;
+      const covingLower = new THREE.Mesh(
+        new THREE.BoxGeometry(chimneyW + 0.024, 0.036, covingBackZ - covingLowerFrontZ),
+        chimneySkirtMat
+      );
+      covingLower.position.set(chimneyCX, WALL_HEIGHT - 0.058, (covingLowerFrontZ + covingBackZ) / 2);
+      covingLower.castShadow = true;
+      covingLower.receiveShadow = true;
+      chimneyGroup.add(covingLower);
+
+      const covingUpperFrontZ = chimneyFrontZ - 0.024;
+      const covingUpper = new THREE.Mesh(
+        new THREE.BoxGeometry(chimneyW + 0.048, 0.042, covingBackZ - covingUpperFrontZ),
+        chimneySkirtMat
+      );
+      covingUpper.position.set(chimneyCX, WALL_HEIGHT - 0.021, (covingUpperFrontZ + covingBackZ) / 2);
+      covingUpper.castShadow = true;
+      covingUpper.receiveShadow = true;
+      chimneyGroup.add(covingUpper);
+
+      southLiving.fullGroup.add(chimneyGroup);
+
+      // Matching white cutaway stub so Walls: Down / Auto cuts chimney breast in lockstep with South wall!
+      const chimneyCutStub = new THREE.Mesh(
+        new THREE.BoxGeometry(chimneyW, WALL_CUTAWAY_HEIGHT, chimneyD),
+        chimneyWhiteMat
+      );
+      chimneyCutStub.position.set(chimneyCX, WALL_CUTAWAY_HEIGHT / 2, chimneyCZ);
+      chimneyCutStub.castShadow = true;
+      chimneyCutStub.receiveShadow = true;
+      southLiving.cutawayGroup.add(chimneyCutStub);
+
+      // 31-Photo Family Mosaic mounted directly on the front face of the White Chimney Breast (`z = 6.43m`),
+      // centered at x = 10.25m (shifted 1.0m right/West) with crisp 7cm white chimney margins left & right!
       const mosaicTex = this.loadFamilyMosaicTexture();
-      const mosaicW = 1.57; // Exact 769:815 aspect ratio matching real wall mosaic!
-      const mosaicH = 1.66;
+      const mosaicW = 1.5; // Exact 769:815 aspect ratio fitting cleanly inside 1.64m chimney breast!
+      const mosaicH = 1.59;
 
       const mosaicGroup = new THREE.Group();
       mosaicGroup.name = 'LivingRoom_SouthWallFamilyMosaic';
-      mosaicGroup.position.set(11.25, 1.75, wallInnerZ);
+      mosaicGroup.position.set(chimneyCX, 1.72, chimneyFrontZ);
       mosaicGroup.rotation.y = Math.PI; // Faces straight North (-Z) into Living Room, Left->Right un-mirrored!
 
       const mosaicPhotoMat = new THREE.MeshStandardMaterial({
@@ -1104,16 +1196,16 @@ export class WallCutawaySystem {
 
       southLiving.fullGroup.add(mosaicGroup);
 
-      // 3d. Downstairs Living Room South Wall — 17-Piece Marvel Thor & Daredevil Comic Wall ABOVE Navy Sofa!
-      //     Spans x = 6.85..10.07m directly above navy_sofa_1 (x = 7.50..10.00m, backrest y = 0.86m),
-      //     with a crisp 23cm gap West of the 31-photo Family Mosaic (x = 10.30..12.18m)!
+      // 3d. Downstairs Living Room South Wall — 17-Piece Marvel Thor & Daredevil Comic Wall!
+      //     Shifted 1.0m right (West) to x = 7.46m (spanning x = 5.85..9.07m on recessed wall z = 6.93m),
+      //     tucked cleanly into the West alcove right beside the projecting white chimney breast (x = 9.43m)!
       const marvelTex = this.loadMarvelSofaWallTexture();
       const marvelW = 3.22; // Exact 828:391 wall aspect ratio matching real Marvel display!
       const marvelH = 1.54;
 
       const marvelGroup = new THREE.Group();
       marvelGroup.name = 'LivingRoom_SouthWallMarvelComicGallery';
-      marvelGroup.position.set(8.46, 1.66, wallInnerZ);
+      marvelGroup.position.set(7.46, 1.66, wallInnerZ);
       marvelGroup.rotation.y = Math.PI; // Faces straight North (-Z) into Living Room, Left->Right un-mirrored!
 
       const marvelPhotoMat = new THREE.MeshStandardMaterial({

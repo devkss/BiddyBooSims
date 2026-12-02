@@ -58,6 +58,8 @@ export interface WallSegmentDef {
     frosted?: boolean;
     paneLayout?: 'double_vertical' | 'single' | 'top_third' | 'georgian_grid';
     blindsTopQuarter?: boolean;
+    /** Optional fraction of window glass height covered by blinds (defaults to 0.25 = 1/4; e.g. 0.2 = 1/5) */
+    blindsDropFraction?: number;
     /** Optional hex color for top-quarter Venetian blinds (defaults to crisp white 0xfafaf8) */
     blindsColor?: number;
   }>;
@@ -300,6 +302,20 @@ export const STAIRCASE: StaircaseDef = (() => {
   };
 })();
 
+/**
+ * Built-in projecting white chimney breast on the Downstairs Living Room South wall
+ * (`X: 19..21`, `Z: 13`, visual front face at `z = 6.43m` matching wall half-thickness!).
+ * Hosts the 31-photo Family Mosaic on its front face, with the Wicker & Rainbow Drawer Unit
+ * positioned directly against it at `(x: 19, z: 12, rotation: 180)`.
+ */
+export const LIVING_CHIMNEY_BREAST: RectTiles = {
+  floor: 0,
+  x: 19,
+  z: 13,
+  w: 3,
+  h: 1,
+};
+
 export const WALL_SEGMENTS: WallSegmentDef[] = [
   // ---------- FLOOR 0 (DOWNSTAIRS — L-SHAPED) ----------
   {
@@ -409,7 +425,15 @@ export const WALL_SEGMENTS: WallSegmentDef[] = [
     exterior: true,
     openings: [
       { start: 1, end: 3, kind: 'door', label: 'KANDY' }, // Front door on East wall!
-      { start: 5, end: 9, kind: 'window', paneLayout: 'georgian_grid' }, // Wide front Living Room Georgian 6-over-6 window!
+      {
+        start: 6.8,
+        end: 10.8,
+        kind: 'window',
+        paneLayout: 'georgian_grid',
+        blindsTopQuarter: true,
+        blindsDropFraction: 0.2, // Crisp white Venetian blinds dropped 1/5 of the way down!
+        blindsColor: 0xfafaf8,
+      }, // Living Room East Georgian 6-over-6 window positioned right beside the SKÅDIS pegboard!
     ],
     innerColor: 0xf7efe1,
     outerColor: 0xe6d4bc,

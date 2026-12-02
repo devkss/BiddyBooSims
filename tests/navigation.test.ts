@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   GRID_DEPTH,
@@ -11,8 +12,15 @@ import {
   type RoomId,
   type TileCoord,
 } from '../src/config/houseLayout';
-import { OBJECT_CATALOG } from '../src/config/objectCatalog';
+import { OBJECT_CATALOG, type RotationDeg } from '../src/config/objectCatalog';
+import { buildBathroomRadiatorMesh } from '../src/render/models/bathroomSuite';
+import {
+  buildWhiteClosedWardrobeMesh,
+  buildWhiteOpenWardrobeMesh,
+} from '../src/render/models/bedroomSuite';
+import { buildOakWhiteDresserMesh } from '../src/render/models/oakWhiteDresser';
 import { CharacterAgent } from '../src/sim/CharacterAgent';
+import { getCharacterEnvelope } from '../src/sim/CharacterBounds';
 import {
   LAYOUT_STORAGE_KEY,
   clearSavedLayout,
@@ -131,7 +139,7 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     const grid = new NavGrid();
     const world = new WorldRegistry(grid, true);
 
-    // Kitchen fixtures + Living Room Sofa & Armchair + 4 Bathroom defaults + Bedroom 1 NE Chest of Drawers
+    // Kitchen fixtures + Living Room Sofa & Armchair + 4 Bathroom defaults + Bedroom 1 Chest, Bed & 2 Alcove Wardrobes
     expect(world.get('kitchen_cooker_1')).toBeDefined();
     expect(world.get('kitchen_sink_washer_1')).toBeDefined();
     expect(world.get('kitchen_right_return_1')).toBeDefined();
@@ -142,8 +150,11 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(world.get('toilet_1')).toBeDefined();
     expect(world.get('bathroom_radiator_1')).toBeDefined();
     expect(world.get('oak_white_dresser_1')).toBeDefined();
-    expect(world.getAll().filter((o) => o.floor === 1).length).toBe(5);
-    expect(world.getAll().length).toBe(10);
+    expect(world.get('double_bed_1')).toBeDefined();
+    expect(world.get('white_open_wardrobe_1')).toBeDefined();
+    expect(world.get('white_closed_wardrobe_1')).toBeDefined();
+    expect(world.getAll().filter((o) => o.floor === 1).length).toBe(8);
+    expect(world.getAll().length).toBe(13);
 
     expect(world.resolveSlots(world.get('kitchen_cooker_1')!, 'human').length).toBeGreaterThanOrEqual(1);
     expect(world.resolveSlots(world.get('kitchen_sink_washer_1')!, 'human').length).toBeGreaterThanOrEqual(2);
@@ -225,7 +236,7 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
       { room: 'living_room', tile: { floor: 0, x: 17, z: 6 } },
       { room: 'bathroom', tile: { floor: 1, x: 5, z: 5 } },
       { room: 'landing', tile: { floor: 1, x: 16, z: 2 } },
-      { room: 'bedroom_1', tile: { floor: 1, x: 21, z: 7 } },
+      { room: 'bedroom_1', tile: { floor: 1, x: 20, z: 4 } },
       { room: 'bedroom_2', tile: { floor: 1, x: 13, z: 9 } },
     ];
 
@@ -521,7 +532,7 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(grid.isOpenIdleTile(1, 7, 2)).toBe(false); // Directly in front of default bathtub (X:6..9, Z:0..1)
     expect(grid.isOpenIdleTile(1, 5, 5)).toBe(true); // Open Bathroom center
     expect(grid.isOpenIdleTile(0, 5, 6)).toBe(true); // Open Kitchen center
-    expect(grid.isOpenIdleTile(1, 21, 7)).toBe(true); // Open Bedroom 1 center
+    expect(grid.isOpenIdleTile(1, 20, 4)).toBe(true); // Open Bedroom 1 north walking area
     expect(grid.isOpenIdleTile(1, 13, 9)).toBe(true); // Open Bedroom 2 center
 
     const kandy = new CharacterAgent({
@@ -799,6 +810,15 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
             clear,
             `${a.id} phased into wall/obstacle at tick ${tick} floor ${a.floor} (${a.position.x.toFixed(2)},${a.position.z.toFixed(2)})`
           ).toBeGreaterThanOrEqual(0.08);
+
+          // Oriented head/nose/halo boundary check: NO character's head may cross any solid wall!
+          const env = getCharacterEnvelope(a.species);
+          const noseX = a.position.x + Math.sin(a.yaw) * env.forwardReach;
+          const noseZ = a.position.z + Math.cos(a.yaw) * env.forwardReach;
+          expect(
+            grid.doesSegmentHitWall(a.floor, a.position.x, a.position.z, noseX, noseZ),
+            `${a.id} head/nose clipped wall at tick ${tick} floor ${a.floor} pos=(${a.position.x.toFixed(2)},${a.position.z.toFixed(2)}) yaw=${a.yaw.toFixed(2)}`
+          ).toBe(false);
         }
       }
 
@@ -877,11 +897,11 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
       },
     } as Storage;
 
-    // Session 1: user adds a Cat Tree & Double Bed, moves Sofa & Radiator, AND deletes the Living Room armchair!
+    // Session 1: user adds a Cat Tree & Double Bed (in Bedroom 2), moves Sofa & Radiator, AND deletes the Living Room armchair!
     const grid1 = new NavGrid();
     const world1 = new WorldRegistry(grid1, true);
     expect(world1.placeNew('cat_tree_custom_1', 'cat_tree', 0, 22, 11, 0).valid).toBe(true);
-    expect(world1.placeNew('double_bed_custom_2', 'double_bed', 1, 18, 5, 0).valid).toBe(true);
+    expect(world1.placeNew('double_bed_custom_2', 'double_bed', 1, 11, 7, 0).valid).toBe(true);
     expect(world1.moveObject('bathroom_radiator_1', 1, 5, 9, 180).valid).toBe(true);
     expect(world1.moveObject('navy_sofa_1', 0, 16, 10, 0).valid).toBe(true);
     expect(world1.removeObject('navy_armchair_1').valid).toBe(true);
@@ -903,7 +923,7 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(world2.get('navy_sofa_1')?.z).toBe(10);
     expect(world2.get('navy_armchair_1')).toBeUndefined(); // Deletion persisted!
     expect(grid2.isWalkable(0, 12, 5)).toBe(true); // Old armchair footprint is now walkable!
-    expect(grid2.isWalkable(1, 18, 5)).toBe(false); // Newly added Double Bed blocks its tiles!
+    expect(grid2.isWalkable(1, 11, 7)).toBe(false); // Newly added Double Bed blocks its tiles!
 
     // Corrupted JSON falls back cleanly to null (defaults), and clearSavedLayout resets cleanly
     mockStorage.setItem(LAYOUT_STORAGE_KEY, '{corrupt json');
@@ -1112,7 +1132,7 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
         { agent: rani, target: { floor: 1, x: 20, z: 4 }, expectedRoom: 'bedroom_1' },
         { agent: raja, target: { floor: 1, x: 13, z: 9 }, expectedRoom: 'bedroom_2' },
         { agent: billie, target: { floor: 0, x: 5, z: 6 }, expectedRoom: 'kitchen' },
-        { agent: milo, target: { floor: 1, x: 21, z: 7 }, expectedRoom: 'bedroom_1' },
+        { agent: milo, target: { floor: 1, x: 21, z: 5 }, expectedRoom: 'bedroom_1' },
       ],
       560
     );
@@ -1128,5 +1148,308 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
       ],
       560
     );
+  });
+
+  it('places the Bedroom 1 South-wall bed & flanking alcove wardrobes cleanly, provides store shelves, and keeps both bed aisles walkable', () => {
+    const grid = new NavGrid();
+    const world = new WorldRegistry(grid, true);
+
+    // 1. All 4 Bedroom South-wall store items exist under 'bedroom' and are movable
+    for (const defId of [
+      'double_bed',
+      'white_closed_wardrobe',
+      'white_open_wardrobe',
+      'bedroom_twin_shelves',
+    ]) {
+      const def = OBJECT_CATALOG[defId];
+      expect(def, `Catalog should include ${defId}`).toBeDefined();
+      expect(def.category).toBe('bedroom');
+      expect(def.movable).toBe(true);
+    }
+
+    // 2. Verify South-wall Bedroom 1 placements (West open wardrobe, elongated 4x7 center double bed, East closed wardrobe)
+    expect(OBJECT_CATALOG.double_bed.footprint).toEqual({ w: 4, h: 7 });
+    expect(world.get('white_open_wardrobe_1')).toMatchObject({ floor: 1, x: 17, z: 13, rotation: 180 });
+    expect(world.get('double_bed_1')).toMatchObject({ floor: 1, x: 19, z: 7, rotation: 180 });
+    expect(world.get('white_closed_wardrobe_1')).toMatchObject({ floor: 1, x: 23, z: 13, rotation: 180 });
+
+    // Both 1.0m walking aisles flanking the elongated bed remain walkable all the way to the alcove wardrobes!
+    expect(grid.isWalkable(1, 17, 9)).toBe(true);
+    expect(grid.isWalkable(1, 18, 12)).toBe(true);
+    expect(grid.isWalkable(1, 23, 9)).toBe(true);
+    expect(grid.isWalkable(1, 24, 12)).toBe(true);
+
+    // Kandy's rest_bed anchor aligns his head dead-center on the left slate-blue pillow (never clipping headboard/wall!)
+    // For double_bed_1 (x=19..22, z=7..13, rot=180°): South wall is Z=7.00m, leather headboard front is Z=6.816m,
+    // left pillow center is (X=10.90m, Z=6.54m), and bed duvet foot is Z=3.73m.
+    // During Kandy's nap clip (facingYaw=-PI), skull center is at anchorZ + 1.054m, hair top at +1.235m, soles at -0.653m.
+    const kandyBedSlot = world.resolveSlots(world.get('double_bed_1')!, 'human')[0];
+    expect(kandyBedSlot).toBeDefined();
+    const headCenterX = kandyBedSlot.anchorPos.x;
+    const headCenterZ = kandyBedSlot.anchorPos.z + 1.054;
+    const hairTopZ = kandyBedSlot.anchorPos.z + 1.235;
+    const feetZ = kandyBedSlot.anchorPos.z - 0.653;
+    expect(Math.abs(headCenterX - 10.9)).toBeLessThan(0.05);
+    expect(Math.abs(headCenterZ - 6.54)).toBeLessThan(0.05);
+    expect(hairTopZ).toBeLessThan(6.8); // Clean clearance in front of leather headboard (6.816m) & South wall (7.00m)!
+    expect(feetZ).toBeGreaterThan(4.0); // Feet comfortably on plum duvet well inside foot of bed (3.73m)!
+
+    // Kandy can route from Downstairs to Bed & BOTH Alcove Wardrobes; cats can route to nap on duvet!
+    for (const id of ['double_bed_1', 'white_open_wardrobe_1', 'white_closed_wardrobe_1']) {
+      const slots = world.resolveSlots(world.get(id)!, 'human');
+      expect(slots.length).toBeGreaterThanOrEqual(1);
+      expect(findSmoothPath(grid, { floor: 0, x: 17, z: 6 }, slots[0].approachTile)).not.toBeNull();
+    }
+    const catBedSlots = world.resolveSlots(world.get('double_bed_1')!, 'cat');
+    expect(catBedSlots.length).toBe(1);
+    expect(findSmoothPath(grid, { floor: 0, x: 5, z: 6 }, catBedSlots[0].approachTile)).not.toBeNull();
+
+    // Standalone Twin Floating Wall Shelves from the store can be placed cleanly on another bedroom wall!
+    expect(world.placeNew('shelves_bed2', 'bedroom_twin_shelves', 1, 11, 13, 180).valid).toBe(true);
+    expect(world.removeObject('shelves_bed2').valid).toBe(true);
+
+    // Existing saved V1.25/V1.26 double_bed_1 at z=10 cleanly migrates to z=7 on load so it stays flush on South wall!
+    const migStore = new Map<string, string>();
+    const mockMigStorage = {
+      get length() {
+        return migStore.size;
+      },
+      clear: () => migStore.clear(),
+      getItem: (k: string) => migStore.get(k) ?? null,
+      key: (i: number) => [...migStore.keys()][i] ?? null,
+      removeItem: (k: string) => {
+        migStore.delete(k);
+      },
+      setItem: (k: string, v: string) => {
+        migStore.set(k, v);
+      },
+    } as Storage;
+    mockMigStorage.setItem(
+      LAYOUT_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        savedAt: Date.now(),
+        placements: [
+          { instanceId: 'double_bed_1', defId: 'double_bed', floor: 1, x: 19, z: 10, rotation: 180 },
+        ],
+        appliedMigrations: ['v1.25_bedroom_bed', 'v1.26_fix_south_radiator_rot'],
+      })
+    );
+    const migratedBed = loadLayoutPlacements(mockMigStorage)!;
+    expect(migratedBed.find((p) => p.instanceId === 'double_bed_1')).toMatchObject({
+      floor: 1,
+      x: 19,
+      z: 7,
+      rotation: 180,
+    });
+  });
+
+  it('globally blocks interaction slots behind wall-facing furniture so characters NEVER float outside walls or clip through furniture', () => {
+    const grid = new NavGrid();
+    const world = new WorldRegistry(grid, true);
+
+    // 1. Every single resolved slot on EVERY default object must lie strictly inside the L-shaped house
+    //    with safe wall clearance (never floating outside walls or behind furniture!)
+    for (const obj of world.getAll()) {
+      for (const slot of world.resolveSlots(obj)) {
+        expect(
+          isInsideHouse(slot.approachTile.x, slot.approachTile.z),
+          `${obj.instanceId}:${slot.slotId} approach inside house`
+        ).toBe(true);
+        const atx = Math.floor(slot.anchorPos.x / TILE_SIZE);
+        const atz = Math.floor(slot.anchorPos.z / TILE_SIZE);
+        expect(
+          isInsideHouse(atx, atz),
+          `${obj.instanceId}:${slot.slotId} anchor inside house`
+        ).toBe(true);
+        expect(
+          grid.getWallClearanceDistance(slot.approachTile.floor, slot.anchorPos.x, slot.anchorPos.z),
+          `${obj.instanceId}:${slot.slotId} wall clearance`
+        ).toBeGreaterThanOrEqual(0.12);
+      }
+    }
+
+    // 2. Backwards Bathroom Radiator on South wall (z=9, rotation=0° -> front faces OUT over back patio!)
+    //    MUST resolve ZERO slots so neither Kandy nor cats can ever float behind it!
+    expect(world.placeNew('rad_backwards', 'bathroom_radiator', 1, 6, 9, 0).valid).toBe(true);
+    expect(world.resolveSlots(world.get('rad_backwards')!).length).toBe(0);
+    // Rotating it 180° to face North into the Bathroom immediately makes BOTH human & cat slots valid inside floor 1!
+    expect(world.moveObject('rad_backwards', 1, 6, 9, 180).valid).toBe(true);
+    const fixedRadSlots = world.resolveSlots(world.get('rad_backwards')!);
+    expect(fixedRadSlots.length).toBe(2);
+    for (const s of fixedRadSlots) {
+      expect(s.approachTile.z).toBe(8);
+      expect(s.anchorPos.z).toBeLessThan(4.5); // Strictly inside Bathroom floor, never >= 5.0m!
+    }
+
+    // 3. Backwards Wardrobe facing East into Bedroom 1 exterior wall -> ZERO slots!
+    expect(world.placeNew('wardrobe_backwards', 'white_closed_wardrobe', 1, 24, 5, 270).valid).toBe(true);
+    expect(world.resolveSlots(world.get('wardrobe_backwards')!).length).toBe(0);
+
+    // 4. Backwards Dresser facing West INTO an interior dividing wall (Bedroom 2 West wall X=10, Z=7..9) -> ZERO slots!
+    expect(world.placeNew('dresser_into_wall', 'oak_white_dresser', 1, 10, 7, 90).valid).toBe(true);
+    expect(world.resolveSlots(world.get('dresser_into_wall')!).length).toBe(0);
+
+    // 5. Backwards Sofa placed along South Living Room wall facing South (180°) -> ZERO slots!
+    expect(world.placeNew('sofa_backwards', 'navy_sofa', 0, 15, 12, 180).valid).toBe(true);
+    expect(world.resolveSlots(world.get('sofa_backwards')!).length).toBe(0);
+
+    // 6. LayoutStorage one-time migration auto-fixes an existing backwards South-wall Bathroom radiator (rot 0° -> 180°)!
+    const store = new Map<string, string>();
+    const mockStorage = {
+      get length() {
+        return store.size;
+      },
+      clear: () => store.clear(),
+      getItem: (k: string) => store.get(k) ?? null,
+      key: (i: number) => [...store.keys()][i] ?? null,
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+    } as Storage;
+    mockStorage.setItem(
+      LAYOUT_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        savedAt: Date.now(),
+        placements: [
+          { instanceId: 'bathroom_radiator_custom_1', defId: 'bathroom_radiator', floor: 1, x: 3, z: 9, rotation: 0 },
+        ],
+      })
+    );
+    const healed = loadLayoutPlacements(mockStorage)!;
+    expect(healed.find((p) => p.instanceId === 'bathroom_radiator_custom_1')?.rotation).toBe(180);
+  });
+
+  it('prevents Billie and all characters from clipping heads/noses/halos into Bedroom door walls, Bedroom drawers, or ANY furniture/wall boundary', () => {
+    const grid = new NavGrid();
+    const world = new WorldRegistry(grid, true);
+    const catEnv = getCharacterEnvelope('cat');
+
+    // 1. Verify custom 3D furniture meshes stay strictly inside their tile depth bounds (zero protruding knobs/cornice!)
+    const dresserBox = new THREE.Box3().setFromObject(buildOakWhiteDresserMesh(3, 1));
+    expect(dresserBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.002);
+    const closedWardrobeBox = new THREE.Box3().setFromObject(buildWhiteClosedWardrobeMesh(2, 1));
+    expect(closedWardrobeBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
+    const openWardrobeBox = new THREE.Box3().setFromObject(buildWhiteOpenWardrobeMesh(2, 1));
+    expect(openWardrobeBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
+    const radiatorBox = new THREE.Box3().setFromObject(buildBathroomRadiatorMesh(2, 1));
+    expect(radiatorBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.002);
+
+    // 2. Regression: Walk Billie from Upstairs Landing -> through Bedroom 1 door -> inspect Bedroom drawers ->
+    //    back out through Bedroom 1 door -> into Bedroom 2 & Bathroom!
+    //    Assert on EVERY SINGLE TICK that Billie's nose (+0.44m) & halo (+0.41m) NEVER clip ANY wall or dresser!
+    const billie = new CharacterAgent({
+      id: 'billie',
+      displayName: 'Billie',
+      species: 'cat',
+      startTile: { floor: 1, x: 15, z: 2 },
+      maxSpeed: 1.15,
+      radius: 0.18,
+      energyLevel: 'chill',
+    });
+
+    const dresser = world.get('oak_white_dresser_1')!;
+    const dresserCatSlots = world.resolveSlots(dresser, 'cat');
+    expect(dresserCatSlots.length).toBe(1);
+    expect(billie.goToSlot(grid, dresserCatSlots[0], [billie])).toBe(true);
+
+    const assertBillieStrictlyClear = (context: string) => {
+      const noseX = billie.position.x + Math.sin(billie.yaw) * catEnv.forwardReach;
+      const noseZ = billie.position.z + Math.cos(billie.yaw) * catEnv.forwardReach;
+      expect(
+        grid.doesSegmentHitWall(billie.floor, billie.position.x, billie.position.z, noseX, noseZ),
+        `Billie nose/head hit wall during ${context} pos=(${billie.position.x.toFixed(2)},${billie.position.z.toFixed(2)}) yaw=${billie.yaw.toFixed(2)}`
+      ).toBe(false);
+      expect(
+        grid.getOrientedPoseClearance(billie.floor, billie.position.x, billie.position.z, billie.yaw, catEnv),
+        `Billie oriented envelope clipped wall/furniture during ${context} pos=(${billie.position.x.toFixed(2)},${billie.position.z.toFixed(2)}) yaw=${billie.yaw.toFixed(2)}`
+      ).toBeGreaterThanOrEqual(-0.01);
+      // Specifically confirm Billie's nose NEVER enters Bedroom 1 dresser tiles (X >= 12.0m when Z < 1.5m)!
+      if (billie.floor === 1 && noseZ < 1.5) {
+        expect(noseX, `Billie nose clipped oak_white_dresser during ${context}`).toBeLessThan(12.0);
+      }
+    };
+
+    let inspectedDresser = false;
+    for (let tick = 0; tick < 360; tick++) {
+      billie.update(0.05, grid, world, [billie], false);
+      assertBillieStrictlyClear(`dresser approach/inspect tick ${tick}`);
+      if (billie.getActiveSlot()?.objectId === 'oak_white_dresser_1') {
+        inspectedDresser = true;
+      }
+    }
+    expect(inspectedDresser).toBe(true);
+
+    // Now walk Billie back OUT of Bedroom 1 through the Bedroom 1 doorway, into Bedroom 2,
+    // back out through Bedroom 2 doorway, into Bathroom, and back into Bedroom 1 beside the wall!
+    const doorwayTrips: Array<{ label: string; target: TileCoord }> = [
+      { label: 'Bed1 -> Landing', target: { floor: 1, x: 15, z: 3 } },
+      { label: 'Landing -> Bed2', target: { floor: 1, x: 13, z: 9 } },
+      { label: 'Bed2 -> Bathroom', target: { floor: 1, x: 5, z: 5 } },
+      { label: 'Bathroom -> Bed1 near door wall', target: { floor: 1, x: 18, z: 3 } },
+      { label: 'Bed1 wall side -> Landing', target: { floor: 1, x: 14, z: 2 } },
+    ];
+    for (const trip of doorwayTrips) {
+      expect(billie.walkToTile(grid, trip.target, trip.label, [billie])).toBe(true);
+      for (let tick = 0; tick < 240 && billie.path.length > 0; tick++) {
+        billie.update(0.05, grid, world, [billie], false);
+        assertBillieStrictlyClear(`${trip.label} tick ${tick}`);
+      }
+      expect(billie.path.length, `${trip.label} should finish cleanly`).toBe(0);
+      // Let Billie idle for 15 ticks too — verify idle turning NEVER pokes head into wall!
+      for (let tick = 0; tick < 15; tick++) {
+        billie.update(0.05, grid, world, [billie], false);
+        assertBillieStrictlyClear(`${trip.label} idle ${tick}`);
+      }
+    }
+
+    // 3. Exhaustive Catalog Slot Boundary Audit:
+    //    Place EVERY movable catalog item in open space at all 4 rotations (0, 90, 180, 270)
+    //    and verify EVERY resolved slot keeps EVERY allowed species' full oriented nose/halo/body
+    //    envelope strictly clear of walls AND furniture!
+    const testGrid = new NavGrid();
+    const testWorld = new WorldRegistry(testGrid, false);
+    const rotations: RotationDeg[] = [0, 90, 180, 270];
+    for (const def of Object.values(OBJECT_CATALOG)) {
+      if (!def.movable || def.interactionSlots.length === 0) continue;
+      for (const rot of rotations) {
+        const res = testWorld.placeNew('audit_item', def.defId, 0, 14, 4, rot);
+        if (!res.valid) continue;
+        const obj = testWorld.get('audit_item')!;
+        for (const sp of ['human', 'cat', 'dog'] as const) {
+          const env = getCharacterEnvelope(sp);
+          for (const slot of testWorld.resolveSlots(obj, sp)) {
+            const atx = Math.floor(slot.anchorPos.x / TILE_SIZE);
+            const atz = Math.floor(slot.anchorPos.z / TILE_SIZE);
+            const onFurniture = !testGrid.isWalkable(obj.floor, atx, atz);
+            const noseX = slot.anchorPos.x + Math.sin(slot.facingYaw) * env.forwardReach;
+            const noseZ = slot.anchorPos.z + Math.cos(slot.facingYaw) * env.forwardReach;
+            expect(
+              testGrid.doesSegmentHitWall(obj.floor, slot.anchorPos.x, slot.anchorPos.z, noseX, noseZ),
+              `${def.defId}@rot${rot}:${slot.slotId} (${sp}) nose hit wall`
+            ).toBe(false);
+            if (!onFurniture) {
+              const ignoreId = slot.posture === 'eat' ? obj.instanceId : undefined;
+              expect(
+                testGrid.getOrientedPoseClearance(
+                  obj.floor,
+                  slot.anchorPos.x,
+                  slot.anchorPos.z,
+                  slot.facingYaw,
+                  env,
+                  ignoreId
+                ),
+                `${def.defId}@rot${rot}:${slot.slotId} (${sp}) nose/halo clipped furniture`
+              ).toBeGreaterThanOrEqual(-0.005);
+            }
+          }
+        }
+        testWorld.removeObject('audit_item');
+      }
+    }
   });
 });

@@ -565,13 +565,18 @@ export class CharacterRig {
     ]);
 
     const napClip = new THREE.AnimationClip('nap', 2.6, [
-      posTrack('k_hips', [0, 1.3, 2.6], [[0, 0.22, -0.22], [0, 0.24, -0.22], [0, 0.22, -0.22]]),
-      quatTrack('k_hips', [0, 2.6], [[-1.48, 0, 0], [-1.48, 0, 0]]),
-      quatTrack('k_torso', [0, 1.3, 2.6], [[0, 0, 0], [0.03, 0, 0], [0, 0, 0]]),
-      quatTrack('k_legL_thigh', [0, 2.6], [[0.06, 0, 0.05], [0.06, 0, 0.05]]),
-      quatTrack('k_legR_thigh', [0, 2.6], [[0.06, 0, -0.05], [0.06, 0, -0.05]]),
-      quatTrack('k_armL_upper', [0, 2.6], [[0.15, 0, 0.2], [0.15, 0, 0.2]]),
-      quatTrack('k_armR_upper', [0, 2.6], [[0.15, 0, -0.2], [0.15, 0, -0.2]]),
+      posTrack('k_hips', [0, 1.3, 2.6], [[0, 0.20, -0.22], [0, 0.215, -0.22], [0, 0.20, -0.22]]),
+      quatTrack('k_hips', [0, 2.6], [[-1.50, 0, 0], [-1.50, 0, 0]]),
+      quatTrack('k_torso', [0, 1.3, 2.6], [[0, 0, 0], [0.025, 0, 0], [0, 0, 0]]),
+      quatTrack('k_head', [0, 1.3, 2.6], [[0.14, 0, 0], [0.16, 0.04, 0], [0.14, 0, 0]]),
+      quatTrack('k_legL_thigh', [0, 2.6], [[0.05, 0, 0.04], [0.05, 0, 0.04]]),
+      quatTrack('k_legR_thigh', [0, 2.6], [[0.05, 0, -0.04], [0.05, 0, -0.04]]),
+      quatTrack('k_legL_shin', [0, 2.6], [[0, 0, 0], [0, 0, 0]]),
+      quatTrack('k_legR_shin', [0, 2.6], [[0, 0, 0], [0, 0, 0]]),
+      quatTrack('k_armL_upper', [0, 2.6], [[0.12, 0, 0.18], [0.12, 0, 0.18]]),
+      quatTrack('k_armR_upper', [0, 2.6], [[0.12, 0, -0.18], [0.12, 0, -0.18]]),
+      quatTrack('k_armL_fore', [0, 2.6], [[-0.12, 0, 0], [-0.12, 0, 0]]),
+      quatTrack('k_armR_fore', [0, 2.6], [[-0.12, 0, 0], [-0.12, 0, 0]]),
     ]);
 
     const talkClip = new THREE.AnimationClip('talk', 1.4, [

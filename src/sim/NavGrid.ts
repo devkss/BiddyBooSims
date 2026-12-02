@@ -1,4 +1,5 @@
 import {
+  FLOOR_HEIGHT,
   GRID_DEPTH,
   GRID_WIDTH,
   STAIRCASE,
@@ -10,6 +11,7 @@ import {
   type TileCoord,
   type Vec3,
 } from '../config/houseLayout';
+import { getEnvelopeProbes, type CharacterEnvelope } from './CharacterBounds';
 
 export const EDGE_N = 1; // -Z
 export const EDGE_E = 2; // +X
@@ -59,6 +61,62 @@ function distPointToSegment2D(
   const projX = x1 + t * vx;
   const projZ = z1 + t * vz;
   return Math.hypot(px - projX, pz - projZ);
+}
+
+function cross2D(ax: number, az: number, bx: number, bz: number, cx: number, cz: number): number {
+  return (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
+}
+
+function segmentsIntersect2D(
+  ax1: number,
+  az1: number,
+  ax2: number,
+  az2: number,
+  bx1: number,
+  bz1: number,
+  bx2: number,
+  bz2: number
+): boolean {
+  const d1 = cross2D(bx1, bz1, bx2, bz2, ax1, az1);
+  const d2 = cross2D(bx1, bz1, bx2, bz2, ax2, az2);
+  const d3 = cross2D(ax1, az1, ax2, az2, bx1, bz1);
+  const d4 = cross2D(ax1, az1, ax2, az2, bx2, bz2);
+  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) {
+    return true;
+  }
+  const eps = 1e-7;
+  const onSeg = (px: number, pz: number, qx: number, qz: number, rx: number, rz: number) =>
+    qx >= Math.min(px, rx) - eps &&
+    qx <= Math.max(px, rx) + eps &&
+    qz >= Math.min(pz, rz) - eps &&
+    qz <= Math.max(pz, rz) + eps;
+  if (Math.abs(d1) <= eps && onSeg(bx1, bz1, ax1, az1, bx2, bz2)) return true;
+  if (Math.abs(d2) <= eps && onSeg(bx1, bz1, ax2, az2, bx2, bz2)) return true;
+  if (Math.abs(d3) <= eps && onSeg(ax1, az1, bx1, bz1, ax2, az2)) return true;
+  if (Math.abs(d4) <= eps && onSeg(ax1, az1, bx2, bz2, ax2, az2)) return true;
+  return false;
+}
+
+/** Exact Euclidean distance between two 2D segments A and B. */
+function distSegmentToSegment2D(
+  ax1: number,
+  az1: number,
+  ax2: number,
+  az2: number,
+  bx1: number,
+  bz1: number,
+  bx2: number,
+  bz2: number
+): number {
+  if (segmentsIntersect2D(ax1, az1, ax2, az2, bx1, bz1, bx2, bz2)) {
+    return 0;
+  }
+  return Math.min(
+    distPointToSegment2D(ax1, az1, bx1, bz1, bx2, bz2),
+    distPointToSegment2D(ax2, az2, bx1, bz1, bx2, bz2),
+    distPointToSegment2D(bx1, bz1, ax1, az1, ax2, az2),
+    distPointToSegment2D(bx2, bz2, ax1, az1, ax2, az2)
+  );
 }
 
 export class NavGrid {
@@ -361,27 +419,44 @@ export class NavGrid {
   }
 
   /**
+   * Computes exact continuous distance from (wx, wz) to EVERY solid 2D wall segment
+   * (exterior L-shell, interior walls, doorway jambs & exposed wall tips) minus wallHalf.
+   * Returns negative if outside the L-shaped house or penetrating a wall!
+   */
+  getWallClearanceDistance(floor: FloorIndex, wx: number, wz: number): number {
+    const cx = Math.floor(wx / TILE_SIZE);
+    const cz = Math.floor(wz / TILE_SIZE);
+    if (!isInsideHouse(cx, cz)) {
+      return -1;
+    }
+    const wallHalf = WALL_THICKNESS / 2;
+    let minClear = Infinity;
+    for (const seg of this.solidWalls[floor]) {
+      const d = distPointToSegment2D(wx, wz, seg.x1, seg.z1, seg.x2, seg.z2) - wallHalf;
+      if (d < minClear) minClear = d;
+    }
+    return minClear;
+  }
+
+  /**
    * Computes the exact minimum continuous distance from (wx, wz) to EVERY solid wall
    * segment (exterior L-shell, interior partitions, exposed wall ends & doorway jambs)
    * AND every adjacent non-walkable furniture/stair/outdoor tile.
    * Returns negative when inside a wall or non-walkable tile!
    */
-  getObstacleClearanceDistance(floor: FloorIndex, wx: number, wz: number): number {
+  getObstacleClearanceDistance(
+    floor: FloorIndex,
+    wx: number,
+    wz: number,
+    ignoreOccupantId?: string
+  ): number {
     const cx = Math.floor(wx / TILE_SIZE);
     const cz = Math.floor(wz / TILE_SIZE);
-    if (!this.isWalkable(floor, cx, cz)) {
+    if (!this.isWalkable(floor, cx, cz, ignoreOccupantId)) {
       return -1;
     }
 
-    const wallHalf = WALL_THICKNESS / 2;
-    let minClear = Infinity;
-
-    // 1. Exact capsule distance against EVERY solid 2D wall segment on this floor
-    //    (covers all exterior L-walls, interior walls, doorway jamb caps, and exposed wall tips!)
-    for (const seg of this.solidWalls[floor]) {
-      const d = distPointToSegment2D(wx, wz, seg.x1, seg.z1, seg.x2, seg.z2) - wallHalf;
-      if (d < minClear) minClear = d;
-    }
+    let minClear = this.getWallClearanceDistance(floor, wx, wz);
 
     // 2. Circle-vs-AABB distance against nearby non-walkable furniture, stairwell, or outdoor tiles
     for (let dz = -1; dz <= 1; dz++) {
@@ -389,7 +464,7 @@ export class NavGrid {
         if (dx === 0 && dz === 0) continue;
         const nx = cx + dx;
         const nz = cz + dz;
-        if (this.isWalkable(floor, nx, nz)) continue;
+        if (this.isWalkable(floor, nx, nz, ignoreOccupantId)) continue;
 
         const rx0 = nx * TILE_SIZE;
         const rx1 = rx0 + TILE_SIZE;
@@ -403,6 +478,237 @@ export class NavGrid {
     }
 
     return minClear;
+  }
+
+  /**
+   * Returns true if the 2D segment (x1,z1)-(x2,z2) crosses or penetrates any solid
+   * wall segment (including thin 0.14m interior partition walls & doorway jambs).
+   */
+  doesSegmentHitWall(
+    floor: FloorIndex,
+    x1: number,
+    z1: number,
+    x2: number,
+    z2: number
+  ): boolean {
+    const wallHalf = WALL_THICKNESS / 2;
+    for (const seg of this.solidWalls[floor]) {
+      const d = distSegmentToSegment2D(x1, z1, x2, z2, seg.x1, seg.z1, seg.x2, seg.z2);
+      if (d < wallHalf) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Evaluates wall-only clearance across a character's full oriented body/neck/head/rear
+   * envelope (used for sitting/napping ON furniture and general wall-phasing checks).
+   * Returns >= 0 iff EVERY probe (including nose/halo) is strictly inside walls!
+   */
+  getOrientedWallClearance(
+    floor: FloorIndex,
+    wx: number,
+    wz: number,
+    yaw: number,
+    env: CharacterEnvelope
+  ): number {
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    const noseX = wx + fx * env.forwardReach;
+    const noseZ = wz + fz * env.forwardReach;
+    const rearTipX = wx - fx * (env.rearOffset + env.rearRadius * 0.5);
+    const rearTipZ = wz - fz * (env.rearOffset + env.rearRadius * 0.5);
+    if (this.doesSegmentHitWall(floor, rearTipX, rearTipZ, noseX, noseZ)) {
+      return -1;
+    }
+    let minMargin = Infinity;
+    for (const p of getEnvelopeProbes(wx, wz, yaw, env)) {
+      const m = this.getWallClearanceDistance(floor, p.x, p.z) - p.radius;
+      if (m < minMargin) minMargin = m;
+    }
+    return minMargin;
+  }
+
+  /**
+   * Evaluates FULL wall + furniture + stairwell + L-house clearance across a character's
+   * complete oriented 3D envelope (torso, neck bridge, head/nose/halo, and rear/tail).
+   * Returns >= 0 iff NO part of the character penetrates any wall or solid furniture!
+   */
+  getOrientedPoseClearance(
+    floor: FloorIndex,
+    wx: number,
+    wz: number,
+    yaw: number,
+    env: CharacterEnvelope,
+    ignoreOccupantId?: string
+  ): number {
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    const noseX = wx + fx * env.forwardReach;
+    const noseZ = wz + fz * env.forwardReach;
+    const rearTipX = wx - fx * (env.rearOffset + env.rearRadius * 0.5);
+    const rearTipZ = wz - fz * (env.rearOffset + env.rearRadius * 0.5);
+    if (this.doesSegmentHitWall(floor, rearTipX, rearTipZ, noseX, noseZ)) {
+      return -1;
+    }
+    let minMargin = Infinity;
+    for (const p of getEnvelopeProbes(wx, wz, yaw, env)) {
+      const m = this.getObstacleClearanceDistance(floor, p.x, p.z, ignoreOccupantId) - p.radius;
+      if (m < minMargin) minMargin = m;
+    }
+    return minMargin;
+  }
+
+  /**
+   * Returns a wall/obstacle-centered world waypoint inside or gently shifted off `tile`
+   * so characters walk squarely down the midline of 1.0m doorways (Bedroom 1, Bedroom 2,
+   * Bathroom) and maintain generous head clearance beside interior/exterior walls!
+   */
+  getCenteredWaypointPos(tile: TileCoord): Vec3 {
+    const baseX = (tile.x + 0.5) * TILE_SIZE;
+    const baseZ = (tile.z + 0.5) * TILE_SIZE;
+    const y = tile.floor * FLOOR_HEIGHT;
+    const baseClear = this.getObstacleClearanceDistance(tile.floor, baseX, baseZ);
+    // Already generously clear of all walls, doorway jambs, and furniture -> exact center
+    if (baseClear >= 0.34) {
+      return { x: baseX, y, z: baseZ };
+    }
+
+    // Search small local offsets (up to 0.24m) to maximize clearance away from nearby walls/jambs
+    let bestX = baseX;
+    let bestZ = baseZ;
+    let bestClear = baseClear;
+    const offsets = [-0.22, -0.15, -0.08, 0, 0.08, 0.15, 0.22];
+    for (const ox of offsets) {
+      for (const oz of offsets) {
+        if (ox === 0 && oz === 0) continue;
+        const cx = baseX + ox;
+        const cz = baseZ + oz;
+        if (this.doesSegmentHitWall(tile.floor, baseX, baseZ, cx, cz)) continue;
+        const clear = this.getObstacleClearanceDistance(tile.floor, cx, cz);
+        // Prefer larger clearance with mild bias toward staying near tile center
+        const score = clear - Math.hypot(ox, oz) * 0.12;
+        const bestScore = bestClear - Math.hypot(bestX - baseX, bestZ - baseZ) * 0.12;
+        if (clear > baseClear + 0.03 && score > bestScore) {
+          bestClear = clear;
+          bestX = cx;
+          bestZ = cz;
+        }
+      }
+    }
+    return { x: bestX, y, z: bestZ };
+  }
+
+  /**
+   * Resolves a yaw angle at (wx, wz) so the character's head/nose/halo NEVER turns into
+   * a wall or piece of furniture: keeps `desiredYaw` if clear, otherwise selects the
+   * closest angle with full envelope clearance (or best available clearance).
+   */
+  resolveSafeYaw(
+    floor: FloorIndex,
+    wx: number,
+    wz: number,
+    desiredYaw: number,
+    fallbackYaw: number,
+    env: CharacterEnvelope,
+    ignoreOccupantId?: string
+  ): number {
+    if (this.getOrientedPoseClearance(floor, wx, wz, desiredYaw, env, ignoreOccupantId) >= 0) {
+      return desiredYaw;
+    }
+
+    // Search symmetrically outward from desiredYaw in 10° steps for the closest clear facing
+    const stepRad = Math.PI / 18; // 10 degrees
+    for (let k = 1; k <= 18; k++) {
+      for (const sign of [1, -1]) {
+        const cand = desiredYaw + sign * k * stepRad;
+        if (this.getOrientedPoseClearance(floor, wx, wz, cand, env, ignoreOccupantId) >= 0) {
+          return cand;
+        }
+      }
+    }
+
+    // Tight spot fallback: pick whichever angle maximizes oriented clearance
+    let bestYaw = fallbackYaw;
+    let bestClear = this.getOrientedPoseClearance(
+      floor,
+      wx,
+      wz,
+      fallbackYaw,
+      env,
+      ignoreOccupantId
+    );
+    for (let i = 0; i < 36; i++) {
+      const cand = (i * Math.PI) / 18;
+      const c = this.getOrientedPoseClearance(floor, wx, wz, cand, env, ignoreOccupantId);
+      if (c > bestClear) {
+        bestClear = c;
+        bestYaw = cand;
+      }
+    }
+    return bestYaw;
+  }
+
+  /**
+   * Full oriented capsule movement resolver:
+   * 1. Enforces torso body clearance via `resolveWorldMovement` (slides cleanly along walls).
+   * 2. Checks the character's forward head/nose/halo & rear probes against ALL walls & furniture:
+   *    if the nose/halo would touch a wall or dresser, nudges the body gently away from the
+   *    obstacle along the clearance gradient and/or aligns yaw along the safe wall tangent so
+   *    characters NEVER poke their heads into walls or drawers and NEVER stall!
+   */
+  resolveOrientedMovement(
+    floor: FloorIndex,
+    from: Vec3,
+    desired: Vec3,
+    desiredYaw: number,
+    currentYaw: number,
+    env: CharacterEnvelope
+  ): { pos: Vec3; yaw: number } {
+    const bodyPos = this.resolveWorldMovement(floor, from, desired, env.bodyRadius);
+
+    // 1. Fast path: full oriented head + neck + body + rear envelope is already clear!
+    if (this.getOrientedPoseClearance(floor, bodyPos.x, bodyPos.z, desiredYaw, env) >= 0) {
+      return { pos: bodyPos, yaw: desiredYaw };
+    }
+
+    // 2. Zero-jump yaw slide: rotate yaw smoothly along the safe wall/furniture tangent first
+    //    so forward motion NEVER reverses or shudders while keeping head/nose/halo 100% clear!
+    const safeYaw = this.resolveSafeYaw(floor, bodyPos.x, bodyPos.z, desiredYaw, currentYaw, env);
+    if (this.getOrientedPoseClearance(floor, bodyPos.x, bodyPos.z, safeYaw, env) >= 0) {
+      return { pos: bodyPos, yaw: safeYaw };
+    }
+
+    // 3. Only if NO yaw angle is clear at `bodyPos` (e.g., squeezed into a tight corner),
+    //    apply a small, smooth outward nudge (<= 0.03m per tick) along the clearance gradient!
+    const eps = 0.05;
+    const bgx =
+      this.getObstacleClearanceDistance(floor, bodyPos.x + eps, bodyPos.z) -
+      this.getObstacleClearanceDistance(floor, bodyPos.x - eps, bodyPos.z);
+    const bgz =
+      this.getObstacleClearanceDistance(floor, bodyPos.x, bodyPos.z + eps) -
+      this.getObstacleClearanceDistance(floor, bodyPos.x, bodyPos.z - eps);
+    const bgLen = Math.hypot(bgx, bgz);
+    if (bgLen > 1e-4) {
+      const cand: Vec3 = {
+        x: bodyPos.x + (bgx / bgLen) * 0.025,
+        y: bodyPos.y,
+        z: bodyPos.z + (bgz / bgLen) * 0.025,
+      };
+      if (
+        !this.doesSegmentHitWall(floor, bodyPos.x, bodyPos.z, cand.x, cand.z) &&
+        this.isWorldPointClear(floor, cand.x, cand.z, env.bodyRadius)
+      ) {
+        const candYaw = this.resolveSafeYaw(floor, cand.x, cand.z, desiredYaw, safeYaw, env);
+        if (
+          this.getOrientedPoseClearance(floor, cand.x, cand.z, candYaw, env) >
+          this.getOrientedPoseClearance(floor, bodyPos.x, bodyPos.z, safeYaw, env)
+        ) {
+          return { pos: cand, yaw: candYaw };
+        }
+      }
+    }
+
+    return { pos: bodyPos, yaw: safeYaw };
   }
 
   /**

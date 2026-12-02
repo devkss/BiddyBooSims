@@ -1,7 +1,6 @@
 import {
   STAIRCASE,
   TILE_SIZE,
-  tileToWorld,
   type FloorIndex,
   type TileCoord,
   type Vec3,
@@ -187,7 +186,7 @@ function hasClearLineOfSight(grid: NavGrid, a: TileCoord, b: TileCoord): boolean
   if (a.floor !== b.floor) return false;
   const dist = Math.hypot(b.x - a.x, b.z - a.z);
   const steps = Math.max(6, Math.ceil(dist * 8));
-  const margin = 0.4; // generous safety envelope (~20cm) so long pet heads never clip corners
+  const margin = 0.44; // generous safety envelope (~22cm) so long pet heads never clip corners
 
   let prevX = a.x;
   let prevZ = a.z;
@@ -201,9 +200,9 @@ function hasClearLineOfSight(grid: NavGrid, a: TileCoord, b: TileCoord): boolean
 
     if (!grid.isWalkable(a.floor, cx, cz)) return false;
 
-    // Continuous 2D wall-segment & exposed-corner check (> max 0.16m agent clearance,
-    // < 0.18m doorway-tile centerline clearance so 1.0m doorways remain smoothly passable!)
-    if (!grid.isWorldPointClear(a.floor, fx * TILE_SIZE, fz * TILE_SIZE, 0.165)) {
+    // Continuous 2D wall-segment & exposed-corner check so string-pulling never
+    // cuts diagonally close to doorway jambs, exposed wall tips, or furniture corners!
+    if (!grid.isWorldPointClear(a.floor, fx * TILE_SIZE, fz * TILE_SIZE, 0.21)) {
       return false;
     }
 
@@ -300,7 +299,7 @@ export function findSmoothPath(
         ? { ...STAIRCASE.climbWaypoints[0] }
         : isTopStairApproach
           ? { ...STAIRCASE.climbWaypoints[STAIRCASE.climbWaypoints.length - 1] }
-          : tileToWorld(tile.x, tile.z, tile.floor);
+          : grid.getCenteredWaypointPos(tile);
       result.push({
         pos: stairPos,
         floor: tile.floor,

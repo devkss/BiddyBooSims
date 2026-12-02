@@ -189,6 +189,44 @@ export class BuildModeTool {
     pad.position.y = 0.04;
     ghost.add(pad);
 
+    // Crisp front-direction chevron arrow so players can immediately see which side of a radiator,
+    // wardrobe, sofa, or dresser is the usable front while rotating with R!
+    if (def.interactionSlots.length > 0) {
+      const slot = def.interactionSlots[0];
+      const cx = def.footprint.w / 2;
+      const cz = def.footprint.h / 2;
+      const dx = slot.approachOffset.x + 0.5 - cx;
+      const dz = slot.approachOffset.z + 0.5 - cz;
+      const len = Math.hypot(dx, dz);
+      if (len > 0.1) {
+        const nx = dx / len;
+        const nz = dz / len;
+        const arrowShape = new THREE.Shape();
+        arrowShape.moveTo(0, 0.14);
+        arrowShape.lineTo(0.11, -0.06);
+        arrowShape.lineTo(-0.11, -0.06);
+        arrowShape.closePath();
+        const arrowGeo = new THREE.ShapeGeometry(arrowShape);
+        arrowGeo.rotateX(Math.PI / 2); // +Y shape tip points toward +Z in local XZ plane
+        const arrow = new THREE.Mesh(
+          arrowGeo,
+          new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0.9,
+            side: THREE.DoubleSide,
+          })
+        );
+        const edgeDist =
+          (Math.abs(nx) > Math.abs(nz)
+            ? (def.footprint.w * TILE_SIZE) / 2
+            : (def.footprint.h * TILE_SIZE) / 2) + 0.18;
+        arrow.position.set(nx * edgeDist, 0.06, nz * edgeDist);
+        arrow.rotation.y = Math.atan2(nx, nz);
+        ghost.add(arrow);
+      }
+    }
+
     this.previewGroup = ghost;
     this.previewPad = pad;
     this.scene.add(ghost);

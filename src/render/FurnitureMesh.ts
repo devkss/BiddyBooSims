@@ -11,6 +11,12 @@ import {
   buildBathroomToiletMesh,
 } from './models/bathroomSuite';
 import {
+  buildBedroomTwinShelvesMesh,
+  buildMasterDoubleBedMesh,
+  buildWhiteClosedWardrobeMesh,
+  buildWhiteOpenWardrobeMesh,
+} from './models/bedroomSuite';
+import {
   buildKitchenCookerRunMesh,
   buildKitchenRightReturnMesh,
   buildKitchenSinkWasherRunMesh,
@@ -297,14 +303,22 @@ export function buildStylizedFurnitureMesh(defId: string, wTiles: number, hTiles
     }
 
     case 'double_bed': {
-      // Master Bedroom cosy double bed with timber headboard, warm duvet & pillows
-      g.add(box(w - 0.1, 0.32, d - 0.1, 0x8f623c, 0, 0.2, 0, 0.72)); // frame
-      g.add(box(w - 0.08, 1.05, 0.14, 0x7a5130, 0, 0.56, -d / 2 + 0.1, 0.68)); // headboard North
-      g.add(box(w - 0.18, 0.22, d - 0.24, 0xf8fafc, 0, 0.44, 0.04, 0.88)); // mattress
-      g.add(box(w - 0.14, 0.14, d * 0.68, 0x4f7da6, 0, 0.54, 0.26, 0.92)); // cosy duvet
-      // Two fluffy pillows
-      g.add(box(0.68, 0.16, 0.4, 0xfef9ec, -0.44, 0.6, -d / 2 + 0.42, 0.92));
-      g.add(box(0.68, 0.16, 0.4, 0xfef9ec, 0.44, 0.6, -d / 2 + 0.42, 0.92));
+      g.add(buildMasterDoubleBedMesh(wTiles, hTiles));
+      break;
+    }
+
+    case 'white_closed_wardrobe': {
+      g.add(buildWhiteClosedWardrobeMesh(wTiles, hTiles));
+      break;
+    }
+
+    case 'white_open_wardrobe': {
+      g.add(buildWhiteOpenWardrobeMesh(wTiles, hTiles));
+      break;
+    }
+
+    case 'bedroom_twin_shelves': {
+      g.add(buildBedroomTwinShelvesMesh(wTiles, hTiles));
       break;
     }
 

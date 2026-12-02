@@ -613,6 +613,21 @@ export class WallCutawaySystem {
   }
 
   /**
+   * Loads the actual rectified photo portrait of Mum and Dad (`/assets/mum_dad_portrait.jpg`)
+   * with high-anisotropy smooth linear filtering (zero pixelation) for the Bedroom 1 South wall.
+   */
+  private loadMumDadPortraitTexture(): THREE.Texture | null {
+    if (typeof window === 'undefined') return null;
+    const loader = new THREE.TextureLoader();
+    const tex = loader.load('/assets/mum_dad_portrait.jpg');
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.anisotropy = 8;
+    return tex;
+  }
+
+  /**
    * Adds iconic BiddyBoo north-wall details:
    * - Askew glowing "KITCHEN DISCO" neon sign in the Kitchen
    * - Live UK Wall Clock in the Kitchen
@@ -624,6 +639,7 @@ export class WallCutawaySystem {
     const westKitchen = this.wallParts.find((w) => w.def.id === 'f0_west_kitchen');
     const northLiving = this.wallParts.find((w) => w.def.id === 'f0_north_living');
     const southBath = this.wallParts.find((w) => w.def.id === 'f1_south_bath');
+    const southBeds = this.wallParts.find((w) => w.def.id === 'f1_south_beds');
 
     if (westKitchen) {
       // 1. Glowing "KITCHEN DISCO" neon sign centered horizontally & vertically directly above the Kitchen window!
@@ -745,6 +761,94 @@ export class WallCutawaySystem {
       holderGroup.add(roll, core, sheetFlap);
 
       southBath.fullGroup.add(holderGroup);
+    }
+
+    if (southBeds) {
+      // 5. Master Bedroom South Wall Alcove: 2 Cream-White Floating Shelves spanning cleanly
+      //    between the West & East Alcove Wardrobes (x = 9.50..11.50m, width = 2.0m) +
+      //    Recreated Warm Sepia Canvas Portrait of Mum & Dad resting atop the upper shelf!
+      const wallInnerZ = southBeds.def.z1 * TILE_SIZE - WALL_THICKNESS / 2; // 6.93m (-Z face inside Bedroom 1)
+      const alcoveCenterX = 10.5; // Exact center of Bedroom 1 (X: 17..25 => x = 8.5..12.5m)
+      const spanW = 2.0; // Exact 2.0m gap between West wardrobe (8.5..9.5m) & East wardrobe (11.5..12.5m)
+
+      const shelfMat = new THREE.MeshStandardMaterial({
+        color: 0xf1eee6,
+        roughness: 0.48,
+        metalness: 0.02,
+      });
+      const shelfLipMat = new THREE.MeshStandardMaterial({
+        color: 0xe3dfd5,
+        roughness: 0.58,
+      });
+
+      const alcoveGroup = new THREE.Group();
+      alcoveGroup.name = 'Bedroom1_SouthAlcoveShelvesAndPortrait';
+
+      // Two horizontal matte cream-white floating shelves above the headboard (y = 1.38m & 1.66m)
+      const shelfD = 0.24;
+      for (const sy of [1.38, 1.66]) {
+        const shelf = new THREE.Mesh(
+          new THREE.BoxGeometry(spanW, 0.044, shelfD),
+          shelfMat
+        );
+        shelf.position.set(alcoveCenterX, FLOOR_HEIGHT + sy, wallInnerZ - shelfD / 2);
+        shelf.castShadow = true;
+        shelf.receiveShadow = true;
+        alcoveGroup.add(shelf);
+
+        const underTrim = new THREE.Mesh(
+          new THREE.BoxGeometry(spanW - 0.02, 0.055, 0.024),
+          shelfLipMat
+        );
+        underTrim.position.set(alcoveCenterX, FLOOR_HEIGHT + sy - 0.045, wallInnerZ - 0.012);
+        alcoveGroup.add(underTrim);
+      }
+
+      // Subtle architectural alcove cornice crown across the top of the bed recess (matching photo!)
+      const cornice = new THREE.Mesh(
+        new THREE.BoxGeometry(spanW + 0.08, 0.07, 0.09),
+        shelfMat
+      );
+      cornice.position.set(alcoveCenterX, FLOOR_HEIGHT + 2.66, wallInnerZ - 0.045);
+      alcoveGroup.add(cornice);
+
+      // Actual High-Res Canvas Portrait of Mum and Dad resting directly atop the upper shelf!
+      const portraitW = 1.12;
+      const portraitH = 0.8; // Exact 1.40:1 aspect ratio matching 640x456 rectified portrait!
+      const portraitD = 0.032;
+      const portraitTex = this.loadMumDadPortraitTexture();
+      const canvasEdgeMat = new THREE.MeshStandardMaterial({
+        color: 0x8d7b71,
+        roughness: 0.8,
+      });
+      const portraitFaceMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: portraitTex ?? undefined,
+        roughness: 0.52,
+        metalness: 0.02,
+      });
+      // BoxGeometry material order: [+X, -X, +Y, -Y, +Z, -Z] -> face -Z (index 5) faces North into Bedroom 1!
+      const portraitMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(portraitW, portraitH, portraitD),
+        [
+          canvasEdgeMat,
+          canvasEdgeMat,
+          canvasEdgeMat,
+          canvasEdgeMat,
+          canvasEdgeMat,
+          portraitFaceMat,
+        ]
+      );
+      portraitMesh.position.set(
+        alcoveCenterX,
+        FLOOR_HEIGHT + 1.682 + portraitH / 2,
+        wallInnerZ - 0.05
+      );
+      portraitMesh.castShadow = true;
+      portraitMesh.receiveShadow = true;
+      alcoveGroup.add(portraitMesh);
+
+      southBeds.fullGroup.add(alcoveGroup);
     }
   }
 

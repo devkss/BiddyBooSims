@@ -1,7 +1,9 @@
 import {
   FLOOR_HEIGHT,
   STAIRCASE,
+  TILE_SIZE,
   getRoomAtTile,
+  isInsideHouse,
   tileToWorld,
   worldToTile,
   type FloorIndex,
@@ -10,6 +12,7 @@ import {
   type Vec3,
 } from '../config/houseLayout';
 import type { AgentSpecies, PostureType } from '../config/objectCatalog';
+import { getCharacterEnvelope } from './CharacterBounds';
 import type { NavGrid } from './NavGrid';
 import {
   findNearestUnoccupiedOpenIdleTile,
@@ -187,6 +190,7 @@ export class CharacterAgent {
   toSteeringBody(): SteeringBody {
     return {
       id: this.id,
+      species: this.species,
       position: this.position,
       floor: this.floor,
       yaw: this.yaw,
@@ -219,15 +223,45 @@ export class CharacterAgent {
 
   private releaseActiveSlot(grid: NavGrid, peers: readonly CharacterAgent[] = []): void {
     if (!this.activeSlot) return;
+    const env = getCharacterEnvelope(this.species);
+    const currTile = this.getCurrentTile();
+    // If already standing on open walkable floor beside furniture (e.g. sniffing dresser/radiator),
+    // stay right at our safe standoff point instead of snapping closer to the furniture!
+    if (
+      grid.isWalkable(currTile.floor, currTile.x, currTile.z) &&
+      grid.isWorldPointClear(this.floor, this.position.x, this.position.z, env.bodyRadius)
+    ) {
+      this.activeSlot = null;
+      this.ensureNaturalIdleFacing(grid);
+      this.yaw = grid.resolveSafeYaw(
+        this.floor,
+        this.position.x,
+        this.position.z,
+        this.yaw,
+        this.desiredIdleYaw ?? this.yaw,
+        env
+      );
+      return;
+    }
+
     const exitTile =
       (peers.length > 0
         ? findNearestUnoccupiedWalkableTile(grid, this.activeSlot.approachTile, peers, this.id, 3)
         : grid.findNearestWalkable(this.activeSlot.approachTile, 3)) ??
       this.getStartTileForPathing(grid);
-    this.position = tileToWorld(exitTile.x, exitTile.z, exitTile.floor);
+    this.position = grid.getCenteredWaypointPos(exitTile);
     this.floor = exitTile.floor;
     this.activeSlot = null;
     this.ensureNaturalIdleFacing(grid);
+    // Immediately guarantee head/nose/halo never spawns facing into a wall or dresser
+    this.yaw = grid.resolveSafeYaw(
+      this.floor,
+      this.position.x,
+      this.position.z,
+      this.desiredIdleYaw ?? this.yaw,
+      this.yaw,
+      env
+    );
   }
 
   walkToTile(
@@ -287,6 +321,28 @@ export class CharacterAgent {
     const ok = this.walkToTile(grid, slot.approachTile, `Heading to ${slot.objectName}`, peers);
     if (ok) {
       this.pendingSlot = slot;
+      // For standing/sniffing/warming slots BESIDE furniture, walk directly to the validated
+      // standoff `anchorPos` so pets never overshoot into the dresser/wardrobe on approach!
+      const env = getCharacterEnvelope(this.species);
+      const atx = Math.floor(slot.anchorPos.x / TILE_SIZE);
+      const atz = Math.floor(slot.anchorPos.z / TILE_SIZE);
+      const lastWp = this.path[this.path.length - 1];
+      if (
+        lastWp &&
+        !lastWp.isStairStep &&
+        lastWp.floor === slot.approachTile.floor &&
+        grid.isWalkable(slot.approachTile.floor, atx, atz) &&
+        grid.isWorldPointClear(slot.approachTile.floor, slot.anchorPos.x, slot.anchorPos.z, env.bodyRadius) &&
+        !grid.doesSegmentHitWall(
+          slot.approachTile.floor,
+          lastWp.pos.x,
+          lastWp.pos.z,
+          slot.anchorPos.x,
+          slot.anchorPos.z
+        )
+      ) {
+        lastWp.pos = { ...slot.anchorPos };
+      }
     }
     return ok;
   }
@@ -477,7 +533,16 @@ export class CharacterAgent {
           this.stuckTimer = 0;
           this.ensureNaturalIdleFacing(grid);
           if (this.desiredIdleYaw !== null) {
-            this.yaw = dampAngle(this.yaw, this.desiredIdleYaw, 7, dt);
+            const waitEnv = getCharacterEnvelope(this.species);
+            const damped = dampAngle(this.yaw, this.desiredIdleYaw, 7, dt);
+            this.yaw = grid.resolveSafeYaw(
+              this.floor,
+              this.position.x,
+              this.position.z,
+              damped,
+              this.yaw,
+              waitEnv
+            );
           }
           return;
         }
@@ -637,13 +702,40 @@ export class CharacterAgent {
 
     this.speed = 0;
     this.resolveIdlePeerOverlap(dt, grid, peers);
+    const idleEnv = getCharacterEnvelope(this.species);
     if (this.desiredIdleYaw === null && (this.state === 'idle' || this.state === 'talking')) {
-      if (this.measureSightlineDepth(grid, this.yaw) < 1.15) {
+      if (
+        this.measureSightlineDepth(grid, this.yaw) < 1.15 ||
+        grid.getOrientedPoseClearance(this.floor, this.position.x, this.position.z, this.yaw, idleEnv) < 0
+      ) {
         this.ensureNaturalIdleFacing(grid);
       }
     }
     if (this.desiredIdleYaw !== null) {
-      this.yaw = dampAngle(this.yaw, this.desiredIdleYaw, 7, dt);
+      const damped = dampAngle(this.yaw, this.desiredIdleYaw, 7, dt);
+      this.yaw = grid.resolveSafeYaw(
+        this.floor,
+        this.position.x,
+        this.position.z,
+        damped,
+        this.yaw,
+        idleEnv
+      );
+    }
+    // Final idle envelope guard: if head/nose/halo is ever pinched near a wall/corner, gently nudge clear
+    if (
+      grid.getOrientedPoseClearance(this.floor, this.position.x, this.position.z, this.yaw, idleEnv) < 0
+    ) {
+      const safe = grid.resolveOrientedMovement(
+        this.floor,
+        this.position,
+        this.position,
+        this.yaw,
+        this.yaw,
+        idleEnv
+      );
+      this.position = safe.pos;
+      this.yaw = safe.yaw;
     }
     if (autonomyEnabled && !this.inScriptOverride) {
       this.autonomyTimer -= dt;
@@ -697,22 +789,38 @@ export class CharacterAgent {
    * them to face outward into the clearest open room direction.
    */
   ensureNaturalIdleFacing(grid: NavGrid): void {
+    const env = getCharacterEnvelope(this.species);
     const currentDepth = this.measureSightlineDepth(grid, this.yaw);
-    if (currentDepth >= 1.15) {
+    const currentClear = grid.getOrientedPoseClearance(
+      this.floor,
+      this.position.x,
+      this.position.z,
+      this.yaw,
+      env
+    );
+    if (currentDepth >= 1.15 && currentClear >= 0) {
       this.desiredIdleYaw = null;
       return;
     }
 
     // Sample 16 candidate directions around 360° and pick the clearest open-room sightline
-    // (tie-breaking gently toward smaller turns from current yaw so movement feels natural)
+    // that ALSO keeps the full oriented head/nose/halo envelope strictly clear of walls & furniture!
     let bestYaw = this.yaw + Math.PI;
     let bestScore = -Infinity;
     for (let i = 0; i < 16; i++) {
       const candidate = (i * Math.PI) / 8;
       const depth = this.measureSightlineDepth(grid, candidate);
+      const poseClear = grid.getOrientedPoseClearance(
+        this.floor,
+        this.position.x,
+        this.position.z,
+        candidate,
+        env
+      );
       let delta = Math.abs(candidate - this.yaw);
       if (delta > Math.PI) delta = Math.PI * 2 - delta;
-      const score = depth * 10 - delta * 0.25;
+      const clearanceBonus = poseClear >= 0 ? 20 + Math.min(0.4, poseClear) * 10 : poseClear * 40;
+      const score = clearanceBonus + depth * 10 - delta * 0.25;
       if (score > bestScore) {
         bestScore = score;
         bestYaw = candidate;
@@ -757,18 +865,23 @@ export class CharacterAgent {
 
     const pushLen = Math.hypot(pushX, pushZ);
     if (pushLen > 0.002) {
+      const env = getCharacterEnvelope(this.species);
       const step = Math.min(pushLen, 0.9 * dt);
       const targetPos: Vec3 = {
         x: this.position.x + (pushX / pushLen) * step,
         y: this.position.y,
         z: this.position.z + (pushZ / pushLen) * step,
       };
-      this.position = grid.resolveWorldMovement(
+      const safe = grid.resolveOrientedMovement(
         this.floor,
         this.position,
         targetPos,
-        Math.min(0.16, Math.max(0.13, this.radius * 0.72))
+        this.yaw,
+        this.yaw,
+        env
       );
+      this.position = safe.pos;
+      this.yaw = safe.yaw;
     }
   }
 
@@ -780,6 +893,42 @@ export class CharacterAgent {
     if (this.pendingSlot) {
       const slot = this.pendingSlot;
       this.pendingSlot = null;
+
+      // Arrival safety double-check: never snap outside the house, through a wall, or with head/nose in furniture!
+      const env = getCharacterEnvelope(this.species);
+      const anchorTx = Math.floor(slot.anchorPos.x / TILE_SIZE);
+      const anchorTz = Math.floor(slot.anchorPos.z / TILE_SIZE);
+      const onOwnFurniture = !grid.isWalkable(slot.approachTile.floor, anchorTx, anchorTz);
+      const anchorSafe =
+        isInsideHouse(anchorTx, anchorTz) &&
+        grid.getWallClearanceDistance(
+          slot.approachTile.floor,
+          slot.anchorPos.x,
+          slot.anchorPos.z
+        ) >= 0.12 &&
+        (onOwnFurniture
+          ? !grid.doesSegmentHitWall(
+              slot.approachTile.floor,
+              slot.anchorPos.x,
+              slot.anchorPos.z,
+              slot.anchorPos.x + Math.sin(slot.facingYaw) * env.forwardReach,
+              slot.anchorPos.z + Math.cos(slot.facingYaw) * env.forwardReach
+            )
+          : grid.getOrientedPoseClearance(
+              slot.approachTile.floor,
+              slot.anchorPos.x,
+              slot.anchorPos.z,
+              slot.facingYaw,
+              env,
+              slot.posture === 'eat' ? slot.objectId : undefined
+            ) >= -0.01);
+      if (!anchorSafe) {
+        this.state = 'idle';
+        this.statusLabel = 'Spot blocked by wall';
+        this.autonomyTimer = 0.5;
+        this.ensureNaturalIdleFacing(grid);
+        return;
+      }
 
       // Arrival double-check: never sit/nap/eat directly on top of another character!
       const occupant = getSlotOccupant(slot, peers, this.id, false);

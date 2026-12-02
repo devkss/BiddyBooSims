@@ -79,6 +79,42 @@ const DEFAULT_MIGRATIONS: ReadonlyArray<{
     },
     skipIfDefExistsOnFloor: true,
   },
+  {
+    id: 'v1.25_bedroom_open_wardrobe',
+    placement: {
+      instanceId: 'white_open_wardrobe_1',
+      defId: 'white_open_wardrobe',
+      floor: 1,
+      x: 17,
+      z: 13,
+      rotation: 180,
+    },
+    skipIfDefExistsOnFloor: true,
+  },
+  {
+    id: 'v1.25_bedroom_bed',
+    placement: {
+      instanceId: 'double_bed_1',
+      defId: 'double_bed',
+      floor: 1,
+      x: 19,
+      z: 7,
+      rotation: 180,
+    },
+    skipIfDefExistsOnFloor: true,
+  },
+  {
+    id: 'v1.25_bedroom_closed_wardrobe',
+    placement: {
+      instanceId: 'white_closed_wardrobe_1',
+      defId: 'white_closed_wardrobe',
+      floor: 1,
+      x: 23,
+      z: 13,
+      rotation: 180,
+    },
+    skipIfDefExistsOnFloor: true,
+  },
 ];
 
 interface StoredLayoutPayload {
@@ -132,7 +168,11 @@ export function saveLayoutPlacements(
       version: 1,
       savedAt: Date.now(),
       placements: serializePlacements(objects),
-      appliedMigrations: DEFAULT_MIGRATIONS.map((m) => m.id),
+      appliedMigrations: [
+        ...DEFAULT_MIGRATIONS.map((m) => m.id),
+        'v1.26_fix_south_radiator_rot',
+        'v1.27_elongated_double_bed',
+      ],
     };
     storage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(payload));
     return true;
@@ -203,6 +243,42 @@ export function loadLayoutPlacements(
         applied.add(mig.id);
         migrated = true;
       }
+    }
+
+    // One-time orientation fix: if an earlier saved layout placed a Bathroom radiator
+    // on the South Bathroom wall (z=9) at rotation=0 (facing into the wall), flip it 180° inward!
+    if (!applied.has('v1.26_fix_south_radiator_rot')) {
+      for (const p of valid) {
+        if (
+          p.defId === 'bathroom_radiator' &&
+          p.floor === 1 &&
+          p.z === 9 &&
+          p.x < 10 &&
+          p.rotation === 0
+        ) {
+          p.rotation = 180;
+        }
+      }
+      applied.add('v1.26_fix_south_radiator_rot');
+      migrated = true;
+    }
+
+    // One-time footprint shift: V1.27 elongated `double_bed` from 4x4 to 4x7 tiles so Kandy
+    // fits cleanly with his head on the pillow. Shift any previously saved bed (e.g. z=10
+    // against Bedroom 1's South wall) inward to z=7 so it remains flush without going out-of-bounds!
+    if (!applied.has('v1.27_elongated_double_bed')) {
+      for (const p of valid) {
+        if (p.defId !== 'double_bed') continue;
+        if (p.rotation === 0 || p.rotation === 180) {
+          const maxZ = (p.x < 10 ? 10 : 14) - 7;
+          if (p.z > maxZ) p.z = maxZ;
+        } else {
+          const maxX = 25 - 7;
+          if (p.x > maxX) p.x = maxX;
+        }
+      }
+      applied.add('v1.27_elongated_double_bed');
+      migrated = true;
     }
 
     // Persist migration marker immediately so deleting the migrated item later stays deleted!

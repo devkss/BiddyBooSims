@@ -1,6 +1,7 @@
 import {
   FLOOR_HEIGHT,
   TILE_SIZE,
+  isInsideHouse,
   type FloorIndex,
   type TileCoord,
   type Vec3,
@@ -15,6 +16,7 @@ import {
   type RotationDeg,
   type SmartObjectDef,
 } from '../config/objectCatalog';
+import { getCharacterEnvelope } from './CharacterBounds';
 import type { NavGrid, PlacementCheckResult } from './NavGrid';
 
 export interface PlacedObject {
@@ -242,7 +244,7 @@ export class WorldRegistry {
 
     for (const slot of obj.def.interactionSlots) {
       if (species && !slot.allowedSpecies.includes(species)) continue;
-      const slotInfo = this.resolveSingleSlot(obj, slot, w, h, rotRad);
+      const slotInfo = this.resolveSingleSlot(obj, slot, w, h, rotRad, species);
       if (slotInfo) resolved.push(slotInfo);
     }
 
@@ -254,8 +256,10 @@ export class WorldRegistry {
     slot: InteractionSlotDef,
     w: number,
     h: number,
-    rotRad: number
+    rotRad: number,
+    species?: AgentSpecies
   ): ResolvedInteractionSlot | null {
+    const { w: rotW, h: rotH } = getRotatedFootprint(obj.def, obj.rotation);
     const appOffset = rotateTileOffset(
       slot.approachOffset.x,
       slot.approachOffset.z,
@@ -268,9 +272,29 @@ export class WorldRegistry {
       x: obj.x + appOffset.x,
       z: obj.z + appOffset.z,
     };
-    const approachTile = this.grid.findNearestWalkable(idealTile, 3);
-    if (!approachTile) return null;
 
+    // 1. Strict Approach Tile Validation:
+    //    The furniture's front approach tile MUST lie inside the L-shaped house, be walkable,
+    //    and NOT be separated from the object by a solid interior wall!
+    //    (Prevents backwards-placed radiators/wardrobes/sofas from ever resolving slots on the wrong side or outside walls!)
+    if (
+      !isInsideHouse(idealTile.x, idealTile.z) ||
+      !this.grid.isWalkable(idealTile.floor, idealTile.x, idealTile.z)
+    ) {
+      return null;
+    }
+    const edgeFootX = Math.max(obj.x, Math.min(obj.x + rotW - 1, idealTile.x));
+    const edgeFootZ = Math.max(obj.z, Math.min(obj.z + rotH - 1, idealTile.z));
+    if (
+      Math.abs(idealTile.x - edgeFootX) + Math.abs(idealTile.z - edgeFootZ) === 1 &&
+      this.grid.isBlockedByWallEdge(obj.floor, edgeFootX, edgeFootZ, idealTile.x, idealTile.z)
+    ) {
+      return null;
+    }
+
+    // 2. Strict World Anchor Validation:
+    //    NEVER allow an interaction anchor to float outside the house, penetrate a wall,
+    //    or overlap another solid piece of furniture!
     const anchorLocal = rotateLocalPoint(
       slot.anchorOffset.x,
       slot.anchorOffset.z,
@@ -278,6 +302,80 @@ export class WorldRegistry {
       h,
       obj.rotation
     );
+    const anchorX = (obj.x + anchorLocal.x) * TILE_SIZE;
+    const anchorZ = (obj.z + anchorLocal.z) * TILE_SIZE;
+    const anchorTileX = Math.floor(anchorX / TILE_SIZE);
+    const anchorTileZ = Math.floor(anchorZ / TILE_SIZE);
+
+    if (!isInsideHouse(anchorTileX, anchorTileZ)) {
+      return null;
+    }
+
+    const inOwnFootprint =
+      anchorTileX >= obj.x &&
+      anchorTileX < obj.x + rotW &&
+      anchorTileZ >= obj.z &&
+      anchorTileZ < obj.z + rotH;
+
+    const resolvedYaw = slot.facingYaw + rotRad;
+    const checkSpecies = species ? [species] : slot.allowedSpecies;
+
+    if (!inOwnFootprint) {
+      // Standing/eating/napping BESIDE furniture: anchor tile must be open walkable indoor floor
+      // strictly clear of every wall segment & other solid furniture, AND every allowed species'
+      // full oriented head/nose/halo envelope must remain strictly outside walls & furniture!
+      if (!this.grid.isWalkable(obj.floor, anchorTileX, anchorTileZ)) {
+        return null;
+      }
+      if (this.grid.getWallClearanceDistance(obj.floor, anchorX, anchorZ) < 0.14) {
+        return null;
+      }
+      const minObstacleClear = slot.posture === 'eat' ? 0.05 : 0.12;
+      if (this.grid.getObstacleClearanceDistance(obj.floor, anchorX, anchorZ) < minObstacleClear) {
+        return null;
+      }
+      if (
+        (anchorTileX !== idealTile.x || anchorTileZ !== idealTile.z) &&
+        !this.grid.canStep(obj.floor, idealTile.x, idealTile.z, anchorTileX, anchorTileZ)
+      ) {
+        return null;
+      }
+      const ignoreId = slot.posture === 'eat' ? obj.instanceId : undefined;
+      for (const sp of checkSpecies) {
+        const env = getCharacterEnvelope(sp);
+        if (
+          this.grid.getOrientedPoseClearance(
+            obj.floor,
+            anchorX,
+            anchorZ,
+            resolvedYaw,
+            env,
+            ignoreId
+          ) < -0.005
+        ) {
+          return null;
+        }
+      }
+    } else {
+      // Sitting/napping ON furniture (sofa, armchair, bed, toilet, etc.): neither torso nor
+      // forward head/nose may ever clip into a wall!
+      if (this.grid.getWallClearanceDistance(obj.floor, anchorX, anchorZ) < 0.12) {
+        return null;
+      }
+      for (const sp of checkSpecies) {
+        const env = getCharacterEnvelope(sp);
+        const noseX = anchorX + Math.sin(resolvedYaw) * env.forwardReach;
+        const noseZ = anchorZ + Math.cos(resolvedYaw) * env.forwardReach;
+        if (this.grid.doesSegmentHitWall(obj.floor, anchorX, anchorZ, noseX, noseZ)) {
+          return null;
+        }
+        const headX = anchorX + Math.sin(resolvedYaw) * env.headOffset;
+        const headZ = anchorZ + Math.cos(resolvedYaw) * env.headOffset;
+        if (this.grid.getWallClearanceDistance(obj.floor, headX, headZ) < env.headRadius - 0.02) {
+          return null;
+        }
+      }
+    }
 
     return {
       slotId: slot.id,
@@ -285,13 +383,13 @@ export class WorldRegistry {
       objectId: obj.instanceId,
       defId: obj.def.defId,
       objectName: obj.def.name,
-      approachTile,
+      approachTile: idealTile,
       anchorPos: {
-        x: (obj.x + anchorLocal.x) * TILE_SIZE,
+        x: anchorX,
         y: obj.floor * FLOOR_HEIGHT + slot.anchorOffset.y,
-        z: (obj.z + anchorLocal.z) * TILE_SIZE,
+        z: anchorZ,
       },
-      facingYaw: slot.facingYaw + rotRad,
+      facingYaw: resolvedYaw,
       posture: slot.posture,
       allowedSpecies: slot.allowedSpecies,
     };

@@ -97,7 +97,7 @@ export function buildOakWhiteDresserMesh(wTiles: number, hTiles: number): THREE.
   const wallBackZ = -totalD / 2 + 0.075; // Flush against back (-Z) wall
 
   const bodyW = totalW - 0.14; // 1.36m crisp wide chest proportion
-  const bodyD = Math.min(totalD - 0.1, 0.42); // 0.40m deep
+  const bodyD = Math.min(totalD - 0.14, 0.36); // 0.36m deep so overhanging oak top & knobs stay strictly inside the 0.50m tile!
   const bodyCenterZ = wallBackZ + bodyD / 2;
   const frontZ = wallBackZ + bodyD;
   const topH = 0.056;

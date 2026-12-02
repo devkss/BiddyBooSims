@@ -1,8 +1,11 @@
 import type { Vec3 } from '../config/houseLayout';
+import type { AgentSpecies } from '../config/objectCatalog';
+import { getCharacterEnvelope } from './CharacterBounds';
 import type { NavGrid } from './NavGrid';
 
 export interface SteeringBody {
   id: string;
+  species: AgentSpecies;
   position: Vec3;
   floor: 0 | 1;
   yaw: number;
@@ -46,8 +49,25 @@ export function computeSteeringStep(
   const distXZ = Math.hypot(dx, dz);
   const dist3D = Math.hypot(dx, dy, dz);
 
+  const env = getCharacterEnvelope(body.species);
   const arrivalThreshold = isFinalWaypoint ? 0.06 : isStairStep ? 0.09 : 0.14;
   if (dist3D <= arrivalThreshold) {
+    if (!isStairStep && !body.onStairs && grid) {
+      const safe = grid.resolveOrientedMovement(
+        body.floor,
+        body.position,
+        { ...target },
+        body.yaw,
+        body.yaw,
+        env
+      );
+      return {
+        nextPos: safe.pos,
+        nextYaw: safe.yaw,
+        speed: isFinalWaypoint ? 0 : body.speed,
+        arrived: true,
+      };
+    }
     return {
       nextPos: { ...target },
       nextYaw: body.yaw,
@@ -155,30 +175,41 @@ export function computeSteeringStep(
     z: body.position.z + dirZ * stepDist,
   };
 
-  // Enforce physical wall & furniture clearance on flat floors so agent separation
-  // or corner rounding never shoves a body/head into a wall or solid table,
-  // while keeping 1-tile doorways & landings (0.5m wide) smoothly passable!
-  const nextPos =
-    !isStairStep && !body.onStairs && grid
-      ? grid.resolveWorldMovement(
-          body.floor,
-          body.position,
-          rawNextPos,
-          Math.min(0.16, Math.max(0.13, body.radius * 0.72))
-        )
-      : rawNextPos;
-
+  // Enforce full oriented multi-circle wall & furniture clearance on flat floors so neither
+  // torso nor elongated pet head/nose/halo can ever clip into walls, doorway jambs, or drawers!
+  let nextPos = rawNextPos;
   let nextYaw = body.yaw;
-  if (distXZ > 0.015) {
-    const moveDx = nextPos.x - body.position.x;
-    const moveDz = nextPos.z - body.position.z;
-    const movedDist = Math.hypot(moveDx, moveDz);
-    // Use actual travel heading only when making clean forward motion; when wall-sliding
-    // with tiny deflection, stay smoothly aligned toward the waypoint to prevent yaw twitching!
-    const targetYaw =
-      movedDist > Math.max(0.006, stepDist * 0.45)
-        ? Math.atan2(moveDx, moveDz)
-        : Math.atan2(dx, dz);
+
+  if (!isStairStep && !body.onStairs && grid) {
+    const bodyStepPos = grid.resolveWorldMovement(
+      body.floor,
+      body.position,
+      rawNextPos,
+      env.bodyRadius
+    );
+    let candidateYaw = body.yaw;
+    if (distXZ > 0.015) {
+      const moveDx = bodyStepPos.x - body.position.x;
+      const moveDz = bodyStepPos.z - body.position.z;
+      const movedDist = Math.hypot(moveDx, moveDz);
+      const targetYaw =
+        movedDist > Math.max(0.006, stepDist * 0.45)
+          ? Math.atan2(moveDx, moveDz)
+          : Math.atan2(dx, dz);
+      candidateYaw = dampAngle(body.yaw, targetYaw, 9, dt);
+    }
+    const oriented = grid.resolveOrientedMovement(
+      body.floor,
+      body.position,
+      bodyStepPos,
+      candidateYaw,
+      body.yaw,
+      env
+    );
+    nextPos = oriented.pos;
+    nextYaw = oriented.yaw;
+  } else if (distXZ > 0.015) {
+    const targetYaw = Math.atan2(dx, dz);
     nextYaw = dampAngle(body.yaw, targetYaw, isStairStep ? 14 : 9, dt);
   }
 

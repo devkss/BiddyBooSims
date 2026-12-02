@@ -5,6 +5,12 @@ import { TILE_SIZE } from '../config/houseLayout';
 import type { PlacedObject } from '../sim/WorldRegistry';
 import { buildBakersRackMesh } from './models/bakersRack';
 import {
+  buildBathroomBathShowerMesh,
+  buildBathroomRadiatorMesh,
+  buildBathroomSinkVanityMesh,
+  buildBathroomToiletMesh,
+} from './models/bathroomSuite';
+import {
   buildKitchenCookerRunMesh,
   buildKitchenRightReturnMesh,
   buildKitchenSinkWasherRunMesh,
@@ -334,27 +340,22 @@ export function buildStylizedFurnitureMesh(defId: string, wTiles: number, hTiles
     }
 
     case 'bathtub': {
-      g.add(box(w - 0.12, 0.58, d - 0.12, 0xf8fafc, 0, 0.29, 0, 0.25));
-      g.add(box(w - 0.3, 0.08, d - 0.3, 0xbae6fd, 0, 0.56, 0, 0.15));
-      // Chrome shower riser
-      g.add(cyl(0.03, 0.03, 1.5, 0x94a3b8, -w / 2 + 0.24, 1.28, -d / 2 + 0.18));
-      g.add(cyl(0.11, 0.05, 0.06, 0x94a3b8, -w / 2 + 0.36, 1.98, -d / 2 + 0.18));
+      g.add(buildBathroomBathShowerMesh(wTiles, hTiles));
       break;
     }
 
     case 'bathroom_sink': {
-      g.add(box(w - 0.14, 0.78, d - 0.24, 0xe2e8f0, 0, 0.39, -0.05, 0.5));
-      g.add(box(w - 0.1, 0.08, d - 0.2, 0xffffff, 0, 0.81, -0.05, 0.2));
-      g.add(box(0.56, 0.06, 0.38, 0xcbe9f6, 0, 0.84, -0.04, 0.15));
-      // Wall mirror above sink
-      g.add(box(0.95, 0.78, 0.05, 0x93c5fd, 0, 1.52, -d / 2 + 0.12, 0.1));
+      g.add(buildBathroomSinkVanityMesh(wTiles, hTiles));
       break;
     }
 
     case 'toilet': {
-      g.add(box(0.34, 0.72, 0.46, 0xffffff, -0.22, 0.56, 0, 0.2)); // cistern at -X
-      g.add(cyl(0.24, 0.18, 0.4, 0xffffff, 0.1, 0.2, 0, 16)); // bowl
-      g.add(cyl(0.25, 0.25, 0.05, 0xf1f5f9, 0.1, 0.42, 0, 16)); // seat
+      g.add(buildBathroomToiletMesh(wTiles, hTiles));
+      break;
+    }
+
+    case 'bathroom_radiator': {
+      g.add(buildBathroomRadiatorMesh(wTiles, hTiles));
       break;
     }
 

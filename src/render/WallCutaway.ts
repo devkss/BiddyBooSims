@@ -28,13 +28,133 @@ function makeWallMaterial(color: number): THREE.MeshStandardMaterial {
   });
 }
 
-function createWindowGlassMat(): THREE.MeshStandardMaterial {
+function createWindowGlassMat(frosted = false): THREE.MeshStandardMaterial {
+  if (frosted) {
+    return new THREE.MeshStandardMaterial({
+      color: 0xdfedf3,
+      roughness: 0.72,
+      metalness: 0.04,
+      transparent: true,
+      opacity: 0.76,
+    });
+  }
   return new THREE.MeshStandardMaterial({
     color: 0xaedcf7,
     roughness: 0.15,
     metalness: 0.1,
     transparent: true,
     opacity: 0.45,
+  });
+}
+
+/**
+ * Creates a seamless 2.0m x 2.75m (WALL_HEIGHT) ceramic Bathroom wall tile texture
+ * matching user's real bathroom photos:
+ * - Warm creamy off-white square ceramic wall tiles (~18cm) with crisp light-grey grout
+ * - Organically scattered muted slate blue-grey accent square tiles (~14%)
+ * - Continuous dappled blue-grey & cream mini-mosaic horizontal border strip at waist height (y = 0.88..0.96m)!
+ * - Crisp white skirting board base along y = 0..0.11m
+ */
+function createBathWallTileMaterial(): THREE.MeshStandardMaterial {
+  if (typeof document === 'undefined') {
+    return makeWallMaterial(0xf1ede3);
+  }
+  const W = 512; // Represents 2.0m horizontal span (repeats seamlessly via RepeatWrapping!)
+  const H = 704; // Represents WALL_HEIGHT (2.75m) exact vertical span
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d')!;
+
+  // Grout background
+  ctx.fillStyle = '#c8c5bc';
+  ctx.fillRect(0, 0, W, H);
+
+  const cols = 11; // 2.0m / 11 ≈ 18.2cm square tiles
+  const rows = 15; // 2.75m / 15 ≈ 18.3cm square tiles
+  const tileW = W / cols;
+  const tileH = H / rows;
+  const grout = 2.2;
+
+  const creamShades = ['#f2eee4', '#ede8dd', '#f5f1e8', '#ebe6da', '#f0ece2'];
+  const accentShades = ['#96a8b2', '#899ca7', '#a2b2bb', '#90a2ac'];
+
+  // Deterministic pseudo-random pattern with organic scattered blue-grey square accents
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const h = ((r * 73 + c * 151 + r * c * 29 + 17) >>> 0) % 100;
+      const isAccent = h < 14;
+      const color = isAccent
+        ? accentShades[h % accentShades.length]
+        : creamShades[h % creamShades.length];
+
+      const x0 = c * tileW + grout / 2;
+      const y0 = r * tileH + grout / 2;
+      const tw = tileW - grout;
+      const th = tileH - grout;
+
+      ctx.fillStyle = color;
+      ctx.fillRect(x0, y0, tw, th);
+
+      // Subtle glossy ceramic glaze top-left highlight & bottom-right micro-bevel
+      const grad = ctx.createLinearGradient(x0, y0, x0 + tw, y0 + th);
+      grad.addColorStop(0, 'rgba(255, 255, 255, 0.10)');
+      grad.addColorStop(0.55, 'rgba(255, 255, 255, 0.0)');
+      grad.addColorStop(1, 'rgba(35, 42, 48, 0.06)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(x0, y0, tw, th);
+    }
+  }
+
+  // Signature Horizontal Dappled Blue-Grey & Cream Mini-Mosaic Border Strip at y = 0.88m .. 0.96m!
+  // (Canvas Y = 0 is top y=2.75m; Canvas Y = H is floor y=0.0m)
+  const bandTopY = H * (1 - 0.96 / WALL_HEIGHT);
+  const bandBotY = H * (1 - 0.88 / WALL_HEIGHT);
+  const bandH = bandBotY - bandTopY;
+
+  ctx.fillStyle = '#adb4b8';
+  ctx.fillRect(0, bandTopY - 1.5, W, bandH + 3);
+
+  const microCols = 64;
+  const microRows = 2;
+  const mw = W / microCols;
+  const mh = bandH / microRows;
+  const mosaicPalette = [
+    '#5e7888',
+    '#748d9b',
+    '#8fa4b0',
+    '#b5c3ca',
+    '#d8dfe2',
+    '#ece9e0',
+    '#67808f',
+    '#9db0ba',
+  ];
+  for (let mr = 0; mr < microRows; mr++) {
+    for (let mc = 0; mc < microCols; mc++) {
+      const idx = (mc * 19 + mr * 37 + (mc % 5) * 7) % mosaicPalette.length;
+      ctx.fillStyle = mosaicPalette[idx];
+      ctx.fillRect(mc * mw + 0.8, bandTopY + mr * mh + 0.8, mw - 1.6, mh - 1.6);
+    }
+  }
+
+  // Crisp White Base Skirting Strip along floor edge (y = 0 .. 0.11m)
+  const skirtH = H * (0.11 / WALL_HEIGHT);
+  ctx.fillStyle = '#f8f8f5';
+  ctx.fillRect(0, H - skirtH, W, skirtH);
+  ctx.fillStyle = 'rgba(0,0,0,0.08)';
+  ctx.fillRect(0, H - skirtH, W, 2);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = 8;
+  tex.colorSpace = THREE.SRGBColorSpace;
+
+  return new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: tex,
+    roughness: 0.34, // Glossy ceramic glaze sheen!
+    metalness: 0.04,
   });
 }
 
@@ -93,6 +213,7 @@ export class WallCutawaySystem {
     new THREE.Group(),
   ];
   private wallParts: AnimatedWallPart[] = [];
+  private bathWallTileMat: THREE.MeshStandardMaterial;
   mode: WallCutawayMode = 'auto';
 
   private houseCenter = new THREE.Vector3(
@@ -104,6 +225,7 @@ export class WallCutawaySystem {
   constructor() {
     this.floorGroups[0].name = 'Walls_Floor_0';
     this.floorGroups[1].name = 'Walls_Floor_1';
+    this.bathWallTileMat = createBathWallTileMaterial();
     for (const seg of WALL_SEGMENTS) {
       this.buildWallSegment(seg);
     }
@@ -122,15 +244,49 @@ export class WallCutawaySystem {
     const innerMat = makeWallMaterial(def.innerColor);
     const outerMat =
       def.outerColor !== def.innerColor ? makeWallMaterial(def.outerColor) : innerMat;
-    // Two-sided interior partition walls (e.g. pastel green Kitchen side vs cream Living Room side!)
-    const wallMat: THREE.Material | THREE.Material[] =
-      !def.exterior && outerMat !== innerMat
-        ? !isHorizontal
-          ? [outerMat, innerMat, innerMat, innerMat, innerMat, innerMat] // +X outerColor, -X innerColor
-          : [innerMat, innerMat, innerMat, innerMat, outerMat, innerMat] // +Z outerColor, -Z innerColor
-        : innerMat;
+    const bathTileMat = def.innerPattern === 'bath_wall_tiles' ? this.bathWallTileMat : null;
+
+    // Select crisp per-face materials:
+    // - Bathroom tiled walls get world-aligned glossy ceramic tiles strictly on the Bathroom-facing inner side!
+    // - Painted two-sided walls (Kitchen green vs Living cream, Slate South bath wall vs exterior render) match both sides!
+    let wallMat: THREE.Material | THREE.Material[];
+    if (bathTileMat) {
+      if (isHorizontal) {
+        // Horizontal wall (e.g. f1_north_bath: outwardNormal z=-1 -> interior Bathroom face is +Z index 4!)
+        const northIsOuter = def.outwardNormal.z < 0;
+        const posZMat = northIsOuter ? bathTileMat : outerMat;
+        const negZMat = northIsOuter ? outerMat : bathTileMat;
+        wallMat = [innerMat, innerMat, innerMat, innerMat, posZMat, negZMat];
+      } else {
+        // Vertical wall:
+        // - f1_west_bath (outwardNormal x=-1): interior Bathroom face is +X (index 0), exterior is -X (index 1)
+        // - f1_bath_divider (outwardNormal x=+1): interior Bathroom face is -X (index 1), Landing/Bed2 is +X (index 0)
+        const westIsOuter = def.outwardNormal.x < 0;
+        const posXMat = westIsOuter ? bathTileMat : outerMat;
+        const negXMat = westIsOuter ? outerMat : bathTileMat;
+        wallMat = [posXMat, negXMat, innerMat, innerMat, innerMat, innerMat];
+      }
+    } else if (def.exterior && outerMat !== innerMat) {
+      if (isHorizontal) {
+        const posZMat = def.outwardNormal.z > 0 ? outerMat : innerMat;
+        const negZMat = def.outwardNormal.z < 0 ? outerMat : innerMat;
+        wallMat = [innerMat, innerMat, innerMat, innerMat, posZMat, negZMat];
+      } else {
+        const posXMat = def.outwardNormal.x > 0 ? outerMat : innerMat;
+        const negXMat = def.outwardNormal.x < 0 ? outerMat : innerMat;
+        wallMat = [posXMat, negXMat, innerMat, innerMat, innerMat, innerMat];
+      }
+    } else if (!def.exterior && outerMat !== innerMat) {
+      wallMat = !isHorizontal
+        ? [outerMat, innerMat, innerMat, innerMat, innerMat, innerMat] // +X outerColor, -X innerColor
+        : [innerMat, innerMat, innerMat, innerMat, outerMat, innerMat]; // +Z outerColor, -Z innerColor
+    } else {
+      wallMat = innerMat;
+    }
+
     const frameMat = createFrameMat();
-    const glassMat = createWindowGlassMat();
+    const glassMat = createWindowGlassMat(false);
+    const frostedGlassMat = createWindowGlassMat(true);
 
     // Sort openings along segment
     const openings = [...(def.openings ?? [])].sort((a, b) => a.start - b.start);
@@ -142,7 +298,8 @@ export class WallCutawaySystem {
       yBottom: number,
       yTop: number,
       mat: THREE.Material | THREE.Material[],
-      thickness = WALL_THICKNESS
+      thickness = WALL_THICKNESS,
+      applyWorldWallUV = false
     ) => {
       const span = (endTile - startTile) * TILE_SIZE;
       const height = yTop - yBottom;
@@ -151,6 +308,27 @@ export class WallCutawaySystem {
       const geo = isHorizontal
         ? new THREE.BoxGeometry(span, height, thickness)
         : new THREE.BoxGeometry(thickness, height, span);
+
+      // World-scale UV projection guarantees square tiles & exact horizontal mosaic band
+      // alignment across windows, doorways, corners, and cutaway stubs!
+      if (applyWorldWallUV) {
+        const posAttr = geo.attributes.position;
+        const uvAttr = geo.attributes.uv;
+        const midM = ((startTile + endTile) / 2) * TILE_SIZE;
+        const midY = (yBottom + yTop) / 2;
+        const TILE_REPEAT_W = 2.0; // Matches W=512px -> 2.0m horizontal repeat
+        for (let i = 0; i < posAttr.count; i++) {
+          const horizLocal = isHorizontal ? posAttr.getX(i) : posAttr.getZ(i);
+          const vertLocal = posAttr.getY(i);
+          uvAttr.setXY(
+            i,
+            (midM + horizLocal) / TILE_REPEAT_W,
+            (midY + vertLocal) / WALL_HEIGHT
+          );
+        }
+        uvAttr.needsUpdate = true;
+      }
+
       const mesh = new THREE.Mesh(geo, mat);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -166,29 +344,38 @@ export class WallCutawaySystem {
       target.add(mesh);
     };
 
+    const useWallUV = bathTileMat !== null;
     let cursor = 0;
     for (const op of openings) {
       // Solid section before opening
       if (op.start > cursor) {
-        addBox(fullGroup, cursor, op.start, 0, WALL_HEIGHT, wallMat);
-        addBox(cutawayGroup, cursor, op.start, 0, WALL_CUTAWAY_HEIGHT, wallMat);
+        addBox(fullGroup, cursor, op.start, 0, WALL_HEIGHT, wallMat, WALL_THICKNESS, useWallUV);
+        addBox(cutawayGroup, cursor, op.start, 0, WALL_CUTAWAY_HEIGHT, wallMat, WALL_THICKNESS, useWallUV);
       }
 
       if (op.kind === 'window') {
-        // Sill + Header + Window Glass + White Double-Casement Frame
-        addBox(fullGroup, op.start, op.end, 0, 1.04, wallMat);
-        addBox(fullGroup, op.start, op.end, 2.18, WALL_HEIGHT, wallMat);
-        addBox(fullGroup, op.start, op.end, 1.04, 2.18, glassMat, 0.04);
+        // Sill + Header + Window Glass (frosted privacy glass in Bathroom!) + White Double-Casement Frame
+        addBox(fullGroup, op.start, op.end, 0, 1.04, wallMat, WALL_THICKNESS, useWallUV);
+        addBox(fullGroup, op.start, op.end, 2.18, WALL_HEIGHT, wallMat, WALL_THICKNESS, useWallUV);
+        addBox(
+          fullGroup,
+          op.start,
+          op.end,
+          1.04,
+          2.18,
+          op.frosted ? frostedGlassMat : glassMat,
+          0.04
+        );
         // Window frame sill, top bar, & center vertical mullion (authentic UK double casement!)
         addBox(fullGroup, op.start, op.end, 1.0, 1.07, frameMat, WALL_THICKNESS + 0.05);
         addBox(fullGroup, op.start, op.end, 2.15, 2.21, frameMat, WALL_THICKNESS + 0.04);
         const mid = (op.start + op.end) / 2;
         addBox(fullGroup, mid - 0.06, mid + 0.06, 1.04, 2.18, frameMat, WALL_THICKNESS + 0.02);
         // Cutaway stub stays solid below windows
-        addBox(cutawayGroup, op.start, op.end, 0, WALL_CUTAWAY_HEIGHT, wallMat);
+        addBox(cutawayGroup, op.start, op.end, 0, WALL_CUTAWAY_HEIGHT, wallMat, WALL_THICKNESS, useWallUV);
       } else if (op.kind === 'door') {
         // Header above door
-        addBox(fullGroup, op.start, op.end, 2.18, WALL_HEIGHT, wallMat);
+        addBox(fullGroup, op.start, op.end, 2.18, WALL_HEIGHT, wallMat, WALL_THICKNESS, useWallUV);
         // Door frame posts
         addBox(fullGroup, op.start, op.start + 0.14, 0, 2.18, frameMat, WALL_THICKNESS + 0.04);
         addBox(fullGroup, op.end - 0.14, op.end, 0, 2.18, frameMat, WALL_THICKNESS + 0.04);
@@ -270,8 +457,8 @@ export class WallCutawaySystem {
     }
 
     if (cursor < totalTiles) {
-      addBox(fullGroup, cursor, totalTiles, 0, WALL_HEIGHT, wallMat);
-      addBox(cutawayGroup, cursor, totalTiles, 0, WALL_CUTAWAY_HEIGHT, wallMat);
+      addBox(fullGroup, cursor, totalTiles, 0, WALL_HEIGHT, wallMat, WALL_THICKNESS, useWallUV);
+      addBox(cutawayGroup, cursor, totalTiles, 0, WALL_CUTAWAY_HEIGHT, wallMat, WALL_THICKNESS, useWallUV);
     }
 
     // Skirting board strip along base of interior walls for polished dollhouse feel

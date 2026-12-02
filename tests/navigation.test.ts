@@ -4,13 +4,21 @@ import {
   GRID_WIDTH,
   STAIRCASE,
   TILE_SIZE,
+  WALL_SEGMENTS,
   getRoomAtTile,
   isInsideHouse,
   tileToWorld,
   type RoomId,
   type TileCoord,
 } from '../src/config/houseLayout';
+import { OBJECT_CATALOG } from '../src/config/objectCatalog';
 import { CharacterAgent } from '../src/sim/CharacterAgent';
+import {
+  LAYOUT_STORAGE_KEY,
+  clearSavedLayout,
+  loadLayoutPlacements,
+  saveLayoutPlacements,
+} from '../src/sim/LayoutStorage';
 import { NavGrid } from '../src/sim/NavGrid';
 import { getSlotOccupant } from '../src/sim/Occupancy';
 import { findSmoothPath, findTilePath, isPathStillValid } from '../src/sim/Pathfinder';
@@ -808,5 +816,98 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     // Verify lively movement and natural Floor 1 exploration even with empty upstairs rooms!
     expect(totalDistanceMoved).toBeGreaterThan(80);
     expect(sawUpstairsVisit).toBe(true);
+  });
+
+  it('provides all 4 photo-matched Bathroom items in store, tiles N/E/W Bathroom walls, and routes cleanly when furnished', () => {
+    // 1. Verify all 4 bathroom items are separate movable entries in the Furniture Store
+    for (const defId of ['bathroom_sink', 'bathtub', 'toilet', 'bathroom_radiator']) {
+      const def = OBJECT_CATALOG[defId];
+      expect(def, `Catalog should include ${defId}`).toBeDefined();
+      expect(def.category).toBe('bathroom');
+      expect(def.movable).toBe(true);
+      expect(def.interactionSlots.length).toBeGreaterThanOrEqual(1);
+    }
+
+    // 2. Verify Bathroom tiles are applied strictly to North, West, and East walls (and NOT South radiator wall or Bedrooms!)
+    const wallById = new Map(WALL_SEGMENTS.map((w) => [w.id, w]));
+    expect(wallById.get('f1_north_bath')?.innerPattern).toBe('bath_wall_tiles');
+    expect(wallById.get('f1_west_bath')?.innerPattern).toBe('bath_wall_tiles');
+    expect(wallById.get('f1_bath_divider')?.innerPattern).toBe('bath_wall_tiles');
+    expect(wallById.get('f1_south_bath')?.innerPattern).toBeUndefined();
+    expect(wallById.get('f1_north_right')?.innerPattern).toBeUndefined();
+
+    // 3. Furnish the entire Bathroom to match the real-life photo layout & verify full pathing!
+    const grid = new NavGrid();
+    const world = new WorldRegistry(grid, true);
+    expect(world.placeNew('sink_1', 'bathroom_sink', 1, 1, 0, 0).valid).toBe(true);
+    expect(world.placeNew('bath_1', 'bathtub', 1, 5, 0, 0).valid).toBe(true);
+    expect(world.placeNew('toilet_1', 'toilet', 1, 0, 6, 0).valid).toBe(true);
+    expect(world.placeNew('rad_1', 'bathroom_radiator', 1, 4, 9, 180).valid).toBe(true);
+
+    // Kandy can route from Downstairs Living Room to every single Bathroom fixture cleanly
+    for (const id of ['sink_1', 'bath_1', 'toilet_1', 'rad_1']) {
+      const slots = world.resolveSlots(world.get(id)!, 'human');
+      expect(slots.length).toBeGreaterThanOrEqual(1);
+      const route = findSmoothPath(grid, { floor: 0, x: 17, z: 6 }, slots[0].approachTile);
+      expect(route, `Kandy route to ${id}`).not.toBeNull();
+    }
+    // Cats can also route to nap by the warm chrome column radiator!
+    const catRadSlots = world.resolveSlots(world.get('rad_1')!, 'cat');
+    expect(catRadSlots.length).toBe(1);
+    expect(findSmoothPath(grid, { floor: 0, x: 5, z: 6 }, catRadSlots[0].approachTile)).not.toBeNull();
+  });
+
+  it('persists added, moved, and deleted furniture across new sessions/tabs via LayoutStorage', () => {
+    const store = new Map<string, string>();
+    const mockStorage = {
+      get length() {
+        return store.size;
+      },
+      clear: () => store.clear(),
+      getItem: (key: string) => store.get(key) ?? null,
+      key: (idx: number) => [...store.keys()][idx] ?? null,
+      removeItem: (key: string) => {
+        store.delete(key);
+      },
+      setItem: (key: string, val: string) => {
+        store.set(key, val);
+      },
+    } as Storage;
+
+    // Session 1: user adds Bathroom vanity, bath, toilet & radiator AND deletes the Living Room armchair!
+    const grid1 = new NavGrid();
+    const world1 = new WorldRegistry(grid1, true);
+    expect(world1.placeNew('bathroom_sink_custom_1', 'bathroom_sink', 1, 1, 0, 0).valid).toBe(true);
+    expect(world1.placeNew('bathtub_custom_2', 'bathtub', 1, 5, 0, 0).valid).toBe(true);
+    expect(world1.placeNew('toilet_custom_3', 'toilet', 1, 0, 6, 0).valid).toBe(true);
+    expect(world1.placeNew('bathroom_radiator_custom_4', 'bathroom_radiator', 1, 4, 9, 180).valid).toBe(true);
+    expect(world1.moveObject('navy_sofa_1', 0, 16, 10, 0).valid).toBe(true);
+    expect(world1.removeObject('navy_armchair_1').valid).toBe(true);
+
+    expect(saveLayoutPlacements(world1.getAll(), mockStorage)).toBe(true);
+    expect(store.has(LAYOUT_STORAGE_KEY)).toBe(true);
+
+    // Session 2 (brand-new browser tab): reload from storage into a clean NavGrid + WorldRegistry!
+    const restored = loadLayoutPlacements(mockStorage);
+    expect(restored).not.toBeNull();
+
+    const grid2 = new NavGrid();
+    const world2 = new WorldRegistry(grid2, true, restored);
+
+    expect(world2.get('bathroom_sink_custom_1')).toBeDefined();
+    expect(world2.get('bathtub_custom_2')).toBeDefined();
+    expect(world2.get('toilet_custom_3')).toBeDefined();
+    expect(world2.get('bathroom_radiator_custom_4')?.rotation).toBe(180);
+    expect(world2.get('navy_sofa_1')?.x).toBe(16);
+    expect(world2.get('navy_sofa_1')?.z).toBe(10);
+    expect(world2.get('navy_armchair_1')).toBeUndefined(); // Deletion persisted!
+    expect(grid2.isWalkable(0, 12, 5)).toBe(true); // Old armchair footprint is now walkable!
+    expect(grid2.isWalkable(1, 5, 0)).toBe(false); // Newly added bathtub blocks its tiles!
+
+    // Corrupted JSON falls back cleanly to null (defaults), and clearSavedLayout resets cleanly
+    mockStorage.setItem(LAYOUT_STORAGE_KEY, '{corrupt json');
+    expect(loadLayoutPlacements(mockStorage)).toBeNull();
+    clearSavedLayout(mockStorage);
+    expect(loadLayoutPlacements(mockStorage)).toBeNull();
   });
 });

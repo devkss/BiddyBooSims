@@ -54,6 +54,20 @@ export class BuildModeTool {
     this.registry = registry;
     this.furnitureMeshes = furnitureMeshes;
     this.callbacks = callbacks;
+    this.syncNextSpawnSeq();
+  }
+
+  /** Ensures newly spawned custom IDs never collide with items restored from localStorage! */
+  syncNextSpawnSeq(): void {
+    let maxSeq = 0;
+    for (const obj of this.registry.getAll()) {
+      const m = /_custom_(\d+)$/.exec(obj.instanceId);
+      if (m) {
+        const n = Number.parseInt(m[1], 10);
+        if (Number.isFinite(n) && n > maxSeq) maxSeq = n;
+      }
+    }
+    this.nextSpawnSeq = Math.max(this.nextSpawnSeq, maxSeq + 1);
   }
 
   get isHoldingAnything(): boolean {

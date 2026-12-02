@@ -55,9 +55,12 @@ export interface WallSegmentDef {
     kind: 'door' | 'archway' | 'window';
     label?: string;
     hasCatFlap?: boolean;
+    frosted?: boolean;
   }>;
   innerColor: number;
   outerColor: number;
+  /** Optional tiled/textured interior wall pattern (e.g., Bathroom ceramic wall tiles) */
+  innerPattern?: 'bath_wall_tiles';
 }
 
 export interface RoomZone {
@@ -399,9 +402,22 @@ export const WALL_SEGMENTS: WallSegmentDef[] = [
 
   // ---------- FLOOR 1 (UPSTAIRS — L-SHAPED: BATHROOM, LANDING, BEDROOM 1 & BEDROOM 2) ----------
   {
-    id: 'f1_north',
+    id: 'f1_north_bath',
     floor: 1,
     x1: 0,
+    z1: 0,
+    x2: 10,
+    z2: 0,
+    outwardNormal: { x: 0, z: -1 },
+    exterior: true,
+    innerColor: 0xf1ede3,
+    outerColor: 0xe6d4bc,
+    innerPattern: 'bath_wall_tiles', // Bathroom North wall: cream tiles + scattered blue-grey accents + mosaic band!
+  },
+  {
+    id: 'f1_north_right',
+    floor: 1,
+    x1: 10,
     z1: 0,
     x2: 25,
     z2: 0,
@@ -419,9 +435,10 @@ export const WALL_SEGMENTS: WallSegmentDef[] = [
     z2: 10,
     outwardNormal: { x: -1, z: 0 },
     exterior: true,
-    openings: [{ start: 1, end: 3, kind: 'window' }], // Bathroom West window
-    innerColor: 0xe8f3f5,
+    openings: [{ start: 1, end: 3, kind: 'window', frosted: true }], // Bathroom West frosted privacy window
+    innerColor: 0xf1ede3,
     outerColor: 0xe6d4bc,
+    innerPattern: 'bath_wall_tiles', // Bathroom West wall matching tiles + mosaic band!
   },
   {
     id: 'f1_south_bath',
@@ -432,7 +449,7 @@ export const WALL_SEGMENTS: WallSegmentDef[] = [
     z2: 10,
     outwardNormal: { x: 0, z: 1 },
     exterior: true,
-    innerColor: 0xe8f3f5,
+    innerColor: 0x7b8792, // Smooth slate blue-grey painted radiator wall matching Photo 2!
     outerColor: 0xe6d4bc,
   },
   {
@@ -483,8 +500,9 @@ export const WALL_SEGMENTS: WallSegmentDef[] = [
     outwardNormal: { x: 1, z: 0 },
     exterior: false,
     openings: [{ start: 2, end: 4, kind: 'door' }], // Open white Bathroom doorframe
-    innerColor: 0xecf2f4,
-    outerColor: 0xf3ece2,
+    innerColor: 0xf1ede3, // Bathroom (-X) tiled side
+    outerColor: 0xf3ece2, // Landing / Bedroom 2 (+X) warm cream plaster side
+    innerPattern: 'bath_wall_tiles', // Bathroom East wall matching tiles + mosaic band!
   },
   {
     id: 'f1_bed1_divider',

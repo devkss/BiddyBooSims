@@ -5,6 +5,7 @@ import {
   worldToTile,
   type FloorIndex,
 } from './config/houseLayout';
+import { INITIAL_PLACEMENTS } from './config/objectCatalog';
 import { APP_VERSION } from './config/version';
 import { BioRegistry } from './dialogue/BioRegistry';
 import { ConversationGenerator } from './dialogue/ConversationGen';
@@ -16,6 +17,12 @@ import { DollhouseScene, type FloorViewMode } from './render/DollhouseScene';
 import { CharacterRig, type HouseholdCharacterId } from './render/CharacterRig';
 import { createFurnitureMeshGroup } from './render/FurnitureMesh';
 import { CharacterAgent } from './sim/CharacterAgent';
+import {
+  LAYOUT_STORAGE_KEY,
+  clearSavedLayout,
+  loadLayoutPlacements,
+  saveLayoutPlacements,
+} from './sim/LayoutStorage';
 import { NavGrid } from './sim/NavGrid';
 import { getSlotOccupant } from './sim/Occupancy';
 import { PetBehaviorDirector } from './sim/PetBehaviorDirector';
@@ -42,9 +49,10 @@ host.appendChild(renderer.domElement);
 const dollhouse = new DollhouseScene();
 const cameraRig = new CameraRig(renderer.domElement, host.clientWidth / host.clientHeight);
 
-// ---------- 2. Simulation Core: NavGrid + WorldRegistry ----------
+// ---------- 2. Simulation Core: NavGrid + WorldRegistry (Restores Saved Layout!) ----------
 const navGrid = new NavGrid();
-const worldRegistry = new WorldRegistry(navGrid, true);
+const savedLayout = loadLayoutPlacements();
+const worldRegistry = new WorldRegistry(navGrid, true, savedLayout);
 
 // Build & sync 3D furniture meshes
 const furnitureMeshes = new Map<string, THREE.Group>();
@@ -63,12 +71,20 @@ function syncFurnitureMeshTransform(placed: PlacedObject): void {
   }
 }
 
-for (const placed of worldRegistry.getAll()) {
-  const group = createFurnitureMeshGroup(placed);
-  furnitureMeshes.set(placed.instanceId, group);
-  dollhouse.floorContainers[placed.floor].add(group);
-  syncFurnitureMeshTransform(placed);
+function rebuildAllFurnitureMeshes(): void {
+  for (const mesh of furnitureMeshes.values()) {
+    mesh.parent?.remove(mesh);
+  }
+  furnitureMeshes.clear();
+  for (const placed of worldRegistry.getAll()) {
+    const group = createFurnitureMeshGroup(placed);
+    furnitureMeshes.set(placed.instanceId, group);
+    dollhouse.floorContainers[placed.floor].add(group);
+    syncFurnitureMeshTransform(placed);
+  }
 }
+
+rebuildAllFurnitureMeshes();
 
 // ---------- 3. Full Household Cast: Kandy + Queen Rani, Raja, Billie & Milo ----------
 const kandyAgent = new CharacterAgent({
@@ -270,6 +286,17 @@ const hud = new HudController({
   onRotateHeld: () => buildTool.rotate90(),
   onDeleteHeld: () => buildTool.deleteHeld(),
   onCancelHeld: () => buildTool.cancelHold(),
+  onResetLayout: () => {
+    buildTool.cancelHold();
+    clearSavedLayout();
+    isSyncingExternalLayout = true;
+    worldRegistry.loadPlacements(INITIAL_PLACEMENTS, true);
+    isSyncingExternalLayout = false;
+    rebuildAllFurnitureMeshes();
+    buildTool.syncNextSpawnSeq();
+    refreshCatalogPlacedCounts();
+    hud.showToast('Restored default house furniture layout!');
+  },
   onSelectCatalogItem: (defId) => {
     const defaultFloor: FloorIndex = dollhouse.getFloorMode() === 'upstairs' ? 1 : 0;
     buildTool.startPlacingNew(defId, defaultFloor);
@@ -367,12 +394,29 @@ function toggleBuildMode(): void {
   }
 }
 
-// Instant NavGrid & agent re-routing whenever furniture is moved, added, or removed!
+// Instant NavGrid, agent re-routing, and persistent localStorage save whenever furniture changes!
+let isSyncingExternalLayout = false;
 worldRegistry.onChange(() => {
+  if (!isSyncingExternalLayout) {
+    saveLayoutPlacements(worldRegistry.getAll());
+  }
   petDirector.cancelAll(billieAgent, miloAgent, rajaAgent);
   for (const agent of agents) {
     agent.handleWorldChanged(navGrid, worldRegistry);
   }
+});
+
+// Live cross-tab sync: if furniture is edited in another open browser tab, update smoothly here too!
+window.addEventListener('storage', (e) => {
+  if (e.key !== LAYOUT_STORAGE_KEY) return;
+  const latest = loadLayoutPlacements() ?? INITIAL_PLACEMENTS;
+  buildTool.cancelHold();
+  isSyncingExternalLayout = true;
+  worldRegistry.loadPlacements(latest, true);
+  isSyncingExternalLayout = false;
+  rebuildAllFurnitureMeshes();
+  buildTool.syncNextSpawnSeq();
+  refreshCatalogPlacedCounts();
 });
 
 // ---------- 6. Pointer Raycasting & Keyboard Shortcuts ----------

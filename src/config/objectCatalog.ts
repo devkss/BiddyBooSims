@@ -692,7 +692,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
 
   bathtub: {
     defId: 'bathtub',
-    name: 'Bathtub & Shower',
+    name: 'Wood-Panel Bath & Glass Shower',
     icon: '🛁',
     category: 'bathroom',
     footprint: { w: 4, h: 2 },
@@ -713,7 +713,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
 
   bathroom_sink: {
     defId: 'bathroom_sink',
-    name: 'Sink & Mirror',
+    name: 'Oak Vanity Sink & Lit Mirror',
     icon: '🪞',
     category: 'bathroom',
     footprint: { w: 3, h: 2 },
@@ -734,7 +734,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
 
   toilet: {
     defId: 'toilet',
-    name: 'Toilet',
+    name: 'Close-Coupled Toilet',
     icon: '🚽',
     category: 'bathroom',
     footprint: { w: 2, h: 2 },
@@ -751,6 +751,37 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
       },
     ],
     needEffects: { bladder: 50 },
+  },
+
+  bathroom_radiator: {
+    defId: 'bathroom_radiator',
+    name: 'Chrome Towel Column Radiator',
+    icon: '♨️',
+    category: 'bathroom',
+    footprint: { w: 2, h: 1 },
+    movable: true,
+    topSurfaceHeight: 0.94,
+    interactionSlots: [
+      {
+        id: 'warm_towel',
+        label: 'Warm Towel on Radiator',
+        approachOffset: { x: 1, z: 1 },
+        anchorOffset: { x: 1.0, z: 1.65, y: 0 },
+        facingYaw: Math.PI,
+        posture: 'stand',
+        allowedSpecies: ['human'],
+      },
+      {
+        id: 'cat_warm_radiator',
+        label: 'Nap by Warm Radiator',
+        approachOffset: { x: 1, z: 1 },
+        anchorOffset: { x: 1.0, z: 1.55, y: 0.04 },
+        facingYaw: Math.PI,
+        posture: 'nap',
+        allowedSpecies: ['cat'],
+      },
+    ],
+    needEffects: { energy: 14, fun: 8 },
   },
 };
 

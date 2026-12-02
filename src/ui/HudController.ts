@@ -12,6 +12,7 @@ export interface HudHandlers {
   onRotateHeld: () => void;
   onDeleteHeld: () => void;
   onCancelHeld: () => void;
+  onResetLayout: () => void;
   onSelectCatalogItem: (defId: string) => void;
   onSelectAgent: (agentId: HouseholdCharacterId) => void;
   onToggleAutonomy: () => void;
@@ -28,6 +29,7 @@ export class HudController {
   private rotateBtn = document.getElementById('btn-rotate-obj') as HTMLButtonElement;
   private deleteBtn = document.getElementById('btn-delete-obj') as HTMLButtonElement;
   private cancelBtn = document.getElementById('btn-cancel-obj') as HTMLButtonElement;
+  private resetLayoutBtn = document.getElementById('btn-reset-layout') as HTMLButtonElement | null;
   private exitBuildBtn = document.getElementById('btn-exit-build') as HTMLButtonElement;
 
   private catalogDrawer = document.getElementById('catalog-drawer') as HTMLElement;
@@ -91,6 +93,7 @@ export class HudController {
     this.rotateBtn.addEventListener('click', () => handlers.onRotateHeld());
     this.deleteBtn.addEventListener('click', () => handlers.onDeleteHeld());
     this.cancelBtn.addEventListener('click', () => handlers.onCancelHeld());
+    this.resetLayoutBtn?.addEventListener('click', () => handlers.onResetLayout());
 
     this.autonomyBtn.addEventListener('click', () => handlers.onToggleAutonomy());
     this.chatBtn.addEventListener('click', () => handlers.onSparkChat());
@@ -140,7 +143,16 @@ export class HudController {
 
   private renderCatalogGrid(): void {
     // Surface custom / newly crafted items right at the very top so they are immediately visible!
-    const featuredOrder = ['bakers_rack', 'rainbow_wicker_drawer', 'cat_tree', 'bookcase'];
+    const featuredOrder = [
+      'bathroom_sink',
+      'bathtub',
+      'toilet',
+      'bathroom_radiator',
+      'bakers_rack',
+      'rainbow_wicker_drawer',
+      'cat_tree',
+      'bookcase',
+    ];
     const allDefs = Object.values(OBJECT_CATALOG).sort((a, b) => {
       const ia = featuredOrder.indexOf(a.defId);
       const ib = featuredOrder.indexOf(b.defId);

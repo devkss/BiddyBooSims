@@ -9,6 +9,7 @@ import {
   INITIAL_PLACEMENTS,
   OBJECT_CATALOG,
   type AgentSpecies,
+  type InitialPlacement,
   type InteractionSlotDef,
   type PostureType,
   type RotationDeg,
@@ -87,13 +88,44 @@ export class WorldRegistry {
   private grid: NavGrid;
   private listeners: Array<() => void> = [];
 
-  constructor(grid: NavGrid, loadDefaults = true) {
+  constructor(
+    grid: NavGrid,
+    loadDefaults = true,
+    initialPlacements?: readonly InitialPlacement[] | null
+  ) {
     this.grid = grid;
-    if (loadDefaults) {
-      for (const p of INITIAL_PLACEMENTS) {
-        this.placeNew(p.instanceId, p.defId, p.floor, p.x, p.z, p.rotation, false);
-      }
+    if (initialPlacements) {
+      this.loadPlacements(initialPlacements, false);
+    } else if (loadDefaults) {
+      this.loadPlacements(INITIAL_PLACEMENTS, false);
     }
+  }
+
+  /**
+   * Replaces all placed furniture atomically (used for initial load, restoring
+   * saved localStorage layouts, cross-tab sync, and Reset Layout).
+   */
+  loadPlacements(placements: readonly InitialPlacement[], notify = true): void {
+    for (const id of [...this.objects.keys()]) {
+      this.grid.clearOccupant(id);
+    }
+    this.objects.clear();
+
+    for (const p of placements) {
+      this.placeNew(p.instanceId, p.defId, p.floor, p.x, p.z, p.rotation, false);
+    }
+    if (notify) this.emitChange();
+  }
+
+  exportPlacements(): InitialPlacement[] {
+    return this.getAll().map((obj) => ({
+      instanceId: obj.instanceId,
+      defId: obj.def.defId,
+      floor: obj.floor,
+      x: obj.x,
+      z: obj.z,
+      rotation: obj.rotation,
+    }));
   }
 
   onChange(cb: () => void): () => void {

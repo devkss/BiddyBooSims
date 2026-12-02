@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import mumDadPortraitDataUrl from '../assets/mum_dad_portrait.jpg?inline';
 import {
   FLOOR_HEIGHT,
   GRID_DEPTH,
@@ -613,17 +614,38 @@ export class WallCutawaySystem {
   }
 
   /**
-   * Loads the actual rectified photo portrait of Mum and Dad (`/assets/mum_dad_portrait.jpg`)
-   * with high-anisotropy smooth linear filtering (zero pixelation) for the Bedroom 1 South wall.
+   * Loads the actual rectified photo portrait of Mum and Dad (bundled inline via Vite `?inline`
+   * data URI so it NEVER fails with 404/black square on localhost, GitHub Pages subpaths, or
+   * offline builds!) into a power-of-two CanvasTexture with smooth anisotropic filtering.
    */
   private loadMumDadPortraitTexture(): THREE.Texture | null {
-    if (typeof window === 'undefined') return null;
-    const loader = new THREE.TextureLoader();
-    const tex = loader.load('/assets/mum_dad_portrait.jpg');
+    if (typeof document === 'undefined') return null;
+
+    // Power-of-two 1024x512 canvas guarantees 100% WebGL1 & WebGL2 mipmap compatibility
+    // on every GPU while mapping cleanly onto the 1.12m x 0.80m (1.40:1) canvas frame!
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    // Warm sepia gallery-canvas placeholder while the inlined data URL decodes (~1ms)
+    ctx.fillStyle = '#c8beb4';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.magFilter = THREE.LinearFilter;
     tex.anisotropy = 8;
+
+    const img = new Image();
+    img.onload = () => {
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      tex.needsUpdate = true;
+    };
+    img.src = mumDadPortraitDataUrl;
+
     return tex;
   }
 
@@ -824,7 +846,10 @@ export class WallCutawaySystem {
       const portraitFaceMat = new THREE.MeshStandardMaterial({
         color: 0xffffff,
         map: portraitTex ?? undefined,
-        roughness: 0.52,
+        emissive: 0xffffff,
+        emissiveMap: portraitTex ?? undefined,
+        emissiveIntensity: 0.14,
+        roughness: 0.58,
         metalness: 0.02,
       });
       // BoxGeometry material order: [+X, -X, +Y, -Y, +Z, -Z] -> face -Z (index 5) faces North into Bedroom 1!

@@ -669,6 +669,37 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
     needEffects: { fun: 8 },
   },
 
+  oak_white_dresser: {
+    defId: 'oak_white_dresser',
+    name: 'White & Oak 7-Drawer Chest',
+    icon: '🗄️',
+    category: 'bedroom',
+    footprint: { w: 3, h: 1 },
+    movable: true,
+    topSurfaceHeight: 0.83,
+    interactionSlots: [
+      {
+        id: 'tidy_dresser',
+        label: 'Tidy Bedroom Drawers',
+        approachOffset: { x: 1, z: 1 },
+        anchorOffset: { x: 1.5, z: 1.65, y: 0 },
+        facingYaw: Math.PI,
+        posture: 'stand',
+        allowedSpecies: ['human'],
+      },
+      {
+        id: 'sniff_dresser',
+        label: 'Inspect Chest of Drawers',
+        approachOffset: { x: 1, z: 1 },
+        anchorOffset: { x: 1.5, z: 1.62, y: 0 },
+        facingYaw: Math.PI,
+        posture: 'stand',
+        allowedSpecies: ['cat'],
+      },
+    ],
+    needEffects: { fun: 6 },
+  },
+
   royal_pet_bed: {
     defId: 'royal_pet_bed',
     name: "Queen Rani's Velvet Bed",
@@ -795,5 +826,12 @@ export const INITIAL_PLACEMENTS: InitialPlacement[] = [
   { instanceId: 'navy_sofa_1', defId: 'navy_sofa', floor: 0, x: 15, z: 9, rotation: 0 },
   { instanceId: 'navy_armchair_1', defId: 'navy_armchair', floor: 0, x: 12, z: 5, rotation: 0 },
 
-  // Upstairs (Bathroom, Landing, Bedroom 1, Bedroom 2) — Empty canvas ready for custom furnishing later!
+  // Upstairs — Bathroom (Default starting suite matching user's layout screenshot!)
+  { instanceId: 'bathroom_sink_1', defId: 'bathroom_sink', floor: 1, x: 0, z: 0, rotation: 0 },
+  { instanceId: 'bathtub_1', defId: 'bathtub', floor: 1, x: 6, z: 0, rotation: 0 },
+  { instanceId: 'toilet_1', defId: 'toilet', floor: 1, x: 0, z: 8, rotation: 0 },
+  { instanceId: 'bathroom_radiator_1', defId: 'bathroom_radiator', floor: 1, x: 3, z: 9, rotation: 180 },
+
+  // Upstairs — Bedroom 1 (White & Oak 7-Drawer Chest flush against East wall in North-East corner!)
+  { instanceId: 'oak_white_dresser_1', defId: 'oak_white_dresser', floor: 1, x: 24, z: 0, rotation: 90 },
 ];

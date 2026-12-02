@@ -56,6 +56,8 @@ export interface WallSegmentDef {
     label?: string;
     hasCatFlap?: boolean;
     frosted?: boolean;
+    paneLayout?: 'double_vertical' | 'single' | 'top_third';
+    blindsTopQuarter?: boolean;
   }>;
   innerColor: number;
   outerColor: number;
@@ -171,7 +173,7 @@ export const ROOM_ZONES: RoomZone[] = [
     x: 10,
     z: 0,
     w: 7,
-    h: 4,
+    h: 6, // Widened by +1.0m south (Z: 0..6) for generous 2.0m upstairs landing hallway!
     floorColor: 0x8b7768,
     floorAccentColor: 0x746052,
     floorPattern: 'brown_carpet',
@@ -181,9 +183,9 @@ export const ROOM_ZONES: RoomZone[] = [
     label: 'Bedroom 2',
     floor: 1,
     x: 10,
-    z: 4,
+    z: 6,
     w: 7,
-    h: 10,
+    h: 8, // North wall moved 1.0m south (Z: 6..14 = 3.5m x 4.0m)
     floorColor: 0x8b7768,
     floorAccentColor: 0x746052,
     floorPattern: 'brown_carpet',
@@ -285,9 +287,11 @@ export const STAIRCASE: StaircaseDef = (() => {
       // Upstairs Bedroom 1 Door (X: 16..17, Z: 0..1)
       { floor: 1, x: 17, z: 0 },
       { floor: 1, x: 17, z: 1 },
-      // Upstairs Bedroom 2 Door (X: 15..16, Z: 3..4)
-      { floor: 1, x: 15, z: 4 },
-      { floor: 1, x: 16, z: 4 },
+      // Upstairs Bedroom 2 Door (X: 15..16, Z: 5..6 — moved 1.0m south!)
+      { floor: 1, x: 15, z: 5 },
+      { floor: 1, x: 16, z: 5 },
+      { floor: 1, x: 15, z: 6 },
+      { floor: 1, x: 16, z: 6 },
     ],
     stepCount,
     climbWaypoints,
@@ -435,7 +439,7 @@ export const WALL_SEGMENTS: WallSegmentDef[] = [
     z2: 10,
     outwardNormal: { x: -1, z: 0 },
     exterior: true,
-    openings: [{ start: 1, end: 3, kind: 'window', frosted: true }], // Bathroom West frosted privacy window
+    openings: [{ start: 1, end: 3, kind: 'window', frosted: true, paneLayout: 'single' }], // Single-pane frosted Bathroom window!
     innerColor: 0xf1ede3,
     outerColor: 0xe6d4bc,
     innerPattern: 'bath_wall_tiles', // Bathroom West wall matching tiles + mosaic band!
@@ -486,7 +490,15 @@ export const WALL_SEGMENTS: WallSegmentDef[] = [
     z2: 14,
     outwardNormal: { x: 1, z: 0 },
     exterior: true,
-    openings: [{ start: 4, end: 8, kind: 'window' }], // Wide Bedroom 1 front East window
+    openings: [
+      {
+        start: 8.4,
+        end: 11.6,
+        kind: 'window',
+        paneLayout: 'top_third',
+        blindsTopQuarter: true,
+      },
+    ], // Bedroom 1 East window: 1/5th thinner (3.2 tiles = 1.6m) & shifted +1.0m right (center Z=10), top-1/3 + bottom-2/3 + top-quarter white blinds!
     innerColor: 0xf6f2ea,
     outerColor: 0xe6d4bc,
   },
@@ -521,12 +533,12 @@ export const WALL_SEGMENTS: WallSegmentDef[] = [
     id: 'f1_bed2_north',
     floor: 1,
     x1: 10,
-    z1: 4,
+    z1: 6,
     x2: 17,
-    z2: 4,
+    z2: 6,
     outwardNormal: { x: 0, z: 1 },
     exterior: false,
-    openings: [{ start: 5, end: 7, kind: 'door' }], // Open white Bedroom 2 doorframe off landing
+    openings: [{ start: 5, end: 7, kind: 'door' }], // Open white Bedroom 2 doorframe moved 1.0m south!
     innerColor: 0xf3ece2,
     outerColor: 0xf6f2ea,
   },

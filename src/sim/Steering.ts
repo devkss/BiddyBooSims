@@ -172,9 +172,14 @@ export function computeSteeringStep(
   if (distXZ > 0.015) {
     const moveDx = nextPos.x - body.position.x;
     const moveDz = nextPos.z - body.position.z;
+    const movedDist = Math.hypot(moveDx, moveDz);
+    // Use actual travel heading only when making clean forward motion; when wall-sliding
+    // with tiny deflection, stay smoothly aligned toward the waypoint to prevent yaw twitching!
     const targetYaw =
-      Math.hypot(moveDx, moveDz) > 0.004 ? Math.atan2(moveDx, moveDz) : Math.atan2(dx, dz);
-    nextYaw = dampAngle(body.yaw, targetYaw, isStairStep ? 14 : 10, dt);
+      movedDist > Math.max(0.006, stepDist * 0.45)
+        ? Math.atan2(moveDx, moveDz)
+        : Math.atan2(dx, dz);
+    nextYaw = dampAngle(body.yaw, targetYaw, isStairStep ? 14 : 9, dt);
   }
 
   return {

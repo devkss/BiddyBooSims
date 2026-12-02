@@ -15,6 +15,7 @@ import {
   buildKitchenRightReturnMesh,
   buildKitchenSinkWasherRunMesh,
 } from './models/fittedKitchen';
+import { buildOakWhiteDresserMesh } from './models/oakWhiteDresser';
 import { buildWickerRainbowDrawerMesh } from './models/wickerRainbowDrawer';
 
 const gltfLoader = new GLTFLoader();
@@ -454,6 +455,11 @@ export function buildStylizedFurnitureMesh(defId: string, wTiles: number, hTiles
 
     case 'rainbow_wicker_drawer': {
       g.add(buildWickerRainbowDrawerMesh());
+      break;
+    }
+
+    case 'oak_white_dresser': {
+      g.add(buildOakWhiteDresserMesh(wTiles, hTiles));
       break;
     }
 

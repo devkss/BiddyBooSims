@@ -135,25 +135,44 @@ export class CharacterAgent {
     );
   }
 
-  private getStairStepAsideTarget(grid: NavGrid): Vec3 {
+  private getStairStepAsideTarget(
+    grid: NavGrid,
+    peers: readonly CharacterAgent[] = []
+  ): Vec3 {
     const candidates: TileCoord[] =
       this.floor === 0
         ? [
             { floor: 0, x: 12, z: 3 },
             { floor: 0, x: 11, z: 4 },
+            { floor: 0, x: 13, z: 3 },
+            { floor: 0, x: 12, z: 4 },
             { floor: 0, x: 11, z: 3 },
           ]
         : [
-            { floor: 1, x: 16, z: 2 },
-            { floor: 1, x: 15, z: 2 },
+            // Generous widened 2.0m upstairs landing (Z: 2..5) — spreads multiple yielding agents apart cleanly!
+            { floor: 1, x: 15, z: 3 },
+            { floor: 1, x: 14, z: 3 },
             { floor: 1, x: 16, z: 3 },
+            { floor: 1, x: 13, z: 3 },
+            { floor: 1, x: 15, z: 4 },
+            { floor: 1, x: 14, z: 4 },
+            { floor: 1, x: 16, z: 2 },
           ];
+    // Prefer an unoccupied walkable step-aside tile so two yielding agents never crowd one spot
+    for (const c of candidates) {
+      if (
+        grid.isWalkable(c.floor, c.x, c.z) &&
+        !isTileOccupiedByPeer(c, peers, this.id, 0.85)
+      ) {
+        return tileToWorld(c.x, c.z, c.floor);
+      }
+    }
     for (const c of candidates) {
       if (grid.isWalkable(c.floor, c.x, c.z)) {
         return tileToWorld(c.x, c.z, c.floor);
       }
     }
-    return this.floor === 0 ? tileToWorld(11, 3, 0) : tileToWorld(16, 2, 1);
+    return this.floor === 0 ? tileToWorld(12, 3, 0) : tileToWorld(15, 3, 1);
   }
 
   get currentRoom(): RoomId {
@@ -414,12 +433,14 @@ export class CharacterAgent {
           this.position.z - exitPt.z
         );
 
+        const wpDistToExit = Math.hypot(wp.pos.x - exitPt.x, wp.pos.z - exitPt.z);
+
         if (stairComingToOurFloor && distToExit < 0.78) {
           // Step back onto the approach waypoint before stepping aside so we re-enter cleanly through the winder!
           if (wp.isStairStep && this.waypointIndex > 0) {
             this.waypointIndex--;
           }
-          const stepAsideTarget = this.getStairStepAsideTarget(grid);
+          const stepAsideTarget = this.getStairStepAsideTarget(grid, peers);
           const asideStep = computeSteeringStep(
             this.toSteeringBody(),
             stepAsideTarget,
@@ -439,7 +460,17 @@ export class CharacterAgent {
           return;
         }
 
-        if (enteringStairs || (approachingStairLanding && distToLanding < 1.15)) {
+        // Hysteresis guard: if we just stepped out of the stair exit (0.78..1.18m) while someone
+        // is still arriving onto our floor AND our next waypoint heads back through that exit zone,
+        // wait calmly in place instead of oscillating back and forth at the 0.78m threshold!
+        const crossingActiveExit =
+          stairComingToOurFloor && distToExit < 1.18 && wpDistToExit < 0.88;
+
+        if (
+          enteringStairs ||
+          (approachingStairLanding && distToLanding < 1.15) ||
+          crossingActiveExit
+        ) {
           this.speed = 0;
           this.state = 'idle';
           this.statusLabel = 'Waiting for stairs';
@@ -486,19 +517,19 @@ export class CharacterAgent {
           this.lastKnownWalkableTile = currTile;
         }
 
-        // Anti-shudder progress watchdog: if trapped by a peer/corner for >1s, smoothly relax
-        // peer separation so the agent slips past cleanly instead of ever vibrating in place!
+        // Anti-shudder progress watchdog: if slowed or blocked by a peer/corner for >0.45s,
+        // quickly relax peer separation so characters glide past cleanly with zero shuddering!
         const moved = Math.hypot(
           this.position.x - this.lastProgressPos.x,
           this.position.z - this.lastProgressPos.z
         );
-        if (moved > 0.06) {
+        if (moved > 0.08) {
           this.lastProgressPos = { ...this.position };
           this.stuckTimer = 0;
         } else {
           this.stuckTimer += dt;
-          if (this.stuckTimer > 1.0 && this.relaxSeparationTimer <= 0) {
-            this.relaxSeparationTimer = 1.2;
+          if (this.stuckTimer > 0.45 && this.relaxSeparationTimer <= 0) {
+            this.relaxSeparationTimer = 1.5;
           }
           if (this.stuckTimer > 2.2) {
             this.stuckTimer = 0;
@@ -588,7 +619,7 @@ export class CharacterAgent {
       if (Math.hypot(this.position.x - exitPt.x, this.position.z - exitPt.z) < 0.8) {
         const asideStep = computeSteeringStep(
           this.toSteeringBody(),
-          this.getStairStepAsideTarget(grid),
+          this.getStairStepAsideTarget(grid, peers),
           true,
           false,
           [],

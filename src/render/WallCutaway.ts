@@ -354,7 +354,7 @@ export class WallCutawaySystem {
       }
 
       if (op.kind === 'window') {
-        // Sill + Header + Window Glass (frosted privacy glass in Bathroom!) + White Double-Casement Frame
+        // Sill + Header + Window Glass (frosted privacy glass in Bathroom!) + White Casement Frame
         addBox(fullGroup, op.start, op.end, 0, 1.04, wallMat, WALL_THICKNESS, useWallUV);
         addBox(fullGroup, op.start, op.end, 2.18, WALL_HEIGHT, wallMat, WALL_THICKNESS, useWallUV);
         addBox(
@@ -366,11 +366,92 @@ export class WallCutawaySystem {
           op.frosted ? frostedGlassMat : glassMat,
           0.04
         );
-        // Window frame sill, top bar, & center vertical mullion (authentic UK double casement!)
+        // Outer white frame: sill, top header, & left/right vertical jambs
         addBox(fullGroup, op.start, op.end, 1.0, 1.07, frameMat, WALL_THICKNESS + 0.05);
         addBox(fullGroup, op.start, op.end, 2.15, 2.21, frameMat, WALL_THICKNESS + 0.04);
+        addBox(fullGroup, op.start, op.start + 0.09, 1.04, 2.18, frameMat, WALL_THICKNESS + 0.03);
+        addBox(fullGroup, op.end - 0.09, op.end, 1.04, 2.18, frameMat, WALL_THICKNESS + 0.03);
+
+        const layout = op.paneLayout ?? 'double_vertical';
         const mid = (op.start + op.end) / 2;
-        addBox(fullGroup, mid - 0.06, mid + 0.06, 1.04, 2.18, frameMat, WALL_THICKNESS + 0.02);
+        if (layout === 'double_vertical') {
+          // Classic 50/50 UK double casement vertical center mullion
+          addBox(fullGroup, mid - 0.06, mid + 0.06, 1.04, 2.18, frameMat, WALL_THICKNESS + 0.02);
+        } else if (layout === 'top_third') {
+          // Horizontal transom bar splitting top 1/3 fanlight pane above bottom 2/3 pane!
+          // Glass opening is y = 1.04 .. 2.18 (H = 1.14m) -> 2/3 mark = 1.04 + 0.76 = 1.80m!
+          addBox(fullGroup, op.start + 0.06, op.end - 0.06, 1.77, 1.83, frameMat, WALL_THICKNESS + 0.03);
+        } else if (layout === 'single') {
+          // Clean single-pane window (no center mullion) with tiny white casement handle on bottom rail!
+          addBox(fullGroup, mid - 0.12, mid + 0.12, 1.07, 1.105, frameMat, WALL_THICKNESS + 0.07);
+        }
+
+        // Optional crisp white slatted Venetian blinds covering the top quarter of the window!
+        if (op.blindsTopQuarter) {
+          const span = (op.end - op.start) * TILE_SIZE - 0.08;
+          const midTile = (op.start + op.end) / 2;
+          const blindMat = new THREE.MeshStandardMaterial({
+            color: 0xfafaf8,
+            roughness: 0.42,
+            metalness: 0.02,
+          });
+          const cordMat = new THREE.MeshStandardMaterial({
+            color: 0xe2e5e9,
+            roughness: 0.7,
+          });
+          const inwardOffset = 0.052; // Mount cleanly inside the room recess (opposite outwardNormal)
+          const bx = isHorizontal
+            ? (Math.min(def.x1, def.x2) + midTile) * TILE_SIZE
+            : def.x1 * TILE_SIZE - (def.outwardNormal.x || 0) * inwardOffset;
+          const bz = isHorizontal
+            ? def.z1 * TILE_SIZE - (def.outwardNormal.z || 0) * inwardOffset
+            : (Math.min(def.z1, def.z2) + midTile) * TILE_SIZE;
+
+          const blindsGroup = new THREE.Group();
+          blindsGroup.position.set(bx, baseY, bz);
+          if (!isHorizontal) {
+            // Orient local +Z strictly inward toward the room interior!
+            blindsGroup.rotation.y = def.outwardNormal.x > 0 ? -Math.PI / 2 : Math.PI / 2;
+          } else if (def.outwardNormal.z > 0) {
+            blindsGroup.rotation.y = Math.PI;
+          }
+
+          // Top quarter of 1.14m glass opening = 0.285m -> y = 1.895m .. 2.18m!
+          const headrail = new THREE.Mesh(new THREE.BoxGeometry(span, 0.042, 0.048), blindMat);
+          headrail.position.set(0, 2.155, 0);
+          headrail.castShadow = true;
+          blindsGroup.add(headrail);
+
+          // 7 crisp tilted white horizontal Venetian slats cascading across the top quarter
+          const slatCount = 7;
+          for (let s = 0; s < slatCount; s++) {
+            const sy = 2.12 - s * 0.032;
+            const slat = new THREE.Mesh(new THREE.BoxGeometry(span - 0.01, 0.008, 0.036), blindMat);
+            slat.position.set(0, sy, 0);
+            slat.rotation.x = 0.26; // Subtle crisp Venetian slat tilt
+            slat.castShadow = true;
+            blindsGroup.add(slat);
+          }
+
+          // Weighted white bottom blind bar at exact 1/4 drop (y = 1.895m)
+          const botRail = new THREE.Mesh(new THREE.BoxGeometry(span, 0.022, 0.04), blindMat);
+          botRail.position.set(0, 1.895, 0);
+          botRail.castShadow = true;
+          blindsGroup.add(botRail);
+
+          // Twin vertical ladder cords + slim white tilt wand dangling cleanly down one side
+          for (const cx of [-span * 0.34, span * 0.34]) {
+            const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.26, 6), cordMat);
+            cord.position.set(cx, 2.025, 0);
+            blindsGroup.add(cord);
+          }
+          const wand = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.42, 8), blindMat);
+          wand.position.set(span * 0.44, 1.94, 0.015);
+          blindsGroup.add(wand);
+
+          fullGroup.add(blindsGroup);
+        }
+
         // Cutaway stub stays solid below windows
         addBox(cutawayGroup, op.start, op.end, 0, WALL_CUTAWAY_HEIGHT, wallMat, WALL_THICKNESS, useWallUV);
       } else if (op.kind === 'door') {
@@ -542,16 +623,24 @@ export class WallCutawaySystem {
     const northKitchen = this.wallParts.find((w) => w.def.id === 'f0_north_kitchen');
     const westKitchen = this.wallParts.find((w) => w.def.id === 'f0_west_kitchen');
     const northLiving = this.wallParts.find((w) => w.def.id === 'f0_north_living');
+    const southBath = this.wallParts.find((w) => w.def.id === 'f1_south_bath');
 
     if (westKitchen) {
-      // 1. Askew glowing "KITCHEN DISCO" neon sign mounted directly above the West Kitchen window (Z: 4..8 -> z=3.0m)!
+      // 1. Glowing "KITCHEN DISCO" neon sign centered horizontally & vertically directly above the Kitchen window!
+      const winOp = westKitchen.def.openings?.find((op) => op.kind === 'window');
+      const winMidZ = winOp
+        ? (Math.min(westKitchen.def.z1, westKitchen.def.z2) + (winOp.start + winOp.end) / 2) *
+          TILE_SIZE
+        : 3.0;
+      const headerMidY = (2.21 + WALL_HEIGHT) / 2; // 2.48m — exact vertical center above window frame!
+
       const discoGroup = new THREE.Group();
-      discoGroup.position.set(0.105, 2.47, 3.0);
+      discoGroup.position.set(WALL_THICKNESS / 2 + 0.026, headerMidY, winMidZ);
       discoGroup.rotation.y = Math.PI / 2; // faces +X cleanly into the Kitchen!
 
       const discoTex = makeSignTexture('KITCHEN DISCO', '#241332', '#ff5cc8', true);
       const discoMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(1.18, 0.34, 0.05),
+        new THREE.BoxGeometry(1.12, 0.3, 0.045),
         new THREE.MeshStandardMaterial({
           map: discoTex,
           emissive: 0xff44b8,
@@ -560,7 +649,6 @@ export class WallCutawaySystem {
           roughness: 0.3,
         })
       );
-      discoMesh.rotation.z = -0.05; // signature slightly askew tilt!
       discoGroup.add(discoMesh);
       westKitchen.fullGroup.add(discoGroup);
     }
@@ -608,6 +696,55 @@ export class WallCutawaySystem {
       screen.position.z = 0.025;
       tvGroup.add(screen);
       northLiving.fullGroup.add(tvGroup);
+    }
+
+    if (southBath) {
+      // 4. Chrome Wall-Mounted Toilet Roll Holder + White Loo Roll on Bathroom South Wall beside the Toilet (Photo 2!)
+      const holderGroup = new THREE.Group();
+      const wallInnerZ = southBath.def.z1 * TILE_SIZE - WALL_THICKNESS / 2; // 4.93m (-Z face inside Bathroom)
+      holderGroup.position.set(0.72, FLOOR_HEIGHT + 0.72, wallInnerZ);
+
+      const chromeMat = new THREE.MeshStandardMaterial({
+        color: 0xf1f5f9,
+        metalness: 0.48,
+        roughness: 0.2,
+      });
+      const paperMat = new THREE.MeshStandardMaterial({
+        color: 0xfbfbfa,
+        roughness: 0.86,
+      });
+      const tubeMat = new THREE.MeshStandardMaterial({
+        color: 0xb99d7a,
+        roughness: 0.9,
+      });
+
+      // Round chrome wall rosette + projecting arm + horizontal spindle
+      const rosette = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.035, 0.016, 16), chromeMat);
+      rosette.rotation.x = Math.PI / 2;
+      rosette.position.set(0.08, 0.015, -0.008);
+      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.09, 10), chromeMat);
+      arm.rotation.x = Math.PI / 2;
+      arm.position.set(0.08, 0.015, -0.052);
+      const spindle = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.155, 10), chromeMat);
+      spindle.rotation.z = Math.PI / 2;
+      spindle.position.set(0.005, 0.015, -0.095);
+      holderGroup.add(rosette, arm, spindle);
+
+      // Plump cylindrical white toilet paper roll + cardboard inner core + hanging loose sheet flap!
+      const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.115, 20), paperMat);
+      roll.rotation.z = Math.PI / 2;
+      roll.position.set(0, 0.015, -0.095);
+      roll.castShadow = true;
+      const core = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.021, 0.118, 14), tubeMat);
+      core.rotation.z = Math.PI / 2;
+      core.position.set(0, 0.015, -0.095);
+      const sheetFlap = new THREE.Mesh(new THREE.BoxGeometry(0.112, 0.125, 0.006), paperMat);
+      sheetFlap.position.set(0, -0.055, -0.15);
+      sheetFlap.rotation.x = 0.08;
+      sheetFlap.castShadow = true;
+      holderGroup.add(roll, core, sheetFlap);
+
+      southBath.fullGroup.add(holderGroup);
     }
   }
 

@@ -131,14 +131,19 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     const grid = new NavGrid();
     const world = new WorldRegistry(grid, true);
 
-    // Kitchen fixtures + Living Room Sofa & Armchair only; Upstairs empty by default
+    // Kitchen fixtures + Living Room Sofa & Armchair + 4 Bathroom defaults + Bedroom 1 NE Chest of Drawers
     expect(world.get('kitchen_cooker_1')).toBeDefined();
     expect(world.get('kitchen_sink_washer_1')).toBeDefined();
     expect(world.get('kitchen_right_return_1')).toBeDefined();
     expect(world.get('navy_sofa_1')).toBeDefined();
     expect(world.get('navy_armchair_1')).toBeDefined();
-    expect(world.getAll().filter((o) => o.floor === 1).length).toBe(0);
-    expect(world.getAll().length).toBe(5);
+    expect(world.get('bathroom_sink_1')).toBeDefined();
+    expect(world.get('bathtub_1')).toBeDefined();
+    expect(world.get('toilet_1')).toBeDefined();
+    expect(world.get('bathroom_radiator_1')).toBeDefined();
+    expect(world.get('oak_white_dresser_1')).toBeDefined();
+    expect(world.getAll().filter((o) => o.floor === 1).length).toBe(5);
+    expect(world.getAll().length).toBe(10);
 
     expect(world.resolveSlots(world.get('kitchen_cooker_1')!, 'human').length).toBeGreaterThanOrEqual(1);
     expect(world.resolveSlots(world.get('kitchen_sink_washer_1')!, 'human').length).toBeGreaterThanOrEqual(2);
@@ -199,9 +204,9 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(grid.isWorldPointClear(1, 8.5, 0.25, 0.16)).toBe(true); // Bedroom 1 doorway (X=17, Z=0)
     expect(grid.isWorldPointClear(1, 8.5, 0.75, 0.16)).toBe(true); // Bedroom 1 doorway (X=17, Z=1)
     expect(grid.isWorldPointClear(1, 8.5, 1.05, 0.16)).toBe(false); // Bedroom 1 doorway south jamb
-    expect(grid.isWorldPointClear(1, 7.75, 2.0, 0.16)).toBe(true); // Bedroom 2 doorway (Z=4, X=15)
-    expect(grid.isWorldPointClear(1, 8.25, 2.0, 0.16)).toBe(true); // Bedroom 2 doorway (Z=4, X=16)
-    expect(grid.isWorldPointClear(1, 7.45, 2.0, 0.16)).toBe(false); // Bedroom 2 doorway west jamb
+    expect(grid.isWorldPointClear(1, 7.75, 3.0, 0.16)).toBe(true); // Bedroom 2 doorway moved 1m south (Z=6, X=15)
+    expect(grid.isWorldPointClear(1, 8.25, 3.0, 0.16)).toBe(true); // Bedroom 2 doorway moved 1m south (Z=6, X=16)
+    expect(grid.isWorldPointClear(1, 7.45, 3.0, 0.16)).toBe(false); // Bedroom 2 doorway west jamb at Z=6
 
     // Pushing into Navy Sofa (X: 15..19 => 7.5..10.0m, Z: 9..10 => 4.5..5.5m) must slide/stay clear
     expect(world.get('navy_sofa_1')).toBeDefined();
@@ -511,11 +516,9 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
   it('prevents Kandy and cats from idling against walls/bathtub or staring into obstacles', () => {
     const grid = new NavGrid();
     const world = new WorldRegistry(grid, true);
-    // Place a bathtub in the Bathroom from the catalog to verify bath-exit open-floor stepping
-    expect(world.placeNew('bathtub_test', 'bathtub', 1, 0, 0, 0).valid).toBe(true);
 
     expect(grid.isOpenIdleTile(0, 0, 5)).toBe(false); // West exterior wall / cabinets
-    expect(grid.isOpenIdleTile(1, 2, 2)).toBe(false); // Directly in front of bathtub
+    expect(grid.isOpenIdleTile(1, 7, 2)).toBe(false); // Directly in front of default bathtub (X:6..9, Z:0..1)
     expect(grid.isOpenIdleTile(1, 5, 5)).toBe(true); // Open Bathroom center
     expect(grid.isOpenIdleTile(0, 5, 6)).toBe(true); // Open Kitchen center
     expect(grid.isOpenIdleTile(1, 21, 7)).toBe(true); // Open Bedroom 1 center
@@ -530,7 +533,7 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
       radius: 0.24,
       energyLevel: 'high',
     });
-    const bathtub = world.get('bathtub_test')!;
+    const bathtub = world.get('bathtub_1')!;
     const showerSlot = world.resolveSlots(bathtub, 'human')[0];
     expect(kandy.goToSlot(grid, showerSlot, [kandy])).toBe(true);
 
@@ -538,7 +541,7 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     let steppedOutToOpenIdle = false;
     for (let i = 0; i < 320; i++) {
       kandy.update(0.05, grid, world, [kandy], true);
-      if (kandy.getActiveSlot()?.objectId === 'bathtub_test') {
+      if (kandy.getActiveSlot()?.objectId === 'bathtub_1') {
         sawActiveShower = true;
       } else if (sawActiveShower && kandy.state === 'idle' && kandy.path.length === 0) {
         const t = kandy.getCurrentTile();
@@ -836,23 +839,23 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(wallById.get('f1_south_bath')?.innerPattern).toBeUndefined();
     expect(wallById.get('f1_north_right')?.innerPattern).toBeUndefined();
 
-    // 3. Furnish the entire Bathroom to match the real-life photo layout & verify full pathing!
+    // 3. Verify all 4 Bathroom defaults are pre-placed matching the user's screenshot & cleanly routable!
     const grid = new NavGrid();
     const world = new WorldRegistry(grid, true);
-    expect(world.placeNew('sink_1', 'bathroom_sink', 1, 1, 0, 0).valid).toBe(true);
-    expect(world.placeNew('bath_1', 'bathtub', 1, 5, 0, 0).valid).toBe(true);
-    expect(world.placeNew('toilet_1', 'toilet', 1, 0, 6, 0).valid).toBe(true);
-    expect(world.placeNew('rad_1', 'bathroom_radiator', 1, 4, 9, 180).valid).toBe(true);
+    expect(world.get('bathroom_sink_1')).toMatchObject({ floor: 1, x: 0, z: 0, rotation: 0 });
+    expect(world.get('bathtub_1')).toMatchObject({ floor: 1, x: 6, z: 0, rotation: 0 });
+    expect(world.get('toilet_1')).toMatchObject({ floor: 1, x: 0, z: 8, rotation: 0 });
+    expect(world.get('bathroom_radiator_1')).toMatchObject({ floor: 1, x: 3, z: 9, rotation: 180 });
 
     // Kandy can route from Downstairs Living Room to every single Bathroom fixture cleanly
-    for (const id of ['sink_1', 'bath_1', 'toilet_1', 'rad_1']) {
+    for (const id of ['bathroom_sink_1', 'bathtub_1', 'toilet_1', 'bathroom_radiator_1']) {
       const slots = world.resolveSlots(world.get(id)!, 'human');
       expect(slots.length).toBeGreaterThanOrEqual(1);
       const route = findSmoothPath(grid, { floor: 0, x: 17, z: 6 }, slots[0].approachTile);
       expect(route, `Kandy route to ${id}`).not.toBeNull();
     }
     // Cats can also route to nap by the warm chrome column radiator!
-    const catRadSlots = world.resolveSlots(world.get('rad_1')!, 'cat');
+    const catRadSlots = world.resolveSlots(world.get('bathroom_radiator_1')!, 'cat');
     expect(catRadSlots.length).toBe(1);
     expect(findSmoothPath(grid, { floor: 0, x: 5, z: 6 }, catRadSlots[0].approachTile)).not.toBeNull();
   });
@@ -874,13 +877,12 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
       },
     } as Storage;
 
-    // Session 1: user adds Bathroom vanity, bath, toilet & radiator AND deletes the Living Room armchair!
+    // Session 1: user adds a Cat Tree & Double Bed, moves Sofa & Radiator, AND deletes the Living Room armchair!
     const grid1 = new NavGrid();
     const world1 = new WorldRegistry(grid1, true);
-    expect(world1.placeNew('bathroom_sink_custom_1', 'bathroom_sink', 1, 1, 0, 0).valid).toBe(true);
-    expect(world1.placeNew('bathtub_custom_2', 'bathtub', 1, 5, 0, 0).valid).toBe(true);
-    expect(world1.placeNew('toilet_custom_3', 'toilet', 1, 0, 6, 0).valid).toBe(true);
-    expect(world1.placeNew('bathroom_radiator_custom_4', 'bathroom_radiator', 1, 4, 9, 180).valid).toBe(true);
+    expect(world1.placeNew('cat_tree_custom_1', 'cat_tree', 0, 22, 11, 0).valid).toBe(true);
+    expect(world1.placeNew('double_bed_custom_2', 'double_bed', 1, 18, 5, 0).valid).toBe(true);
+    expect(world1.moveObject('bathroom_radiator_1', 1, 5, 9, 180).valid).toBe(true);
     expect(world1.moveObject('navy_sofa_1', 0, 16, 10, 0).valid).toBe(true);
     expect(world1.removeObject('navy_armchair_1').valid).toBe(true);
 
@@ -894,20 +896,237 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     const grid2 = new NavGrid();
     const world2 = new WorldRegistry(grid2, true, restored);
 
-    expect(world2.get('bathroom_sink_custom_1')).toBeDefined();
-    expect(world2.get('bathtub_custom_2')).toBeDefined();
-    expect(world2.get('toilet_custom_3')).toBeDefined();
-    expect(world2.get('bathroom_radiator_custom_4')?.rotation).toBe(180);
+    expect(world2.get('cat_tree_custom_1')).toBeDefined();
+    expect(world2.get('double_bed_custom_2')).toBeDefined();
+    expect(world2.get('bathroom_radiator_1')?.x).toBe(5);
     expect(world2.get('navy_sofa_1')?.x).toBe(16);
     expect(world2.get('navy_sofa_1')?.z).toBe(10);
     expect(world2.get('navy_armchair_1')).toBeUndefined(); // Deletion persisted!
     expect(grid2.isWalkable(0, 12, 5)).toBe(true); // Old armchair footprint is now walkable!
-    expect(grid2.isWalkable(1, 5, 0)).toBe(false); // Newly added bathtub blocks its tiles!
+    expect(grid2.isWalkable(1, 18, 5)).toBe(false); // Newly added Double Bed blocks its tiles!
 
     // Corrupted JSON falls back cleanly to null (defaults), and clearSavedLayout resets cleanly
     mockStorage.setItem(LAYOUT_STORAGE_KEY, '{corrupt json');
     expect(loadLayoutPlacements(mockStorage)).toBeNull();
     clearSavedLayout(mockStorage);
     expect(loadLayoutPlacements(mockStorage)).toBeNull();
+
+    // Pre-V1.23 saved layout with user's custom bathroom_sink_custom_1 keeps it without duplicating bathroom_sink_1,
+    // adds any missing defaults (bathtub, toilet, radiator, dresser) ONCE, and respects subsequent deletions!
+    mockStorage.setItem(
+      LAYOUT_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        savedAt: Date.now(),
+        placements: [
+          { instanceId: 'bathroom_sink_custom_1', defId: 'bathroom_sink', floor: 1, x: 1, z: 0, rotation: 0 },
+        ],
+      })
+    );
+    const migrated = loadLayoutPlacements(mockStorage)!;
+    expect(migrated.filter((p) => p.defId === 'bathroom_sink').length).toBe(1); // No duplicate sink!
+    expect(migrated.some((p) => p.instanceId === 'bathroom_sink_custom_1')).toBe(true);
+    expect(migrated.some((p) => p.instanceId === 'bathtub_1')).toBe(true);
+    expect(migrated.some((p) => p.instanceId === 'oak_white_dresser_1')).toBe(true);
+
+    // Now delete oak_white_dresser_1 and save -> must STAY deleted on reload!
+    const grid3 = new NavGrid();
+    const world3 = new WorldRegistry(grid3, true, migrated);
+    expect(world3.removeObject('oak_white_dresser_1').valid).toBe(true);
+    expect(saveLayoutPlacements(world3.getAll(), mockStorage)).toBe(true);
+    const afterDelete = loadLayoutPlacements(mockStorage)!;
+    expect(afterDelete.some((p) => p.instanceId === 'oak_white_dresser_1')).toBe(false);
+    expect(afterDelete.some((p) => p.instanceId === 'bathroom_sink_custom_1')).toBe(true);
+  });
+
+  it('places the White & Oak 7-Drawer Chest in Bedroom 1 NE corner and validates Bedroom & Bathroom window specs', () => {
+    const grid = new NavGrid();
+    const world = new WorldRegistry(grid, true);
+
+    const def = OBJECT_CATALOG.oak_white_dresser;
+    expect(def).toBeDefined();
+    expect(def.category).toBe('bedroom');
+    expect(def.movable).toBe(true);
+
+    const dresser = world.get('oak_white_dresser_1')!;
+    expect(dresser).toBeDefined();
+    expect(dresser.floor).toBe(1);
+    expect(dresser.x).toBe(24);
+    expect(dresser.z).toBe(0);
+    expect(dresser.rotation).toBe(90);
+
+    // Footprint spans X=24, Z=0..2 flush against East wall; approach is West side (23, 1) facing East (+PI/2)
+    expect(grid.isWalkable(1, 24, 0)).toBe(false);
+    expect(grid.isWalkable(1, 24, 2)).toBe(false);
+    expect(grid.isWalkable(1, 23, 1)).toBe(true);
+
+    const humanSlots = world.resolveSlots(dresser, 'human');
+    expect(humanSlots.length).toBe(1);
+    expect(humanSlots[0].approachTile).toEqual({ floor: 1, x: 23, z: 1 });
+    expect(humanSlots[0].facingYaw).toBeCloseTo(Math.PI / 2, 2);
+    expect(findSmoothPath(grid, { floor: 0, x: 17, z: 6 }, humanSlots[0].approachTile)).not.toBeNull();
+
+    // Bedroom 1 East window: 1/5th thinner (3.2 tiles = 1.6m) & shifted +1.0m right (8.4..11.6, center 10.0), top-1/3 + bottom-2/3 + blinds!
+    const wallById = new Map(WALL_SEGMENTS.map((w) => [w.id, w]));
+    const bedWin = wallById.get('f1_east_bed1')?.openings?.[0];
+    expect(bedWin?.start).toBeCloseTo(8.4, 5);
+    expect(bedWin?.end).toBeCloseTo(11.6, 5);
+    expect((bedWin!.end - bedWin!.start) * TILE_SIZE).toBeCloseTo(1.6, 5);
+    expect(((bedWin!.start + bedWin!.end) / 2) * TILE_SIZE).toBeCloseTo(5.0, 5);
+    expect(bedWin?.paneLayout).toBe('top_third');
+    expect(bedWin?.blindsTopQuarter).toBe(true);
+
+    // Bathroom West window: single pane with frosted privacy glass
+    const bathWin = wallById.get('f1_west_bath')?.openings?.[0];
+    expect(bathWin?.paneLayout).toBe('single');
+    expect(bathWin?.frosted).toBe(true);
+  });
+
+  it('widens the upstairs landing by 1.0m (Bedroom 2 north wall at Z=6) and handles 5-character top-of-landing traffic with ZERO shuddering or wall phasing', () => {
+    const grid = new NavGrid();
+    const world = new WorldRegistry(grid, true);
+
+    // 1. Verify Bedroom 2 north wall moved 1.0m south (Z=6) & Landing doubled to 2.0m hallway width (Z:2..5)!
+    const wallById = new Map(WALL_SEGMENTS.map((w) => [w.id, w]));
+    const bed2Wall = wallById.get('f1_bed2_north')!;
+    expect(bed2Wall.z1).toBe(6);
+    expect(bed2Wall.z2).toBe(6);
+    expect(getRoomAtTile(1, 13, 4)).toBe('landing');
+    expect(getRoomAtTile(1, 13, 5)).toBe('landing');
+    expect(getRoomAtTile(1, 13, 6)).toBe('bedroom_2');
+    expect(grid.canStep(1, 13, 4, 13, 5)).toBe(true);
+    expect(grid.canStep(1, 13, 5, 13, 6)).toBe(false); // Solid wall at Z=6
+    expect(grid.canStep(1, 15, 5, 15, 6)).toBe(true); // Open Bedroom 2 doorway at X=15..16, Z=6
+    expect(grid.canStep(1, 16, 5, 16, 6)).toBe(true);
+
+    // 2. Spawn ALL 5 characters right around the top of the upstairs landing moving on intersecting
+    //    head-on trajectories (plus Milo climbing UP onto the busy landing and Billie going DOWN)!
+    const kandy = new CharacterAgent({
+      id: 'kandy',
+      displayName: 'Kandy',
+      species: 'human',
+      startTile: { floor: 1, x: 15, z: 1 }, // Right at top of stairs!
+      maxSpeed: 1.75,
+      radius: 0.24,
+    });
+    const rani = new CharacterAgent({
+      id: 'rani',
+      displayName: 'Queen Rani',
+      species: 'cat',
+      startTile: { floor: 1, x: 11, z: 3 }, // West landing outside Bathroom!
+      maxSpeed: 1.32,
+      radius: 0.16,
+    });
+    const raja = new CharacterAgent({
+      id: 'raja',
+      displayName: 'Raja',
+      species: 'cat',
+      startTile: { floor: 1, x: 16, z: 2 }, // East landing!
+      maxSpeed: 2.05,
+      radius: 0.16,
+    });
+    const billie = new CharacterAgent({
+      id: 'billie',
+      displayName: 'Billie',
+      species: 'cat',
+      startTile: { floor: 1, x: 15, z: 7 }, // Inside Bedroom 2 heading out onto landing & downstairs!
+      maxSpeed: 1.15,
+      radius: 0.18,
+    });
+    const milo = new CharacterAgent({
+      id: 'milo',
+      displayName: 'Milo',
+      species: 'dog',
+      startTile: { floor: 0, x: 10, z: 2 }, // Bottom of stairs climbing UP right into the landing crowd!
+      maxSpeed: 2.15,
+      radius: 0.14,
+    });
+    const cast = [kandy, rani, raja, billie, milo];
+
+    const runWave = (
+      goals: Array<{ agent: CharacterAgent; target: TileCoord; expectedRoom: RoomId }>,
+      maxTicks: number
+    ) => {
+      for (const g of goals) {
+        expect(g.agent.walkToTile(grid, g.target, 'Landing stress', cast)).toBe(true);
+      }
+
+      const prevVec = new Map<string, { dx: number; dz: number }>();
+      const reversalCounts = new Map<string, number>();
+      let maxOnStairs = 0;
+
+      for (let tick = 0; tick < maxTicks; tick++) {
+        const before = cast.map((a) => ({ id: a.id, x: a.position.x, z: a.position.z }));
+        for (const a of cast) a.update(0.05, grid, world, cast, false);
+
+        const stairUsers = cast.filter((a) => a.onStairs).length;
+        if (stairUsers > maxOnStairs) maxOnStairs = stairUsers;
+
+        for (let i = 0; i < cast.length; i++) {
+          const a = cast[i];
+          if (a.onStairs) continue;
+
+          // Zero wall phasing & strictly inside house
+          const tile = a.getCurrentTile();
+          expect(isInsideHouse(tile.x, tile.z)).toBe(true);
+          const clear = grid.getObstacleClearanceDistance(a.floor, a.position.x, a.position.z);
+          expect(
+            clear,
+            `${a.id} wall clearance violation on tick ${tick} at floor ${a.floor} (${a.position.x.toFixed(2)},${a.position.z.toFixed(2)})`
+          ).toBeGreaterThanOrEqual(0.08);
+
+          // Shudder/oscillation detector: count sharp 180° velocity reversals while actively walking
+          const dx = a.position.x - before[i].x;
+          const dz = a.position.z - before[i].z;
+          const len = Math.hypot(dx, dz);
+          if (a.state === 'walking' && len > 0.015) {
+            const nx = dx / len;
+            const nz = dz / len;
+            const prev = prevVec.get(a.id);
+            if (prev && prev.dx * nx + prev.dz * nz < -0.5) {
+              reversalCounts.set(a.id, (reversalCounts.get(a.id) ?? 0) + 1);
+            }
+            prevVec.set(a.id, { dx: nx, dz: nz });
+          }
+        }
+      }
+
+      expect(maxOnStairs).toBeLessThanOrEqual(1);
+      for (const g of goals) {
+        expect(g.agent.path.length, `${g.agent.id} should finish route cleanly`).toBe(0);
+        expect(g.agent.floor, `${g.agent.id} target floor`).toBe(g.target.floor);
+        expect(g.agent.currentRoom, `${g.agent.id} target room`).toBe(g.expectedRoom);
+        // Zero shuddering: at most 2 sharp reversals across the entire busy landing crossing
+        // (e.g., 1 normal step-aside when a peer climbs up!)
+        expect(
+          reversalCounts.get(g.agent.id) ?? 0,
+          `${g.agent.id} shudder reversal count`
+        ).toBeLessThanOrEqual(2);
+      }
+    };
+
+    // Wave 1: 5-way head-on crossing across the widened upstairs landing + stairs!
+    runWave(
+      [
+        { agent: kandy, target: { floor: 1, x: 5, z: 5 }, expectedRoom: 'bathroom' },
+        { agent: rani, target: { floor: 1, x: 20, z: 4 }, expectedRoom: 'bedroom_1' },
+        { agent: raja, target: { floor: 1, x: 13, z: 9 }, expectedRoom: 'bedroom_2' },
+        { agent: billie, target: { floor: 0, x: 5, z: 6 }, expectedRoom: 'kitchen' },
+        { agent: milo, target: { floor: 1, x: 21, z: 7 }, expectedRoom: 'bedroom_1' },
+      ],
+      560
+    );
+
+    // Wave 2: All 5 swap rooms back across the widened upstairs landing simultaneously!
+    runWave(
+      [
+        { agent: kandy, target: { floor: 1, x: 13, z: 9 }, expectedRoom: 'bedroom_2' },
+        { agent: rani, target: { floor: 1, x: 5, z: 5 }, expectedRoom: 'bathroom' },
+        { agent: raja, target: { floor: 1, x: 20, z: 5 }, expectedRoom: 'bedroom_1' },
+        { agent: billie, target: { floor: 1, x: 13, z: 4 }, expectedRoom: 'landing' },
+        { agent: milo, target: { floor: 1, x: 11, z: 3 }, expectedRoom: 'landing' },
+      ],
+      560
+    );
   });
 });

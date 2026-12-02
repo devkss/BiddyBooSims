@@ -7,6 +7,7 @@ import {
   SLAB_THICKNESS,
   STAIRCASE,
   TILE_SIZE,
+  isInsideHouse,
   type FloorIndex,
   type RoomZone,
 } from '../config/houseLayout';
@@ -316,12 +317,193 @@ function createOakStripTexture(zone: RoomZone): THREE.CanvasTexture {
   return tex;
 }
 
-function createFloorPatternTexture(zone: RoomZone): THREE.CanvasTexture {
+/**
+ * Generates Kandy's sleek Bathroom narrow staggered linear vinyl/tile floor
+ * (ivory, warm greige, cool silver-slate & subtle dark-taupe pinstripes)
+ * running West -> East (left-to-right across the Bathroom floor).
+ */
+function createBathStripeTexture(wTiles: number, hTiles: number): THREE.CanvasTexture {
+  const SIZE = 512;
+  const STRIPS = 32; // ~4.7cm sleek narrow linear strips per 1.5m repeat
+  const stripW = SIZE / STRIPS;
+  const canvas = document.createElement('canvas');
+  canvas.width = SIZE;
+  canvas.height = SIZE;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#cfc9be';
+  ctx.fillRect(0, 0, SIZE, SIZE);
+
+  // Rotate 90° left so strips run cleanly West -> East (left-to-right)!
+  ctx.save();
+  ctx.translate(0, SIZE);
+  ctx.rotate(-Math.PI / 2);
+
+  // Authentic tonal palette sampled from user's uploaded Bathroom floor photo:
+  // warm creamy ivory, warm stone greige, cool metallic silver-slate, subtle dark taupe
+  const palette = [
+    '#ebe7de',
+    '#e3ded4',
+    '#dad5cb',
+    '#ccc6bb',
+    '#bfb8ac',
+    '#afa89c',
+    '#b8c0c7', // cool silver-slate highlight
+    '#a2abb3', // cool slate mid
+    '#8e97a0', // cool slate deep
+    '#c6c3bb',
+    '#e6e2d8',
+    '#837e75', // subtle dark taupe accent
+    '#d2cdc3',
+    '#9aa2aa',
+  ];
+
+  const drawStripPiece = (
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    color: string,
+    seed: number
+  ) => {
+    const rand = seededRand(seed);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, w, h);
+
+    // Soft stone/mineral longitudinal mottling along each narrow strip
+    const lGrad = ctx.createLinearGradient(x, y, x, y + h);
+    lGrad.addColorStop(0, 'rgba(255,255,255,0.06)');
+    lGrad.addColorStop(0.5, 'rgba(30,36,44,0.03)');
+    lGrad.addColorStop(1, 'rgba(255,255,255,0.04)');
+    ctx.fillStyle = lGrad;
+    ctx.fillRect(x, y, w, h);
+
+    for (let g = 0; g < 3; g++) {
+      const gx = x + 1.5 + rand() * Math.max(2, w - 3);
+      ctx.strokeStyle =
+        rand() > 0.45
+          ? `rgba(255, 255, 255, ${(0.06 + rand() * 0.08).toFixed(3)})`
+          : `rgba(60, 58, 54, ${(0.05 + rand() * 0.08).toFixed(3)})`;
+      ctx.lineWidth = 0.8 + rand() * 0.9;
+      ctx.beginPath();
+      ctx.moveTo(gx, y);
+      ctx.lineTo(gx + (rand() - 0.5) * 1.4, y + h);
+      ctx.stroke();
+    }
+
+    // Fine butt-joint line between staggered pieces inside a strip
+    ctx.fillStyle = 'rgba(84, 80, 74, 0.32)';
+    ctx.fillRect(x, y, w, 1.0);
+    ctx.restore();
+  };
+
+  for (let col = 0; col < STRIPS; col++) {
+    const x = col * stripW;
+    const rand = seededRand(col * 733 + 19);
+    const pieces = col % 2 === 0 ? 3 : 4;
+
+    const weights: number[] = [];
+    let wSum = 0;
+    for (let p = 0; p < pieces; p++) {
+      const wt = 0.55 + rand() * 0.9;
+      weights.push(wt);
+      wSum += wt;
+    }
+    const lengths: number[] = [];
+    let used = 0;
+    for (let p = 0; p < pieces; p++) {
+      const len = p === pieces - 1 ? SIZE - used : Math.round((weights[p] / wSum) * SIZE);
+      lengths.push(len);
+      used += len;
+    }
+
+    let curY = (col * 163 + 29) % SIZE;
+    for (let p = 0; p < pieces; p++) {
+      const len = lengths[p];
+      const baseColor = palette[Math.floor(rand() * palette.length)];
+      const pieceSeed = col * 1237 + p * 313 + 7;
+      drawStripPiece(x, curY, stripW, len, baseColor, pieceSeed);
+      if (curY + len > SIZE) {
+        drawStripPiece(x, curY - SIZE, stripW, len, baseColor, pieceSeed);
+      }
+      curY = (curY + len) % SIZE;
+    }
+
+    // Crisp subtle linear seam between adjacent narrow strips
+    ctx.fillStyle = 'rgba(92, 88, 82, 0.28)';
+    ctx.fillRect(x, 0, 1.0, SIZE);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.fillRect(x + 1.0, 0, 0.6, SIZE);
+  }
+
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(wTiles / 3.0, hTiles / 3.0);
+  tex.anisotropy = 8;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Generates seamless plush warm taupe-brown carpet texture shared identically
+ * by the staircase, Landing, Bedroom 1, and Bedroom 2!
+ */
+function createBrownCarpetTexture(repeatX = 2, repeatY = 2): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#8b7768';
+  ctx.fillRect(0, 0, 128, 128);
+  // Soft plush warm taupe-brown carpet pile stippling (matching real stairs photo!)
+  for (let y = 0; y < 128; y += 4) {
+    for (let x = 0; x < 128; x += 4) {
+      const shade = (x * 7 + y * 13) % 3;
+      ctx.fillStyle =
+        shade === 0
+          ? 'rgba(176, 154, 138, 0.42)'
+          : shade === 1
+            ? 'rgba(104, 86, 74, 0.32)'
+            : 'rgba(148, 128, 112, 0.25)';
+      ctx.fillRect(x, y, 3, 3);
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.anisotropy = 4;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createFloorPatternTexture(
+  zone: RoomZone,
+  overrideW?: number,
+  overrideH?: number
+): THREE.CanvasTexture {
+  const wTiles = overrideW ?? zone.w;
+  const hTiles = overrideH ?? zone.h;
+
   if (zone.floorPattern === 'slate_herringbone') {
-    return createSlateHerringboneTexture(zone);
+    return createSlateHerringboneTexture({ ...zone, w: wTiles, h: hTiles });
   }
   if (zone.floorPattern === 'oak_strip') {
-    return createOakStripTexture(zone);
+    return createOakStripTexture({ ...zone, w: wTiles, h: hTiles });
+  }
+  if (zone.floorPattern === 'bath_stripe') {
+    return createBathStripeTexture(wTiles, hTiles);
+  }
+  if (zone.floorPattern === 'brown_carpet') {
+    return createBrownCarpetTexture(wTiles * 0.9, hTiles * 0.9);
   }
 
   const canvas = document.createElement('canvas');
@@ -397,7 +579,7 @@ export class DollhouseScene {
 
   private floorMode: FloorViewMode = 'both';
   private navDebugGroup = new THREE.Group();
-  private buildGridOverlay: [THREE.GridHelper, THREE.GridHelper];
+  private buildGridOverlay: [THREE.LineSegments, THREE.LineSegments];
   private targetRing: THREE.Mesh;
   private targetRingTimer = 0;
 
@@ -483,49 +665,51 @@ export class DollhouseScene {
 
     // Lush stylized lawn base
     const grass = new THREE.Mesh(
-      new THREE.CylinderGeometry(16, 17, 0.3, 40),
+      new THREE.CylinderGeometry(16.5, 17.5, 0.3, 40),
       new THREE.MeshStandardMaterial({ color: 0x7cb96b, roughness: 0.95 })
     );
     grass.position.set(worldW / 2, -0.26, worldD / 2);
     grass.receiveShadow = true;
     this.scene.add(grass);
 
-    // Foundation plinth under the house
-    const plinth = new THREE.Mesh(
-      new THREE.BoxGeometry(worldW + 0.5, 0.24, worldD + 0.5),
-      new THREE.MeshStandardMaterial({ color: 0x9aa3ad, roughness: 0.9 })
-    );
-    plinth.position.set(worldW / 2, -0.13, worldD / 2);
-    plinth.receiveShadow = true;
-    this.scene.add(plinth);
+    // True L-shaped foundation plinth under Left Wing (X:0..10, Z:0..10) + Right Wing (X:10..25, Z:0..14)
+    const plinthMat = new THREE.MeshStandardMaterial({ color: 0x9aa3ad, roughness: 0.9 });
+    const plinthLeft = new THREE.Mesh(new THREE.BoxGeometry(5.35, 0.24, 5.45), plinthMat);
+    plinthLeft.position.set(2.55, -0.13, 2.5);
+    plinthLeft.receiveShadow = true;
+    const plinthRight = new THREE.Mesh(new THREE.BoxGeometry(7.95, 0.24, 7.45), plinthMat);
+    plinthRight.position.set(8.75, -0.13, 3.5);
+    plinthRight.receiveShadow = true;
+    this.scene.add(plinthLeft, plinthRight);
 
-    // Front garden stepping stones leading to "KANDY" Front Door (X: 18..20, Z: 14)
+    // Outdoor Back Patio tucked neatly into the L-shaped back recess (X: 0..10, Z: 10..14)
+    // directly outside the South Kitchen Back Door (Z=10, X: 6..8)!
+    const patio = new THREE.Mesh(
+      new THREE.BoxGeometry(4.75, 0.08, 1.9),
+      new THREE.MeshStandardMaterial({ color: 0xc9b9a3, roughness: 0.88 })
+    );
+    patio.position.set(2.42, -0.08, 6.02);
+    patio.receiveShadow = true;
+    this.scene.add(patio);
+
+    // East Front garden stepping stones leading out from the "KANDY" Front Door (X=25, Z: 1..3 -> z=1.0m)
     const stoneMat = new THREE.MeshStandardMaterial({ color: 0xd9d2c5, roughness: 0.85 });
     for (let i = 0; i < 4; i++) {
-      const stone = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.05, 0.45), stoneMat);
-      stone.position.set(9.5, -0.07, worldD + 0.55 + i * 0.65);
+      const stone = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.05, 1.15), stoneMat);
+      stone.position.set(worldW + 0.58 + i * 0.65, -0.07, 1.0);
       stone.receiveShadow = true;
       this.scene.add(stone);
     }
 
-    // Back patio slab aligned right outside bottom-left Kitchen Back Door (West wall X: 0, Z: 11..13)
-    const patio = new THREE.Mesh(
-      new THREE.BoxGeometry(2.2, 0.08, 3.2),
-      new THREE.MeshStandardMaterial({ color: 0xc9b9a3, roughness: 0.88 })
-    );
-    patio.position.set(-1.3, -0.08, 5.8);
-    patio.receiveShadow = true;
-    this.scene.add(patio);
-
-    // Cute cartoon garden hedges & bushes flanking the dollhouse
+    // Cute cartoon garden hedges & bushes flanking the L-shaped dollhouse
     const bushMat = new THREE.MeshStandardMaterial({ color: 0x4b8f4c, roughness: 0.9 });
     const bushSpots: Array<[number, number, number]> = [
-      [-1.4, 0.4, 1.2],
-      [-1.6, 0.35, 2.3],
-      [worldW + 1.1, 0.42, 1.5],
-      [worldW + 1.2, 0.36, 5.8],
-      [2.2, 0.38, worldD + 1.1],
-      [5.0, 0.42, worldD + 1.2],
+      [-1.3, 0.4, 1.1],
+      [-1.4, 0.35, 4.3],
+      [worldW + 1.2, 0.42, 3.8],
+      [worldW + 1.1, 0.36, 6.2],
+      [1.2, 0.38, worldD + 1.05],
+      [6.8, 0.42, worldD + 1.15],
     ];
     for (const [bx, by, bz] of bushSpots) {
       const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55, 1), bushMat);
@@ -540,36 +724,76 @@ export class DollhouseScene {
   private buildFloorSlabs(): void {
     const st = STAIRCASE.footprint;
 
-    for (const zone of ROOM_ZONES) {
-      const tex = createFloorPatternTexture(zone);
+    const makeZoneMat = (zone: RoomZone, wTiles?: number, hTiles?: number) => {
+      const tex = createFloorPatternTexture(zone, wTiles, hTiles);
       const roughness =
         zone.floorPattern === 'slate_herringbone'
           ? 0.54
           : zone.floorPattern === 'oak_strip'
             ? 0.58
-            : 0.82;
-      const mat = new THREE.MeshStandardMaterial({
+            : zone.floorPattern === 'bath_stripe'
+              ? 0.46
+              : zone.floorPattern === 'brown_carpet'
+                ? 0.94
+                : 0.82;
+      return new THREE.MeshStandardMaterial({
         color: 0xffffff,
         map: tex,
         roughness,
-        metalness: zone.floorPattern === 'slate_herringbone' ? 0.06 : 0.02,
+        metalness:
+          zone.floorPattern === 'slate_herringbone'
+            ? 0.06
+            : zone.floorPattern === 'bath_stripe'
+              ? 0.04
+              : zone.floorPattern === 'brown_carpet'
+                ? 0.0
+                : 0.02,
       });
+    };
+
+    for (const zone of ROOM_ZONES) {
       const yTop = zone.floor * FLOOR_HEIGHT;
 
-      // On Floor 1 Bedroom (X: 10..24, Z: 0..14), split cleanly around the
-      // stairwell opening (X: 10..16, Z: 0..2) so the cutout is physically open!
-      if (zone.floor === 1 && zone.id === 'bedroom') {
+      // On Floor 1 Landing (X: 10..17, Z: 0..4), carve cleanly around the
+      // stairwell opening (X: 10..15, Z: 0..2) so the cutout is physically open!
+      if (zone.floor === 1 && zone.id === 'landing') {
         const subRects = [
-          // Top landing & bedroom north strip east of stairwell: X 16..24, Z 0..2
-          { x: st.x + st.w, z: 0, w: 24 - (st.x + st.w), h: 2 },
-          // Main bedroom & landing expanse south of stairwell: X 10..24, Z 2..14
-          { x: 10, z: 2, w: 14, h: 12 },
+          // Wide 1.0m top landing strip east of stairwell: X 15..17, Z 0..2
+          {
+            x: st.x + st.w,
+            z: zone.z,
+            w: zone.x + zone.w - (st.x + st.w),
+            h: st.h,
+          },
+          // South landing hallway connecting Bathroom, Top Landing & Bedroom 2: X 10..17, Z 2..4
+          {
+            x: zone.x,
+            z: st.z + st.h,
+            w: zone.w,
+            h: zone.z + zone.h - (st.z + st.h),
+          },
         ];
         for (const r of subRects) {
-          this.addFloorSlabPiece(zone.floor, r.x, r.z, r.w, r.h, yTop, mat);
+          this.addFloorSlabPiece(
+            zone.floor,
+            r.x,
+            r.z,
+            r.w,
+            r.h,
+            yTop,
+            makeZoneMat(zone, r.w, r.h)
+          );
         }
       } else {
-        this.addFloorSlabPiece(zone.floor, zone.x, zone.z, zone.w, zone.h, yTop, mat);
+        this.addFloorSlabPiece(
+          zone.floor,
+          zone.x,
+          zone.z,
+          zone.w,
+          zone.h,
+          yTop,
+          makeZoneMat(zone)
+        );
       }
     }
   }
@@ -603,37 +827,9 @@ export class DollhouseScene {
     this.floorContainers[floor].add(mesh);
   }
 
-  private createBrownCarpetTexture(): THREE.CanvasTexture {
-    const canvas = document.createElement('canvas');
-    canvas.width = 128;
-    canvas.height = 128;
-    const ctx = canvas.getContext('2d')!;
-    ctx.fillStyle = '#8b7768';
-    ctx.fillRect(0, 0, 128, 128);
-    // Soft plush warm taupe-brown carpet pile stippling (matching real photo!)
-    for (let y = 0; y < 128; y += 4) {
-      for (let x = 0; x < 128; x += 4) {
-        const shade = (x * 7 + y * 13) % 3;
-        ctx.fillStyle =
-          shade === 0
-            ? 'rgba(176, 154, 138, 0.42)'
-            : shade === 1
-              ? 'rgba(104, 86, 74, 0.32)'
-              : 'rgba(148, 128, 112, 0.25)';
-        ctx.fillRect(x, y, 3, 3);
-      }
-    }
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(2, 2);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
-  }
-
   /**
    * Builds Kandy's signature Left-to-Right (West -> East) open-underneath staircase:
-   * - Plush brown carpeted steps & 2 angled bottom-left winder steps
+   * - Plush brown carpeted steps & 2 angled bottom-left winder steps (5 tiles = 2.5m run)
    * - Crisp white painted square newel post with flat cap & lower side panel
    * - Three bold parallel white diagonal bars (outer stringer + middle rail + top handrail)
    * - Smooth sloped white soffit leaving the floor & wall TV space open underneath!
@@ -644,21 +840,21 @@ export class DollhouseScene {
 
     const st = STAIRCASE.footprint;
     const leftX = st.x * TILE_SIZE; // x = 5.0m (flush with Kitchen divider wall)
-    const rightX = (st.x + st.w) * TILE_SIZE; // x = 8.0m (top of stairs)
+    const rightX = (st.x + st.w) * TILE_SIZE; // x = 7.5m (meets wide 1.0m top landing)
     const width = st.h * TILE_SIZE; // 1.0m depth (z: 0.0 -> 1.0m)
     const centerZ = (st.z + st.h / 2) * TILE_SIZE; // z = 0.5m
     const frontZ = (st.z + st.h) * TILE_SIZE; // z = 1.0m (Living Room facing side)
 
-    const carpetTex = this.createBrownCarpetTexture();
+    const carpetTex = createBrownCarpetTexture(2, 2);
     const carpetMat = new THREE.MeshStandardMaterial({
       color: 0xffffff, // Full texture brightness so warm taupe-brown reads clearly!
       map: carpetTex,
-      roughness: 0.92,
+      roughness: 0.94,
     });
     const carpetDarkMat = new THREE.MeshStandardMaterial({
       color: 0xd9cfc6,
       map: carpetTex,
-      roughness: 0.95,
+      roughness: 0.96,
     });
     const whitePaintMat = new THREE.MeshStandardMaterial({
       color: 0xf4f3ef,
@@ -666,8 +862,8 @@ export class DollhouseScene {
       metalness: 0.02,
     });
 
-    // 1. Bottom-left 2 carpeted winder turn steps (wider 0.86m opening — newel post shifted right for extra room!)
-    const winderW = 0.86;
+    // 1. Bottom-left 2 carpeted winder turn steps (0.72m wide, matching climbWaypoints!)
+    const winderW = 0.72;
     // Winder Step 1 (bottom entry pad facing South into Living Room)
     const winder1 = new THREE.Mesh(
       new THREE.BoxGeometry(winderW, 0.24, width + 0.06),
@@ -690,7 +886,7 @@ export class DollhouseScene {
 
     // Angled diagonal winder nose strip for authentic curved-turn feel
     const winderDiag = new THREE.Mesh(
-      new THREE.BoxGeometry(0.74, 0.235, 0.28),
+      new THREE.BoxGeometry(0.64, 0.235, 0.26),
       carpetDarkMat
     );
     winderDiag.position.set(leftX + winderW * 0.56, 0.358, 0.64);
@@ -699,17 +895,17 @@ export class DollhouseScene {
 
     // Small crisp white side enclosure panel right under the newel post (just like photo!)
     const basePanel = new THREE.Mesh(
-      new THREE.BoxGeometry(0.28, 0.72, 0.06),
+      new THREE.BoxGeometry(0.24, 0.72, 0.06),
       whitePaintMat
     );
-    basePanel.position.set(leftX + winderW + 0.11, 0.36, frontZ - 0.04);
+    basePanel.position.set(leftX + winderW + 0.09, 0.36, frontZ - 0.04);
     basePanel.castShadow = true;
     basePanel.receiveShadow = true;
     stairGroup.add(basePanel);
 
     // 2. Main Open-Underneath Flight (10 brown-carpeted steps rising Left -> Right)
-    const flightStartX = leftX + winderW; // x = 5.86m (shifted right for generous bottom stair room!)
-    const flightRun = rightX - flightStartX; // 2.35m
+    const flightStartX = leftX + winderW; // x = 5.72m
+    const flightRun = rightX - flightStartX; // 1.78m
     const flightStartY = 0.48;
     const flightRise = FLOOR_HEIGHT - flightStartY; // 2.52m
     const mainSteps = STAIRCASE.stepCount - 2; // 10 steps
@@ -857,29 +1053,48 @@ export class DollhouseScene {
     return mesh;
   }
 
-  private createTileGridOverlay(floor: FloorIndex): THREE.GridHelper {
-    // Build a custom rectangular 0.5m line grid matching 24 x 14 tiles exactly
-    const w = GRID_WIDTH * TILE_SIZE;
-    const d = GRID_DEPTH * TILE_SIZE;
-    const helper = new THREE.GridHelper(w, GRID_WIDTH, 0x10b981, 0x34d399);
-    // Replace geometry with exact rectangular 24x14 tile lines
+  private createTileGridOverlay(floor: FloorIndex): THREE.LineSegments {
+    // Build a crisp emerald L-shaped 0.5m line grid matching ONLY the indoor house tiles!
+    const st = STAIRCASE.footprint;
+    const isGridTile = (x: number, z: number): boolean => {
+      if (!isInsideHouse(x, z)) return false;
+      if (
+        floor === 1 &&
+        x >= st.x &&
+        x < st.x + st.w &&
+        z >= st.z &&
+        z < st.z + st.h
+      ) {
+        return false; // Keep stairwell opening cutout free of floor grid lines
+      }
+      return true;
+    };
+
     const pts: number[] = [];
-    for (let x = 0; x <= GRID_WIDTH; x++) {
-      pts.push(x * TILE_SIZE, 0, 0, x * TILE_SIZE, 0, d);
+    for (let z = 0; z < GRID_DEPTH; z++) {
+      for (let x = 0; x < GRID_WIDTH; x++) {
+        if (!isGridTile(x, z)) continue;
+        const x0 = x * TILE_SIZE;
+        const x1 = (x + 1) * TILE_SIZE;
+        const z0 = z * TILE_SIZE;
+        const z1 = (z + 1) * TILE_SIZE;
+        pts.push(x0, 0, z0, x1, 0, z0);
+        pts.push(x0, 0, z0, x0, 0, z1);
+        if (!isGridTile(x + 1, z)) pts.push(x1, 0, z0, x1, 0, z1);
+        if (!isGridTile(x, z + 1)) pts.push(x0, 0, z1, x1, 0, z1);
+      }
     }
-    for (let z = 0; z <= GRID_DEPTH; z++) {
-      pts.push(0, 0, z * TILE_SIZE, w, 0, z * TILE_SIZE);
-    }
-    helper.geometry.dispose();
-    helper.geometry = new THREE.BufferGeometry();
-    helper.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    const mat = helper.material as THREE.LineBasicMaterial;
-    mat.color.setHex(0x10b981);
-    mat.transparent = true;
-    mat.opacity = 0.45;
-    helper.position.set(0, floor * FLOOR_HEIGHT + 0.025, 0);
-    helper.visible = false;
-    return helper;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    const mat = new THREE.LineBasicMaterial({
+      color: 0x10b981,
+      transparent: true,
+      opacity: 0.55,
+    });
+    const grid = new THREE.LineSegments(geo, mat);
+    grid.position.set(0, floor * FLOOR_HEIGHT + 0.025, 0);
+    grid.visible = false;
+    return grid;
   }
 
   setBuildGridVisible(visible: boolean): void {

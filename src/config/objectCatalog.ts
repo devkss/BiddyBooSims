@@ -344,8 +344,8 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
       {
         id: 'wash_up_sink',
         label: 'Wash Up at Kitchen Sink',
-        approachOffset: { x: 2, z: 4 },
-        anchorOffset: { x: 2.65, z: 4.5, y: 0 },
+        approachOffset: { x: 2, z: 6 },
+        anchorOffset: { x: 2.65, z: 5.85, y: 0 },
         facingYaw: -Math.PI / 2,
         posture: 'stand',
         allowedSpecies: ['human'],
@@ -353,8 +353,8 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
       {
         id: 'run_washer',
         label: 'Load Washing Machine',
-        approachOffset: { x: 2, z: 7 },
-        anchorOffset: { x: 2.65, z: 7.05, y: 0 },
+        approachOffset: { x: 2, z: 8 },
+        anchorOffset: { x: 2.65, z: 8.12, y: 0 },
         facingYaw: -Math.PI / 2,
         posture: 'stand',
         allowedSpecies: ['human'],
@@ -755,27 +755,14 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
 };
 
 export const INITIAL_PLACEMENTS: InitialPlacement[] = [
-  // Downstairs — Kitchen (Cleared open floor + real-life U-shaped fitted kitchen!)
+  // Downstairs — Kitchen (Real-life U-shaped honey-oak fitted kitchen, sink under West window & washer!)
   { instanceId: 'kitchen_sink_washer_1', defId: 'kitchen_sink_washer_run', floor: 0, x: 0, z: 0, rotation: 0 },
   { instanceId: 'kitchen_cooker_1', defId: 'kitchen_cooker_run', floor: 0, x: 2, z: 0, rotation: 0 },
   { instanceId: 'kitchen_right_return_1', defId: 'kitchen_right_return', floor: 0, x: 8, z: 2, rotation: 0 },
 
-  // Downstairs — Living Room (Wall TV is mounted under the open stairs on the North wall!)
-  { instanceId: 'coffee_table_1', defId: 'coffee_table', floor: 0, x: 18, z: 5, rotation: 0 },
-  { instanceId: 'navy_sofa_1', defId: 'navy_sofa', floor: 0, x: 17, z: 9, rotation: 0 },
-  { instanceId: 'navy_armchair_1', defId: 'navy_armchair', floor: 0, x: 13, z: 5, rotation: 0 },
-  { instanceId: 'wicker_sideboard_1', defId: 'wicker_sideboard', floor: 0, x: 22, z: 6, rotation: 0 },
-  { instanceId: 'pc_desk_1', defId: 'pc_desk', floor: 0, x: 11, z: 11, rotation: 0 },
-  { instanceId: 'milo_blanket_1', defId: 'milo_blanket', floor: 0, x: 15, z: 11, rotation: 0 },
+  // Downstairs — Living Room (ONLY Navy Sofa, Navy Armchair & under-stair Wall TV; all other items stay in Catalog!)
+  { instanceId: 'navy_sofa_1', defId: 'navy_sofa', floor: 0, x: 15, z: 9, rotation: 0 },
+  { instanceId: 'navy_armchair_1', defId: 'navy_armchair', floor: 0, x: 12, z: 5, rotation: 0 },
 
-  // Upstairs — Master Bedroom
-  { instanceId: 'double_bed_1', defId: 'double_bed', floor: 1, x: 18, z: 0, rotation: 0 },
-  { instanceId: 'bedside_1', defId: 'bedside_table', floor: 1, x: 22, z: 0, rotation: 0 },
-  { instanceId: 'wardrobe_1', defId: 'wardrobe', floor: 1, x: 10, z: 8, rotation: 90 },
-  { instanceId: 'royal_pet_bed_1', defId: 'royal_pet_bed', floor: 1, x: 15, z: 5, rotation: 0 },
-
-  // Upstairs — Bathroom
-  { instanceId: 'bathtub_1', defId: 'bathtub', floor: 1, x: 0, z: 0, rotation: 0 },
-  { instanceId: 'bath_sink_1', defId: 'bathroom_sink', floor: 1, x: 5, z: 0, rotation: 0 },
-  { instanceId: 'toilet_1', defId: 'toilet', floor: 1, x: 0, z: 6, rotation: 0 },
+  // Upstairs (Bathroom, Landing, Bedroom 1, Bedroom 2) — Empty canvas ready for custom furnishing later!
 ];

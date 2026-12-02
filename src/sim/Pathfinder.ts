@@ -1,5 +1,6 @@
 import {
   STAIRCASE,
+  TILE_SIZE,
   tileToWorld,
   type FloorIndex,
   type TileCoord,
@@ -200,6 +201,12 @@ function hasClearLineOfSight(grid: NavGrid, a: TileCoord, b: TileCoord): boolean
 
     if (!grid.isWalkable(a.floor, cx, cz)) return false;
 
+    // Continuous 2D wall-segment & exposed-corner check (> max 0.16m agent clearance,
+    // < 0.18m doorway-tile centerline clearance so 1.0m doorways remain smoothly passable!)
+    if (!grid.isWorldPointClear(a.floor, fx * TILE_SIZE, fz * TILE_SIZE, 0.165)) {
+      return false;
+    }
+
     // Check transitions across tile boundaries for wall edges & corner cuts
     if (cx !== prevX || cz !== prevZ) {
       if (Math.abs(cx - prevX) <= 1 && Math.abs(cz - prevZ) <= 1) {
@@ -282,15 +289,20 @@ export function findSmoothPath(
     const startIdx = runStart > 0 && smoothed.length > 1 ? 1 : 0;
     for (let s = startIdx; s < smoothed.length; s++) {
       const tile = smoothed[s];
-      // Use the widened, wall-clear bottom-landing world point right before entering the stairs!
+      // Align both bottom-stair and top-stair approaches directly onto the exact wall-clear stair entry points!
+      const isStairPortalApproach =
+        runEnd + 1 < raw.length && s === smoothed.length - 1;
       const isBottomStairApproach =
-        runEnd + 1 < raw.length &&
-        s === smoothed.length - 1 &&
-        sameTile(tile, STAIRCASE.bottomLanding);
+        isStairPortalApproach && sameTile(tile, STAIRCASE.bottomLanding);
+      const isTopStairApproach =
+        isStairPortalApproach && sameTile(tile, STAIRCASE.topLanding);
+      const stairPos = isBottomStairApproach
+        ? { ...STAIRCASE.climbWaypoints[0] }
+        : isTopStairApproach
+          ? { ...STAIRCASE.climbWaypoints[STAIRCASE.climbWaypoints.length - 1] }
+          : tileToWorld(tile.x, tile.z, tile.floor);
       result.push({
-        pos: isBottomStairApproach
-          ? { ...STAIRCASE.climbWaypoints[0] }
-          : tileToWorld(tile.x, tile.z, tile.floor),
+        pos: stairPos,
         floor: tile.floor,
         tile,
         isStairStep: false,

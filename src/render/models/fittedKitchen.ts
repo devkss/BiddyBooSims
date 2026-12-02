@@ -496,17 +496,23 @@ export function buildKitchenSinkWasherRunMesh(wTiles: number, hTiles: number): T
   const frontX = wallLeftX + counterDepth;
 
   // 1. Continuous Dark Speckled Granite Worktop along West wall + NW corner bridge to Cooker run!
-  g.add(makeBox(counterDepth + 0.03, 0.046, totalD - 0.08, mats.worktop, counterCenterX + 0.015, 0.883, 0.04));
+  g.add(makeBox(counterDepth + 0.03, 0.046, totalD - 0.14, mats.worktop, counterCenterX + 0.015, 0.883, 0.0));
   // NW Corner extension piece meeting `kitchen_cooker_run` flush at X = +0.50m (world x = 1.0m)
   g.add(makeBox(0.24, 0.046, 0.80, mats.worktop, 0.4, 0.883, -totalD / 2 + 0.48));
 
-  // 2. NW Corner Oak Base Cabinet (Z local: -2.42 -> -1.15)
-  g.add(makeBox(counterDepth - 0.02, 0.86, 1.28, mats.oak, counterCenterX, 0.43, -1.78));
+  // 2. NW Corner Oak Base Cabinets (Z local: -2.42 -> -0.34)
+  g.add(makeBox(counterDepth - 0.02, 0.86, 2.08, mats.oak, counterCenterX, 0.43, -1.38));
   g.add(makeBox(0.24, 0.86, 0.74, mats.oak, 0.4, 0.43, -totalD / 2 + 0.45));
+  // Shaker door + drawer detailing on the accessible NW base run (zLocal: -1.52 -> -0.40)
+  g.add(makeBox(0.024, 0.15, 1.04, mats.oak, frontX, 0.77, -0.96));
+  g.add(makeBox(0.032, 0.018, 0.36, mats.steel, frontX + 0.02, 0.77, -0.96));
+  g.add(makeBox(0.024, 0.54, 1.04, mats.oak, frontX, 0.4, -0.96));
+  g.add(makeBox(0.012, 0.42, 0.88, mats.oakPanel, frontX + 0.008, 0.4, -0.96));
+  g.add(makeBox(0.032, 0.22, 0.018, mats.steel, frontX + 0.02, 0.5, -0.58));
 
   // 3. Under-Window Oak Shaker Base Cupboard & Stainless 1.5-Bowl Sink + Drainer + Mixer Tap!
-  // Window spans world Z: 1.5m .. 3.0m -> local Z: -1.0m .. +0.5m (center zLocal = -0.25m)!
-  const sinkZ = -0.25;
+  // New West Kitchen Window spans world Z: 2.0m .. 4.0m (Z tiles 4..8) -> local Z: -0.5m .. +1.5m (center +0.50m)!
+  const sinkZ = 0.42;
   // Base oak cupboard beneath sink (facing +X into Kitchen)
   g.add(makeBox(counterDepth - 0.04, 0.76, 1.48, mats.oak, counterCenterX - 0.01, 0.48, sinkZ));
   g.add(makeBox(counterDepth - 0.1, 0.1, 1.44, mats.plinth, counterCenterX - 0.04, 0.05, sinkZ));
@@ -539,8 +545,8 @@ export function buildKitchenSinkWasherRunMesh(wTiles: number, hTiles: number): T
   g.add(tapStem, tapSpout);
 
   // 4. White Front-Loading Washing Machine tucked under worktop beside Sink (Photo 2!)
-  const washerZ = 1.02;
-  const washerW = 0.7; // Z-span
+  const washerZ = 1.56;
+  const washerW = 0.7; // Z-span (+1.21 .. +1.91)
   const washerD = 0.68; // X-depth
   // White appliance cabinet
   g.add(makeBox(washerD, 0.84, washerW, mats.whiteAppliance, counterCenterX, 0.42, washerZ));
@@ -565,25 +571,27 @@ export function buildKitchenSinkWasherRunMesh(wTiles: number, hTiles: number): T
   drumGlass.position.set(frontX - 0.014, 0.37, washerZ);
   g.add(doorRing, drumGlass);
 
-  // 5. Oak End-Slot Cubby & Counter Finish between Washing Machine and Bottom-Left Back Door (Photo 2!)
-  const endCupZ = 1.92;
-  g.add(makeBox(counterDepth - 0.04, 0.85, 0.96, mats.oak, counterCenterX - 0.01, 0.425, endCupZ));
-  // Narrow open oak tray/wine cubby slot right next to washing machine
-  g.add(makeBox(0.06, 0.78, 0.22, mats.plinth, frontX - 0.04, 0.42, 1.54));
-  // End oak cupboard door
-  g.add(makeBox(0.024, 0.68, 0.6, mats.oak, frontX, 0.44, 2.08));
-  g.add(makeBox(0.012, 0.52, 0.46, mats.oakPanel, frontX + 0.008, 0.44, 2.08));
-  g.add(makeBox(0.032, 0.22, 0.018, mats.steel, frontX + 0.02, 0.52, 1.88));
+  // 5. Oak End-Slot Cubby & Counter Finish between Washing Machine and South Kitchen Wall
+  const endCupZ = 2.18;
+  g.add(makeBox(counterDepth - 0.04, 0.85, 0.5, mats.oak, counterCenterX - 0.01, 0.425, endCupZ));
+  g.add(makeBox(0.06, 0.78, 0.2, mats.plinth, frontX - 0.04, 0.42, 2.04));
+  g.add(makeBox(0.024, 0.68, 0.26, mats.oak, frontX, 0.44, 2.28));
+  g.add(makeBox(0.012, 0.52, 0.18, mats.oakPanel, frontX + 0.008, 0.44, 2.28));
 
-  // 6. White & Pale-Sage Ceramic Tile Backsplash wrapping the NW Corner & framing the West Window!
-  const tileMatWestSide = new THREE.MeshStandardMaterial({
+  // 6. White & Pale-Sage Ceramic Tile Backsplash wrapping the NW Corner & framing the West Window (Z: 4..8)!
+  const tileMatWestNorth = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    map: typeof document !== 'undefined' ? createKitchenTileTexture(2.2, 1.15) : undefined,
+    map: typeof document !== 'undefined' ? createKitchenTileTexture(2.6, 1.15) : undefined,
+    roughness: 0.25,
+  });
+  const tileMatWestSouth = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: typeof document !== 'undefined' ? createKitchenTileTexture(1.3, 1.15) : undefined,
     roughness: 0.25,
   });
   const tileMatSill = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    map: typeof document !== 'undefined' ? createKitchenTileTexture(2.0, 0.3) : undefined,
+    map: typeof document !== 'undefined' ? createKitchenTileTexture(2.6, 0.3) : undefined,
     roughness: 0.25,
   });
   const tileMatCornerNorth = new THREE.MeshStandardMaterial({
@@ -603,12 +611,12 @@ export function buildKitchenSinkWasherRunMesh(wTiles: number, hTiles: number): T
   g.add(makeBox(0.018, 0.24, 0.03, mats.steel, 0.34, nwCabY - 0.12, nwCabZ + nwCabD / 2 + 0.018));
   g.add(makeBox(0.86, 0.03, nwCabD + 0.03, mats.oak, 0.06, nwCabY - 0.37, nwCabZ + 0.015));
 
-  // West wall tiles North of window (zLocal: -2.42 -> -1.0)
-  g.add(makeBox(0.025, 0.54, 1.42, tileMatWestSide, wallLeftX + 0.012, 1.175, -1.71));
-  // Low tile strip cleanly below window sill (zLocal: -1.0 -> +0.5, y: 0.90 -> 1.03)
-  g.add(makeBox(0.025, 0.14, 1.52, tileMatSill, wallLeftX + 0.012, 0.97, -0.25));
-  // West wall tiles South of window above washing machine (zLocal: +0.5 -> +2.46)
-  g.add(makeBox(0.025, 0.54, 1.96, tileMatWestSide, wallLeftX + 0.012, 1.175, 1.48));
+  // West wall tiles North of window (zLocal: -2.42 -> -0.50)
+  g.add(makeBox(0.025, 0.54, 1.92, tileMatWestNorth, wallLeftX + 0.012, 1.175, -1.46));
+  // Low tile strip cleanly below window sill (zLocal: -0.50 -> +1.50, y: 0.90 -> 1.03)
+  g.add(makeBox(0.025, 0.14, 2.02, tileMatSill, wallLeftX + 0.012, 0.97, 0.5));
+  // West wall tiles South of window above washing machine (zLocal: +1.50 -> +2.44)
+  g.add(makeBox(0.025, 0.54, 0.94, tileMatWestSouth, wallLeftX + 0.012, 1.175, 1.97));
 
   return g;
 }

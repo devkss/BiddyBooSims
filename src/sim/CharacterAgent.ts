@@ -76,6 +76,7 @@ export class CharacterAgent {
   private autonomyTimer = 2.5;
   private talkTimer = 0;
   private stuckTimer = 0;
+  private rerouteAttempts = 0;
   private relaxSeparationTimer = 0;
   private lastProgressPos: Vec3;
   private lastKnownWalkableTile: TileCoord;
@@ -123,6 +124,36 @@ export class CharacterAgent {
 
   get onStairs(): boolean {
     return this.state === 'climbing_up' || this.state === 'climbing_down';
+  }
+
+  /** True when the agent's immediate next waypoint steps onto the stairs */
+  isEnteringStairsNext(): boolean {
+    return (
+      !this.onStairs &&
+      this.waypointIndex < this.path.length &&
+      this.path[this.waypointIndex].isStairStep
+    );
+  }
+
+  private getStairStepAsideTarget(grid: NavGrid): Vec3 {
+    const candidates: TileCoord[] =
+      this.floor === 0
+        ? [
+            { floor: 0, x: 12, z: 3 },
+            { floor: 0, x: 11, z: 4 },
+            { floor: 0, x: 11, z: 3 },
+          ]
+        : [
+            { floor: 1, x: 16, z: 2 },
+            { floor: 1, x: 15, z: 2 },
+            { floor: 1, x: 16, z: 3 },
+          ];
+    for (const c of candidates) {
+      if (grid.isWalkable(c.floor, c.x, c.z)) {
+        return tileToWorld(c.x, c.z, c.floor);
+      }
+    }
+    return this.floor === 0 ? tileToWorld(11, 3, 0) : tileToWorld(16, 2, 1);
   }
 
   get currentRoom(): RoomId {
@@ -220,6 +251,7 @@ export class CharacterAgent {
     this.statusLabel = label;
     this.activityTimer = 0;
     this.stuckTimer = 0;
+    this.rerouteAttempts = 0;
     this.lastProgressPos = { ...this.position };
     return true;
   }
@@ -350,9 +382,14 @@ export class CharacterAgent {
       const wp = this.path[this.waypointIndex];
       const isFinal = this.waypointIndex === this.path.length - 1;
 
-      // Polite stair-yield check: wait BACK from the stair landing (~1.1m) so descending/ascending
-      // agents have a 100% clear exit tile and never collide or shudder at the bottom of the stairs!
-      const stairUser = peers.find((p) => p.id !== this.id && p.onStairs);
+      // Polite stair-yield check: strictly ONE agent on stairs at a time (including deterministic
+      // tie-break if two agents step onto opposite landings on the exact same tick) AND waiting
+      // well clear (~1.15m) of the exit so ascending/descending agents never collide or shudder!
+      const stairUser = peers.find(
+        (p) =>
+          p.id !== this.id &&
+          (p.onStairs || (p.isEnteringStairsNext() && p.id < this.id))
+      );
       if (stairUser && !this.onStairs) {
         const enteringStairs = wp.isStairStep;
         const approachingStairLanding =
@@ -365,7 +402,7 @@ export class CharacterAgent {
         );
 
         // If we are standing right ON the stair exit while someone is coming toward our floor,
-        // politely step aside 1 tile into open room space so they exit cleanly!
+        // politely step aside into open room space so they exit cleanly!
         const stairComingToOurFloor =
           (stairUser.state === 'climbing_down' && this.floor === 0) ||
           (stairUser.state === 'climbing_up' && this.floor === 1);
@@ -377,15 +414,12 @@ export class CharacterAgent {
           this.position.z - exitPt.z
         );
 
-        if (stairComingToOurFloor && distToExit < 0.72) {
+        if (stairComingToOurFloor && distToExit < 0.78) {
           // Step back onto the approach waypoint before stepping aside so we re-enter cleanly through the winder!
           if (wp.isStairStep && this.waypointIndex > 0) {
             this.waypointIndex--;
           }
-          const stepAsideTarget: Vec3 =
-            this.floor === 0
-              ? tileToWorld(11, 3, 0)
-              : tileToWorld(16, 2, 1);
+          const stepAsideTarget = this.getStairStepAsideTarget(grid);
           const asideStep = computeSteeringStep(
             this.toSteeringBody(),
             stepAsideTarget,
@@ -401,6 +435,7 @@ export class CharacterAgent {
           this.speed = asideStep.speed;
           this.state = 'walking';
           this.statusLabel = 'Making room at stairs';
+          this.stuckTimer = 0;
           return;
         }
 
@@ -465,12 +500,28 @@ export class CharacterAgent {
           if (this.stuckTimer > 1.0 && this.relaxSeparationTimer <= 0) {
             this.relaxSeparationTimer = 1.2;
           }
-          if (this.stuckTimer > 2.6) {
-            // Re-route cleanly from nearest open tile if genuinely obstructed
+          if (this.stuckTimer > 2.2) {
             this.stuckTimer = 0;
+            this.relaxSeparationTimer = 1.6;
+            // First try live re-routing to our goal from our nearest valid tile before giving up!
+            if (this.goalTile && this.rerouteAttempts < 2) {
+              this.rerouteAttempts++;
+              const start = this.getStartTileForPathing(grid);
+              const safeGoal = grid.findNearestWalkable(this.goalTile, 2);
+              const retry = safeGoal ? findSmoothPath(grid, start, safeGoal) : null;
+              if (retry && retry.length > 0) {
+                this.path = retry;
+                this.waypointIndex = retry.length > 1 ? 1 : 0;
+                this.goalTile = safeGoal;
+                this.lastProgressPos = { ...this.position };
+                return;
+              }
+            }
+            // Genuine blockage: cancel cleanly and pick a fresh autonomous spot shortly
             this.path = [];
             this.goalTile = null;
             this.pendingSlot = null;
+            this.rerouteAttempts = 0;
             this.state = 'idle';
             this.speed = 0;
             this.autonomyTimer = 0.4;
@@ -522,7 +573,37 @@ export class CharacterAgent {
       return;
     }
 
-    // Idle & Autonomous Roaming (with open-room sightline facing & soft idle separation!)
+    // Idle & Autonomous Roaming (with stair-exit courtesy yield, open-room sightline facing & soft idle separation!)
+    const incomingStairPeer = peers.find(
+      (p) =>
+        p.id !== this.id &&
+        ((p.state === 'climbing_down' && this.floor === 0) ||
+          (p.state === 'climbing_up' && this.floor === 1))
+    );
+    if (incomingStairPeer) {
+      const exitPt =
+        this.floor === 0
+          ? STAIRCASE.climbWaypoints[0]
+          : STAIRCASE.climbWaypoints[STAIRCASE.climbWaypoints.length - 1];
+      if (Math.hypot(this.position.x - exitPt.x, this.position.z - exitPt.z) < 0.8) {
+        const asideStep = computeSteeringStep(
+          this.toSteeringBody(),
+          this.getStairStepAsideTarget(grid),
+          true,
+          false,
+          [],
+          dt,
+          grid,
+          true
+        );
+        this.position = asideStep.nextPos;
+        this.yaw = asideStep.nextYaw;
+        this.speed = asideStep.speed;
+        this.statusLabel = 'Making room at stairs';
+        return;
+      }
+    }
+
     this.speed = 0;
     this.resolveIdlePeerOverlap(dt, grid, peers);
     if (this.desiredIdleYaw === null && (this.state === 'idle' || this.state === 'talking')) {
@@ -721,50 +802,56 @@ export class CharacterAgent {
     peers: readonly CharacterAgent[]
   ): void {
     // High-energy pets (Milo & Raja) roam & zoomie more often; chill pets lounge more!
-    const useObjectChance =
-      this.energyLevel === 'high' ? 0.48 : this.energyLevel === 'chill' ? 0.72 : 0.62;
-    const useObject = Math.random() < useObjectChance;
-    if (useObject) {
-      const allSlots: ResolvedInteractionSlot[] = [];
-      for (const obj of registry.getAll()) {
-        for (const slot of registry.resolveSlots(obj, this.species)) {
-          if (!getSlotOccupant(slot, peers, this.id, true)) {
-            allSlots.push(slot);
-          }
+    // When the other floor has no furniture yet (e.g., empty upstairs), reserve ~32% for cross-floor roaming!
+    const allSlots: ResolvedInteractionSlot[] = [];
+    for (const obj of registry.getAll()) {
+      for (const slot of registry.resolveSlots(obj, this.species)) {
+        if (!getSlotOccupant(slot, peers, this.id, true)) {
+          allSlots.push(slot);
         }
       }
-      if (allSlots.length > 0) {
-        // Canon Milo 50/50 Hungry Bowl Temptation: when picking a food bowl,
-        // 50% own turquoise bowl vs 50% sneaking from the cat bowls (where Billie warns him off!)
-        if (this.id === 'milo' && Math.random() < 0.34) {
-          const ownBowls = allSlots.filter((s) => s.defId === 'milo_corner');
-          const catBowls = allSlots.filter((s) => s.defId === 'pet_bowls');
-          const sneakCatBowl = Math.random() < 0.5 && catBowls.length > 0;
-          const bowlPool = sneakCatBowl ? catBowls : ownBowls;
-          if (bowlPool.length > 0) {
-            const chosenBowl = bowlPool[Math.floor(Math.random() * bowlPool.length)];
-            if (this.goToSlot(grid, chosenBowl, peers)) return;
-          }
-        }
+    }
+    const otherFloorSlots = allSlots.filter(
+      (s) => s.approachTile.floor !== this.floor
+    );
+    const exploreEmptyOtherFloor =
+      otherFloorSlots.length === 0 && Math.random() < 0.32;
 
-        // Slightly encourage cross-floor exploration so users see stair climbing naturally
-        const otherFloorSlots = allSlots.filter(
-          (s) => s.approachTile.floor !== this.floor
-        );
-        const pool =
-          otherFloorSlots.length > 0 && Math.random() < 0.36
-            ? otherFloorSlots
-            : allSlots;
-        const chosen = pool[Math.floor(Math.random() * pool.length)];
-        if (this.goToSlot(grid, chosen, peers)) {
-          return;
+    const useObjectChance =
+      this.energyLevel === 'high' ? 0.45 : this.energyLevel === 'chill' ? 0.65 : 0.56;
+    const useObject = !exploreEmptyOtherFloor && Math.random() < useObjectChance;
+    if (useObject && allSlots.length > 0) {
+      // Canon Milo 50/50 Hungry Bowl Temptation: when picking a food bowl,
+      // 50% own turquoise bowl vs 50% sneaking from the cat bowls (where Billie warns him off!)
+      if (this.id === 'milo' && Math.random() < 0.34) {
+        const ownBowls = allSlots.filter((s) => s.defId === 'milo_corner');
+        const catBowls = allSlots.filter((s) => s.defId === 'pet_bowls');
+        const sneakCatBowl = Math.random() < 0.5 && catBowls.length > 0;
+        const bowlPool = sneakCatBowl ? catBowls : ownBowls;
+        if (bowlPool.length > 0) {
+          const chosenBowl = bowlPool[Math.floor(Math.random() * bowlPool.length)];
+          if (this.goToSlot(grid, chosenBowl, peers)) return;
         }
+      }
+
+      // Slightly encourage cross-floor exploration so users see stair climbing naturally
+      const pool =
+        otherFloorSlots.length > 0 && Math.random() < 0.36
+          ? otherFloorSlots
+          : allSlots;
+      const chosen = pool[Math.floor(Math.random() * pool.length)];
+      if (this.goToSlot(grid, chosen, peers)) {
+        return;
       }
     }
 
     // Fallback: pick a genuine open-floor idle tile (never hugging walls, bath, or furniture!)
     const targetFloor: FloorIndex =
-      Math.random() < 0.25 ? (this.floor === 0 ? 1 : 0) : this.floor;
+      exploreEmptyOtherFloor || Math.random() < 0.32
+        ? this.floor === 0
+          ? 1
+          : 0
+        : this.floor;
     const walkables = grid.getAllWalkableTiles(targetFloor);
     const freeWalkables = walkables.filter(
       (t) => !isTileOccupiedByPeer(t, peers, this.id, 1.15)

@@ -33,10 +33,39 @@ export interface PlacementCheckResult {
   reason?: string;
 }
 
+export interface SolidWallSegment2D {
+  x1: number;
+  z1: number;
+  x2: number;
+  z2: number;
+}
+
+/** Exact Euclidean distance from point (px, pz) to 2D line segment (x1,z1)-(x2,z2). */
+function distPointToSegment2D(
+  px: number,
+  pz: number,
+  x1: number,
+  z1: number,
+  x2: number,
+  z2: number
+): number {
+  const vx = x2 - x1;
+  const vz = z2 - z1;
+  const lenSq = vx * vx + vz * vz;
+  if (lenSq <= 1e-8) {
+    return Math.hypot(px - x1, pz - z1);
+  }
+  const t = Math.max(0, Math.min(1, ((px - x1) * vx + (pz - z1) * vz) / lenSq));
+  const projX = x1 + t * vx;
+  const projZ = z1 + t * vz;
+  return Math.hypot(px - projX, pz - projZ);
+}
+
 export class NavGrid {
   readonly width = GRID_WIDTH;
   readonly depth = GRID_DEPTH;
   private floors: [NavCell[][], NavCell[][]];
+  private solidWalls: [SolidWallSegment2D[], SolidWallSegment2D[]] = [[], []];
 
   constructor() {
     this.floors = [this.createFloor(0), this.createFloor(1)];
@@ -52,7 +81,8 @@ export class NavGrid {
           floor,
           x,
           z,
-          baseWalkable: true,
+          // Strictly enforce the L-shaped indoor house boundary on BOTH floors!
+          baseWalkable: isInsideHouse(x, z),
           wallEdges: 0,
           occupantId: null,
           reserved: false,
@@ -70,33 +100,74 @@ export class NavGrid {
     const st = STAIRCASE.footprint;
     for (let z = st.z; z < st.z + st.h; z++) {
       for (let x = st.x; x < st.x + st.w; x++) {
-        this.getCell(0, x, z)!.baseWalkable = false;
-        this.getCell(1, x, z)!.baseWalkable = false;
+        const c0 = this.getRawCell(0, x, z);
+        const c1 = this.getRawCell(1, x, z);
+        if (c0) c0.baseWalkable = false;
+        if (c1) c1.baseWalkable = false;
       }
     }
 
-    // 2. Mark reserved stair landings and doorway tiles
+    // 2. Mark reserved stair landings, kitchen walk-through, and doorways
     for (const tile of STAIRCASE.reservedTiles) {
       const cell = this.getCell(tile.floor, tile.x, tile.z);
       if (cell) cell.reserved = true;
     }
 
-    // 3. Apply interior wall edges (thin blockers between adjacent tiles)
+    // 3. Apply ALL solid wall segments (both continuous 2D wall geometry for zero-phasing
+    //    capsule/corner collision AND discrete grid wall edges for A* stepping!)
     for (const seg of WALL_SEGMENTS) {
-      if (seg.exterior) continue;
-      if (seg.x1 === seg.x2) {
-        // Vertical wall along grid line X = seg.x1, spanning z1..z2
+      const isHoriz = seg.z1 === seg.z2;
+      const totalTiles = isHoriz
+        ? Math.abs(seg.x2 - seg.x1)
+        : Math.abs(seg.z2 - seg.z1);
+
+      // Exterior walls have NO passable openings for indoor navigation (doors/windows are closed outer shell);
+      // interior partitions allow walking through `door` and `archway` openings!
+      const passableOpenings = seg.exterior
+        ? []
+        : [...(seg.openings ?? [])]
+            .filter((op) => op.kind === 'door' || op.kind === 'archway')
+            .sort((a, b) => a.start - b.start);
+
+      // Record exact continuous 2D solid wall sub-segments in world meters!
+      const addSolidWorldSeg = (startTile: number, endTile: number) => {
+        if (endTile <= startTile) return;
+        if (isHoriz) {
+          const baseX = Math.min(seg.x1, seg.x2);
+          this.solidWalls[seg.floor].push({
+            x1: (baseX + startTile) * TILE_SIZE,
+            z1: seg.z1 * TILE_SIZE,
+            x2: (baseX + endTile) * TILE_SIZE,
+            z2: seg.z1 * TILE_SIZE,
+          });
+        } else {
+          const baseZ = Math.min(seg.z1, seg.z2);
+          this.solidWalls[seg.floor].push({
+            x1: seg.x1 * TILE_SIZE,
+            z1: (baseZ + startTile) * TILE_SIZE,
+            x2: seg.x1 * TILE_SIZE,
+            z2: (baseZ + endTile) * TILE_SIZE,
+          });
+        }
+      };
+
+      let cursor = 0;
+      for (const op of passableOpenings) {
+        if (op.start > cursor) addSolidWorldSeg(cursor, op.start);
+        cursor = Math.max(cursor, op.end);
+      }
+      if (cursor < totalTiles) addSolidWorldSeg(cursor, totalTiles);
+
+      // Apply discrete grid cell wallEdges for both interior walls and L-shaped exterior edges
+      if (!isHoriz) {
         const xRight = seg.x1;
         const xLeft = seg.x1 - 1;
         const zStart = Math.min(seg.z1, seg.z2);
         const zEnd = Math.max(seg.z1, seg.z2);
         for (let z = zStart; z < zEnd; z++) {
           const offset = z - zStart;
-          const isOpen = seg.openings?.some(
-            (op) =>
-              (op.kind === 'door' || op.kind === 'archway') &&
-              offset >= op.start &&
-              offset < op.end
+          const isOpen = passableOpenings.some(
+            (op) => offset >= op.start && offset < op.end
           );
           if (isOpen) continue;
           const leftCell = this.getCell(seg.floor, xLeft, z);
@@ -104,19 +175,15 @@ export class NavGrid {
           if (leftCell) leftCell.wallEdges |= EDGE_E;
           if (rightCell) rightCell.wallEdges |= EDGE_W;
         }
-      } else if (seg.z1 === seg.z2) {
-        // Horizontal wall along grid line Z = seg.z1, spanning x1..x2
+      } else {
         const zBottom = seg.z1;
         const zTop = seg.z1 - 1;
         const xStart = Math.min(seg.x1, seg.x2);
         const xEnd = Math.max(seg.x1, seg.x2);
         for (let x = xStart; x < xEnd; x++) {
           const offset = x - xStart;
-          const isOpen = seg.openings?.some(
-            (op) =>
-              (op.kind === 'door' || op.kind === 'archway') &&
-              offset >= op.start &&
-              offset < op.end
+          const isOpen = passableOpenings.some(
+            (op) => offset >= op.start && offset < op.end
           );
           if (isOpen) continue;
           const topCell = this.getCell(seg.floor, x, zTop);
@@ -128,9 +195,18 @@ export class NavGrid {
     }
   }
 
+  private getRawCell(floor: FloorIndex, x: number, z: number): NavCell | null {
+    if (x < 0 || x >= this.width || z < 0 || z >= this.depth) return null;
+    return this.floors[floor][z][x];
+  }
+
   getCell(floor: FloorIndex, x: number, z: number): NavCell | null {
     if (!isInsideHouse(x, z)) return null;
     return this.floors[floor][z][x];
+  }
+
+  getSolidWallSegments(floor: FloorIndex): readonly SolidWallSegment2D[] {
+    return this.solidWalls[floor];
   }
 
   isWalkable(floor: FloorIndex, x: number, z: number, ignoreOccupantId?: string): boolean {
@@ -163,7 +239,7 @@ export class NavGrid {
 
   /**
    * Checks whether a 1-step cardinal or diagonal transition is valid with strict
-   * corner-cutting prevention across both furniture and interior walls.
+   * corner-cutting prevention across furniture, interior walls, and L-shaped exterior corners.
    */
   canStep(
     floor: FloorIndex,
@@ -182,7 +258,7 @@ export class NavGrid {
       return !this.isBlockedByWallEdge(floor, x1, z1, x2, z2);
     }
 
-    // Diagonal step: BOTH orthogonal intermediate tiles and edges must be clear!
+    // Diagonal step: BOTH orthogonal intermediate tiles and ALL 4 wall edges around the corner must be clear!
     const sideA = this.isWalkable(floor, x1 + dx, z1, ignoreOccupantId);
     const sideB = this.isWalkable(floor, x1, z1 + dz, ignoreOccupantId);
     if (!sideA || !sideB) return false;
@@ -197,7 +273,7 @@ export class NavGrid {
 
   /**
    * Soft penalty for hugging furniture/walls so characters glide naturally
-   * down corridors and give coffee tables & walls generous head clearance.
+   * down corridors and give walls, doorway jambs & tables generous head clearance.
    */
   getProximityPenalty(floor: FloorIndex, x: number, z: number): number {
     let penalty = 0;
@@ -222,13 +298,11 @@ export class NavGrid {
 
   /**
    * Returns true only when (floor, x, z) is a genuine open-floor idling spot:
-   * - Walkable and NOT a reserved doorway / stair landing
-   * - Not touching any exterior house wall (at least 1 tile inward from all 4 outer walls)
-   * - Not touching any interior wall edge
-   * - Surrounded on all 8 cardinal + diagonal neighbor tiles by walkable floor (no furniture hugging!)
+   * - Inside the L-shaped house, walkable, and NOT a reserved doorway / stair landing
+   * - Not touching any exterior wall, interior wall edge, exposed wall tip, or furniture!
+   * - Surrounded on all 8 cardinal + diagonal neighbor tiles by walkable floor
    */
   isOpenIdleTile(floor: FloorIndex, x: number, z: number): boolean {
-    if (x < 1 || x > this.width - 2 || z < 1 || z > this.depth - 2) return false;
     const cell = this.getCell(floor, x, z);
     if (!cell || !cell.baseWalkable || cell.occupantId !== null || cell.reserved) {
       return false;
@@ -244,7 +318,6 @@ export class NavGrid {
         if (dx === 0 || dz === 0) {
           if (this.isBlockedByWallEdge(floor, x, z, nx, nz)) return false;
         } else {
-          // Ensure diagonal corners don't cross an interior wall edge
           if (
             this.isBlockedByWallEdge(floor, x + dx, z, nx, nz) ||
             this.isBlockedByWallEdge(floor, x, z + dz, nx, nz)
@@ -254,7 +327,11 @@ export class NavGrid {
         }
       }
     }
-    return true;
+
+    // Also verify continuous 360° clearance from exposed wall tips & L-corners
+    const wx = (x + 0.5) * TILE_SIZE;
+    const wz = (z + 0.5) * TILE_SIZE;
+    return this.getObstacleClearanceDistance(floor, wx, wz) >= 0.42;
   }
 
   /**
@@ -284,41 +361,29 @@ export class NavGrid {
   }
 
   /**
-   * Checks whether a continuous world-space circle (wx, wz, clearance) stays
-   * strictly outside exterior walls, interior wall edges, and solid furniture.
+   * Computes the exact minimum continuous distance from (wx, wz) to EVERY solid wall
+   * segment (exterior L-shell, interior partitions, exposed wall ends & doorway jambs)
+   * AND every adjacent non-walkable furniture/stair/outdoor tile.
+   * Returns negative when inside a wall or non-walkable tile!
    */
-  isWorldPointClear(
-    floor: FloorIndex,
-    wx: number,
-    wz: number,
-    clearance: number
-  ): boolean {
-    const wallHalf = WALL_THICKNESS / 2;
-    const minBound = wallHalf + clearance;
-    const maxX = this.width * TILE_SIZE - wallHalf - clearance;
-    const maxZ = this.depth * TILE_SIZE - wallHalf - clearance;
-
-    if (wx < minBound || wx > maxX || wz < minBound || wz > maxZ) {
-      return false;
-    }
-
+  getObstacleClearanceDistance(floor: FloorIndex, wx: number, wz: number): number {
     const cx = Math.floor(wx / TILE_SIZE);
     const cz = Math.floor(wz / TILE_SIZE);
-    if (!this.isWalkable(floor, cx, cz)) return false;
+    if (!this.isWalkable(floor, cx, cz)) {
+      return -1;
+    }
 
-    const localX = wx - cx * TILE_SIZE;
-    const localZ = wz - cz * TILE_SIZE;
-    const cell = this.getCell(floor, cx, cz);
-    if (!cell) return false;
+    const wallHalf = WALL_THICKNESS / 2;
+    let minClear = Infinity;
 
-    // Check thin interior wall edges with wall half-thickness + clearance
-    const edgeMargin = wallHalf + clearance;
-    if ((cell.wallEdges & EDGE_W) !== 0 && localX < edgeMargin) return false;
-    if ((cell.wallEdges & EDGE_E) !== 0 && TILE_SIZE - localX < edgeMargin) return false;
-    if ((cell.wallEdges & EDGE_N) !== 0 && localZ < edgeMargin) return false;
-    if ((cell.wallEdges & EDGE_S) !== 0 && TILE_SIZE - localZ < edgeMargin) return false;
+    // 1. Exact capsule distance against EVERY solid 2D wall segment on this floor
+    //    (covers all exterior L-walls, interior walls, doorway jamb caps, and exposed wall tips!)
+    for (const seg of this.solidWalls[floor]) {
+      const d = distPointToSegment2D(wx, wz, seg.x1, seg.z1, seg.x2, seg.z2) - wallHalf;
+      if (d < minClear) minClear = d;
+    }
 
-    // Check nearby occupied/non-walkable furniture tiles (circle-vs-AABB)
+    // 2. Circle-vs-AABB distance against nearby non-walkable furniture, stairwell, or outdoor tiles
     for (let dz = -1; dz <= 1; dz++) {
       for (let dx = -1; dx <= 1; dx++) {
         if (dx === 0 && dz === 0) continue;
@@ -333,58 +398,25 @@ export class NavGrid {
         const nearestX = Math.max(rx0, Math.min(wx, rx1));
         const nearestZ = Math.max(rz0, Math.min(wz, rz1));
         const dist = Math.hypot(wx - nearestX, wz - nearestZ);
-        if (dist < clearance) return false;
-      }
-    }
-
-    return true;
-  }
-
-  /**
-   * Computes the minimum distance from (wx, wz) to any exterior wall, interior wall edge,
-   * or adjacent non-walkable furniture/stair tile (negative if already inside a wall/solid).
-   */
-  getObstacleClearanceDistance(floor: FloorIndex, wx: number, wz: number): number {
-    const wallHalf = WALL_THICKNESS / 2;
-    let minClear = Math.min(
-      wx - wallHalf,
-      this.width * TILE_SIZE - wallHalf - wx,
-      wz - wallHalf,
-      this.depth * TILE_SIZE - wallHalf - wz
-    );
-
-    const cx = Math.floor(wx / TILE_SIZE);
-    const cz = Math.floor(wz / TILE_SIZE);
-    const cell = this.getCell(floor, cx, cz);
-    if (!cell || !this.isWalkable(floor, cx, cz)) {
-      return -1;
-    }
-
-    const localX = wx - cx * TILE_SIZE;
-    const localZ = wz - cz * TILE_SIZE;
-    if ((cell.wallEdges & EDGE_W) !== 0) minClear = Math.min(minClear, localX - wallHalf);
-    if ((cell.wallEdges & EDGE_E) !== 0) minClear = Math.min(minClear, TILE_SIZE - localX - wallHalf);
-    if ((cell.wallEdges & EDGE_N) !== 0) minClear = Math.min(minClear, localZ - wallHalf);
-    if ((cell.wallEdges & EDGE_S) !== 0) minClear = Math.min(minClear, TILE_SIZE - localZ - wallHalf);
-
-    for (let dz = -1; dz <= 1; dz++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        if (dx === 0 && dz === 0) continue;
-        const nx = cx + dx;
-        const nz = cz + dz;
-        if (this.isWalkable(floor, nx, nz)) continue;
-
-        const rx0 = nx * TILE_SIZE;
-        const rx1 = rx0 + TILE_SIZE;
-        const rz0 = nz * TILE_SIZE;
-        const rz1 = rz0 + TILE_SIZE;
-        const nearestX = Math.max(rx0, Math.min(wx, rx1));
-        const nearestZ = Math.max(rz0, Math.min(wz, rz1));
-        minClear = Math.min(minClear, Math.hypot(wx - nearestX, wz - nearestZ));
+        if (dist < minClear) minClear = dist;
       }
     }
 
     return minClear;
+  }
+
+  /**
+   * Checks whether a continuous world-space circle (wx, wz, clearance) stays
+   * strictly outside ALL L-shaped exterior walls, interior wall segments/tips,
+   * stairwell edges, and solid furniture.
+   */
+  isWorldPointClear(
+    floor: FloorIndex,
+    wx: number,
+    wz: number,
+    clearance: number
+  ): boolean {
+    return this.getObstacleClearanceDistance(floor, wx, wz) >= clearance;
   }
 
   /**
@@ -469,8 +501,8 @@ export class NavGrid {
 
   /**
    * Validates whether an object footprint can be placed at (floor, x, z, w, h).
-   * Rejects out-of-bounds, stairwell overlap, reserved landings/doorways,
-   * interior wall slicing, and furniture overlaps.
+   * Rejects out-of-bounds (including the outdoor L-patio recess), stairwell overlap,
+   * reserved landings/doorways, interior wall slicing, and furniture overlaps.
    */
   validatePlacement(
     floor: FloorIndex,

@@ -62,7 +62,7 @@ export class CameraRig {
     this.controls.target.y += (this.desiredTargetY - this.controls.target.y) * t;
 
     // Gently keep pan within dollhouse yard
-    this.controls.target.x = THREE.MathUtils.clamp(this.controls.target.x, -1.5, 13.5);
+    this.controls.target.x = THREE.MathUtils.clamp(this.controls.target.x, -1.5, 14.2);
     this.controls.target.z = THREE.MathUtils.clamp(this.controls.target.z, -1.5, 8.5);
     this.controls.update();
   }

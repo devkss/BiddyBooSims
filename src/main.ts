@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {
+  isInsideHouse,
   tileToWorld,
   worldToTile,
   type FloorIndex,
@@ -74,7 +75,7 @@ const kandyAgent = new CharacterAgent({
   id: 'kandy',
   displayName: 'Kandy',
   species: 'human',
-  startTile: { floor: 0, x: 16, z: 7 },
+  startTile: { floor: 0, x: 17, z: 6 },
   maxSpeed: 1.75,
   radius: 0.24,
   energyLevel: 'normal',
@@ -85,7 +86,7 @@ const raniAgent = new CharacterAgent({
   id: 'rani',
   displayName: 'Queen Rani',
   species: 'cat',
-  startTile: { floor: 0, x: 19, z: 3 },
+  startTile: { floor: 0, x: 20, z: 4 },
   maxSpeed: 1.32,
   radius: 0.16,
   energyLevel: 'chill',
@@ -96,7 +97,7 @@ const rajaAgent = new CharacterAgent({
   id: 'raja',
   displayName: 'Raja',
   species: 'cat',
-  startTile: { floor: 0, x: 12, z: 7 },
+  startTile: { floor: 0, x: 14, z: 12 },
   maxSpeed: 2.05,
   radius: 0.16,
   energyLevel: 'high',
@@ -107,18 +108,18 @@ const billieAgent = new CharacterAgent({
   id: 'billie',
   displayName: 'Billie',
   species: 'cat',
-  startTile: { floor: 0, x: 4, z: 8 },
+  startTile: { floor: 0, x: 5, z: 6 },
   maxSpeed: 1.15,
   radius: 0.18,
   energyLevel: 'chill',
 });
-billieAgent.statusLabel = 'Guarding the bowls';
+billieAgent.statusLabel = 'Surveying the Kitchen';
 
 const miloAgent = new CharacterAgent({
   id: 'milo',
   displayName: 'Milo',
   species: 'dog',
-  startTile: { floor: 0, x: 15, z: 9 },
+  startTile: { floor: 0, x: 21, z: 8 },
   maxSpeed: 2.15,
   radius: 0.14,
   energyLevel: 'high',
@@ -189,7 +190,8 @@ function triggerHouseholdChat(forcedCast?: HouseholdCharacterId[]): void {
   const roomMap: Record<string, DialogueRoom> = {
     kitchen: 'kitchen',
     living_room: 'living_room',
-    bedroom: 'bedroom',
+    bedroom_1: 'bedroom',
+    bedroom_2: 'bedroom',
     bathroom: 'bathroom',
     landing: 'bedroom',
   };
@@ -397,6 +399,10 @@ function raycastFloor(): { point: THREE.Vector3; floor: FloorIndex } | null {
   for (const hit of hits) {
     const floor = hit.object.userData.floorPickPlane as FloorIndex;
     const tile = worldToTile(hit.point.x, hit.point.z, floor);
+    // Ignore clicks in the outdoor Back Patio recess outside the L-shaped house
+    if (!isInsideHouse(tile.x, tile.z)) {
+      continue;
+    }
     // In Full Cutaway, let clicks inside the stairwell opening fall through to floor 0
     if (
       floor === 1 &&
@@ -564,9 +570,9 @@ window.addEventListener('resize', () => {
 // ---------- 7. Kickoff Welcome Walk & Fixed-Delta Animation Loop ----------
 // Send Kandy & the pets moving right away so the whole 5-star household feels alive!
 setTimeout(() => {
-  kandyAgent.walkToTile(navGrid, { floor: 0, x: 20, z: 3 }, 'Strolling past Coffee Table', agents);
-  rajaAgent.walkToTile(navGrid, { floor: 0, x: 17, z: 3 }, 'Zooming past Coffee Table', agents);
-  miloAgent.walkToTile(navGrid, { floor: 0, x: 15, z: 8 }, 'Exploring the Living Room', agents);
+  kandyAgent.walkToTile(navGrid, { floor: 0, x: 20, z: 6 }, 'Strolling through Living Room', agents);
+  rajaAgent.walkToTile(navGrid, { floor: 1, x: 20, z: 6 }, 'Exploring upstairs!', agents);
+  miloAgent.walkToTile(navGrid, { floor: 0, x: 6, z: 5 }, 'Checking out the Kitchen!', agents);
   triggerHouseholdChat(['kandy', 'rani']);
 }, 900);
 

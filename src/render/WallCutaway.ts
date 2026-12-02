@@ -124,8 +124,10 @@ export class WallCutawaySystem {
       def.outerColor !== def.innerColor ? makeWallMaterial(def.outerColor) : innerMat;
     // Two-sided interior partition walls (e.g. pastel green Kitchen side vs cream Living Room side!)
     const wallMat: THREE.Material | THREE.Material[] =
-      !def.exterior && !isHorizontal && outerMat !== innerMat
-        ? [outerMat, innerMat, innerMat, innerMat, innerMat, innerMat] // +X Living Room cream, -X Kitchen pastel green
+      !def.exterior && outerMat !== innerMat
+        ? !isHorizontal
+          ? [outerMat, innerMat, innerMat, innerMat, innerMat, innerMat] // +X outerColor, -X innerColor
+          : [innerMat, innerMat, innerMat, innerMat, outerMat, innerMat] // +Z outerColor, -Z innerColor
         : innerMat;
     const frameMat = createFrameMat();
     const glassMat = createWindowGlassMat();
@@ -237,8 +239,23 @@ export class WallCutawaySystem {
               new THREE.PlaneGeometry(0.62, 0.2),
               new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide })
             );
-            const midX = (Math.min(def.x1, def.x2) + (op.start + op.end) / 2) * TILE_SIZE;
-            plaque.position.set(midX, baseY + 1.58, def.z1 * TILE_SIZE + 0.09);
+            const midOffset = (op.start + op.end) / 2;
+            if (isHorizontal) {
+              const midX = (Math.min(def.x1, def.x2) + midOffset) * TILE_SIZE;
+              plaque.position.set(
+                midX,
+                baseY + 1.58,
+                def.z1 * TILE_SIZE + (def.outwardNormal.z || 1) * 0.09
+              );
+            } else {
+              const midZ = (Math.min(def.z1, def.z2) + midOffset) * TILE_SIZE;
+              plaque.rotation.y = def.outwardNormal.x >= 0 ? Math.PI / 2 : -Math.PI / 2;
+              plaque.position.set(
+                def.x1 * TILE_SIZE + (def.outwardNormal.x || 1) * 0.09,
+                baseY + 1.58,
+                midZ
+              );
+            }
             fullGroup.add(plaque);
           }
         }
@@ -336,13 +353,13 @@ export class WallCutawaySystem {
    */
   private addWallDecorDetails(): void {
     const northKitchen = this.wallParts.find((w) => w.def.id === 'f0_north_kitchen');
-    const westKitchen = this.wallParts.find((w) => w.def.id === 'f0_west');
+    const westKitchen = this.wallParts.find((w) => w.def.id === 'f0_west_kitchen');
     const northLiving = this.wallParts.find((w) => w.def.id === 'f0_north_living');
 
     if (westKitchen) {
-      // 1. Askew glowing "KITCHEN DISCO" neon sign mounted directly above the West Kitchen window (Z: 3..6 -> z=2.25m)!
+      // 1. Askew glowing "KITCHEN DISCO" neon sign mounted directly above the West Kitchen window (Z: 4..8 -> z=3.0m)!
       const discoGroup = new THREE.Group();
-      discoGroup.position.set(0.105, 2.47, 2.25);
+      discoGroup.position.set(0.105, 2.47, 3.0);
       discoGroup.rotation.y = Math.PI / 2; // faces +X cleanly into the Kitchen!
 
       const discoTex = makeSignTexture('KITCHEN DISCO', '#241332', '#ff5cc8', true);
@@ -379,12 +396,12 @@ export class WallCutawaySystem {
 
     if (northLiving) {
       // 3. Slim Wall-Mounted Flat-Screen TV mounted right UNDER the open staircase!
-      // Staircase rises x=5.86m (y=0.48m) -> x=8.0m (y=3.0m).
-      // Placing the TV at x=7.85m, y=0.98m keeps clean clearance beneath the sloped soffit!
+      // 5-tile staircase rises x=5.72m (y=0.48m) -> x=7.5m (y=3.0m).
+      // Placing the TV at x=7.80m, y=0.98m keeps generous clearance beneath the sloped soffit!
       const tvGroup = new THREE.Group();
-      tvGroup.position.set(7.85, 0.98, 0.11);
+      tvGroup.position.set(7.8, 0.98, 0.11);
       const bezel = new THREE.Mesh(
-        new THREE.BoxGeometry(1.66, 0.94, 0.045),
+        new THREE.BoxGeometry(1.56, 0.88, 0.045),
         new THREE.MeshStandardMaterial({ color: 0x161920, roughness: 0.32, metalness: 0.2 })
       );
       bezel.castShadow = true;
@@ -392,7 +409,7 @@ export class WallCutawaySystem {
 
       const tvTex = this.makeUnderStairTvTexture();
       const screen = new THREE.Mesh(
-        new THREE.PlaneGeometry(1.6, 0.88),
+        new THREE.PlaneGeometry(1.5, 0.82),
         new THREE.MeshStandardMaterial({
           map: tvTex,
           emissiveMap: tvTex,
@@ -404,18 +421,6 @@ export class WallCutawaySystem {
       screen.position.z = 0.025;
       tvGroup.add(screen);
       northLiving.fullGroup.add(tvGroup);
-
-      // 4. Marvel Trading Card Wall Display to the right of the stairs & TV
-      const marvelTex = makeSignTexture('MARVEL CARDS', '#991b1b', '#fef08a', false);
-      const marvelMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(1.0, 0.66, 0.05),
-        new THREE.MeshStandardMaterial({
-          map: marvelTex,
-          roughness: 0.45,
-        })
-      );
-      marvelMesh.position.set(10.15, 1.88, 0.11);
-      northLiving.fullGroup.add(marvelMesh);
     }
   }
 

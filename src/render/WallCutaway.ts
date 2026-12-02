@@ -382,22 +382,55 @@ export class WallCutawaySystem {
           // Horizontal transom bar splitting top 1/3 fanlight pane above bottom 2/3 pane!
           // Glass opening is y = 1.04 .. 2.18 (H = 1.14m) -> 2/3 mark = 1.04 + 0.76 = 1.80m!
           addBox(fullGroup, op.start + 0.06, op.end - 0.06, 1.77, 1.83, frameMat, WALL_THICKNESS + 0.03);
+        } else if (layout === 'georgian_grid') {
+          // Classic UK UPVC Georgian 6-over-6 casement window matching user's photo:
+          // - Prominent horizontal transom bar with centered white casement handle splitting
+          //   upper opening sash (y = 1.70..2.15) & lower fixed sash (y = 1.07..1.63)
+          // - 2 slim vertical white Georgian bars (3 equal columns) + 1 slim horizontal Georgian bar
+          //   in BOTH upper and lower sashes (3x2 = 6 panes above + 3x2 = 6 panes below)!
+          const clearStart = op.start + 0.09;
+          const clearEnd = op.end - 0.09;
+          const clearSpan = clearEnd - clearStart;
+          const barHalfTile = 0.026; // ~2.6cm crisp white Georgian astragal width
+          const barDepth = 0.058; // Proud of 0.04m glass on both inside & outside faces
+
+          // Main horizontal transom + inner upper-sash rail + centered white casement handle
+          addBox(fullGroup, op.start + 0.06, op.end - 0.06, 1.63, 1.705, frameMat, WALL_THICKNESS + 0.035);
+          // Subtle inner sash rebate along left, right & top of upper opening sash
+          addBox(fullGroup, clearStart, clearStart + 0.045, 1.70, 2.15, frameMat, WALL_THICKNESS + 0.015);
+          addBox(fullGroup, clearEnd - 0.045, clearEnd, 1.70, 2.15, frameMat, WALL_THICKNESS + 0.015);
+          addBox(fullGroup, clearStart, clearEnd, 2.115, 2.15, frameMat, WALL_THICKNESS + 0.015);
+          // Centered white casement latch handle right on the transom sash rail
+          addBox(fullGroup, mid - 0.14, mid + 0.14, 1.665, 1.695, frameMat, WALL_THICKNESS + 0.08);
+
+          // 2 slim vertical Georgian glazing bars at 1/3 and 2/3 across clear width (both halves!)
+          for (const frac of [1 / 3, 2 / 3]) {
+            const vx = clearStart + clearSpan * frac;
+            addBox(fullGroup, vx - barHalfTile, vx + barHalfTile, 1.07, 1.63, frameMat, barDepth);
+            addBox(fullGroup, vx - barHalfTile, vx + barHalfTile, 1.705, 2.12, frameMat, barDepth);
+          }
+
+          // 2 slim horizontal Georgian glazing bars (mid-lower sash y=1.35m & mid-upper sash y=1.91m)
+          addBox(fullGroup, clearStart, clearEnd, 1.337, 1.363, frameMat, barDepth);
+          addBox(fullGroup, clearStart + 0.04, clearEnd - 0.04, 1.899, 1.925, frameMat, barDepth);
         } else if (layout === 'single') {
           // Clean single-pane window (no center mullion) with tiny white casement handle on bottom rail!
           addBox(fullGroup, mid - 0.12, mid + 0.12, 1.07, 1.105, frameMat, WALL_THICKNESS + 0.07);
         }
 
-        // Optional crisp white slatted Venetian blinds covering the top quarter of the window!
+        // Optional slatted Venetian blinds covering the top quarter of the window (white or custom color, keeping frame white)!
         if (op.blindsTopQuarter) {
           const span = (op.end - op.start) * TILE_SIZE - 0.08;
           const midTile = (op.start + op.end) / 2;
+          const blindHex = op.blindsColor ?? 0xfafaf8;
+          const isTintedBlind = blindHex !== 0xfafaf8;
           const blindMat = new THREE.MeshStandardMaterial({
-            color: 0xfafaf8,
-            roughness: 0.42,
+            color: blindHex,
+            roughness: isTintedBlind ? 0.52 : 0.42,
             metalness: 0.02,
           });
           const cordMat = new THREE.MeshStandardMaterial({
-            color: 0xe2e5e9,
+            color: isTintedBlind ? 0x4b2f1c : 0xe2e5e9,
             roughness: 0.7,
           });
           const inwardOffset = 0.052; // Mount cleanly inside the room recess (opposite outwardNormal)

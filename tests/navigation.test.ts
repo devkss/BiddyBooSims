@@ -986,20 +986,36 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(humanSlots[0].facingYaw).toBeCloseTo(Math.PI / 2, 2);
     expect(findSmoothPath(grid, { floor: 0, x: 17, z: 6 }, humanSlots[0].approachTile)).not.toBeNull();
 
-    // Bedroom 1 East window: 1/5th thinner (3.2 tiles = 1.6m) & shifted +1.0m right (8.4..11.6, center 10.0), top-1/3 + bottom-2/3 + blinds!
+    // Bedroom 1 East window: 1/5th thinner (3.2 tiles = 1.6m) & shifted +1.0m right (8.4..11.6, center 10.0), Georgian 6-over-6 panes + blinds!
     const wallById = new Map(WALL_SEGMENTS.map((w) => [w.id, w]));
     const bedWin = wallById.get('f1_east_bed1')?.openings?.[0];
     expect(bedWin?.start).toBeCloseTo(8.4, 5);
     expect(bedWin?.end).toBeCloseTo(11.6, 5);
     expect((bedWin!.end - bedWin!.start) * TILE_SIZE).toBeCloseTo(1.6, 5);
     expect(((bedWin!.start + bedWin!.end) / 2) * TILE_SIZE).toBeCloseTo(5.0, 5);
-    expect(bedWin?.paneLayout).toBe('top_third');
+    expect(bedWin?.paneLayout).toBe('georgian_grid');
     expect(bedWin?.blindsTopQuarter).toBe(true);
+
+    // Living Room East front window: matches photo's Georgian 6-over-6 pane style
+    const livingEastWin = wallById.get('f0_east_living')?.openings?.find((op) => op.kind === 'window');
+    expect(livingEastWin?.paneLayout).toBe('georgian_grid');
 
     // Bathroom West window: single pane with frosted privacy glass
     const bathWin = wallById.get('f1_west_bath')?.openings?.[0];
     expect(bathWin?.paneLayout).toBe('single');
     expect(bathWin?.frosted).toBe(true);
+
+    // Living Room West window near Kitchen: matches Bedroom 1 top-third style with white blinds & white frame
+    const livingNearKitchenWin = wallById.get('f0_stepout_west')?.openings?.[0];
+    expect(livingNearKitchenWin?.paneLayout).toBe('top_third');
+    expect(livingNearKitchenWin?.blindsTopQuarter).toBe(true);
+    expect(livingNearKitchenWin?.blindsColor).toBe(0xfafaf8);
+
+    // Bedroom 2 West window: matches Bedroom 1 top-third style with warm brown blinds & white frame
+    const bed2Win = wallById.get('f1_stepout_west')?.openings?.[0];
+    expect(bed2Win?.paneLayout).toBe('top_third');
+    expect(bed2Win?.blindsTopQuarter).toBe(true);
+    expect(bed2Win?.blindsColor).toBe(0x6e472b);
   });
 
   it('widens the upstairs landing by 1.0m (Bedroom 2 north wall at Z=6) and handles 5-character top-of-landing traffic with ZERO shuddering or wall phasing', () => {

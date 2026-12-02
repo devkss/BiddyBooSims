@@ -56,8 +56,10 @@ export interface WallSegmentDef {
     label?: string;
     hasCatFlap?: boolean;
     frosted?: boolean;
-    paneLayout?: 'double_vertical' | 'single' | 'top_third';
+    paneLayout?: 'double_vertical' | 'single' | 'top_third' | 'georgian_grid';
     blindsTopQuarter?: boolean;
+    /** Optional hex color for top-quarter Venetian blinds (defaults to crisp white 0xfafaf8) */
+    blindsColor?: number;
   }>;
   innerColor: number;
   outerColor: number;
@@ -371,7 +373,16 @@ export const WALL_SEGMENTS: WallSegmentDef[] = [
     z2: 14,
     outwardNormal: { x: -1, z: 0 },
     exterior: true,
-    openings: [{ start: 1, end: 3, kind: 'window' }], // Recessed Living Room window overlooking patio!
+    openings: [
+      {
+        start: 1,
+        end: 3,
+        kind: 'window',
+        paneLayout: 'top_third',
+        blindsTopQuarter: true,
+        blindsColor: 0xfafaf8,
+      },
+    ], // Recessed Living Room window near Kitchen: Bedroom 1 top-third pane style + crisp white blinds & white frame!
     innerColor: 0xf7efe1,
     outerColor: 0xe6d4bc,
   },
@@ -398,7 +409,7 @@ export const WALL_SEGMENTS: WallSegmentDef[] = [
     exterior: true,
     openings: [
       { start: 1, end: 3, kind: 'door', label: 'KANDY' }, // Front door on East wall!
-      { start: 5, end: 9, kind: 'window' }, // Wide front Living Room window!
+      { start: 5, end: 9, kind: 'window', paneLayout: 'georgian_grid' }, // Wide front Living Room Georgian 6-over-6 window!
     ],
     innerColor: 0xf7efe1,
     outerColor: 0xe6d4bc,
@@ -465,7 +476,16 @@ export const WALL_SEGMENTS: WallSegmentDef[] = [
     z2: 14,
     outwardNormal: { x: -1, z: 0 },
     exterior: true,
-    openings: [{ start: 1, end: 3, kind: 'window' }], // Bedroom 2 recessed West window
+    openings: [
+      {
+        start: 1,
+        end: 3,
+        kind: 'window',
+        paneLayout: 'top_third',
+        blindsTopQuarter: true,
+        blindsColor: 0x6e472b,
+      },
+    ], // Bedroom 2 West window: Bedroom 1 top-third pane style + warm brown Venetian blinds with crisp white frame!
     innerColor: 0xf6f2ea,
     outerColor: 0xe6d4bc,
   },
@@ -495,10 +515,10 @@ export const WALL_SEGMENTS: WallSegmentDef[] = [
         start: 8.4,
         end: 11.6,
         kind: 'window',
-        paneLayout: 'top_third',
+        paneLayout: 'georgian_grid',
         blindsTopQuarter: true,
       },
-    ], // Bedroom 1 East window: 1/5th thinner (3.2 tiles = 1.6m) & shifted +1.0m right (center Z=10), top-1/3 + bottom-2/3 + top-quarter white blinds!
+    ], // Bedroom 1 East window: 1/5th thinner (3.2 tiles = 1.6m), shifted +1.0m right (center Z=10), Georgian 6-over-6 panes + top-quarter white blinds!
     innerColor: 0xf6f2ea,
     outerColor: 0xe6d4bc,
   },

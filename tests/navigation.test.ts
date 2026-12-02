@@ -26,6 +26,10 @@ import {
   buildAlcoveMakerShelvesMesh,
   buildMakerPegboardMesh,
 } from '../src/render/models/makerAlcove';
+import {
+  buildDysonFanMesh,
+  buildTerracottaPotMesh,
+} from '../src/render/models/livingRoomAccents';
 import { buildBathroomRadiatorMesh } from '../src/render/models/bathroomSuite';
 import {
   buildWhiteClosedWardrobeMesh,
@@ -180,7 +184,13 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(world.get('double_bed_1')).toBeDefined();
     expect(world.get('white_open_wardrobe_1')).toBeDefined();
     expect(world.get('white_closed_wardrobe_1')).toBeDefined();
+    expect(world.get('dyson_fan_1')).toMatchObject({ floor: 0, x: 16, z: 0, rotation: 0 });
+    expect(world.get('terracotta_pot_1')).toMatchObject({ floor: 0, x: 17, z: 0, rotation: 0 });
     expect(world.get('marvel_bakers_rack_1')).toMatchObject({ floor: 0, x: 18, z: 0, rotation: 0 });
+    expect(OBJECT_CATALOG.terracotta_pot).toBeDefined();
+    expect(OBJECT_CATALOG.dyson_fan).toBeDefined();
+    expect(world.resolveSlots(world.get('terracotta_pot_1')!, 'human').length).toBe(1);
+    expect(world.resolveSlots(world.get('dyson_fan_1')!, 'human').length).toBe(1);
     expect(world.get('rainbow_wicker_drawer_1')).toMatchObject({ floor: 0, x: 19, z: 12, rotation: 180 });
     expect(OBJECT_CATALOG.bakers_rack).toBeDefined();
     expect(OBJECT_CATALOG.marvel_bakers_rack).toBeDefined();
@@ -240,7 +250,7 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(world.placeNew('pegboard_overlap', 'maker_pegboard', 0, 24, 11, 90).valid).toBe(false);
 
     expect(world.getAll().filter((o) => o.floor === 1).length).toBe(8);
-    expect(world.getAll().length).toBe(25);
+    expect(world.getAll().length).toBe(27);
 
     expect(world.resolveSlots(world.get('kitchen_cooker_1')!, 'human').length).toBeGreaterThanOrEqual(1);
     expect(world.resolveSlots(world.get('kitchen_sink_washer_1')!, 'human').length).toBeGreaterThanOrEqual(2);
@@ -1513,6 +1523,19 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(ironTableBox.max.x).toBeLessThanOrEqual((3 * TILE_SIZE) / 2);
     expect(ironTableBox.min.z).toBeGreaterThanOrEqual(-TILE_SIZE);
     expect(ironTableBox.max.z).toBeLessThanOrEqual(TILE_SIZE);
+    // North-wall Carved Terracotta Pot & Dyson Purifier Fan clear skirting & stay cleanly below 0.54m TV bezel!
+    const potBox = new THREE.Box3().setFromObject(buildTerracottaPotMesh());
+    expect(potBox.min.z).toBeGreaterThanOrEqual(skirtingInnerZ);
+    expect(potBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
+    expect(potBox.min.x).toBeGreaterThanOrEqual(skirtingInnerZ);
+    expect(potBox.max.x).toBeLessThanOrEqual(-skirtingInnerZ);
+    expect(potBox.max.y).toBeLessThan(0.54);
+    const dysonBox = new THREE.Box3().setFromObject(buildDysonFanMesh());
+    expect(dysonBox.min.z).toBeGreaterThanOrEqual(skirtingInnerZ);
+    expect(dysonBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
+    expect(dysonBox.min.x).toBeGreaterThanOrEqual(skirtingInnerZ);
+    expect(dysonBox.max.x).toBeLessThanOrEqual(-skirtingInnerZ);
+    expect(dysonBox.max.y).toBeLessThan(0.54);
 
     // Individual stacked spool top-pickup lifecycle (ready for future guests to grab the top spool!)
     const stackGrid = new NavGrid();

@@ -9,6 +9,10 @@ import {
   buildBambuSpoolMesh,
 } from './models/bambuPrinter';
 import {
+  buildDysonFanMesh,
+  buildTerracottaPotMesh,
+} from './models/livingRoomAccents';
+import {
   buildAlcoveMakerShelvesMesh,
   buildMakerPegboardMesh,
 } from './models/makerAlcove';
@@ -513,6 +517,16 @@ export function buildStylizedFurnitureMesh(
 
     case 'rustic_iron_coffee_table': {
       g.add(buildWroughtIronCoffeeTableMesh());
+      break;
+    }
+
+    case 'terracotta_pot': {
+      g.add(buildTerracottaPotMesh());
+      break;
+    }
+
+    case 'dyson_fan': {
+      g.add(buildDysonFanMesh());
       break;
     }
 

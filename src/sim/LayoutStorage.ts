@@ -187,6 +187,30 @@ const DEFAULT_MIGRATIONS: ReadonlyArray<{
     },
     skipIfDefExistsOnFloor: true,
   },
+  {
+    id: 'v1.45_dyson_fan',
+    placement: {
+      instanceId: 'dyson_fan_1',
+      defId: 'dyson_fan',
+      floor: 0,
+      x: 16,
+      z: 0,
+      rotation: 0,
+    },
+    skipIfDefExistsOnFloor: true,
+  },
+  {
+    id: 'v1.45_terracotta_pot',
+    placement: {
+      instanceId: 'terracotta_pot_1',
+      defId: 'terracotta_pot',
+      floor: 0,
+      x: 17,
+      z: 0,
+      rotation: 0,
+    },
+    skipIfDefExistsOnFloor: true,
+  },
 ];
 
 interface StoredLayoutPayload {

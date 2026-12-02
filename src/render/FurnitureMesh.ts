@@ -13,6 +13,11 @@ import {
   buildTerracottaPotMesh,
 } from './models/livingRoomAccents';
 import {
+  buildMarvelHeroDresserMesh,
+  buildMjolnirFilingCabinetMesh,
+  buildPhotoFridgeFreezerMesh,
+} from './models/marvelCollectorFurniture';
+import {
   buildAlcoveMakerShelvesMesh,
   buildMakerPegboardMesh,
 } from './models/makerAlcove';
@@ -143,14 +148,17 @@ export function buildStylizedFurnitureMesh(
     }
 
     case 'navy_armchair': {
-      // Chunky navy armchair facing East (+X)
+      // Chunky navy armchair facing East (+X), matching sofa depth (0.87m) & offset cleanly clear of West wall skirting!
       const navy = 0x2a456b;
       const navyLight = 0x3b5d8f;
-      g.add(box(w - 0.08, 0.34, d - 0.08, navy, 0, 0.22, 0, 0.85));
-      g.add(box(0.22, 0.54, d - 0.1, navy, -w / 2 + 0.14, 0.56, 0, 0.85)); // backrest at -X
-      g.add(box(w - 0.1, 0.46, 0.18, navy, 0, 0.43, -d / 2 + 0.13, 0.85));
-      g.add(box(w - 0.1, 0.46, 0.18, navy, 0, 0.43, d / 2 - 0.13, 0.85));
-      g.add(box(w - 0.34, 0.14, d - 0.42, navyLight, 0.08, 0.42, 0, 0.9));
+      const chairD = w - 0.13; // 0.87m front-to-back depth along X
+      const chairW = d - 0.08; // 0.92m side-to-side width along Z
+      const xOff = 0.022; // Shifts back edge to -0.413m (strictly clear of -0.4175m West skirting!)
+      g.add(box(chairD, 0.34, chairW, navy, xOff, 0.22, 0, 0.85));
+      g.add(box(0.22, 0.54, chairW - 0.02, navy, xOff - chairD / 2 + 0.11, 0.56, 0, 0.85)); // backrest at -X
+      g.add(box(chairD - 0.02, 0.46, 0.18, navy, xOff, 0.43, -chairW / 2 + 0.09, 0.85));
+      g.add(box(chairD - 0.02, 0.46, 0.18, navy, xOff, 0.43, chairW / 2 - 0.09, 0.85));
+      g.add(box(chairD - 0.24, 0.14, chairW - 0.38, navyLight, xOff + 0.09, 0.42, 0, 0.9));
       break;
     }
 
@@ -527,6 +535,21 @@ export function buildStylizedFurnitureMesh(
 
     case 'dyson_fan': {
       g.add(buildDysonFanMesh());
+      break;
+    }
+
+    case 'marvel_hero_dresser': {
+      g.add(buildMarvelHeroDresserMesh());
+      break;
+    }
+
+    case 'mjolnir_filing_cabinet': {
+      g.add(buildMjolnirFilingCabinetMesh());
+      break;
+    }
+
+    case 'photo_fridge_freezer': {
+      g.add(buildPhotoFridgeFreezerMesh());
       break;
     }
 

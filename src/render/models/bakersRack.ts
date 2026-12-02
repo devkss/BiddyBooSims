@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getRusticPineTexture } from './wroughtIronCoffeeTable';
 
 function createTube(
   points: Array<[number, number, number]>,
@@ -17,41 +18,11 @@ function createTube(
   return mesh;
 }
 
-function createWoodPlankTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d')!;
-
-  ctx.fillStyle = '#b57e46';
-  ctx.fillRect(0, 0, 256, 128);
-
-  // Subtle horizontal warm rustic pine woodgrain streaks
-  for (let i = 0; i < 28; i++) {
-    const y = (i / 28) * 128;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(122, 74, 30, 0.14)' : 'rgba(222, 174, 114, 0.12)';
-    ctx.fillRect(0, y, 256, 3 + (i % 3));
-  }
-  // Faint plank seam line
-  ctx.strokeStyle = 'rgba(92, 54, 22, 0.28)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(0, 64);
-  ctx.lineTo(256, 64);
-  ctx.stroke();
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-let cachedWoodTex: THREE.CanvasTexture | null = null;
-
 /**
- * Recreates the classic antique wrought-iron & warm rustic pine 5-tier Baker's Rack
- * with stepped narrower upper shelves, flared scrolled front feet, ball finials,
- * 8-rod back grill with double center bars, side wire guard rails, side hanging
- * wire hanger, and ornate teardrop-and-volute top scrollwork arch crest.
+ * Recreates the classic antique wrought-iron & weathered knotty-pine 5-tier Baker's Rack
+ * (matching the Wrought-Iron & Pine Coffee Table furniture set!) with stepped narrower
+ * upper shelves, flared scrolled front feet, ball finials, 8-rod back grill with double
+ * center bars, side wire guard rails, side hanging wire hanger, and ornate top scrollwork.
  *
  * Fits cleanly inside a 2 x 1 tile footprint (1.0m W x 0.5m D), front facing +Z.
  */
@@ -60,24 +31,22 @@ export function buildBakersRackMesh(): THREE.Group {
   group.name = 'BakersRack_3D';
 
   const ironMat = new THREE.MeshStandardMaterial({
-    color: 0x4a4640, // Antique pewter / dark wrought iron
+    color: 0x3e3b36, // Antique dark pewter / wrought iron matching Wrought-Iron Coffee Table!
     metalness: 0.62,
-    roughness: 0.42,
+    roughness: 0.44,
   });
 
-  if (!cachedWoodTex && typeof document !== 'undefined') {
-    cachedWoodTex = createWoodPlankTexture();
-  }
+  const pineTex = getRusticPineTexture();
   const woodTopMat = new THREE.MeshStandardMaterial({
-    color: 0xc28a50,
-    map: cachedWoodTex ?? undefined,
-    roughness: 0.66,
-    metalness: 0.04,
+    color: pineTex ? 0xffffff : 0x9b7b58, // Exact same weathered knotty-pine wood as Coffee Table top!
+    map: pineTex ?? undefined,
+    roughness: 0.68,
+    metalness: 0.03,
   });
   const woodEdgeMat = new THREE.MeshStandardMaterial({
-    color: 0x996634,
+    color: 0x7e6042, // Exact matching aged-pine shelf edge tone!
     roughness: 0.74,
-    metalness: 0.04,
+    metalness: 0.03,
   });
 
   const halfW = 0.43; // 0.86m frame width (fits inside 1.0m tile width with flared feet)

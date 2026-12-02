@@ -30,6 +30,19 @@ import {
   buildDysonFanMesh,
   buildTerracottaPotMesh,
 } from '../src/render/models/livingRoomAccents';
+import {
+  buildMarvelHeroDresserMesh,
+  buildMjolnirFilingCabinetMesh,
+  buildPhotoFridgeFreezerMesh,
+} from '../src/render/models/marvelCollectorFurniture';
+import {
+  buildStairCornerDividerWall,
+  buildStairCornerNorthWall,
+} from '../src/render/models/stairCornerDisplay';
+import {
+  buildBackDoorAssembly,
+  buildFrontDoorAssembly,
+} from '../src/render/models/exteriorDoors';
 import { buildBathroomRadiatorMesh } from '../src/render/models/bathroomSuite';
 import {
   buildWhiteClosedWardrobeMesh,
@@ -164,7 +177,7 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(world.get('kitchen_sink_washer_1')).toBeDefined();
     expect(world.get('kitchen_right_return_1')).toBeDefined();
     expect(world.get('navy_sofa_1')).toMatchObject({ floor: 0, x: 14, z: 12, rotation: 0 });
-    expect(world.get('navy_armchair_1')).toMatchObject({ floor: 0, x: 11, z: 10, rotation: 0 });
+    expect(world.get('navy_armchair_1')).toMatchObject({ floor: 0, x: 11, z: 9, rotation: 0 });
     expect(world.get('rustic_iron_coffee_table_1')).toMatchObject({ floor: 0, x: 15, z: 9, rotation: 0 });
     expect(OBJECT_CATALOG.rustic_iron_coffee_table).toBeDefined();
     expect(OBJECT_CATALOG.rustic_iron_coffee_table.movable).toBe(true);
@@ -184,13 +197,22 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(world.get('double_bed_1')).toBeDefined();
     expect(world.get('white_open_wardrobe_1')).toBeDefined();
     expect(world.get('white_closed_wardrobe_1')).toBeDefined();
-    expect(world.get('dyson_fan_1')).toMatchObject({ floor: 0, x: 16, z: 0, rotation: 0 });
-    expect(world.get('terracotta_pot_1')).toMatchObject({ floor: 0, x: 17, z: 0, rotation: 0 });
+    expect(world.get('terracotta_pot_1')).toMatchObject({ floor: 0, x: 16, z: 0, rotation: 0 });
+    expect(world.get('dyson_fan_1')).toMatchObject({ floor: 0, x: 17, z: 0, rotation: 0 });
     expect(world.get('marvel_bakers_rack_1')).toMatchObject({ floor: 0, x: 18, z: 0, rotation: 0 });
+    expect(world.get('marvel_hero_dresser_1')).toMatchObject({ floor: 0, x: 20, z: 0, rotation: 0 });
+    expect(world.get('mjolnir_filing_cabinet_1')).toMatchObject({ floor: 0, x: 22, z: 0, rotation: 0 });
+    expect(world.get('photo_fridge_freezer_1')).toMatchObject({ floor: 0, x: 10, z: 12, rotation: 180 });
     expect(OBJECT_CATALOG.terracotta_pot).toBeDefined();
     expect(OBJECT_CATALOG.dyson_fan).toBeDefined();
+    expect(OBJECT_CATALOG.marvel_hero_dresser).toBeDefined();
+    expect(OBJECT_CATALOG.mjolnir_filing_cabinet).toBeDefined();
+    expect(OBJECT_CATALOG.photo_fridge_freezer).toBeDefined();
     expect(world.resolveSlots(world.get('terracotta_pot_1')!, 'human').length).toBe(1);
     expect(world.resolveSlots(world.get('dyson_fan_1')!, 'human').length).toBe(1);
+    expect(world.resolveSlots(world.get('marvel_hero_dresser_1')!, 'human').length).toBe(1);
+    expect(world.resolveSlots(world.get('mjolnir_filing_cabinet_1')!, 'human').length).toBe(1);
+    expect(world.resolveSlots(world.get('photo_fridge_freezer_1')!, 'human').length).toBeGreaterThanOrEqual(1);
     expect(world.get('rainbow_wicker_drawer_1')).toMatchObject({ floor: 0, x: 19, z: 12, rotation: 180 });
     expect(OBJECT_CATALOG.bakers_rack).toBeDefined();
     expect(OBJECT_CATALOG.marvel_bakers_rack).toBeDefined();
@@ -250,7 +272,7 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(world.placeNew('pegboard_overlap', 'maker_pegboard', 0, 24, 11, 90).valid).toBe(false);
 
     expect(world.getAll().filter((o) => o.floor === 1).length).toBe(8);
-    expect(world.getAll().length).toBe(27);
+    expect(world.getAll().length).toBe(30);
 
     expect(world.resolveSlots(world.get('kitchen_cooker_1')!, 'human').length).toBeGreaterThanOrEqual(1);
     expect(world.resolveSlots(world.get('kitchen_sink_washer_1')!, 'human').length).toBeGreaterThanOrEqual(2);
@@ -1439,6 +1461,9 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
           { instanceId: 'rainbow_wicker_drawer_1', defId: 'rainbow_wicker_drawer', floor: 0, x: 21, z: 13, rotation: 180 },
           { instanceId: 'navy_sofa_1', defId: 'navy_sofa', floor: 0, x: 15, z: 9, rotation: 0 },
           { instanceId: 'navy_armchair_1', defId: 'navy_armchair', floor: 0, x: 12, z: 5, rotation: 0 },
+          { instanceId: 'dyson_fan_1', defId: 'dyson_fan', floor: 0, x: 16, z: 0, rotation: 0 },
+          { instanceId: 'terracotta_pot_1', defId: 'terracotta_pot', floor: 0, x: 17, z: 0, rotation: 0 },
+          { instanceId: 'photo_fridge_freezer_1', defId: 'photo_fridge_freezer', floor: 0, x: 10, z: 12, rotation: 270 },
         ],
       })
     );
@@ -1459,7 +1484,25 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(healed.find((p) => p.instanceId === 'navy_armchair_1')).toMatchObject({
       floor: 0,
       x: 11,
-      z: 10,
+      z: 9,
+      rotation: 0,
+    });
+    expect(healed.find((p) => p.instanceId === 'photo_fridge_freezer_1')).toMatchObject({
+      floor: 0,
+      x: 10,
+      z: 12,
+      rotation: 180,
+    });
+    expect(healed.find((p) => p.instanceId === 'terracotta_pot_1')).toMatchObject({
+      floor: 0,
+      x: 16,
+      z: 0,
+      rotation: 0,
+    });
+    expect(healed.find((p) => p.instanceId === 'dyson_fan_1')).toMatchObject({
+      floor: 0,
+      x: 17,
+      z: 0,
       rotation: 0,
     });
   });
@@ -1536,6 +1579,61 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(dysonBox.min.x).toBeGreaterThanOrEqual(skirtingInnerZ);
     expect(dysonBox.max.x).toBeLessThanOrEqual(-skirtingInnerZ);
     expect(dysonBox.max.y).toBeLessThan(0.54);
+
+    // Stair-corner Marvel Shrine: Wall A (f0_kitchen_divider) & Wall B (f0_north_living above stairs)
+    // must stay strictly in front of wall plaster, clear of each other at the 90° corner, & clear of every stair step!
+    const stairDividerWall = buildStairCornerDividerWall({ comicsTex: null, cardsTex: null });
+    stairDividerWall.updateMatrixWorld(true);
+    const stairDivBox = new THREE.Box3().setFromObject(stairDividerWall);
+    expect(stairDivBox.min.x).toBeGreaterThanOrEqual(5.07);
+    expect(stairDivBox.min.z).toBeGreaterThanOrEqual(0.14); // Clear of Wall B cabinet front face (0.14m)!
+    expect(stairDivBox.max.z).toBeLessThanOrEqual(2.96); // Clear of Kitchen doorway edge (3.00m)!
+    expect(stairDivBox.max.y).toBeLessThanOrEqual(2.75);
+
+    const stairNorthWall = buildStairCornerNorthWall({ comicsTex: null, cardsTex: null });
+    stairNorthWall.updateMatrixWorld(true);
+    const stairNorthBox = new THREE.Box3().setFromObject(stairNorthWall);
+    expect(stairNorthBox.min.z).toBeGreaterThanOrEqual(0.07);
+    expect(stairNorthBox.max.z).toBeLessThanOrEqual(0.15);
+    expect(stairNorthBox.min.x).toBeGreaterThanOrEqual(5.14); // Clear of Wall A cabinets!
+    expect(stairNorthBox.max.x).toBeLessThanOrEqual(5.88); // Clear left of stair Step 1 riser (5.883m)!
+    expect(stairNorthBox.min.y).toBeGreaterThanOrEqual(0.74); // Clear above stair Step 0 tread (0.732m)!
+    expect(stairNorthBox.max.y).toBeLessThanOrEqual(2.75);
+
+    // V1.47 North-wall Marvel Hero Chest of Drawers (2x1), Mjölnir Filing Cabinet (1x1), & SW-corner Fridge (2x2)
+    // must strictly clear wall skirting boards and stay cleanly inside their footprints!
+    const marvelDresserBox = new THREE.Box3().setFromObject(buildMarvelHeroDresserMesh());
+    expect(marvelDresserBox.min.z).toBeGreaterThanOrEqual(skirtingInnerZ);
+    expect(marvelDresserBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
+    expect(marvelDresserBox.min.x).toBeGreaterThanOrEqual(-TILE_SIZE);
+    expect(marvelDresserBox.max.x).toBeLessThanOrEqual(TILE_SIZE);
+
+    const mjolnirCabBox = new THREE.Box3().setFromObject(buildMjolnirFilingCabinetMesh());
+    expect(mjolnirCabBox.min.z).toBeGreaterThanOrEqual(skirtingInnerZ);
+    expect(mjolnirCabBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
+    expect(mjolnirCabBox.min.x).toBeGreaterThanOrEqual(-TILE_SIZE / 2);
+    expect(mjolnirCabBox.max.x).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
+
+    const fridgeBox = new THREE.Box3().setFromObject(buildPhotoFridgeFreezerMesh());
+    const twoTileSkirtingZ = -TILE_SIZE + WALL_THICKNESS / 2 + 0.0125; // -0.4175m
+    expect(fridgeBox.min.z).toBeGreaterThanOrEqual(twoTileSkirtingZ);
+    expect(fridgeBox.max.z).toBeLessThanOrEqual(TILE_SIZE);
+    expect(fridgeBox.min.x).toBeGreaterThanOrEqual(twoTileSkirtingZ);
+    expect(fridgeBox.max.x).toBeLessThanOrEqual(-twoTileSkirtingZ);
+
+    // Navy Armchair flush against West stepout wall (`X=10`) must strictly clear West wall skirting!
+    const armchairBox = new THREE.Box3().setFromObject(buildStylizedFurnitureMesh('navy_armchair', 2, 2));
+    expect(armchairBox.min.x).toBeGreaterThanOrEqual(twoTileSkirtingZ);
+    expect(armchairBox.max.x).toBeLessThanOrEqual(TILE_SIZE);
+
+    // V1.49 Frosted Front Door (+ centered KANDY cross-stitch sign above) & Frosted Back Door (+ cat flap)
+    const frontDoorBox = new THREE.Box3().setFromObject(buildFrontDoorAssembly(null));
+    expect(frontDoorBox.min.y).toBeGreaterThanOrEqual(-0.001);
+    expect(frontDoorBox.max.y).toBeLessThanOrEqual(2.75);
+    expect(frontDoorBox.max.y).toBeGreaterThan(2.5); // Includes centered KANDY sign above door!
+    const backDoorBox = new THREE.Box3().setFromObject(buildBackDoorAssembly(true));
+    expect(backDoorBox.min.y).toBeGreaterThanOrEqual(-0.001);
+    expect(backDoorBox.max.y).toBeLessThanOrEqual(2.3);
 
     // Individual stacked spool top-pickup lifecycle (ready for future guests to grab the top spool!)
     const stackGrid = new NavGrid();

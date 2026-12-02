@@ -20,10 +20,10 @@ function createTube(
 let cachedRusticPineTex: THREE.CanvasTexture | null = null;
 
 /**
- * Generates a warm weathered knotty-pine plank texture matching the rustic tabletop
- * and lower shelf in the user's Front & Side View reference photo.
+ * Generates a warm weathered knotty-pine plank texture shared by the matching
+ * Wrought-Iron & Pine Coffee Table and both Baker's Racks!
  */
-function getRusticPineTexture(): THREE.CanvasTexture | null {
+export function getRusticPineTexture(): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
   if (cachedRusticPineTex) return cachedRusticPineTex;
 

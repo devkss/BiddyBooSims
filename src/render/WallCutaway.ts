@@ -5,6 +5,17 @@ import mumDadPortraitDataUrl from '../assets/mum_dad_portrait.jpg?inline';
 import petGalleryAtlasDataUrl from '../assets/pet_gallery_atlas.jpg?inline';
 import stairwellLeibovitzDataUrl from '../assets/stairwell_leibovitz_poster.jpg?inline';
 import stairwellSepiaDataUrl from '../assets/stairwell_sepia_canvas.jpg?inline';
+import stairCornerComicsAtlasDataUrl from '../assets/stair_corner_comics_atlas.jpg?inline';
+import stairCornerCardsAtlasDataUrl from '../assets/stair_corner_cards_atlas.jpg?inline';
+import kandyFrontDoorSignDataUrl from '../assets/kandy_front_door_sign.jpg?inline';
+import {
+  buildBackDoorAssembly,
+  buildFrontDoorAssembly,
+} from './models/exteriorDoors';
+import {
+  buildStairCornerDividerWall,
+  buildStairCornerNorthWall,
+} from './models/stairCornerDisplay';
 import {
   FLOOR_HEIGHT,
   GRID_DEPTH,
@@ -172,13 +183,6 @@ function createFrameMat(): THREE.MeshStandardMaterial {
   });
 }
 
-function createDoorWoodMat(color: number): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({
-    color,
-    roughness: 0.65,
-  });
-}
-
 /**
  * Creates a canvas texture plaque (e.g. "KANDY" front door plate or "KITCHEN DISCO" neon).
  */
@@ -221,6 +225,7 @@ export class WallCutawaySystem {
   ];
   private wallParts: AnimatedWallPart[] = [];
   private bathWallTileMat: THREE.MeshStandardMaterial;
+  private kandyFrontDoorSignTex: THREE.Texture | null = null;
   mode: WallCutawayMode = 'auto';
 
   private houseCenter = new THREE.Vector3(
@@ -233,6 +238,12 @@ export class WallCutawaySystem {
     this.floorGroups[0].name = 'Walls_Floor_0';
     this.floorGroups[1].name = 'Walls_Floor_1';
     this.bathWallTileMat = createBathWallTileMaterial();
+    this.kandyFrontDoorSignTex = this.loadInlinedPhotoTexture(
+      kandyFrontDoorSignDataUrl,
+      1024,
+      512,
+      '#f4f3ee'
+    );
     for (const seg of WALL_SEGMENTS) {
       this.buildWallSegment(seg);
     }
@@ -506,75 +517,46 @@ export class WallCutawaySystem {
       } else if (op.kind === 'door') {
         // Header above door
         addBox(fullGroup, op.start, op.end, 2.18, WALL_HEIGHT, wallMat, WALL_THICKNESS, useWallUV);
-        // Door frame posts
-        addBox(fullGroup, op.start, op.start + 0.14, 0, 2.18, frameMat, WALL_THICKNESS + 0.04);
-        addBox(fullGroup, op.end - 0.14, op.end, 0, 2.18, frameMat, WALL_THICKNESS + 0.04);
 
-        // Exterior doors render a stylish closed door leaf (plus Cat Flap or KANDY plaque!)
         if (def.exterior) {
-          const doorColor = op.label === 'KANDY' ? 0x2f5a78 : 0x5d7a64;
-          addBox(
-            fullGroup,
-            op.start + 0.14,
-            op.end - 0.14,
-            0.02,
-            2.12,
-            createDoorWoodMat(doorColor),
-            0.07
-          );
-          // Low threshold curb in cutaway mode so front door position stays unmistakable
+          // Photo-matched 3D White UPVC Exterior Doors with real frosted glass cutouts!
+          // - Front Door (`label === 'KANDY'`): 4-panel moulded door w/ semi-circular sunburst frosted glass arch,
+          //   brass letterbox & handle, plus the illustrated cross-stitch "KANDY" sign centered above!
+          // - Back Door (Kitchen South): half-glazed stippled frosted glass UPVC door w/ white microchip cat flap,
+          //   silver handle + red-fob key, and adjacent Kitchen light switch!
+          const midOffset = (op.start + op.end) / 2;
+          const doorAssembly =
+            op.label === 'KANDY'
+              ? buildFrontDoorAssembly(this.kandyFrontDoorSignTex)
+              : buildBackDoorAssembly(Boolean(op.hasCatFlap));
+
+          if (isHorizontal) {
+            const wx = (Math.min(def.x1, def.x2) + midOffset) * TILE_SIZE;
+            const wz = def.z1 * TILE_SIZE;
+            doorAssembly.position.set(wx, baseY, wz);
+            doorAssembly.rotation.y = def.outwardNormal.z > 0 ? Math.PI : 0;
+          } else {
+            const wx = def.x1 * TILE_SIZE;
+            const wz = (Math.min(def.z1, def.z2) + midOffset) * TILE_SIZE;
+            doorAssembly.position.set(wx, baseY, wz);
+            doorAssembly.rotation.y = def.outwardNormal.x > 0 ? -Math.PI / 2 : Math.PI / 2;
+          }
+          fullGroup.add(doorAssembly);
+
+          // Crisp white low threshold curb in cutaway mode so door openings stay unmistakable
           addBox(
             cutawayGroup,
             op.start + 0.08,
             op.end - 0.08,
             0,
             0.08,
-            createDoorWoodMat(doorColor),
+            frameMat,
             WALL_THICKNESS + 0.06
           );
-
-          if (op.hasCatFlap) {
-            const flapMat = new THREE.MeshStandardMaterial({
-              color: 0xffffff,
-              roughness: 0.4,
-            });
-            const flapCenter = (op.start + op.end) / 2;
-            addBox(
-              fullGroup,
-              flapCenter - 0.34,
-              flapCenter + 0.34,
-              0.12,
-              0.44,
-              flapMat,
-              0.11
-            );
-          }
-
-          if (op.label === 'KANDY') {
-            const tex = makeSignTexture('KANDY', '#1d3557', '#f5b942', false);
-            const plaque = new THREE.Mesh(
-              new THREE.PlaneGeometry(0.62, 0.2),
-              new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide })
-            );
-            const midOffset = (op.start + op.end) / 2;
-            if (isHorizontal) {
-              const midX = (Math.min(def.x1, def.x2) + midOffset) * TILE_SIZE;
-              plaque.position.set(
-                midX,
-                baseY + 1.58,
-                def.z1 * TILE_SIZE + (def.outwardNormal.z || 1) * 0.09
-              );
-            } else {
-              const midZ = (Math.min(def.z1, def.z2) + midOffset) * TILE_SIZE;
-              plaque.rotation.y = def.outwardNormal.x >= 0 ? Math.PI / 2 : -Math.PI / 2;
-              plaque.position.set(
-                def.x1 * TILE_SIZE + (def.outwardNormal.x || 1) * 0.09,
-                baseY + 1.58,
-                midZ
-              );
-            }
-            fullGroup.add(plaque);
-          }
+        } else {
+          // Open white interior doorframe posts (Bathroom, Bedroom 1, Bedroom 2)
+          addBox(fullGroup, op.start, op.start + 0.14, 0, 2.18, frameMat, WALL_THICKNESS + 0.04);
+          addBox(fullGroup, op.end - 0.14, op.end, 0, 2.18, frameMat, WALL_THICKNESS + 0.04);
         }
       } else if (op.kind === 'archway') {
         // Wide open archway between Kitchen & Living Room
@@ -745,15 +727,30 @@ export class WallCutawaySystem {
   }
 
   /**
+   * Loads the two 1024x1024 rectified texture atlases for Kandy's Stair Corner Marvel Shrine
+   * (Kraven's Last Hunt 6-part covers, CGC 9.8 slabs, Hulk tin sign, & all 5 card display cabinets!).
+   */
+  private loadStairCornerAtlasTextures(): {
+    comicsTex: THREE.Texture | null;
+    cardsTex: THREE.Texture | null;
+  } {
+    return {
+      comicsTex: this.loadInlinedPhotoTexture(stairCornerComicsAtlasDataUrl, 1024, 1024, '#202124'),
+      cardsTex: this.loadInlinedPhotoTexture(stairCornerCardsAtlasDataUrl, 1024, 1024, '#151619'),
+    };
+  }
+
+  /**
    * Adds iconic BiddyBoo north-wall details:
    * - Askew glowing "KITCHEN DISCO" neon sign in the Kitchen
    * - Live UK Wall Clock in the Kitchen
    * - Large Wall-Mounted Flat-Screen TV tucked right UNDER the open staircase!
-   * - Marvel Trading Card Wall Display on the Living Room wall
+   * - Marvel Trading Card & Kraven's Last Hunt Corner Shrine by the stairs!
    */
   private addWallDecorDetails(): void {
     const northKitchen = this.wallParts.find((w) => w.def.id === 'f0_north_kitchen');
     const westKitchen = this.wallParts.find((w) => w.def.id === 'f0_west_kitchen');
+    const kitchenDivider = this.wallParts.find((w) => w.def.id === 'f0_kitchen_divider');
     const northLiving = this.wallParts.find((w) => w.def.id === 'f0_north_living');
     const southLiving = this.wallParts.find((w) => w.def.id === 'f0_south_living');
     const southBath = this.wallParts.find((w) => w.def.id === 'f1_south_bath');
@@ -956,6 +953,7 @@ export class WallCutawaySystem {
       ];
 
       for (const item of galleryPrints) {
+        const cy = item.cy + 0.22; // Elevated cleanly above the Marvel Hero Chest & Mjölnir Filing Cabinet!
         const depth = item.blackFrame ? 0.024 : 0.028;
         const backingW = item.blackFrame ? item.w + 0.036 : item.w;
         const backingH = item.blackFrame ? item.h + 0.036 : item.h;
@@ -965,7 +963,7 @@ export class WallCutawaySystem {
           new THREE.BoxGeometry(backingW, backingH, depth),
           item.blackFrame ? blackFrameMat : canvasSideMat
         );
-        backing.position.set(item.cx, item.cy, wallFrontZ + depth / 2 + 0.002);
+        backing.position.set(item.cx, cy, wallFrontZ + depth / 2 + 0.002);
         backing.castShadow = true;
         backing.receiveShadow = true;
         galleryGroup.add(backing);
@@ -981,13 +979,13 @@ export class WallCutawaySystem {
         uvAttr.needsUpdate = true;
 
         const photoPlane = new THREE.Mesh(planeGeo, galleryPhotoMat);
-        photoPlane.position.set(item.cx, item.cy, wallFrontZ + depth + 0.004);
+        photoPlane.position.set(item.cx, cy, wallFrontZ + depth + 0.004);
         photoPlane.receiveShadow = true;
         galleryGroup.add(photoPlane);
 
         // Cute tiny black cat figurine sitting atop Billie's middle-left canvas (real photo detail!)
         if (item.hasTopCatFigurine) {
-          const figY = item.cy + item.h / 2;
+          const figY = cy + item.h / 2;
           const figZ = wallFrontZ + depth * 0.6;
           const body = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.036, 0.024), blackFrameMat);
           body.position.set(item.cx, figY + 0.018, figZ);
@@ -1006,6 +1004,18 @@ export class WallCutawaySystem {
       galleryGroup.add(switchPlate, switchRocker);
 
       northLiving.fullGroup.add(galleryGroup);
+    }
+
+    if (kitchenDivider && northLiving) {
+      // 3b-ii. Detailed 3D Stair Corner Marvel Shrine spanning BOTH corner walls by the stairs!
+      //        Wall A (`f0_kitchen_divider`): Kraven's Last Hunt 1-6, CGC 9.8 slabs, Hulk tin sign,
+      //          3 card cabinets (Upper 39-card + LED-lit Moon Girl & Devil Dinosaur rainbows!),
+      //          Moon Girl / Devil Dinosaur / Stan Lee / Smiling Cactus 3D figurines, & twin light switch!
+      //        Wall B (`f0_north_living` above bottom stairs): 2 stacked 5-shelf card cabinets
+      //          (autos/graded slabs + parallel/ICONS), soundbar, & 9 individual 3D top One-Touch slabs!
+      const stairCornerAtlases = this.loadStairCornerAtlasTextures();
+      kitchenDivider.fullGroup.add(buildStairCornerDividerWall(stairCornerAtlases));
+      northLiving.fullGroup.add(buildStairCornerNorthWall(stairCornerAtlases));
     }
 
     if (southLiving) {

@@ -188,10 +188,10 @@ const DEFAULT_MIGRATIONS: ReadonlyArray<{
     skipIfDefExistsOnFloor: true,
   },
   {
-    id: 'v1.45_dyson_fan',
+    id: 'v1.45_terracotta_pot',
     placement: {
-      instanceId: 'dyson_fan_1',
-      defId: 'dyson_fan',
+      instanceId: 'terracotta_pot_1',
+      defId: 'terracotta_pot',
       floor: 0,
       x: 16,
       z: 0,
@@ -200,14 +200,50 @@ const DEFAULT_MIGRATIONS: ReadonlyArray<{
     skipIfDefExistsOnFloor: true,
   },
   {
-    id: 'v1.45_terracotta_pot',
+    id: 'v1.45_dyson_fan',
     placement: {
-      instanceId: 'terracotta_pot_1',
-      defId: 'terracotta_pot',
+      instanceId: 'dyson_fan_1',
+      defId: 'dyson_fan',
       floor: 0,
       x: 17,
       z: 0,
       rotation: 0,
+    },
+    skipIfDefExistsOnFloor: true,
+  },
+  {
+    id: 'v1.47_marvel_hero_dresser',
+    placement: {
+      instanceId: 'marvel_hero_dresser_1',
+      defId: 'marvel_hero_dresser',
+      floor: 0,
+      x: 20,
+      z: 0,
+      rotation: 0,
+    },
+    skipIfDefExistsOnFloor: true,
+  },
+  {
+    id: 'v1.47_mjolnir_filing_cabinet',
+    placement: {
+      instanceId: 'mjolnir_filing_cabinet_1',
+      defId: 'mjolnir_filing_cabinet',
+      floor: 0,
+      x: 22,
+      z: 0,
+      rotation: 0,
+    },
+    skipIfDefExistsOnFloor: true,
+  },
+  {
+    id: 'v1.47_photo_fridge_freezer',
+    placement: {
+      instanceId: 'photo_fridge_freezer_1',
+      defId: 'photo_fridge_freezer',
+      floor: 0,
+      x: 10,
+      z: 12,
+      rotation: 180,
     },
     skipIfDefExistsOnFloor: true,
   },
@@ -274,6 +310,9 @@ export function saveLayoutPlacements(
         'v1.39_bambu_spool_stack',
         'v1.42_sofa_armchair_south_wall',
         'v1.43_armchair_cozy_corner',
+        'v1.46_swap_dyson_pot',
+        'v1.48_fridge_north_armchair_west',
+        'v1.49_armchair_open_aisle',
       ],
     };
     storage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(payload));
@@ -477,6 +516,71 @@ export function loadLayoutPlacements(
         }
       }
       applied.add('v1.43_armchair_cozy_corner');
+      migrated = true;
+    }
+
+    // One-time V1.46 migration: swap default V1.45 positions of Dyson Fan (16, 0) & Terracotta Pot (17, 0)
+    // so Terracotta Pot sits at (16, 0) and Dyson Fan sits at (17, 0) beside the Baker's Rack!
+    if (!applied.has('v1.46_swap_dyson_pot')) {
+      for (const p of valid) {
+        if (p.defId === 'dyson_fan' && p.floor === 0 && p.x === 16 && p.z === 0 && p.rotation === 0) {
+          p.x = 17;
+        } else if (
+          p.defId === 'terracotta_pot' &&
+          p.floor === 0 &&
+          p.x === 17 &&
+          p.z === 0 &&
+          p.rotation === 0
+        ) {
+          p.x = 16;
+        }
+      }
+      applied.add('v1.46_swap_dyson_pot');
+      migrated = true;
+    }
+
+    // One-time V1.48 migration: rotate SW-corner fridge (10, 12) to face North (rot 180°)
+    // and tuck the Navy Armchair flush against the West wall under the window at (10, 10, rot 0°)!
+    if (!applied.has('v1.48_fridge_north_armchair_west')) {
+      for (const p of valid) {
+        if (
+          p.defId === 'photo_fridge_freezer' &&
+          p.floor === 0 &&
+          p.x === 10 &&
+          p.z === 12 &&
+          p.rotation === 270
+        ) {
+          p.rotation = 180;
+        } else if (
+          p.defId === 'navy_armchair' &&
+          p.floor === 0 &&
+          p.x === 11 &&
+          p.z === 10 &&
+          p.rotation === 0
+        ) {
+          p.x = 10;
+        }
+      }
+      applied.add('v1.48_fridge_north_armchair_west');
+      migrated = true;
+    }
+
+    // One-time V1.49 migration: shift Navy Armchair from (10, 10) to (11, 9) so BOTH the West window aisle
+    // and the front of the North-facing Memory Fridge-Freezer (10, 12) remain generously walkable!
+    if (!applied.has('v1.49_armchair_open_aisle')) {
+      for (const p of valid) {
+        if (
+          p.defId === 'navy_armchair' &&
+          p.floor === 0 &&
+          p.x === 10 &&
+          p.z === 10 &&
+          p.rotation === 0
+        ) {
+          p.x = 11;
+          p.z = 9;
+        }
+      }
+      applied.add('v1.49_armchair_open_aisle');
       migrated = true;
     }
 

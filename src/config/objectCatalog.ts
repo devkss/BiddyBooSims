@@ -486,6 +486,37 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
     needEffects: { hunger: 8, fun: 6 },
   },
 
+  marvel_bakers_rack: {
+    defId: 'marvel_bakers_rack',
+    name: "Marvel Collector's Baker's Rack",
+    icon: '🦸',
+    category: 'decor',
+    footprint: { w: 2, h: 1 },
+    movable: true,
+    topSurfaceHeight: 1.9,
+    interactionSlots: [
+      {
+        id: 'admire_marvel_rack',
+        label: 'Admire Marvel Collection',
+        approachOffset: { x: 1, z: 1 },
+        anchorOffset: { x: 1.0, z: 1.62, y: 0 },
+        facingYaw: Math.PI,
+        posture: 'stand',
+        allowedSpecies: ['human'],
+      },
+      {
+        id: 'cat_inspect_marvel_rack',
+        label: 'Inspect Marvel Figurines',
+        approachOffset: { x: 1, z: 1 },
+        anchorOffset: { x: 1.0, z: 1.98, y: 0 },
+        facingYaw: Math.PI,
+        posture: 'stand',
+        allowedSpecies: ['cat'],
+      },
+    ],
+    needEffects: { fun: 22 },
+  },
+
   pet_bowls: {
     defId: 'pet_bowls',
     name: 'Cat Food & Water Bowls',
@@ -926,9 +957,11 @@ export const INITIAL_PLACEMENTS: InitialPlacement[] = [
   { instanceId: 'kitchen_cooker_1', defId: 'kitchen_cooker_run', floor: 0, x: 2, z: 0, rotation: 0 },
   { instanceId: 'kitchen_right_return_1', defId: 'kitchen_right_return', floor: 0, x: 8, z: 2, rotation: 0 },
 
-  // Downstairs — Living Room (ONLY Navy Sofa, Navy Armchair & under-stair Wall TV; all other items stay in Catalog!)
+  // Downstairs — Living Room (Navy Sofa, Navy Armchair, Marvel Baker's Rack & Rainbow Wicker Drawer under Family Photos!)
   { instanceId: 'navy_sofa_1', defId: 'navy_sofa', floor: 0, x: 15, z: 9, rotation: 0 },
   { instanceId: 'navy_armchair_1', defId: 'navy_armchair', floor: 0, x: 12, z: 5, rotation: 0 },
+  { instanceId: 'marvel_bakers_rack_1', defId: 'marvel_bakers_rack', floor: 0, x: 18, z: 0, rotation: 0 },
+  { instanceId: 'rainbow_wicker_drawer_1', defId: 'rainbow_wicker_drawer', floor: 0, x: 21, z: 13, rotation: 180 },
 
   // Upstairs — Bathroom (Default starting suite matching user's layout screenshot!)
   { instanceId: 'bathroom_sink_1', defId: 'bathroom_sink', floor: 1, x: 0, z: 0, rotation: 0 },

@@ -4,6 +4,7 @@ import { FURNITURE_ASSET_MANIFEST } from '../config/assetManifest';
 import { TILE_SIZE } from '../config/houseLayout';
 import type { PlacedObject } from '../sim/WorldRegistry';
 import { buildBakersRackMesh } from './models/bakersRack';
+import { buildMarvelBakersRackMesh } from './models/marvelBakersRack';
 import {
   buildBathroomBathShowerMesh,
   buildBathroomRadiatorMesh,
@@ -464,6 +465,11 @@ export function buildStylizedFurnitureMesh(defId: string, wTiles: number, hTiles
 
     case 'bakers_rack': {
       g.add(buildBakersRackMesh());
+      break;
+    }
+
+    case 'marvel_bakers_rack': {
+      g.add(buildMarvelBakersRackMesh());
       break;
     }
 

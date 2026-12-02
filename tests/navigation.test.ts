@@ -6,6 +6,7 @@ import {
   STAIRCASE,
   TILE_SIZE,
   WALL_SEGMENTS,
+  WALL_THICKNESS,
   getRoomAtTile,
   isInsideHouse,
   tileToWorld,
@@ -13,12 +14,15 @@ import {
   type TileCoord,
 } from '../src/config/houseLayout';
 import { OBJECT_CATALOG, type RotationDeg } from '../src/config/objectCatalog';
+import { buildBakersRackMesh } from '../src/render/models/bakersRack';
 import { buildBathroomRadiatorMesh } from '../src/render/models/bathroomSuite';
 import {
   buildWhiteClosedWardrobeMesh,
   buildWhiteOpenWardrobeMesh,
 } from '../src/render/models/bedroomSuite';
 import { buildOakWhiteDresserMesh } from '../src/render/models/oakWhiteDresser';
+import { buildMarvelBakersRackMesh } from '../src/render/models/marvelBakersRack';
+import { buildWickerRainbowDrawerMesh } from '../src/render/models/wickerRainbowDrawer';
 import { CharacterAgent } from '../src/sim/CharacterAgent';
 import { getCharacterEnvelope } from '../src/sim/CharacterBounds';
 import {
@@ -153,8 +157,16 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(world.get('double_bed_1')).toBeDefined();
     expect(world.get('white_open_wardrobe_1')).toBeDefined();
     expect(world.get('white_closed_wardrobe_1')).toBeDefined();
+    expect(world.get('marvel_bakers_rack_1')).toMatchObject({ floor: 0, x: 18, z: 0, rotation: 0 });
+    expect(world.get('rainbow_wicker_drawer_1')).toMatchObject({ floor: 0, x: 21, z: 13, rotation: 180 });
+    expect(OBJECT_CATALOG.bakers_rack).toBeDefined();
+    expect(OBJECT_CATALOG.marvel_bakers_rack).toBeDefined();
+    expect(OBJECT_CATALOG.marvel_bakers_rack.movable).toBe(true);
+    expect(OBJECT_CATALOG.rainbow_wicker_drawer).toBeDefined();
+    expect(world.resolveSlots(world.get('rainbow_wicker_drawer_1')!, 'human').length).toBeGreaterThanOrEqual(1);
+    expect(world.resolveSlots(world.get('rainbow_wicker_drawer_1')!, 'cat').length).toBeGreaterThanOrEqual(1);
     expect(world.getAll().filter((o) => o.floor === 1).length).toBe(8);
-    expect(world.getAll().length).toBe(13);
+    expect(world.getAll().length).toBe(15);
 
     expect(world.resolveSlots(world.get('kitchen_cooker_1')!, 'human').length).toBeGreaterThanOrEqual(1);
     expect(world.resolveSlots(world.get('kitchen_sink_washer_1')!, 'human').length).toBeGreaterThanOrEqual(2);
@@ -1354,6 +1366,18 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(openWardrobeBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
     const radiatorBox = new THREE.Box3().setFromObject(buildBathroomRadiatorMesh(2, 1));
     expect(radiatorBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.002);
+    // Wall inner face is at -TILE_SIZE/2 + WALL_THICKNESS/2 = -0.18m; skirting board is -0.1675m!
+    // Baker's racks & Wicker Rainbow Drawer must sit cleanly in front of BOTH wall & skirting board AND inside +0.25m!
+    const skirtingInnerZ = -TILE_SIZE / 2 + WALL_THICKNESS / 2 + 0.0125;
+    const bakersRackBox = new THREE.Box3().setFromObject(buildBakersRackMesh());
+    expect(bakersRackBox.min.z).toBeGreaterThanOrEqual(skirtingInnerZ);
+    expect(bakersRackBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
+    const marvelRackBox = new THREE.Box3().setFromObject(buildMarvelBakersRackMesh());
+    expect(marvelRackBox.min.z).toBeGreaterThanOrEqual(skirtingInnerZ);
+    expect(marvelRackBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
+    const rainbowDrawerBox = new THREE.Box3().setFromObject(buildWickerRainbowDrawerMesh());
+    expect(rainbowDrawerBox.min.z).toBeGreaterThanOrEqual(skirtingInnerZ);
+    expect(rainbowDrawerBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
 
     // 2. Regression: Walk Billie from Upstairs Landing -> through Bedroom 1 door -> inspect Bedroom drawers ->
     //    back out through Bedroom 1 door -> into Bedroom 2 & Bathroom!

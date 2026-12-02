@@ -115,6 +115,30 @@ const DEFAULT_MIGRATIONS: ReadonlyArray<{
     },
     skipIfDefExistsOnFloor: true,
   },
+  {
+    id: 'v1.36_marvel_bakers_rack',
+    placement: {
+      instanceId: 'marvel_bakers_rack_1',
+      defId: 'marvel_bakers_rack',
+      floor: 0,
+      x: 18,
+      z: 0,
+      rotation: 0,
+    },
+    skipIfDefExistsOnFloor: true,
+  },
+  {
+    id: 'v1.37_living_rainbow_drawer',
+    placement: {
+      instanceId: 'rainbow_wicker_drawer_1',
+      defId: 'rainbow_wicker_drawer',
+      floor: 0,
+      x: 21,
+      z: 13,
+      rotation: 180,
+    },
+    skipIfDefExistsOnFloor: true,
+  },
 ];
 
 interface StoredLayoutPayload {

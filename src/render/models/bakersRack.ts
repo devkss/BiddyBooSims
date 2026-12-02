@@ -81,9 +81,11 @@ export function buildBakersRackMesh(): THREE.Group {
   });
 
   const halfW = 0.43; // 0.86m frame width (fits inside 1.0m tile width with flared feet)
-  const zBack = -0.20;
-  const zFrontLow = 0.20;
-  const zFrontHigh = 0.02; // Upper 2 shelves step inward to ~half depth
+  // Keep entire rear frame, feet & wire hanger strictly in front of wall plaster (-0.18m)
+  // AND white skirting board (-0.1675m), while keeping front scrolled feet inside +0.25m!
+  const zBack = -0.142;
+  const zFrontLow = 0.205;
+  const zFrontHigh = 0.068; // Upper 2 shelves step inward to ~half depth
 
   const rMain = 0.011;
   const rRail = 0.0075;
@@ -130,20 +132,20 @@ export function buildBakersRackMesh(): THREE.Group {
     // Tall rear post (floor -> top finial)
     addRod(x, 0.015, zBack, x, 1.84, zBack, rMain);
     addFinial(x, 1.855, zBack, 0.018);
-    // Small flared rear foot cap
+    // Small flared rear foot cap (flares cleanly sideways, staying clear of skirting board!)
     group.add(
       createTube(
         [
           [x, 0.08, zBack],
           [x, 0.03, zBack],
-          [x + side * 0.03, 0.012, zBack - 0.012],
+          [x + side * 0.03, 0.012, zBack - 0.004],
         ],
         rMain * 0.92,
         ironMat,
         10
       )
     );
-    addFinial(x + side * 0.032, 0.012, zBack - 0.012, 0.013);
+    addFinial(x + side * 0.032, 0.012, zBack - 0.004, 0.013);
 
     // Lower front post with graceful outward + forward scrolled foot & mid finial
     addRod(x, 0.09, zFrontLow, x, 1.07, zFrontLow, rMain);
@@ -152,16 +154,16 @@ export function buildBakersRackMesh(): THREE.Group {
       createTube(
         [
           [x, 0.12, zFrontLow],
-          [x, 0.045, zFrontLow + 0.006],
-          [x + side * 0.025, 0.02, zFrontLow + 0.022],
-          [x + side * 0.055, 0.014, zFrontLow + 0.035],
+          [x, 0.045, zFrontLow + 0.005],
+          [x + side * 0.025, 0.02, zFrontLow + 0.017],
+          [x + side * 0.055, 0.014, zFrontLow + 0.026],
         ],
         rMain * 0.95,
         ironMat,
         14
       )
     );
-    addFinial(x + side * 0.056, 0.014, zFrontLow + 0.035, 0.015);
+    addFinial(x + side * 0.056, 0.014, zFrontLow + 0.026, 0.015);
 
     // Signature curved S-transition stepping backward from lower front post -> upper narrow front post -> top arch into rear post!
     group.add(
@@ -196,11 +198,11 @@ export function buildBakersRackMesh(): THREE.Group {
 
   // ---------- 2. Five Rustic Warm-Pine Shelves & Under-Frame Rails ----------
   const shelfDefs: Array<{ y: number; depth: number; zCenter: number; zFront: number }> = [
-    { y: 0.14, depth: 0.39, zCenter: 0.0, zFront: zFrontLow },
-    { y: 0.50, depth: 0.39, zCenter: 0.0, zFront: zFrontLow },
-    { y: 0.88, depth: 0.39, zCenter: 0.0, zFront: zFrontLow },
-    { y: 1.32, depth: 0.21, zCenter: -0.09, zFront: zFrontHigh },
-    { y: 1.66, depth: 0.21, zCenter: -0.09, zFront: zFrontHigh },
+    { y: 0.14, depth: 0.34, zCenter: 0.032, zFront: zFrontLow },
+    { y: 0.50, depth: 0.34, zCenter: 0.032, zFront: zFrontLow },
+    { y: 0.88, depth: 0.34, zCenter: 0.032, zFront: zFrontLow },
+    { y: 1.32, depth: 0.205, zCenter: -0.036, zFront: zFrontHigh },
+    { y: 1.66, depth: 0.205, zCenter: -0.036, zFront: zFrontHigh },
   ];
 
   const plankMats = [
@@ -316,11 +318,11 @@ export function buildBakersRackMesh(): THREE.Group {
   group.add(
     createTube(
       [
-        [hx, 1.75, -0.09],
-        [hx, 1.68, -0.09],
-        [hx + 0.025, 1.59, 0.02],
-        [hx + 0.025, 1.585, -0.2],
-        [hx, 1.68, -0.09],
+        [hx, 1.75, -0.036],
+        [hx, 1.68, -0.036],
+        [hx + 0.025, 1.59, 0.066],
+        [hx + 0.025, 1.585, -0.138],
+        [hx, 1.68, -0.036],
       ],
       0.0045,
       ironMat,

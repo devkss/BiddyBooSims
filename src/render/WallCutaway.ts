@@ -999,16 +999,17 @@ export class WallCutawaySystem {
     }
 
     if (southLiving) {
-      // 3c. Downstairs Living Room South Wall — 31-Photo Family Mosaic strictly EAST of the Navy Sofa!
-      //     Navy sofa occupies x = 7.50..10.00m; mosaic spans x = 10.30..12.18m (100% East of sofa, never above it!)
+      // 3c. Downstairs Living Room South Wall — 31-Photo Family Mosaic strictly EAST of the Navy Sofa
+      //     and mounted cleanly ABOVE the 0.84m-tall Wicker & Rainbow Drawer Unit (`x = 10.50..12.00m`)!
+      //     Spans x = 10.47..12.03m, y = 0.94..2.56m (+10cm gallery wall breathing above tabletop!)
       const wallInnerZ = southLiving.def.z1 * TILE_SIZE - WALL_THICKNESS / 2; // 6.93m (-Z face into Living Room)
       const mosaicTex = this.loadFamilyMosaicTexture();
-      const mosaicW = 1.87; // Exact 769:815 aspect ratio matching real wall mosaic!
-      const mosaicH = 1.98;
+      const mosaicW = 1.57; // Exact 769:815 aspect ratio matching real wall mosaic!
+      const mosaicH = 1.66;
 
       const mosaicGroup = new THREE.Group();
       mosaicGroup.name = 'LivingRoom_SouthWallFamilyMosaic';
-      mosaicGroup.position.set(11.24, 1.48, wallInnerZ);
+      mosaicGroup.position.set(11.25, 1.75, wallInnerZ);
       mosaicGroup.rotation.y = Math.PI; // Faces straight North (-Z) into Living Room, Left->Right un-mirrored!
 
       const mosaicPhotoMat = new THREE.MeshStandardMaterial({

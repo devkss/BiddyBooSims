@@ -112,6 +112,13 @@ export function buildWickerRainbowDrawerMesh(): THREE.Group {
   const group = new THREE.Group();
   group.name = 'WickerRainbowDrawer_3D';
 
+  // Inner cabinet sub-group shifted slightly forward so rear overhang & lower plinth flare
+  // clear both the wall inner plaster (-0.18m) and skirting board (-0.1675m), while front
+  // knobs remain strictly inside +0.25m tile bounds!
+  const cabinet = new THREE.Group();
+  cabinet.position.z = 0.032;
+  group.add(cabinet);
+
   if (typeof document !== 'undefined') {
     if (!cachedOakTex) cachedOakTex = createWeatheredOakTexture();
     if (!cachedWickerTex) cachedWickerTex = createWickerWeaveTexture();
@@ -170,20 +177,20 @@ export function buildWickerRainbowDrawerMesh(): THREE.Group {
     m.position.set(x, y, z);
     m.castShadow = true;
     m.receiveShadow = true;
-    group.add(m);
+    cabinet.add(m);
     return m;
   };
 
-  // Core cabinet dimensions (matches Front/Side/Back aspect ratios!)
+  // Core cabinet dimensions (matches Front/Side/Back aspect ratios & wall/skirting clearance!)
   const bodyW = 1.32;
-  const bodyD = 0.40;
+  const bodyD = 0.36;
   const topY = 0.84;
 
   // ---------- 1. Overhanging Weathered Grey-Oak Tabletop ----------
   const oakMats = [oakEdgeMat, oakEdgeMat, oakTopMat, oakEdgeMat, oakEdgeMat, oakEdgeMat];
-  addPart(bodyW + 0.07, 0.038, bodyD + 0.055, oakMats, 0, topY - 0.019, 0.005);
+  addPart(bodyW + 0.07, 0.038, bodyD + 0.044, oakMats, 0, topY - 0.019, 0.005);
   // Subtle under-lip chamfer moulding
-  addPart(bodyW + 0.035, 0.016, bodyD + 0.025, oakEdgeMat, 0, topY - 0.044, 0.002);
+  addPart(bodyW + 0.035, 0.016, bodyD + 0.022, oakEdgeMat, 0, topY - 0.044, 0.002);
 
   // ---------- 2. White Shaker Carcass, Recessed Side Panels & Plinth Base ----------
   const plinthH = 0.085;
@@ -199,7 +206,7 @@ export function buildWickerRainbowDrawerMesh(): THREE.Group {
   addPart(bodyW - 0.28, plinthH - 0.025, bodyD, whiteMat, 0, plinthH / 2 + 0.0125, 0);
   // Side lower plinth flare trim
   for (const side of [-1, 1] as const) {
-    addPart(0.024, 0.048, bodyD + 0.03, whiteMat, side * (bodyW / 2 + 0.006), 0.042, 0);
+    addPart(0.024, 0.048, bodyD + 0.026, whiteMat, side * (bodyW / 2 + 0.006), 0.042, 0);
   }
 
   // Main rear recessed white back panel (with subtle grey screw dots matching Back View!)
@@ -214,7 +221,7 @@ export function buildWickerRainbowDrawerMesh(): THREE.Group {
       const screw = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.008, 8), rivetMat);
       screw.rotation.x = Math.PI / 2;
       screw.position.set(sx, sy, -bodyD / 2 + 0.01);
-      group.add(screw);
+      cabinet.add(screw);
     }
   }
 
@@ -280,7 +287,7 @@ export function buildWickerRainbowDrawerMesh(): THREE.Group {
     const knob = new THREE.Mesh(new THREE.SphereGeometry(0.018, 12, 12), whiteMat);
     knob.position.set(dr.x, drawerY, drawerFrontZ + 0.027);
     knob.castShadow = true;
-    group.add(stem, knob);
+    cabinet.add(stem, knob);
   }
 
   // ---------- 4. Four Woven Rattan / Wicker Baskets with Leather Handles ----------
@@ -309,7 +316,7 @@ export function buildWickerRainbowDrawerMesh(): THREE.Group {
         const rivet = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.018, 8), rivetMat);
         rivet.rotation.x = Math.PI / 2;
         rivet.position.set(bx + rx, handleY, handleZ + 0.002);
-        group.add(rivet);
+        cabinet.add(rivet);
       }
     }
   }
@@ -355,7 +362,7 @@ export function buildWickerRainbowDrawerMesh(): THREE.Group {
       const knob = new THREE.Mesh(new THREE.SphereGeometry(0.012, 10, 10), knobMat);
       knob.position.set(mx, my, miniFrontZ + 0.022);
       knob.castShadow = true;
-      group.add(knob);
+      cabinet.add(knob);
     }
   }
 

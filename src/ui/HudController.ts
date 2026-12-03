@@ -22,12 +22,17 @@ export interface HudHandlers {
   onCycleWeather: () => void;
   onCycleTime: () => void;
   onToggleSound: () => void;
+  onReleaseSceneCamera?: () => void;
   onToggleNavDebug: () => void;
   onResetCamera: () => void;
 }
 
 export class HudController {
   private buildBtn = document.getElementById('btn-build-mode') as HTMLButtonElement;
+  private sceneBanner = document.getElementById('scene-banner') as HTMLDivElement | null;
+  private sceneBannerTitle = document.getElementById('scene-banner-title') as HTMLSpanElement | null;
+  private sceneBannerSub = document.getElementById('scene-banner-sub') as HTMLSpanElement | null;
+  private sceneFreeCamBtn = document.getElementById('btn-scene-freecam') as HTMLButtonElement | null;
   private buildBanner = document.getElementById('build-banner') as HTMLDivElement;
   private buildHint = document.getElementById('build-hint') as HTMLSpanElement;
   private rotateBtn = document.getElementById('btn-rotate-obj') as HTMLButtonElement;
@@ -106,6 +111,7 @@ export class HudController {
     this.weatherBtn.addEventListener('click', () => handlers.onCycleWeather());
     this.timeBtn?.addEventListener('click', () => handlers.onCycleTime());
     this.soundBtn?.addEventListener('click', () => handlers.onToggleSound());
+    this.sceneFreeCamBtn?.addEventListener('click', () => handlers.onReleaseSceneCamera?.());
     this.navDebugBtn.addEventListener('click', () => handlers.onToggleNavDebug());
     this.resetCamBtn.addEventListener('click', () => handlers.onResetCamera());
 
@@ -304,6 +310,18 @@ export class HudController {
     this.timeBtn.classList.toggle('active', mode === 'night');
   }
 
+  setSceneBannerUI(active: boolean, title = '', subtitle = '', cameraLocked = false): void {
+    if (!this.sceneBanner) return;
+    this.sceneBanner.classList.toggle('hidden', !active);
+    if (active) {
+      if (this.sceneBannerTitle) this.sceneBannerTitle.textContent = title;
+      if (this.sceneBannerSub) this.sceneBannerSub.textContent = subtitle;
+      if (this.sceneFreeCamBtn) {
+        this.sceneFreeCamBtn.style.display = cameraLocked ? '' : 'none';
+      }
+    }
+  }
+
   setSoundUI(muted: boolean): void {
     if (!this.soundBtn) return;
     this.soundBtn.classList.toggle('active', !muted);
@@ -359,6 +377,40 @@ export class HudController {
 
     const left = Math.min(window.innerWidth - 235, Math.max(12, screenX + 10));
     const top = Math.min(window.innerHeight - 170, Math.max(70, screenY - 12));
+    this.objectMenu.style.left = `${left}px`;
+    this.objectMenu.style.top = `${top}px`;
+    this.objectMenu.classList.remove('hidden');
+  }
+
+  showActionMenu(
+    screenX: number,
+    screenY: number,
+    title: string,
+    actions: ReadonlyArray<{ label: string; onClick: () => void; disabled?: boolean }>
+  ): void {
+    this.objectMenuTitle.textContent = title;
+    this.objectMenuActions.innerHTML = '';
+
+    for (const act of actions) {
+      const btn = document.createElement('button');
+      btn.className = 'object-menu-btn';
+      btn.textContent = act.label;
+      if (act.disabled) {
+        btn.disabled = true;
+        btn.style.opacity = '0.5';
+        btn.style.cursor = 'not-allowed';
+      } else {
+        btn.addEventListener('click', () => {
+          this.hideObjectMenu();
+          act.onClick();
+        });
+      }
+      this.objectMenuActions.appendChild(btn);
+    }
+
+    const estimatedHeight = 56 + actions.length * 40;
+    const left = Math.min(window.innerWidth - 285, Math.max(12, screenX + 10));
+    const top = Math.min(window.innerHeight - estimatedHeight - 18, Math.max(70, screenY - 12));
     this.objectMenu.style.left = `${left}px`;
     this.objectMenu.style.top = `${top}px`;
     this.objectMenu.classList.remove('hidden');

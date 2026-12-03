@@ -13,7 +13,12 @@ import {
 } from '../config/houseLayout';
 import type { AgentSpecies, PostureType } from '../config/objectCatalog';
 import type { TimeOfDay } from '../dialogue/types';
-import type { CarriedPropKind, MjolnirMode } from '../render/CharacterRig';
+import type {
+  CarriedPropKind,
+  CostumeKind,
+  MjolnirMode,
+  ScenePose,
+} from '../render/CharacterRig';
 import { getCharacterEnvelope } from './CharacterBounds';
 import type { NavGrid } from './NavGrid';
 import {
@@ -72,13 +77,21 @@ export class CharacterAgent {
   inScriptOverride = false;
   /** True when Queen Rani has stepped outside past the open exterior door */
   isOutdoors = false;
+  /** True when a Set Scene directly drives 3D stunt motion (Raja wall/furniture run, Super Milo 2m flight!) */
+  inFreeformMotion = false;
   /** Visible carried prop synced to CharacterRig (blanket, ball, teddy, coffee mug) */
   carriedItem: CarriedPropKind = 'none';
   /** True during Kandy's 10-second cigarette break while seated */
   isSmoking = false;
-  /** Kandy's Thor transformation & handheld Mjölnir state */
+  /** Kandy's Thor transformation & handheld Mjölnir state + Set Scene costume/pose/scale */
   mjolnirMode: MjolnirMode = 'none';
   isThor = false;
+  costume: CostumeKind = 'normal';
+  scenePose: ScenePose = 'none';
+  targetScale = 1.0;
+  /** Optional 3D attitude tilt during acrobatic Set Scene stunts (Raja wall-run roll, Super Milo flight bank!) */
+  scenePitch = 0;
+  sceneRoll = 0;
   /** Expressive script flags synced to CharacterRig (Angry Milo, Startled Thief Shake, Starry-Eyed Awe, Billie Security Mode!) */
   isAngry = false;
   isStartled = false;
@@ -151,6 +164,14 @@ export class CharacterAgent {
     this.isStartled = false;
     this.isInAwe = false;
     this.isSecurityMode = false;
+    this.scenePose = 'none';
+    this.costume = 'normal';
+    this.isThor = false;
+    this.mjolnirMode = 'none';
+    this.targetScale = 1.0;
+    this.scenePitch = 0;
+    this.sceneRoll = 0;
+    this.inFreeformMotion = false;
   }
 
   /**
@@ -523,9 +544,9 @@ export class CharacterAgent {
       this.relaxSeparationTimer = Math.max(0, this.relaxSeparationTimer - dt);
     }
 
-    // Outdoor excursion (e.g. Queen Rani stepping outside through the open front door):
-    // movement is driven directly by HouseholdActivityDirector so indoor wall clamps don't pull her back!
-    if (this.isOutdoors) {
+    // Outdoor excursion or 3D Set Scene stunt (Raja wall-run / Super Milo 2m flight):
+    // movement is driven directly by the director so indoor wall/ground clamps don't pull them back!
+    if (this.isOutdoors || this.inFreeformMotion) {
       return;
     }
 

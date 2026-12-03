@@ -10,11 +10,15 @@ import type { CharacterAgent } from './CharacterAgent';
 import type { NavGrid } from './NavGrid';
 import { findNearestUnoccupiedWalkableTile, getSlotOccupant } from './Occupancy';
 import type { PetBubbleCallback } from './PetBehaviorDirector';
+import type { SceneParticipantId } from './SetSceneDirector';
+import { THOR_INSCRIPTION_QUOTE } from './scenes/hammerScenes';
 import type {
   KnockableSurfaceDefId,
   TabletopPropManager,
 } from './TabletopPropManager';
 import type { WorldRegistry } from './WorldRegistry';
+
+export { THOR_INSCRIPTION_QUOTE };
 
 export interface ActivityAgents {
   kandy: CharacterAgent;
@@ -81,18 +85,6 @@ type MiloGuardPhase =
   | 'milo_returning';
 
 type SmokeBreakPhase = 'idle' | 'to_cigs' | 'to_seat' | 'smoking';
-
-export type ThorPhase =
-  | 'idle'
-  | 'to_hammer'
-  | 'to_center'
-  | 'proclaiming'
-  | 'lightning_storm'
-  | 'returning_hammer'
-  | 'setting_down';
-
-export const THOR_INSCRIPTION_QUOTE =
-  'Whosoever holds this hammer, if he be worthy, shall possess the power of Thor.';
 
 const MILO_PROTECTED_DEFS = new Set(['milo_blanket', 'milo_ball', 'milo_teddy']);
 const SEAT_DEF_IDS = new Set([
@@ -305,22 +297,6 @@ export class HouseholdActivityDirector {
   // 6. Kandy Brew Mug Timer
   private kandyMugCarryTimer = 0;
 
-  // 7. Thor's Hammer (Mjölnir) Worthiness & Room-Wide Lightning Transformation!
-  private thorPhase: ThorPhase = 'idle';
-  private thorCabinetId: string | null = null;
-  private thorTimer = 0;
-  private thorHardTimeout = 0;
-  private thorLightningActive = false;
-  private thorAudience: CharacterAgent[] = [];
-  private thorQueuedAwe: Array<{
-    delay: number;
-    petId: string;
-    label: string;
-    color: string;
-    line: string;
-    sfx: SoundEffectId;
-  }> = [];
-
   get isDoorServiceActive(): boolean {
     return this.doorPhase !== 'idle';
   }
@@ -363,18 +339,6 @@ export class HouseholdActivityDirector {
 
   get isKandySmoking(): boolean {
     return this.smokePhase === 'smoking';
-  }
-
-  get isThorActive(): boolean {
-    return this.thorPhase !== 'idle';
-  }
-
-  get isThorLightningActive(): boolean {
-    return this.thorLightningActive;
-  }
-
-  get thorWorthinessPhase(): ThorPhase {
-    return this.thorPhase;
   }
 
   get smokeBreakPhase(): SmokeBreakPhase {
@@ -424,69 +388,67 @@ export class HouseholdActivityDirector {
     this.teardownBlanketRoutine(agents, registry, callbacks);
     this.teardownMiloGuard(agents, registry, callbacks);
     this.teardownSmokeBreak(agents);
-    this.teardownThorWorthiness(agents, callbacks);
     this.kandyTidyingPropId = null;
     this.kandyTidyTimeout = 0;
   }
 
   /**
-   * Triggers Kandy's epic Thor's Hammer (Mjölnir) Worthiness & Room-Wide Lightning Sequence!
-   * 1. Kandy walks over to Mjölnir on the filing cabinet and picks it up.
-   * 2. Walks to the center of the Living Room, raises Mjölnir skyward, and speaks the inscription.
-   * 3. Crack of thunder -> transforms into Thor's costume & shoots lightning bolts all over the room!
-   * 4. Cats & Milo currently in the Living Room gaze up in awe ("You are my hero!").
-   * 5. Walks back, sets Mjölnir down on the cabinet, and reverts to normal clothes & normal actions!
+   * Cleanly finishes/cancels only the household routines that conflict with a Set Scene's participants!
+   * - Full-cast Hammer scenes tidy up everyone cleanly (smoke break, carried toys/blanket, outdoor trips, intruder).
+   * - Future subset-cast Guest Vignettes (e.g. Kandy + guest) only tidy Kandy's conflicting actions so
+   *   non-participating pets can keep living their own lives undisturbed!
    */
-  triggerThorWorthiness(
-    grid: NavGrid,
-    registry: WorldRegistry,
+  tidyForSetScene(
+    participants: readonly SceneParticipantId[],
     agents: ActivityAgents,
-    allAgents: readonly CharacterAgent[],
-    callbacks: ActivityCallbacks,
-    targetCabinetId?: string
-  ): boolean {
-    if (this.thorPhase !== 'idle') return false;
-    const { kandy } = agents;
-    if (kandy.onStairs) return false;
+    registry: WorldRegistry,
+    callbacks: ActivityCallbacks
+  ): void {
+    const involved = new Set<SceneParticipantId>(participants);
 
-    const cabinet =
-      (targetCabinetId ? registry.get(targetCabinetId) : undefined) ??
-      registry.getAll().find((o) => o.def.defId === 'mjolnir_filing_cabinet');
-    if (!cabinet) return false;
-
-    // Cleanly preempt non-critical Kandy activities (e.g., smoke break or idle sitting) when player clicks Mjölnir!
-    if (this.smokePhase !== 'idle') {
+    if (involved.has('kandy')) {
       this.teardownSmokeBreak(agents);
-    }
-    if (kandy.inScriptOverride) return false;
-    if (kandy.getActiveSlot()) kandy.vacateActiveSlot(grid, allAgents);
-
-    const slot = registry.resolveSlots(cabinet, 'human')[0];
-    const approach =
-      slot?.approachTile ??
-      findNearestUnoccupiedWalkableTile(
-        grid,
-        { floor: cabinet.floor, x: cabinet.x, z: cabinet.z + 1 },
-        allAgents,
-        kandy.id,
-        3
-      );
-    if (!approach) return false;
-
-    if (!kandy.walkToTile(grid, approach, "Heading for Thor's Hammer ⚡", allAgents)) {
-      return false;
+      this.kandyTidyingPropId = null;
+      this.kandyTidyTimeout = 0;
+      this.kandyMugCarryTimer = 0;
+      if (agents.kandy.carriedItem === 'coffee_mug') {
+        agents.kandy.carriedItem = 'none';
+      }
     }
 
-    this.thorCabinetId = cabinet.instanceId;
-    this.thorPhase = 'to_hammer';
-    this.thorTimer = 0;
-    this.thorHardTimeout = 30;
-    this.thorLightningActive = false;
-    this.thorAudience = [];
-    this.thorQueuedAwe = [];
-    kandy.inScriptOverride = true;
-    callbacks.showBubble('kandy', '👓 Kandy', '#d97706', "Let's see if I'm still worthy... ⚡", 2.4);
-    return true;
+    if (involved.has('rani') || involved.has('kandy')) {
+      if (this.doorPhase !== 'idle') {
+        this.teardownDoorService(agents, callbacks);
+      }
+    }
+
+    if (involved.has('raja') && this.catFlapTrips.has('raja')) {
+      this.finishCatFlapTrip(agents.raja, callbacks);
+    }
+    if (involved.has('billie') && this.catFlapTrips.has('billie')) {
+      this.finishCatFlapTrip(agents.billie, callbacks);
+    }
+
+    // Never leave the Ginger Intruder sneaking around during a Set Scene involving Billie or full cast
+    if (involved.has('billie') || participants.length >= 4) {
+      if (this.gingerIntruderPhase !== 'idle') {
+        this.teardownGingerIntruder(agents, callbacks);
+      }
+    }
+
+    if (involved.has('milo')) {
+      if (this.blanketPhase !== 'idle') {
+        this.teardownBlanketRoutine(agents, registry, callbacks);
+      }
+    }
+
+    if (
+      this.guardPhase !== 'idle' &&
+      (involved.has('milo') ||
+        (this.guardThief && involved.has(this.guardThief.id as SceneParticipantId)))
+    ) {
+      this.teardownMiloGuard(agents, registry, callbacks);
+    }
   }
 
   /**
@@ -591,7 +553,7 @@ export class HouseholdActivityDirector {
     }
 
     if (this.smokePhase !== 'idle') this.teardownSmokeBreak(agents);
-    if (kandy.inScriptOverride && this.thorPhase !== 'idle') return false;
+    if (kandy.inScriptOverride && !this.kandySummonedForReturn) return false;
     if (kandy.getActiveSlot()) kandy.vacateActiveSlot(grid, allAgents);
 
     const spec = DOOR_SPECS[this.activeDoor];
@@ -967,7 +929,9 @@ export class HouseholdActivityDirector {
   }
 
   /**
-   * Main per-frame update coordinating all 6 household scripts cleanly.
+   * Main per-frame update coordinating all household scripts cleanly.
+   * When `suppressAutoTriggers` is true (e.g. during a full-cast Set Scene), no new
+   * autonomous background scripts will start until the scene finishes.
    */
   update(
     dt: number,
@@ -979,8 +943,11 @@ export class HouseholdActivityDirector {
     autonomyEnabled: boolean,
     timeOfDay: TimeOfDay,
     weather: WeatherKind,
-    callbacks: ActivityCallbacks
+    callbacks: ActivityCallbacks,
+    suppressAutoTriggers = false
   ): void {
+    const allowAuto = autonomyEnabled && !suppressAutoTriggers;
+
     if (this.doorCooldown > 0) this.doorCooldown -= dt;
     if (this.catFlapAutoCooldown > 0) this.catFlapAutoCooldown -= dt;
     if (this.gingerAutoCooldown > 0) this.gingerAutoCooldown -= dt;
@@ -1007,28 +974,27 @@ export class HouseholdActivityDirector {
     }
 
     // 1. Update active / autonomous Queen Rani Royal Door Service (Front & Back Door — STRICTLY waits for Kandy!)
-    this.updateDoorService(dt, grid, agents, allAgents, autonomyEnabled, weather, callbacks);
+    this.updateDoorService(dt, grid, agents, allAgents, allowAuto, weather, callbacks);
 
     // 1b. Update independent Back Door Cat Flap trips for Raja & Billie (NEVER Queen Rani!)
-    this.updateCatFlapTrips(dt, grid, agents, allAgents, autonomyEnabled, timeOfDay, weather, callbacks);
+    this.updateCatFlapTrips(dt, grid, agents, allAgents, allowAuto, timeOfDay, weather, callbacks);
 
     // 1c. Update visiting Ginger Intruder Cat & Billie's Full-House Security Escort!
-    this.updateGingerIntruder(dt, grid, registry, agents, allAgents, autonomyEnabled, timeOfDay, callbacks);
+    this.updateGingerIntruder(dt, grid, registry, agents, allAgents, allowAuto, timeOfDay, callbacks);
 
     // 2. Update Milo's Night & Morning Blanket Routine (carries upstairs to Bedroom 1 at night, downstairs in morning!)
-    this.updateMiloBlanketRoutine(dt, grid, registry, agents, allAgents, timeOfDay, callbacks);
+    if (!suppressAutoTriggers || this.blanketPhase !== 'idle') {
+      this.updateMiloBlanketRoutine(dt, grid, registry, agents, allAgents, timeOfDay, callbacks);
+    }
 
     // 3. Update Milo's Protective Item Guard (Pickup -> Bark -> Drop -> Return Home!)
-    this.updateMiloItemGuard(dt, grid, registry, agents, allAgents, autonomyEnabled, callbacks);
+    this.updateMiloItemGuard(dt, grid, registry, agents, allAgents, allowAuto, callbacks);
 
     // 4. Update Cat Surface-Jump Knock-Offs (`BAP!`) & Kandy Tidy-Up
-    this.updateCatKnockOffsAndTidy(dt, grid, registry, props, agents, allAgents, autonomyEnabled, callbacks);
+    this.updateCatKnockOffsAndTidy(dt, grid, registry, props, agents, allAgents, allowAuto, callbacks);
 
     // 5. Update Kandy's 10-Second Smoke Break
-    this.updateKandySmokeBreak(dt, grid, registry, props, agents, allAgents, autonomyEnabled, callbacks);
-
-    // 6. Update Thor's Hammer (Mjölnir) Worthiness & Room-Wide Lightning Sequence
-    this.updateThorWorthiness(dt, grid, registry, agents, allAgents, callbacks);
+    this.updateKandySmokeBreak(dt, grid, registry, props, agents, allAgents, allowAuto, callbacks);
   }
 
   // ==================== 1. QUEEN RANI ROYAL DOOR SERVICE (FRONT & BACK DOOR) ====================
@@ -2709,238 +2675,6 @@ export class HouseholdActivityDirector {
     this.smokePhase = 'idle';
     this.smokeTimer = 0;
     this.smokeHardTimeout = 0;
-  }
-
-  // ==================== 6. THOR'S HAMMER (MJÖLNIR) WORTHINESS & LIGHTNING STORM ====================
-  private updateThorWorthiness(
-    dt: number,
-    grid: NavGrid,
-    registry: WorldRegistry,
-    agents: ActivityAgents,
-    allAgents: readonly CharacterAgent[],
-    callbacks: ActivityCallbacks
-  ): void {
-    if (this.thorPhase === 'idle') return;
-    const { kandy } = agents;
-
-    this.thorHardTimeout -= dt;
-    if (this.thorHardTimeout <= 0) {
-      this.teardownThorWorthiness(agents, callbacks);
-      return;
-    }
-
-    // Keep awestruck Living Room pets turned squarely toward Thor Kandy & fire staggered hero bubbles!
-    for (const pet of this.thorAudience) {
-      pet.faceToward(kandy.position);
-    }
-    if (this.thorQueuedAwe.length > 0) {
-      const remaining: typeof this.thorQueuedAwe = [];
-      for (const item of this.thorQueuedAwe) {
-        item.delay -= dt;
-        if (item.delay <= 0) {
-          callbacks.showBubble(item.petId, item.label, item.color, item.line, 3.6);
-          callbacks.playSound?.(item.sfx);
-        } else {
-          remaining.push(item);
-        }
-      }
-      this.thorQueuedAwe = remaining;
-    }
-
-    if (this.thorPhase === 'to_hammer' && kandy.path.length === 0) {
-      // Pick up Mjölnir right off the filing cabinet crater!
-      callbacks.setCabinetMjolnirVisible?.(false);
-      callbacks.playSound?.('mjolnir_pickup');
-      kandy.mjolnirMode = 'carry';
-
-      const centerSpot =
-        findNearestUnoccupiedWalkableTile(grid, { floor: 0, x: 17, z: 5 }, allAgents, kandy.id, 4) ??
-        { floor: 0 as const, x: 16, z: 5 };
-      if (!kandy.walkToTile(grid, centerSpot, 'Carrying Mjölnir to room center ⚡', allAgents)) {
-        this.teardownThorWorthiness(agents, callbacks);
-        return;
-      }
-      this.thorPhase = 'to_center';
-      this.thorHardTimeout = 24;
-      return;
-    }
-
-    if (this.thorPhase === 'to_center' && kandy.path.length === 0) {
-      // Stop in center of Living Room, face forward, raise Mjölnir skyward & speak the inscription!
-      kandy.path = [];
-      kandy.speed = 0;
-      kandy.state = 'talking';
-      kandy.yaw = 0;
-      kandy.mjolnirMode = 'raise';
-      kandy.statusLabel = 'Raising Mjölnir skyward! ⚡';
-      callbacks.showBubble('kandy', '👓 Kandy', '#0284c7', THOR_INSCRIPTION_QUOTE, 3.8);
-      this.thorPhase = 'proclaiming';
-      this.thorTimer = 3.6;
-      this.thorHardTimeout = 24;
-      return;
-    }
-
-    if (this.thorPhase === 'proclaiming') {
-      kandy.yaw = 0;
-      this.thorTimer -= dt;
-      if (this.thorTimer <= 0) {
-        // CRACK OF THUNDER! Transform into Thor costume & unleash room-wide lightning bolts!
-        callbacks.playSound?.('thor_thunder');
-        kandy.isThor = true;
-        kandy.mjolnirMode = 'raise';
-        kandy.state = 'idle';
-        kandy.statusLabel = 'God of Thunder! ⚡🔨';
-        this.thorLightningActive = true;
-
-        // Every cat & Milo currently in the Living Room gazes at Thor Kandy in starry-eyed awe!
-        const aweSpecs: Record<
-          string,
-          { label: string; color: string; line: string; sfx: SoundEffectId }
-        > = {
-          rani: {
-            label: '👑 Queen Rani',
-            color: '#9d174d',
-            line: 'You are my hero! Even a Queen bows to the God of Thunder! ⚡👑',
-            sfx: 'meow_rani',
-          },
-          raja: {
-            label: '👼 Raja',
-            color: '#ca8a04',
-            line: 'WHOA!! You are my hero, Kandy! Best lightning show ever!! ⚡👼',
-            sfx: 'meow_raja',
-          },
-          billie: {
-            label: '👼 Billie',
-            color: '#334155',
-            line: 'Okay... you are my hero. That cape is genuinely impressive. ⚡👼',
-            sfx: 'purr',
-          },
-          milo: {
-            label: '🎀 Milo',
-            color: '#0d9488',
-            line: 'YIP!! You are my hero!! Bark of Thunder!! ⚡🎀',
-            sfx: 'bark_milo',
-          },
-        };
-
-        const pets = [agents.rani, agents.raja, agents.billie, agents.milo];
-        let delay = 0.55;
-        for (const pet of pets) {
-          if (
-            pet.floor === 0 &&
-            pet.currentRoom === 'living_room' &&
-            !pet.onStairs &&
-            !pet.isOutdoors &&
-            !pet.inScriptOverride
-          ) {
-            if (pet.getActiveSlot()) pet.vacateActiveSlot(grid, allAgents);
-            pet.inScriptOverride = true;
-            pet.path = [];
-            pet.speed = 0;
-            pet.state = 'idle';
-            pet.isInAwe = true;
-            pet.faceToward(kandy.position);
-            pet.statusLabel = 'Gazing at Thor in awe! ⚡';
-            this.thorAudience.push(pet);
-            const spec = aweSpecs[pet.id];
-            if (spec) {
-              this.thorQueuedAwe.push({
-                delay,
-                petId: pet.id,
-                label: spec.label,
-                color: spec.color,
-                line: spec.line,
-                sfx: spec.sfx,
-              });
-              delay += 0.9;
-            }
-          }
-        }
-
-        this.thorPhase = 'lightning_storm';
-        this.thorTimer = 5.4;
-        this.thorHardTimeout = 28;
-      }
-      return;
-    }
-
-    if (this.thorPhase === 'lightning_storm') {
-      kandy.yaw = 0;
-      this.thorTimer -= dt;
-      if (this.thorTimer <= 0) {
-        // Lightning subsides; Kandy lowers hammer to carry pose (still wearing Thor's costume!) & returns it to cabinet!
-        this.thorLightningActive = false;
-        kandy.mjolnirMode = 'carry';
-
-        const cabinet =
-          (this.thorCabinetId ? registry.get(this.thorCabinetId) : undefined) ??
-          registry.getAll().find((o) => o.def.defId === 'mjolnir_filing_cabinet');
-        const returnSlot = cabinet ? registry.resolveSlots(cabinet, 'human')[0] : undefined;
-        const returnTile =
-          returnSlot?.approachTile ??
-          (cabinet
-            ? findNearestUnoccupiedWalkableTile(
-                grid,
-                { floor: cabinet.floor, x: cabinet.x, z: cabinet.z + 1 },
-                allAgents,
-                kandy.id,
-                3
-              )
-            : null);
-
-        if (returnTile && kandy.walkToTile(grid, returnTile, 'Returning Mjölnir to cabinet ⚡', allAgents)) {
-          this.thorPhase = 'returning_hammer';
-          this.thorHardTimeout = 24;
-        } else {
-          this.thorPhase = 'setting_down';
-          this.thorTimer = 0.4;
-        }
-      }
-      return;
-    }
-
-    if (this.thorPhase === 'returning_hammer' && kandy.path.length === 0) {
-      kandy.path = [];
-      kandy.speed = 0;
-      kandy.yaw = Math.PI; // Face North toward filing cabinet
-      kandy.statusLabel = 'Setting Mjölnir down';
-      this.thorPhase = 'setting_down';
-      this.thorTimer = 0.5;
-      return;
-    }
-
-    if (this.thorPhase === 'setting_down') {
-      this.thorTimer -= dt;
-      if (this.thorTimer <= 0) {
-        callbacks.setCabinetMjolnirVisible?.(true);
-        callbacks.playSound?.('thor_revert');
-        callbacks.showBubble('kandy', '👓 Kandy', '#d97706', 'Phew... still worthy. 🔨', 2.8);
-        this.teardownThorWorthiness(agents, callbacks);
-      }
-    }
-  }
-
-  private teardownThorWorthiness(agents: ActivityAgents, callbacks: ActivityCallbacks): void {
-    const wasActive = this.thorPhase !== 'idle';
-    this.thorLightningActive = false;
-    agents.kandy.isThor = false;
-    agents.kandy.mjolnirMode = 'none';
-    if (wasActive) {
-      callbacks.setCabinetMjolnirVisible?.(true);
-      agents.kandy.clearScriptOverride();
-      agents.kandy.statusLabel = 'Relaxing';
-    }
-    for (const pet of this.thorAudience) {
-      pet.isInAwe = false;
-      pet.clearScriptOverride();
-      pet.statusLabel = 'Still amazed by Thor! ⚡';
-    }
-    this.thorAudience = [];
-    this.thorQueuedAwe = [];
-    this.thorCabinetId = null;
-    this.thorPhase = 'idle';
-    this.thorTimer = 0;
-    this.thorHardTimeout = 0;
   }
 
   // ==================== HELPERS ====================

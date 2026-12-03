@@ -35,7 +35,19 @@ export type SoundEffectId =
   | 'item_drop'
   | 'mjolnir_pickup'
   | 'thor_thunder'
-  | 'thor_revert';
+  | 'thor_revert'
+  | 'olympus_chime'
+  | 'olympus_fanfare'
+  | 'petal_toss'
+  | 'olympus_revert'
+  | 'speedster_zap'
+  | 'speed_whoosh'
+  | 'speed_stop'
+  | 'shield_activate'
+  | 'radar_ping'
+  | 'shield_deactivate'
+  | 'super_takeoff'
+  | 'super_land';
 
 const MIN_INTERVAL_MS: Partial<Record<SoundEffectId, number>> = {
   meow_rani: 650,
@@ -185,6 +197,42 @@ export class SoundEngine {
         break;
       case 'thor_revert':
         this.synthThorRevert(ctx, t);
+        break;
+      case 'olympus_chime':
+        this.synthOlympusChime(ctx, t);
+        break;
+      case 'olympus_fanfare':
+        this.synthOlympusFanfare(ctx, t);
+        break;
+      case 'petal_toss':
+        this.synthPetalToss(ctx, t);
+        break;
+      case 'olympus_revert':
+        this.synthOlympusRevert(ctx, t);
+        break;
+      case 'speedster_zap':
+        this.synthSpeedsterZap(ctx, t);
+        break;
+      case 'speed_whoosh':
+        this.synthSpeedWhoosh(ctx, t);
+        break;
+      case 'speed_stop':
+        this.synthSpeedStop(ctx, t);
+        break;
+      case 'shield_activate':
+        this.synthShieldActivate(ctx, t);
+        break;
+      case 'radar_ping':
+        this.synthRadarPing(ctx, t);
+        break;
+      case 'shield_deactivate':
+        this.synthShieldDeactivate(ctx, t);
+        break;
+      case 'super_takeoff':
+        this.synthSuperTakeoff(ctx, t);
+        break;
+      case 'super_land':
+        this.synthSuperLand(ctx, t);
         break;
     }
   }
@@ -738,6 +786,263 @@ export class SoundEngine {
       osc.connect(g).connect(ctx.destination);
       osc.start(start);
       osc.stop(start + 0.38);
+    });
+  }
+
+  /** Delicate celestial lyre ping when Queen Rani taps Mjölnir with her paw */
+  private synthOlympusChime(ctx: AudioContext, t: number): void {
+    const notes = [880, 1318.5, 1760];
+    notes.forEach((freq, i) => {
+      const start = t + i * 0.07;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, start);
+      g.gain.linearRampToValueAtTime(0.14 * this.masterGain, start + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, start + 0.55);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.58);
+    });
+  }
+
+  /** Radiant ascending Greek harp arpeggio + warm golden chord as Rani becomes a Greek Goddess! */
+  private synthOlympusFanfare(ctx: AudioContext, t: number): void {
+    const harp = [523.25, 659.25, 783.99, 987.77, 1174.66, 1318.51, 1567.98];
+    harp.forEach((freq, i) => {
+      const start = t + i * 0.065;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, start);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, start);
+      g.gain.linearRampToValueAtTime(0.17 * this.masterGain, start + 0.018);
+      g.gain.exponentialRampToValueAtTime(0.0001, start + 0.95);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 1.0);
+    });
+
+    // Warm golden celestial pad chord underneath
+    for (const freq of [261.63, 329.63, 392.0, 523.25]) {
+      const pad = ctx.createOscillator();
+      pad.type = 'sine';
+      pad.frequency.setValueAtTime(freq, t + 0.15);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t + 0.15);
+      g.gain.linearRampToValueAtTime(0.08 * this.masterGain, t + 0.45);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 1.9);
+      pad.connect(g).connect(ctx.destination);
+      pad.start(t + 0.15);
+      pad.stop(t + 1.95);
+    }
+  }
+
+  /** Soft playful flutter chime when devotees toss rose petals & flowers! */
+  private synthPetalToss(ctx: AudioContext, t: number): void {
+    const notes = [1046.5, 1318.5, 1567.98];
+    notes.forEach((freq, i) => {
+      const start = t + i * 0.045;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, start);
+      g.gain.linearRampToValueAtTime(0.07 * this.masterGain, start + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, start + 0.24);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.26);
+    });
+  }
+
+  /** Gentle descending harp shimmer as Goddess Rani returns to normal size & clothes */
+  private synthOlympusRevert(ctx: AudioContext, t: number): void {
+    const notes = [1046.5, 783.99, 659.25, 523.25];
+    notes.forEach((freq, i) => {
+      const start = t + i * 0.075;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, start);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, start);
+      g.gain.linearRampToValueAtTime(0.12 * this.masterGain, start + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, start + 0.42);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.45);
+    });
+  }
+
+  /** Zippy electric lightning charge when Raja taps Mjölnir and enters Speedster mode! */
+  private synthSpeedsterZap(ctx: AudioContext, t: number): void {
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(320, t);
+    osc.frequency.exponentialRampToValueAtTime(2200, t + 0.24);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.18 * this.masterGain, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.34);
+
+    if (this.noiseBuffer) {
+      const zap = ctx.createBufferSource();
+      zap.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(2800, t);
+      bp.Q.value = 3.0;
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, t);
+      ng.gain.linearRampToValueAtTime(0.16 * this.masterGain, t + 0.02);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
+      zap.connect(bp).connect(ng).connect(ctx.destination);
+      zap.start(t);
+      zap.stop(t + 0.27);
+    }
+  }
+
+  /** Fast doppler lightning whoosh as Raja blurs across walls & furniture! */
+  private synthSpeedWhoosh(ctx: AudioContext, t: number): void {
+    if (this.noiseBuffer) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(480, t);
+      bp.frequency.exponentialRampToValueAtTime(2600, t + 0.14);
+      bp.frequency.exponentialRampToValueAtTime(420, t + 0.36);
+      bp.Q.value = 2.6;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.24 * this.masterGain, t + 0.12);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.38);
+      src.connect(bp).connect(g).connect(ctx.destination);
+      src.start(t);
+      src.stop(t + 0.4);
+    }
+    this.synthPop(ctx, t + 0.06, 900, 1850, 0.14, 0.09);
+  }
+
+  /** Comic rubbery skid-halt when Raja stops dead center! */
+  private synthSpeedStop(ctx: AudioContext, t: number): void {
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1450, t);
+    osc.frequency.exponentialRampToValueAtTime(260, t + 0.24);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.18 * this.masterGain, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.3);
+  }
+
+  /** Deep resonant sci-fi security shield power-up hum for Commander Billie! */
+  private synthShieldActivate(ctx: AudioContext, t: number): void {
+    const base = ctx.createOscillator();
+    base.type = 'sawtooth';
+    base.frequency.setValueAtTime(110, t);
+    base.frequency.exponentialRampToValueAtTime(260, t + 0.55);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(450, t);
+    lp.frequency.exponentialRampToValueAtTime(1800, t + 0.55);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.2 * this.masterGain, t + 0.12);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.85);
+    base.connect(lp).connect(g).connect(ctx.destination);
+    base.start(t);
+    base.stop(t + 0.9);
+
+    [440, 659.25, 880].forEach((freq, i) => {
+      const s = t + 0.18 + i * 0.07;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, s);
+      const pg = ctx.createGain();
+      pg.gain.setValueAtTime(0.0001, s);
+      pg.gain.linearRampToValueAtTime(0.12 * this.masterGain, s + 0.02);
+      pg.gain.exponentialRampToValueAtTime(0.0001, s + 0.45);
+      osc.connect(pg).connect(ctx.destination);
+      osc.start(s);
+      osc.stop(s + 0.48);
+    });
+  }
+
+  /** Crisp tactical sonar ping during Billie's security perimeter sweep */
+  private synthRadarPing(ctx: AudioContext, t: number): void {
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1320, t);
+    osc.frequency.exponentialRampToValueAtTime(1280, t + 0.35);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.16 * this.masterGain, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.45);
+  }
+
+  /** Smooth descending tactical shield power-down */
+  private synthShieldDeactivate(ctx: AudioContext, t: number): void {
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(520, t);
+    osc.frequency.exponentialRampToValueAtTime(120, t + 0.45);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.16 * this.masterGain, t + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.48);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.5);
+  }
+
+  /** Triumphant soaring superhero fanfare + wind whoosh as Super Milo lifts off 2m high! */
+  private synthSuperTakeoff(ctx: AudioContext, t: number): void {
+    const chord = [392.0, 523.25, 659.25, 783.99, 1046.5];
+    chord.forEach((freq, i) => {
+      const s = t + i * 0.06;
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, s);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(2200, s);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, s);
+      g.gain.linearRampToValueAtTime(0.13 * this.masterGain, s + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.0001, s + 0.72);
+      osc.connect(lp).connect(g).connect(ctx.destination);
+      osc.start(s);
+      osc.stop(s + 0.75);
+    });
+    this.synthSpeedWhoosh(ctx, t);
+  }
+
+  /** Playful heroic touchdown chime when Super Milo lands back at center stage! */
+  private synthSuperLand(ctx: AudioContext, t: number): void {
+    this.synthPop(ctx, t, 220, 95, 0.14, 0.22);
+    [523.25, 659.25, 1046.5].forEach((freq, i) => {
+      const s = t + 0.06 + i * 0.055;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, s);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, s);
+      g.gain.linearRampToValueAtTime(0.14 * this.masterGain, s + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, s + 0.36);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(s);
+      osc.stop(s + 0.38);
     });
   }
 }

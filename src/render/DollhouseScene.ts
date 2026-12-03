@@ -615,6 +615,64 @@ export class DollhouseScene {
   private gardenBirdFlapping = false;
   private gardenBirdElapsed = 0;
 
+  // Goddess Rani Olympus VFX: warm golden sunbeam pillar, glowing floor ring & tossed 3D flower petals!
+  private olympusGroup = new THREE.Group();
+  private olympusLight: THREE.PointLight;
+  private olympusBeam: THREE.Mesh;
+  private olympusFloorRing: THREE.Mesh;
+  private olympusPetals: Array<{
+    mesh: THREE.Mesh;
+    phase: number;
+    speed: number;
+    throwerIdx: number;
+    arcHeight: number;
+    landOffsetX: number;
+    landOffsetZ: number;
+    spinX: number;
+    spinY: number;
+  }> = [];
+  private olympusActive = false;
+  private olympusCenter = new THREE.Vector3(8.75, 0, 2.75);
+  private olympusThrowers: THREE.Vector3[] = [];
+  private olympusElapsed = 0;
+
+  // Raja Speedster VFX: electric gold + cyan 3D lightning ribbon trail & crackling speed sparks!
+  private rajaSpeedGroup = new THREE.Group();
+  private rajaSpeedLight: THREE.PointLight;
+  private rajaTrailHistory: THREE.Vector3[] = [];
+  private rajaTrailOuter: THREE.Line;
+  private rajaTrailOuterPos: Float32Array;
+  private rajaTrailInner: THREE.Line;
+  private rajaTrailInnerPos: Float32Array;
+  private rajaSpeedSparks: THREE.Mesh[] = [];
+  private rajaSpeedActive = false;
+  private rajaSpeedPos = new THREE.Vector3(8.75, 0.25, 2.75);
+  private rajaSpeedElapsed = 0;
+
+  // Billie Supreme Security Commander VFX: translucent cobalt-cyan dome + 360° rotating radar scan beam!
+  private billieShieldGroup = new THREE.Group();
+  private billieShieldLight: THREE.PointLight;
+  private billieShieldDome: THREE.Mesh;
+  private billieShieldWire: THREE.Mesh;
+  private billieRadarSweep: THREE.Mesh;
+  private billieRadarRing: THREE.Mesh;
+  private billieShieldActive = false;
+  private billieShieldCenter = new THREE.Vector3(8.75, 0, 2.75);
+  private billieShieldElapsed = 0;
+
+  // Super Milo 2m Aerial Flight VFX: sky-blue & gold stardust comet ribbon + ground launch halo!
+  private miloFlightGroup = new THREE.Group();
+  private miloFlightLight: THREE.PointLight;
+  private miloFlightHistory: THREE.Vector3[] = [];
+  private miloFlightLine: THREE.Line;
+  private miloFlightLinePos: Float32Array;
+  private miloFlightStars: THREE.Mesh[] = [];
+  private miloLaunchRing: THREE.Mesh;
+  private miloFlightActive = false;
+  private miloFlightPos = new THREE.Vector3(8.75, 2.0, 2.75);
+  private miloFlightCenter = new THREE.Vector3(8.75, 0, 2.75);
+  private miloFlightElapsed = 0;
+
   constructor() {
     this.scene.background = new THREE.Color(0xcdeaff);
     this.scene.fog = new THREE.Fog(0xdaf0ff, 26, 52);
@@ -734,6 +792,233 @@ export class DollhouseScene {
     this.gardenBirdWingL = this.gardenBird.getObjectByName('BirdWingL') ?? null;
     this.gardenBirdWingR = this.gardenBird.getObjectByName('BirdWingR') ?? null;
     this.scene.add(this.gardenBird);
+
+    // Pre-allocate Goddess Rani's Olympus Golden Sunbeam + 28 Tossed 3D Rose & Flower Petals!
+    this.olympusGroup.name = 'Olympus_GoldenVFX';
+    this.olympusGroup.visible = false;
+
+    this.olympusLight = new THREE.PointLight(0xfde68a, 0, 10, 1.3);
+    this.olympusGroup.add(this.olympusLight);
+
+    const beamGeo = new THREE.CylinderGeometry(0.45, 1.35, 3.6, 24, 1, true);
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.2,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.olympusBeam = new THREE.Mesh(beamGeo, beamMat);
+    this.olympusBeam.position.set(0, 1.8, 0);
+    this.olympusGroup.add(this.olympusBeam);
+
+    const floorRingGeo = new THREE.RingGeometry(0.75, 1.12, 36);
+    floorRingGeo.rotateX(-Math.PI / 2);
+    const floorRingMat = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      transparent: true,
+      opacity: 0.55,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.olympusFloorRing = new THREE.Mesh(floorRingGeo, floorRingMat);
+    this.olympusFloorRing.position.set(0, 0.04, 0);
+    this.olympusGroup.add(this.olympusFloorRing);
+
+    const petalPalette = [0xe11d48, 0xf43f5e, 0xfacc15, 0xfde047, 0xfff1f2, 0xfb7185];
+    const petalGeo = new THREE.SphereGeometry(0.048, 8, 6);
+    petalGeo.scale(1.25, 0.24, 0.85);
+    for (let i = 0; i < 28; i++) {
+      const mat = new THREE.MeshStandardMaterial({
+        color: petalPalette[i % petalPalette.length],
+        emissive: petalPalette[i % petalPalette.length],
+        emissiveIntensity: 0.28,
+        roughness: 0.45,
+      });
+      const mesh = new THREE.Mesh(petalGeo, mat);
+      mesh.castShadow = false;
+      this.olympusGroup.add(mesh);
+      const ang = (i / 28) * Math.PI * 2;
+      const rad = 0.28 + ((i * 37) % 10) * 0.085;
+      this.olympusPetals.push({
+        mesh,
+        phase: (i / 28) % 1,
+        speed: 0.52 + (i % 5) * 0.065,
+        throwerIdx: i % 4,
+        arcHeight: 1.05 + (i % 4) * 0.28,
+        landOffsetX: Math.cos(ang) * rad,
+        landOffsetZ: Math.sin(ang) * rad,
+        spinX: 3.2 + (i % 3) * 1.4,
+        spinY: 4.1 + (i % 4) * 1.1,
+      });
+    }
+    this.scene.add(this.olympusGroup);
+
+    // Pre-allocate Raja Speedster 3D Lightning Ribbon Trail & Sparks!
+    this.rajaSpeedGroup.name = 'Raja_SpeedsterVFX';
+    this.rajaSpeedGroup.visible = false;
+    this.rajaSpeedLight = new THREE.PointLight(0xfacc15, 0, 7, 1.4);
+    this.rajaSpeedGroup.add(this.rajaSpeedLight);
+    const TRAIL_PTS = 32;
+    this.rajaTrailOuterPos = new Float32Array(TRAIL_PTS * 3);
+    this.rajaTrailInnerPos = new Float32Array(TRAIL_PTS * 3);
+    const rajaOuterGeo = new THREE.BufferGeometry();
+    rajaOuterGeo.setAttribute('position', new THREE.BufferAttribute(this.rajaTrailOuterPos, 3));
+    const rajaInnerGeo = new THREE.BufferGeometry();
+    rajaInnerGeo.setAttribute('position', new THREE.BufferAttribute(this.rajaTrailInnerPos, 3));
+    this.rajaTrailOuter = new THREE.Line(
+      rajaOuterGeo,
+      new THREE.LineBasicMaterial({
+        color: 0xfacc15,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+    this.rajaTrailInner = new THREE.Line(
+      rajaInnerGeo,
+      new THREE.LineBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+    this.rajaTrailOuter.frustumCulled = false;
+    this.rajaTrailInner.frustumCulled = false;
+    this.rajaSpeedGroup.add(this.rajaTrailOuter, this.rajaTrailInner);
+    const sparkGeo = new THREE.OctahedronGeometry(0.048, 0);
+    for (let i = 0; i < 12; i++) {
+      const m = new THREE.Mesh(
+        sparkGeo,
+        new THREE.MeshBasicMaterial({
+          color: i % 2 === 0 ? 0xfef08a : 0x38bdf8,
+          transparent: true,
+          opacity: 0.9,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      this.rajaSpeedGroup.add(m);
+      this.rajaSpeedSparks.push(m);
+    }
+    this.scene.add(this.rajaSpeedGroup);
+
+    // Pre-allocate Billie Supreme Security Commander Holographic Shield Dome & Radar Sweep!
+    this.billieShieldGroup.name = 'Billie_SecurityDomeVFX';
+    this.billieShieldGroup.visible = false;
+    this.billieShieldLight = new THREE.PointLight(0x38bdf8, 0, 9, 1.35);
+    this.billieShieldGroup.add(this.billieShieldLight);
+    const domeGeo = new THREE.SphereGeometry(2.15, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.5);
+    this.billieShieldDome = new THREE.Mesh(
+      domeGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0x0ea5e9,
+        transparent: true,
+        opacity: 0.14,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    const wireGeo = new THREE.IcosahedronGeometry(2.18, 2);
+    this.billieShieldWire = new THREE.Mesh(
+      wireGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.28,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    const radarSectorGeo = new THREE.CircleGeometry(2.85, 24, 0, Math.PI * 0.28);
+    radarSectorGeo.rotateX(-Math.PI / 2);
+    this.billieRadarSweep = new THREE.Mesh(
+      radarSectorGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0x22d3ee,
+        transparent: true,
+        opacity: 0.28,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    const radarRingGeo = new THREE.RingGeometry(0.45, 0.58, 36);
+    radarRingGeo.rotateX(-Math.PI / 2);
+    this.billieRadarRing = new THREE.Mesh(
+      radarRingGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0x7dd3fc,
+        transparent: true,
+        opacity: 0.6,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    this.billieShieldGroup.add(
+      this.billieShieldDome,
+      this.billieShieldWire,
+      this.billieRadarSweep,
+      this.billieRadarRing
+    );
+    this.scene.add(this.billieShieldGroup);
+
+    // Pre-allocate Super Milo 2m Aerial Flight Stardust Comet Ribbon & Launch Halo!
+    this.miloFlightGroup.name = 'Milo_SuperFlightVFX';
+    this.miloFlightGroup.visible = false;
+    this.miloFlightLight = new THREE.PointLight(0x93c5fd, 0, 8, 1.3);
+    this.miloFlightGroup.add(this.miloFlightLight);
+    const FLIGHT_PTS = 28;
+    this.miloFlightLinePos = new Float32Array(FLIGHT_PTS * 3);
+    const flightGeo = new THREE.BufferGeometry();
+    flightGeo.setAttribute('position', new THREE.BufferAttribute(this.miloFlightLinePos, 3));
+    this.miloFlightLine = new THREE.Line(
+      flightGeo,
+      new THREE.LineBasicMaterial({
+        color: 0x60a5fa,
+        transparent: true,
+        opacity: 0.85,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+    this.miloFlightLine.frustumCulled = false;
+    this.miloFlightGroup.add(this.miloFlightLine);
+    const starGeo = new THREE.OctahedronGeometry(0.055, 0);
+    for (let i = 0; i < 18; i++) {
+      const m = new THREE.Mesh(
+        starGeo,
+        new THREE.MeshBasicMaterial({
+          color: i % 3 === 0 ? 0xfacc15 : i % 3 === 1 ? 0x93c5fd : 0xffffff,
+          transparent: true,
+          opacity: 0.9,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      this.miloFlightGroup.add(m);
+      this.miloFlightStars.push(m);
+    }
+    const launchRingGeo = new THREE.RingGeometry(0.5, 0.72, 32);
+    launchRingGeo.rotateX(-Math.PI / 2);
+    this.miloLaunchRing = new THREE.Mesh(
+      launchRingGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0x60a5fa,
+        transparent: true,
+        opacity: 0.52,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    this.miloFlightGroup.add(this.miloLaunchRing);
+    this.scene.add(this.miloFlightGroup);
   }
 
   private setupLighting(): void {
@@ -1301,6 +1586,91 @@ export class DollhouseScene {
     }
   }
 
+  /**
+   * Activates or stops Goddess Rani's golden Olympus sunbeam & continuous flower/rose petal shower
+   * tossed in parabolic arcs from every bowing devotee toward center stage!
+   */
+  setOlympusVFX(
+    active: boolean,
+    center?: { x: number; y: number; z: number },
+    throwers?: Array<{ x: number; y: number; z: number }>
+  ): void {
+    if (center) {
+      this.olympusCenter.set(center.x, center.y, center.z);
+    }
+    if (throwers && throwers.length > 0) {
+      this.olympusThrowers = throwers.map((p) => new THREE.Vector3(p.x, p.y + 0.55, p.z));
+    }
+    if (active && !this.olympusActive) {
+      this.olympusElapsed = 0;
+    }
+    this.olympusActive = active;
+    this.olympusGroup.visible = active;
+    if (!active) {
+      this.olympusLight.intensity = 0;
+    }
+  }
+
+  /** Toggles Raja's electric gold & cyan Speedster Lightning Trail following his 3D wall/furniture run! */
+  setRajaSpeedVFX(active: boolean, pos?: { x: number; y: number; z: number }): void {
+    if (pos) {
+      this.rajaSpeedPos.set(pos.x, pos.y + 0.22, pos.z);
+    }
+    if (active && !this.rajaSpeedActive) {
+      this.rajaSpeedElapsed = 0;
+      this.rajaTrailHistory = [];
+      for (let i = 0; i < 32; i++) {
+        this.rajaTrailHistory.push(this.rajaSpeedPos.clone());
+      }
+    }
+    this.rajaSpeedActive = active;
+    this.rajaSpeedGroup.visible = active;
+    if (!active) {
+      this.rajaSpeedLight.intensity = 0;
+    }
+  }
+
+  /** Toggles Billie's holographic cobalt-cyan Security Commander Shield Dome & 360° Radar Sweep! */
+  setBillieShieldVFX(active: boolean, center?: { x: number; y: number; z: number }): void {
+    if (center) {
+      this.billieShieldCenter.set(center.x, center.y, center.z);
+    }
+    if (active && !this.billieShieldActive) {
+      this.billieShieldElapsed = 0;
+    }
+    this.billieShieldActive = active;
+    this.billieShieldGroup.visible = active;
+    if (!active) {
+      this.billieShieldLight.intensity = 0;
+    }
+  }
+
+  /** Toggles Super Milo's sky-blue & gold 2m Aerial Flight Stardust Comet Trail & Launch Halo! */
+  setMiloFlightVFX(
+    active: boolean,
+    pos?: { x: number; y: number; z: number },
+    center?: { x: number; y: number; z: number }
+  ): void {
+    if (pos) {
+      this.miloFlightPos.set(pos.x, pos.y + 0.16, pos.z);
+    }
+    if (center) {
+      this.miloFlightCenter.set(center.x, center.y, center.z);
+    }
+    if (active && !this.miloFlightActive) {
+      this.miloFlightElapsed = 0;
+      this.miloFlightHistory = [];
+      for (let i = 0; i < 28; i++) {
+        this.miloFlightHistory.push(this.miloFlightPos.clone());
+      }
+    }
+    this.miloFlightActive = active;
+    this.miloFlightGroup.visible = active;
+    if (!active) {
+      this.miloFlightLight.intensity = 0;
+    }
+  }
+
   private regenerateThorBolts(): void {
     const ox = this.thorOrigin.x;
     const oy = this.thorOrigin.y;
@@ -1461,6 +1831,157 @@ export class DollhouseScene {
         : Math.sin(this.gardenBirdElapsed * 5) * 0.08;
       if (this.gardenBirdWingL) this.gardenBirdWingL.rotation.z = flapAngle;
       if (this.gardenBirdWingR) this.gardenBirdWingR.rotation.z = -flapAngle;
+    }
+
+    // Animate Goddess Rani's Olympus golden sunbeam, shimmering floor halo & tossed flower petals!
+    if (this.olympusActive) {
+      this.olympusElapsed += dt;
+      const cx = this.olympusCenter.x;
+      const cz = this.olympusCenter.z;
+      this.olympusBeam.position.set(cx, 1.85, cz);
+      this.olympusBeam.rotation.y = this.olympusElapsed * 0.45;
+      (this.olympusBeam.material as THREE.MeshBasicMaterial).opacity =
+        0.18 + Math.sin(this.olympusElapsed * 3.6) * 0.05;
+
+      this.olympusFloorRing.position.set(cx, 0.045, cz);
+      const ringPulse = 1 + Math.sin(this.olympusElapsed * 3.2) * 0.09;
+      this.olympusFloorRing.scale.setScalar(ringPulse);
+
+      this.olympusLight.position.set(cx, 2.35, cz);
+      this.olympusLight.intensity = 5.5 + Math.sin(this.olympusElapsed * 4.5) * 1.4;
+
+      const throwerCount = this.olympusThrowers.length;
+      for (let i = 0; i < this.olympusPetals.length; i++) {
+        const p = this.olympusPetals[i];
+        p.phase = (p.phase + dt * p.speed) % 1;
+        const t = p.phase;
+        const from =
+          throwerCount > 0
+            ? this.olympusThrowers[p.throwerIdx % throwerCount]
+            : new THREE.Vector3(cx + Math.cos(i) * 1.6, 0.6, cz + Math.sin(i) * 1.6);
+        const tx = cx + p.landOffsetX;
+        const tz = cz + p.landOffsetZ;
+        // Parabolic launch from devotee -> high flutter arc -> gently landing around Goddess Rani!
+        const x = THREE.MathUtils.lerp(from.x, tx, t) + Math.sin(t * Math.PI * 3 + i) * 0.08;
+        const z = THREE.MathUtils.lerp(from.z, tz, t) + Math.cos(t * Math.PI * 2.5 + i) * 0.08;
+        const baseY = THREE.MathUtils.lerp(from.y, 0.05, t);
+        const y = baseY + Math.sin(t * Math.PI) * p.arcHeight;
+        p.mesh.position.set(x, Math.max(0.03, y), z);
+        p.mesh.rotation.set(
+          this.olympusElapsed * p.spinX + i,
+          this.olympusElapsed * p.spinY,
+          Math.sin(this.olympusElapsed * 5 + i) * 0.6
+        );
+        const s = t > 0.88 ? Math.max(0.15, (1 - t) / 0.12) : 1.0;
+        p.mesh.scale.setScalar(s);
+      }
+    }
+
+    // Animate Raja's Speedster golden-cyan lightning ribbon trail across walls & furniture!
+    if (this.rajaSpeedActive && this.rajaTrailHistory.length > 0) {
+      this.rajaSpeedElapsed += dt;
+      this.rajaTrailHistory.unshift(this.rajaSpeedPos.clone());
+      if (this.rajaTrailHistory.length > 32) this.rajaTrailHistory.pop();
+
+      for (let i = 0; i < this.rajaTrailHistory.length; i++) {
+        const pt = this.rajaTrailHistory[i];
+        const frac = i / Math.max(1, this.rajaTrailHistory.length - 1);
+        const jitter = frac > 0.05 ? Math.sin(frac * Math.PI) * 0.16 : 0;
+        const jx = (Math.random() - 0.5) * jitter;
+        const jy = (Math.random() - 0.5) * jitter;
+        const jz = (Math.random() - 0.5) * jitter;
+        const idx = i * 3;
+        this.rajaTrailOuterPos[idx] = pt.x + jx;
+        this.rajaTrailOuterPos[idx + 1] = Math.max(0.06, pt.y + jy);
+        this.rajaTrailOuterPos[idx + 2] = pt.z + jz;
+        this.rajaTrailInnerPos[idx] = pt.x - jx * 0.65;
+        this.rajaTrailInnerPos[idx + 1] = Math.max(0.06, pt.y + 0.06 - jy * 0.65);
+        this.rajaTrailInnerPos[idx + 2] = pt.z - jz * 0.65;
+      }
+      (this.rajaTrailOuter.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+      (this.rajaTrailInner.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+
+      this.rajaSpeedLight.position.copy(this.rajaSpeedPos);
+      this.rajaSpeedLight.intensity = 4.8 + Math.random() * 2.4;
+
+      for (let i = 0; i < this.rajaSpeedSparks.length; i++) {
+        const sp = this.rajaSpeedSparks[i];
+        const histIdx = Math.min(this.rajaTrailHistory.length - 1, Math.floor((i / 12) * 26) + 1);
+        const base = this.rajaTrailHistory[histIdx];
+        const swirl = this.rajaSpeedElapsed * 14 + i * 1.1;
+        sp.position.set(
+          base.x + Math.cos(swirl) * 0.18,
+          Math.max(0.06, base.y + Math.sin(swirl * 1.3) * 0.15),
+          base.z + Math.sin(swirl) * 0.18
+        );
+        sp.rotation.set(swirl, swirl * 1.4, 0);
+        sp.scale.setScalar(Math.max(0.25, 1.15 - i * 0.07));
+      }
+    }
+
+    // Animate Billie's Holographic Security Commander Dome & 360° Radar Sweep!
+    if (this.billieShieldActive) {
+      this.billieShieldElapsed += dt;
+      const cx = this.billieShieldCenter.x;
+      const cz = this.billieShieldCenter.z;
+      const openScale = Math.min(1, this.billieShieldElapsed / 0.45);
+      const pulse = openScale * (1 + Math.sin(this.billieShieldElapsed * 4.0) * 0.025);
+
+      this.billieShieldDome.position.set(cx, 0.02, cz);
+      this.billieShieldDome.scale.setScalar(pulse);
+      this.billieShieldWire.position.set(cx, 0.18, cz);
+      this.billieShieldWire.scale.set(pulse, pulse * 0.62, pulse);
+      this.billieShieldWire.rotation.y = this.billieShieldElapsed * 0.42;
+
+      this.billieRadarSweep.position.set(cx, 0.055, cz);
+      this.billieRadarSweep.rotation.y = -this.billieShieldElapsed * 2.15;
+
+      const wave = (this.billieShieldElapsed * 0.72) % 1;
+      this.billieRadarRing.position.set(cx, 0.045, cz);
+      this.billieRadarRing.scale.setScalar(0.6 + wave * 4.8);
+      (this.billieRadarRing.material as THREE.MeshBasicMaterial).opacity =
+        Math.sin(wave * Math.PI) * 0.62;
+
+      this.billieShieldLight.position.set(cx, 1.55, cz);
+      this.billieShieldLight.intensity = 4.6 + Math.sin(this.billieShieldElapsed * 5.2) * 1.2;
+    }
+
+    // Animate Super Milo's 2m Aerial Flight Stardust Comet Ribbon & Launch Halo!
+    if (this.miloFlightActive && this.miloFlightHistory.length > 0) {
+      this.miloFlightElapsed += dt;
+      this.miloFlightHistory.unshift(this.miloFlightPos.clone());
+      if (this.miloFlightHistory.length > 28) this.miloFlightHistory.pop();
+
+      for (let i = 0; i < this.miloFlightHistory.length; i++) {
+        const pt = this.miloFlightHistory[i];
+        const idx = i * 3;
+        this.miloFlightLinePos[idx] = pt.x;
+        this.miloFlightLinePos[idx + 1] = pt.y;
+        this.miloFlightLinePos[idx + 2] = pt.z;
+      }
+      (this.miloFlightLine.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+
+      this.miloFlightLight.position.copy(this.miloFlightPos);
+      this.miloFlightLight.intensity = 5.2 + Math.sin(this.miloFlightElapsed * 6.5) * 1.1;
+
+      this.miloLaunchRing.position.set(this.miloFlightCenter.x, 0.045, this.miloFlightCenter.z);
+      const rScale = 1.0 + Math.sin(this.miloFlightElapsed * 3.8) * 0.14;
+      this.miloLaunchRing.scale.setScalar(rScale);
+
+      for (let i = 0; i < this.miloFlightStars.length; i++) {
+        const st = this.miloFlightStars[i];
+        const histIdx = Math.min(this.miloFlightHistory.length - 1, Math.floor((i / 18) * 25) + 1);
+        const base = this.miloFlightHistory[histIdx];
+        const ang = this.miloFlightElapsed * 5.5 + i * 0.85;
+        st.position.set(
+          base.x + Math.cos(ang) * 0.24,
+          base.y + Math.sin(ang * 1.4) * 0.18,
+          base.z + Math.sin(ang) * 0.24
+        );
+        st.rotation.set(ang, ang * 1.2, ang * 0.7);
+        const twinkle = 0.45 + Math.abs(Math.sin(this.miloFlightElapsed * 8 + i)) * 0.65;
+        st.scale.setScalar(twinkle * Math.max(0.25, 1.0 - i * 0.04));
+      }
     }
   }
 }

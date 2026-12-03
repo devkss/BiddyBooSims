@@ -33,6 +33,8 @@ import {
 import { NavGrid } from './sim/NavGrid';
 import { getSlotOccupant } from './sim/Occupancy';
 import { PetBehaviorDirector } from './sim/PetBehaviorDirector';
+import { SetSceneDirector, type SetSceneCallbacks } from './sim/SetSceneDirector';
+import { HAMMER_SCENES } from './sim/scenes/hammerScenes';
 import { TabletopPropManager } from './sim/TabletopPropManager';
 import { WorldRegistry, type PlacedObject } from './sim/WorldRegistry';
 import { HudController, type TimeMode } from './ui/HudController';
@@ -234,6 +236,10 @@ const speechOverlay = new SpeechOverlay(speechLayer);
 const soundEngine = new SoundEngine();
 const petDirector = new PetBehaviorDirector();
 const activityDirector = new HouseholdActivityDirector();
+const setSceneDirector = new SetSceneDirector();
+for (const sceneDef of HAMMER_SCENES) {
+  setSceneDirector.registerScene(sceneDef);
+}
 activityDirector.syncHomePositions(worldRegistry);
 
 // Unlock Web Audio context smoothly on the very first user gesture
@@ -297,6 +303,58 @@ const activityCallbacks: ActivityCallbacks = {
   },
 };
 
+let preSceneFloorMode: FloorViewMode | null = null;
+const setSceneCallbacks: SetSceneCallbacks = {
+  showBubble: (speakerId, label, color, text, dur) => {
+    speechOverlay.showSingleBubble(speakerId, label, color, text, dur ?? 3.2);
+  },
+  playSound: (id) => {
+    soundEngine.play(id);
+  },
+  prepareHouseholdForScene: (participants) => {
+    if (
+      participants.includes('billie') ||
+      participants.includes('milo') ||
+      participants.includes('raja')
+    ) {
+      petDirector.cancelAll(billieAgent, miloAgent, rajaAgent);
+    }
+    activityDirector.tidyForSetScene(participants, activityAgents, worldRegistry, activityCallbacks);
+  },
+  startStageShot: (shot) => {
+    cameraRig.startStageShot(shot);
+  },
+  endStageShot: () => {
+    cameraRig.endStageShot();
+  },
+  releaseCameraLock: () => {
+    cameraRig.releaseCameraLock();
+  },
+  setFloorModeForScene: (mode) => {
+    if (preSceneFloorMode === null) {
+      preSceneFloorMode = dollhouse.getFloorMode();
+    }
+    dollhouse.setFloorMode(mode);
+    hud.setFloorModeActive(mode);
+  },
+  restoreFloorMode: () => {
+    if (preSceneFloorMode !== null) {
+      const restore = preSceneFloorMode;
+      preSceneFloorMode = null;
+      dollhouse.setFloorMode(restore);
+      cameraRig.setFloorFocus(restore);
+      hud.setFloorModeActive(restore);
+    }
+  },
+  setSceneBanner: (active, title, subtitle, cameraLocked) => {
+    hud.setSceneBannerUI(active, title, subtitle, cameraLocked);
+  },
+  setCabinetMjolnirVisible: (visible) => {
+    cabinetMjolnirVisible = visible;
+    applyCabinetMjolnirVisibility();
+  },
+};
+
 let weather: WeatherKind = 'clear';
 let timeMode: TimeMode = 'auto';
 let autonomyEnabled = true;
@@ -347,7 +405,15 @@ const ROOM_TO_DIALOGUE_ROOM: Record<string, DialogueRoom> = {
  * Exception: Queen Rani may shout across rooms to ask to go out (`triggerRaniDoorService`)!
  */
 function triggerHouseholdChat(forcedCast?: HouseholdCharacterId[], fromUserButton = false): boolean {
-  const indoorFree = agents.filter((a) => !a.onStairs && !a.isOutdoors);
+  if (setSceneDirector.isFullCastScene) {
+    if (fromUserButton) {
+      hud.showToast(`🎬 ${setSceneDirector.activeSceneTitle} is in progress — enjoy the show!`);
+    }
+    return false;
+  }
+  const indoorFree = agents.filter(
+    (a) => !a.onStairs && !a.isOutdoors && !setSceneDirector.isParticipant(a.id)
+  );
 
   let speakers: HouseholdCharacterId[] | null = null;
   if (forcedCast && forcedCast.length >= 2) {
@@ -543,6 +609,7 @@ const hud = new HudController({
   onResetLayout: () => {
     buildTool.cancelHold();
     clearSavedLayout();
+    setSceneDirector.cancelActiveScene(agentById, setSceneCallbacks);
     activityDirector.cancelAll(activityAgents, worldRegistry, activityCallbacks);
     dollhouse.clearGardenFlowers();
     isSyncingExternalLayout = true;
@@ -608,6 +675,10 @@ const hud = new HudController({
     hud.setSoundUI(muted);
     hud.showToast(muted ? '🔇 Sound effects muted' : '🔊 Sound effects ON!');
   },
+  onReleaseSceneCamera: () => {
+    setSceneDirector.releaseCamera(setSceneCallbacks);
+    hud.showToast('🎥 Camera unlocked — orbit freely while the scene plays!');
+  },
   onToggleNavDebug: () => {
     navDebugVisible = !navDebugVisible;
     dollhouse.setNavDebugVisible(navDebugVisible);
@@ -671,6 +742,9 @@ const buildTool = new BuildModeTool(dollhouse.scene, worldRegistry, furnitureMes
 
 function toggleBuildMode(): void {
   const next = !buildTool.active;
+  if (next && setSceneDirector.isSceneActive) {
+    setSceneDirector.cancelActiveScene(agentById, setSceneCallbacks);
+  }
   buildTool.setActive(next);
   dollhouse.setBuildGridVisible(next);
   hud.hideObjectMenu();
@@ -690,6 +764,7 @@ worldRegistry.onChange(() => {
     saveLayoutPlacements(worldRegistry.getAll());
     activityDirector.syncHomePositions(worldRegistry);
   }
+  setSceneDirector.cancelActiveScene(agentById, setSceneCallbacks);
   petDirector.cancelAll(billieAgent, miloAgent, rajaAgent);
   activityDirector.cancelAll(agentById, worldRegistry, activityCallbacks);
   for (const agent of agents) {
@@ -702,6 +777,7 @@ window.addEventListener('storage', (e) => {
   if (e.key !== LAYOUT_STORAGE_KEY) return;
   const latest = loadLayoutPlacements() ?? INITIAL_PLACEMENTS;
   buildTool.cancelHold();
+  setSceneDirector.cancelActiveScene(agentById, setSceneCallbacks);
   activityDirector.cancelAll(agentById, worldRegistry, activityCallbacks);
   isSyncingExternalLayout = true;
   worldRegistry.loadPlacements(latest, true);
@@ -856,6 +932,13 @@ renderer.domElement.addEventListener('pointerup', (e) => {
 
   // Mode B: Live Sims Play Mode
   const activeAgent = agentById[selectedAgentId];
+
+  // During a full-cast Set Scene, keep choreography uninterrupted (press Esc or Free Camera to orbit!)
+  if (setSceneDirector.isFullCastScene) {
+    hud.showToast(`🎬 ${setSceneDirector.activeSceneTitle} in progress — enjoy the show!`);
+    return;
+  }
+
   petDirector.cancelPlayForUserCommand(activeAgent.id, rajaAgent, miloAgent);
 
   // If Queen Rani is waiting outside & the user clicks on Rani herself, send Kandy to open her door!
@@ -900,37 +983,63 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   const furnitureHit = raycastFurnitureHit();
   const clickedObj = furnitureHit?.obj ?? null;
   if (clickedObj) {
-    // Clicking directly on Thor's Hammer (Mjölnir) sends Kandy to summon the Power of Thor even if a pet is selected!
-    if (
-      clickedObj.def.defId === 'mjolnir_filing_cabinet' &&
-      (activeAgent.id === 'kandy' || furnitureHit?.hitMjolnirHammer)
-    ) {
-      if (
-        activityDirector.triggerThorWorthiness(
-          navGrid,
-          worldRegistry,
-          agentById,
-          agents,
-          activityCallbacks,
-          clickedObj.instanceId
-        )
-      ) {
-        dollhouse.showMoveMarker(tileToWorld(clickedObj.x, clickedObj.z + 1, clickedObj.floor));
-        hud.showToast("⚡ Kandy is heading for Thor's Hammer (Mjölnir)!");
-      } else {
-        hud.showToast('Kandy is busy right now — try Thor’s Hammer again in a moment!');
+    // Clicking Thor's Hammer (Mjölnir) Filing Cabinet opens the Set Scene picker (Thor, Goddess Rani, + Cat Sniff!)
+    const objectScenes = setSceneDirector.getScenesForObject(clickedObj.def.defId);
+    if (objectScenes.length > 0) {
+      const actions: Array<{ label: string; onClick: () => void; disabled?: boolean }> = objectScenes.map(
+        (scene) => ({
+          label: scene.menuLabel,
+          onClick: () => {
+            if (
+              setSceneDirector.triggerScene(
+                scene.id,
+                navGrid,
+                worldRegistry,
+                agentById,
+                agents,
+                setSceneCallbacks,
+                clickedObj.instanceId
+              )
+            ) {
+              dollhouse.showMoveMarker(tileToWorld(clickedObj.x, clickedObj.z + 1, clickedObj.floor));
+              hud.showToast(`${scene.icon} ${scene.title} — everyone is gathering in the Living Room!`);
+            } else {
+              hud.showToast('Set Scene cannot start right now — try again in a moment!');
+            }
+          },
+        })
+      );
+
+      // If a cat is selected, also offer casual non-scene "Sniff Thor's Hammer"
+      if (activeAgent.species === 'cat') {
+        const catSlot = worldRegistry.resolveSlots(clickedObj, 'cat')[0];
+        if (catSlot) {
+          actions.push({
+            label: catSlot.label,
+            onClick: () => {
+              if (activeAgent.goToSlot(navGrid, catSlot, agents)) {
+                dollhouse.showMoveMarker(
+                  tileToWorld(catSlot.approachTile.x, catSlot.approachTile.z, catSlot.approachTile.floor)
+                );
+              }
+            },
+          });
+        }
       }
+
+      hud.showActionMenu(e.clientX, e.clientY, "🔨 Thor's Hammer — Set Scenes", actions);
       return;
     }
 
     const dispatchSlotAction = (slot: ReturnType<typeof worldRegistry.resolveSlots>[number]) => {
-      if (slot.slotId === 'lift_mjolnir' && activeAgent.id === 'kandy') {
-        activityDirector.triggerThorWorthiness(
+      if (slot.slotId === 'lift_mjolnir') {
+        setSceneDirector.triggerScene(
+          'kandy_thor',
           navGrid,
           worldRegistry,
           agentById,
           agents,
-          activityCallbacks,
+          setSceneCallbacks,
           slot.objectId
         );
         return;
@@ -1022,6 +1131,9 @@ window.addEventListener('keydown', (e) => {
   } else if (key === 'escape') {
     if (buildTool.isHoldingAnything) {
       buildTool.cancelHold();
+    } else if (setSceneDirector.isCameraLocked) {
+      setSceneDirector.releaseCamera(setSceneCallbacks);
+      hud.showToast('🎥 Camera unlocked — orbit freely while the scene plays!');
     } else {
       hud.hideObjectMenu();
     }
@@ -1077,7 +1189,20 @@ function animate(): void {
   const dt = Math.min(clock.getDelta(), 0.05);
   const currentTime = getUkTimeOfDay();
 
-  // 1. Simulation update + signature pet & household activity directors
+  // 1. Simulation update + Set Scene Director + Pet & Household Activity Directors
+  setSceneDirector.update(
+    dt,
+    navGrid,
+    worldRegistry,
+    agentById,
+    agents,
+    autonomyEnabled,
+    currentTime,
+    setSceneCallbacks
+  );
+
+  const silenceOtherDirectors = setSceneDirector.isFullCastScene;
+
   petDirector.update(
     dt,
     navGrid,
@@ -1085,7 +1210,7 @@ function animate(): void {
     billieAgent,
     miloAgent,
     rajaAgent,
-    autonomyEnabled,
+    autonomyEnabled && !silenceOtherDirectors,
     (speakerId, label, color, text, dur) => {
       speechOverlay.showSingleBubble(speakerId, label, color, text, dur ?? 2.6);
     },
@@ -1103,14 +1228,22 @@ function animate(): void {
     autonomyEnabled,
     currentTime,
     weather,
-    activityCallbacks
+    activityCallbacks,
+    silenceOtherDirectors
   );
 
   propManager.update(dt, worldRegistry);
 
   const activePeers = activityDirector.isGingerVisible ? [...agents, gingerAgent] : agents;
   for (const agent of agents) {
-    agent.update(dt, navGrid, worldRegistry, activePeers, autonomyEnabled, currentTime);
+    agent.update(
+      dt,
+      navGrid,
+      worldRegistry,
+      activePeers,
+      autonomyEnabled && !setSceneDirector.isParticipant(agent.id),
+      currentTime
+    );
     const rig = rigs.get(agent.id as HouseholdCharacterId)!;
     const isRajaPlayingWithMilo = agent.id === 'raja' && petDirector.isPlayChaseActive;
     const isMiloUnderBlanket =
@@ -1119,7 +1252,10 @@ function animate(): void {
       agent.getActiveSlot()?.defId === 'milo_blanket';
     rig.setCarriedItem(agent.carriedItem);
     rig.setSmoking(agent.isSmoking);
-    rig.setThorCostume(agent.isThor);
+    rig.setCostume(agent.costume !== 'normal' ? agent.costume : agent.isThor ? 'thor' : 'normal');
+    rig.setScenePose(agent.scenePose);
+    rig.setSceneAttitude(agent.scenePitch, agent.sceneRoll);
+    rig.setTargetScale(agent.targetScale);
     rig.setMjolnirMode(agent.mjolnirMode);
     rig.setAngry(agent.isAngry);
     rig.setStartled(agent.isStartled);
@@ -1160,8 +1296,32 @@ function animate(): void {
   // Sync room-wide 3D Thor lightning bolts straight from Kandy's raised Mjölnir head!
   const kandyRigLive = rigs.get('kandy')!;
   dollhouse.setThorLightning(
-    activityDirector.isThorLightningActive,
-    activityDirector.isThorLightningActive ? kandyRigLive.getMjolnirHeadWorldPosition() : undefined
+    setSceneDirector.isThorLightningActive,
+    setSceneDirector.isThorLightningActive ? kandyRigLive.getMjolnirHeadWorldPosition() : undefined
+  );
+
+  // Sync Olympus golden sunbeam & continuous 3D tossed rose petals / yellow blossoms for Goddess Rani!
+  dollhouse.setOlympusVFX(
+    setSceneDirector.isOlympusVFXActive,
+    setSceneDirector.isOlympusVFXActive ? setSceneDirector.getOlympusCenter() : undefined,
+    setSceneDirector.isOlympusVFXActive
+      ? setSceneDirector.getOlympusThrowerPositions(agentById)
+      : undefined
+  );
+
+  // Sync Raja's 3D wall/furniture Speedster lightning ribbon, Billie's Security Shield Dome & Super Milo's 2m Flight Stardust!
+  dollhouse.setRajaSpeedVFX(
+    setSceneDirector.isRajaSpeedVFXActive,
+    setSceneDirector.isRajaSpeedVFXActive ? rajaAgent.position : undefined
+  );
+  dollhouse.setBillieShieldVFX(
+    setSceneDirector.isBillieShieldVFXActive,
+    setSceneDirector.isBillieShieldVFXActive ? setSceneDirector.getCenterStageWorld() : undefined
+  );
+  dollhouse.setMiloFlightVFX(
+    setSceneDirector.isMiloFlightVFXActive,
+    setSceneDirector.isMiloFlightVFXActive ? miloAgent.position : undefined,
+    setSceneDirector.isMiloFlightVFXActive ? setSceneDirector.getCenterStageWorld() : undefined
   );
 
   // Subtle cozy cat purr when any cat is napping peacefully on a visible floor!
@@ -1188,8 +1348,8 @@ function animate(): void {
     }
   }
 
-  // 2. Periodic bio-driven household banter
-  if (autonomyEnabled) {
+  // 2. Periodic bio-driven household banter (strictly silenced during full-cast Set Scenes!)
+  if (autonomyEnabled && !silenceOtherDirectors) {
     ambientChatCooldown -= dt;
     if (ambientChatCooldown <= 0) {
       triggerHouseholdChat();

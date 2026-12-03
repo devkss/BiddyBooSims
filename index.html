@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>BiddyBooSims — 3D Dollhouse (Phase 0)</title>
+    <title>BiddyBooSims — 3D Dollhouse (Phase 2)</title>
     <link rel="stylesheet" href="/src/styles/main.css" />
   </head>
   <body>
@@ -18,9 +18,9 @@
           <div>
             <div class="brand-title-row">
               <span class="brand-title">BiddyBooSims</span>
-              <span id="app-version" class="version-tag">V1.62</span>
+              <span id="app-version" class="version-tag">V2.1</span>
             </div>
-            <div class="brand-sub">Phase 0 • 2-Floor Cutaway Slice</div>
+            <div class="brand-sub">Phase 2 • Set Scenes &amp; Living House</div>
           </div>
         </div>
 
@@ -50,6 +50,15 @@
       <div id="object-menu" class="object-menu hidden" role="menu">
         <div id="object-menu-title" class="object-menu-title"></div>
         <div id="object-menu-actions" class="object-menu-actions"></div>
+      </div>
+
+      <!-- Set Scene Cinema Banner (Shown during choreographed Set Scenes) -->
+      <div id="scene-banner" class="scene-banner hidden" role="status">
+        <span id="scene-banner-title" class="scene-banner-title">🎬 Set Scene</span>
+        <span id="scene-banner-sub" class="scene-banner-sub">Gathering cast...</span>
+        <button id="btn-scene-freecam" class="mini-btn" title="Release camera lock (Esc)">
+          🎥 Free Camera (Esc)
+        </button>
       </div>
 
       <!-- Build / Move Mode Banner -->

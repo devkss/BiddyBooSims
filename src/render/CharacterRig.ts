@@ -17,6 +17,22 @@ export type HouseholdCharacterId = 'kandy' | 'rani' | 'raja' | 'billie' | 'milo'
 export type CharacterRigId = HouseholdCharacterId | 'ginger';
 export type CarriedPropKind = 'none' | 'milo_blanket' | 'milo_ball' | 'milo_teddy' | 'coffee_mug';
 export type MjolnirMode = 'none' | 'carry' | 'raise';
+export type CostumeKind =
+  | 'normal'
+  | 'thor'
+  | 'greek_goddess'
+  | 'speedster'
+  | 'security_commander'
+  | 'superdog';
+export type ScenePose =
+  | 'none'
+  | 'bipedal_touch'
+  | 'bow'
+  | 'bow_and_toss'
+  | 'salute'
+  | 'speed_run'
+  | 'super_fly'
+  | 'look_up';
 
 const gltfLoader = new GLTFLoader();
 
@@ -155,6 +171,7 @@ export class CharacterRig {
   private tuckedUnderBlanket = false;
 
   // Kandy articulated bone refs for animated smoking arm, Thor costume & Mjölnir poses!
+  private kandyTorso: THREE.Group | null = null;
   private kandyHead: THREE.Group | null = null;
   private kandyArmLUpper: THREE.Group | null = null;
   private kandyArmLFore: THREE.Group | null = null;
@@ -171,6 +188,35 @@ export class CharacterRig {
   private isThorCostume = false;
   private mjolnirMode: MjolnirMode = 'none';
   private mjolnirRaiseBlend = 0;
+
+  // Quadruped articulated bone refs + Goddess Rani costume & universal Set Scene pose/scale controls!
+  private quadBody: THREE.Group | null = null;
+  private quadHead: THREE.Group | null = null;
+  private quadLegFL: THREE.Group | null = null;
+  private quadLegFR: THREE.Group | null = null;
+  private quadLegBL: THREE.Group | null = null;
+  private quadLegBR: THREE.Group | null = null;
+  private goddessCostumeParts: THREE.Object3D[] = [];
+  private goddessShawlPivot: THREE.Group | null = null;
+  private goddessHaloRing: THREE.Mesh | null = null;
+  private isGreekGoddess = false;
+  private speedsterCostumeParts: THREE.Object3D[] = [];
+  private isSpeedster = false;
+  private commanderCostumeParts: THREE.Object3D[] = [];
+  private billieCapePivot: THREE.Group | null = null;
+  private billieVisorMat: THREE.MeshBasicMaterial | null = null;
+  private isCommander = false;
+  private superdogCostumeParts: THREE.Object3D[] = [];
+  private miloCapePivot: THREE.Group | null = null;
+  private isSuperdog = false;
+  private scenePose: ScenePose = 'none';
+  private scenePitch = 0;
+  private sceneRoll = 0;
+  private smoothedPitch = 0;
+  private smoothedRoll = 0;
+  private baseHeadY = 0.76;
+  private targetScale = 1.0;
+  private currentScale = 1.0;
 
   // Expressive emotional state VFX (Angry Milo, Startled Thief Shake, Starry-Eyed Awe, Billie Security Shield!)
   private isAngry = false;
@@ -200,11 +246,30 @@ export class CharacterRig {
 
     const built = this.buildCharacterById(characterId);
     this.rigContainer.add(built.mesh);
-    this.headSocket.position.set(
-      0,
-      characterId === 'kandy' ? 1.88 : characterId === 'milo' ? 0.62 : 0.76,
-      0
-    );
+    this.baseHeadY = characterId === 'kandy' ? 1.88 : characterId === 'milo' ? 0.62 : 0.76;
+    this.headSocket.position.set(0, this.baseHeadY, 0);
+
+    // Cache universal bone refs for procedural Set Scene poses (bowing, flower-tossing, bipedal paw-tap!)
+    if (characterId === 'kandy') {
+      this.kandyTorso = (built.mesh.getObjectByName('k_torso') as THREE.Group) ?? null;
+    } else {
+      const p =
+        characterId === 'rani'
+          ? 'r'
+          : characterId === 'raja'
+            ? 'rj'
+            : characterId === 'billie'
+              ? 'b'
+              : characterId === 'milo'
+                ? 'm'
+                : 'gn';
+      this.quadBody = (built.mesh.getObjectByName(`${p}_body`) as THREE.Group) ?? null;
+      this.quadHead = (built.mesh.getObjectByName(`${p}_head`) as THREE.Group) ?? null;
+      this.quadLegFL = (built.mesh.getObjectByName(`${p}_legFL`) as THREE.Group) ?? null;
+      this.quadLegFR = (built.mesh.getObjectByName(`${p}_legFR`) as THREE.Group) ?? null;
+      this.quadLegBL = (built.mesh.getObjectByName(`${p}_legBL`) as THREE.Group) ?? null;
+      this.quadLegBR = (built.mesh.getObjectByName(`${p}_legBR`) as THREE.Group) ?? null;
+    }
 
     if (characterId === 'kandy') {
       this.buildSmokingEffect();
@@ -934,6 +999,79 @@ export class CharacterRig {
     patch3.position.set(-0.06, 0.02, -0.14);
     body.add(patch1, patch2, patch3);
 
+    // ---- GREEK GODDESS OF OLYMPUS COSTUME FOR QUEEN RANI (hidden until Goddess scene!) ----
+    const chitonIvoryMat = new THREE.MeshStandardMaterial({
+      color: 0xfffbeb,
+      emissive: 0xfef3c7,
+      emissiveIntensity: 0.16,
+      roughness: 0.48,
+      metalness: 0.06,
+    });
+    const olympusGoldMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.42,
+      roughness: 0.22,
+      metalness: 0.82,
+    });
+    const silkShawlMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0xfef08a,
+      emissiveIntensity: 0.22,
+      roughness: 0.35,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+    });
+
+    const goddessBodyGroup = new THREE.Group();
+    goddessBodyGroup.name = 'Rani_GreekGoddessBody';
+    goddessBodyGroup.visible = false;
+
+    // Flowing pleated ivory-white Greek chiton tunic draped elegantly over Rani's torso
+    const chitonMain = new THREE.Mesh(new THREE.BoxGeometry(0.252, 0.218, 0.435), chitonIvoryMat);
+    chitonMain.position.set(0, -0.008, -0.005);
+    chitonMain.castShadow = true;
+    goddessBodyGroup.add(chitonMain);
+
+    // Sculpted side pleated drapery folds & golden Grecian hem trim
+    for (const sx of [-1, 1]) {
+      const drapeSkirt = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.165, 0.38), chitonIvoryMat);
+      drapeSkirt.position.set(sx * 0.128, -0.068, -0.01);
+      drapeSkirt.rotation.z = -sx * 0.16;
+      const goldHem = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.02, 0.39), olympusGoldMat);
+      goldHem.position.set(sx * 0.136, -0.145, -0.01);
+      const clasp = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8), olympusGoldMat);
+      clasp.position.set(sx * 0.095, 0.105, 0.145);
+      goddessBodyGroup.add(drapeSkirt, goldHem, clasp);
+    }
+
+    // Shimmering 24k gold diagonal Grecian sash + sculpted gold waist girdle
+    const goldBelt = new THREE.Mesh(new THREE.BoxGeometry(0.264, 0.038, 0.052), olympusGoldMat);
+    goldBelt.position.set(0, 0.01, 0.02);
+    const goldSash = new THREE.Mesh(new THREE.BoxGeometry(0.262, 0.03, 0.34), olympusGoldMat);
+    goldSash.position.set(0, 0.095, 0.01);
+    goldSash.rotation.y = 0.28;
+    const collarTrim = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.015, 8, 20), olympusGoldMat);
+    collarTrim.rotation.x = Math.PI / 2 - 0.35;
+    collarTrim.position.set(0, 0.07, 0.185);
+    goddessBodyGroup.add(goldBelt, goldSash, collarTrim);
+
+    // Billowing luminous ivory & gold Olympian silk cape/shawl trailing regally behind!
+    const shawlPivot = new THREE.Group();
+    shawlPivot.name = 'Rani_GoddessShawlPivot';
+    shawlPivot.position.set(0, 0.105, 0.1);
+    const shawlCloth = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.02, 0.56), silkShawlMat);
+    shawlCloth.position.set(0, 0.02, -0.28);
+    shawlCloth.rotation.x = 0.16;
+    const shawlGoldEdge = new THREE.Mesh(new THREE.BoxGeometry(0.296, 0.022, 0.034), olympusGoldMat);
+    shawlGoldEdge.position.set(0, -0.025, -0.55);
+    shawlPivot.add(shawlCloth, shawlGoldEdge);
+    goddessBodyGroup.add(shawlPivot);
+    body.add(goddessBodyGroup);
+    this.goddessShawlPivot = shawlPivot;
+    this.goddessCostumeParts.push(goddessBodyGroup);
+
     // Head group
     const head = new THREE.Group();
     head.name = 'r_head';
@@ -1032,7 +1170,7 @@ export class CharacterRig {
     ];
     for (const anchor of sparkleAnchors) {
       const sMat = new THREE.SpriteMaterial({
-        map: sparkleTex,
+        ...(sparkleTex ? { map: sparkleTex } : {}),
         color: 0xfff8dc,
         transparent: true,
         opacity: 0,
@@ -1047,6 +1185,54 @@ export class CharacterRig {
       this.tiaraSparkles.push({ sprite, anchor });
     }
     head.add(tiara);
+
+    // ---- GOLDEN OLIVE-LEAF LAUREL WREATH CROWN & RADIANT OLYMPUS HALO (hidden until Goddess scene!) ----
+    const goddessCrownGroup = new THREE.Group();
+    goddessCrownGroup.name = 'Rani_GreekGoddessCrown';
+    goddessCrownGroup.visible = false;
+
+    const laurelBand = new THREE.Mesh(
+      new THREE.TorusGeometry(0.118, 0.012, 8, 24),
+      olympusGoldMat
+    );
+    laurelBand.rotation.x = Math.PI / 2 - 0.14;
+    laurelBand.position.set(0, 0.165, 0.055);
+    goddessCrownGroup.add(laurelBand);
+
+    // 12 Sculpted 24k Gold Olive Laurel Leaves flaring gracefully around Rani's brow!
+    for (let i = 0; i < 12; i++) {
+      const side = i < 6 ? -1 : 1;
+      const idx = i % 6;
+      const ang = (idx / 5) * Math.PI * 0.78 - Math.PI * 0.12;
+      const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 6), olympusGoldMat);
+      leaf.scale.set(0.55, 1.45, 0.35);
+      leaf.position.set(
+        side * Math.cos(ang * 0.65) * 0.122,
+        0.18 + idx * 0.012,
+        0.055 + Math.sin(ang) * 0.105
+      );
+      leaf.rotation.z = -side * (0.45 + idx * 0.08);
+      leaf.rotation.y = side * 0.35;
+      goddessCrownGroup.add(leaf);
+    }
+
+    // Luminous golden Olympus sunburst halo behind Goddess Rani's head!
+    const sunburstHalo = new THREE.Mesh(
+      new THREE.TorusGeometry(0.19, 0.014, 10, 32),
+      new THREE.MeshBasicMaterial({
+        color: 0xfde047,
+        transparent: true,
+        opacity: 0.78,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    sunburstHalo.position.set(0, 0.16, -0.05);
+    goddessCrownGroup.add(sunburstHalo);
+    this.goddessHaloRing = sunburstHalo;
+
+    head.add(goddessCrownGroup);
+    this.goddessCostumeParts.push(goddessCrownGroup);
 
     // 4 Articulated Cat Legs (with SIGNATURE creamy-blonde FRONT-LEFT paw tip!)
     const buildCatLeg = (
@@ -1461,11 +1647,73 @@ export class CharacterRig {
     spotR.position.set(-0.102, 0.01, 0.04);
     body.add(spotL, spotR);
 
+    // ---- FLASH SPEEDSTER HERO COSTUME FOR RAJA (hidden until Lightning Zoomies scene!) ----
+    const speedRedMat = new THREE.MeshStandardMaterial({
+      color: 0xdc2626,
+      emissive: 0x7f1d1d,
+      emissiveIntensity: 0.25,
+      roughness: 0.34,
+      metalness: 0.22,
+    });
+    const speedGoldMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.68,
+      roughness: 0.2,
+      metalness: 0.72,
+    });
+    const speedGoggleMat = new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.85,
+    });
+
+    const speedBodyGroup = new THREE.Group();
+    speedBodyGroup.name = 'Raja_SpeedsterBody';
+    speedBodyGroup.visible = false;
+    const speedSuit = new THREE.Mesh(new THREE.BoxGeometry(0.222, 0.205, 0.42), speedRedMat);
+    speedSuit.position.set(0, 0.002, 0.005);
+    speedBodyGroup.add(speedSuit);
+    // Golden racing lightning trim along both flanks + chest lightning bolt crest!
+    for (const sx of [-1, 1]) {
+      const boltStripe = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.032, 0.36), speedGoldMat);
+      boltStripe.position.set(sx * 0.114, 0.015, 0.0);
+      boltStripe.rotation.x = 0.08;
+      speedBodyGroup.add(boltStripe);
+    }
+    const chestCrest = new THREE.Mesh(new THREE.OctahedronGeometry(0.048, 0), speedGoldMat);
+    chestCrest.scale.set(0.9, 1.35, 0.32);
+    chestCrest.position.set(0, 0.005, 0.228);
+    const speedBelt = new THREE.Mesh(new THREE.BoxGeometry(0.232, 0.032, 0.045), speedGoldMat);
+    speedBelt.position.set(0, 0.01, -0.02);
+    speedBodyGroup.add(chestCrest, speedBelt);
+    body.add(speedBodyGroup);
+    this.speedsterCostumeParts.push(speedBodyGroup);
+
     // Head
     const head = new THREE.Group();
     head.name = 'rj_head';
     head.position.set(0, 0.1, 0.25);
     body.add(head);
+
+    // Golden Flash ear-wings & amber aerodynamic speed goggles on Raja's head!
+    const speedHeadGroup = new THREE.Group();
+    speedHeadGroup.name = 'Raja_SpeedsterHead';
+    speedHeadGroup.visible = false;
+    const goggleStrap = new THREE.Mesh(new THREE.BoxGeometry(0.214, 0.044, 0.065), speedRedMat);
+    goggleStrap.position.set(0, 0.092, 0.128);
+    const goggleVisor = new THREE.Mesh(new THREE.BoxGeometry(0.185, 0.042, 0.024), speedGoggleMat);
+    goggleVisor.position.set(0, 0.092, 0.168);
+    speedHeadGroup.add(goggleStrap, goggleVisor);
+    for (const sx of [-1, 1]) {
+      const earWing = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.115, 4), speedGoldMat);
+      earWing.position.set(sx * 0.125, 0.145, 0.04);
+      earWing.rotation.z = -sx * 0.78;
+      earWing.rotation.x = -0.35;
+      speedHeadGroup.add(earWing);
+    }
+    head.add(speedHeadGroup);
+    this.speedsterCostumeParts.push(speedHeadGroup);
 
     const cranium = new THREE.Mesh(new THREE.BoxGeometry(0.195, 0.18, 0.2), tabbyMat);
     cranium.position.set(0, 0.07, 0.05);
@@ -1714,11 +1962,82 @@ export class CharacterRig {
     chest.position.set(0, -0.01, 0.19);
     body.add(chest);
 
+    // ---- SUPREME SECURITY COMMANDER COSTUME FOR BILLIE (hidden until Security Commander scene!) ----
+    const cmdNavyMat = new THREE.MeshStandardMaterial({
+      color: 0x1e3a8a,
+      emissive: 0x0f172a,
+      emissiveIntensity: 0.28,
+      roughness: 0.36,
+      metalness: 0.42,
+    });
+    const cmdGoldMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.45,
+      roughness: 0.22,
+      metalness: 0.8,
+    });
+    const cmdCyanMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.88,
+    });
+    this.billieVisorMat = cmdCyanMat;
+
+    const cmdBodyGroup = new THREE.Group();
+    cmdBodyGroup.name = 'Billie_CommanderBody';
+    cmdBodyGroup.visible = false;
+    const tactVest = new THREE.Mesh(new THREE.BoxGeometry(0.292, 0.242, 0.43), cmdNavyMat);
+    tactVest.position.set(0, 0.005, 0.005);
+    tactVest.castShadow = true;
+    cmdBodyGroup.add(tactVest);
+    // Golden Commander shoulder epaulettes + chest shield star + tactical gold trim!
+    for (const sx of [-1, 1]) {
+      const epaulette = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.028, 0.11), cmdGoldMat);
+      epaulette.position.set(sx * 0.135, 0.125, 0.12);
+      cmdBodyGroup.add(epaulette);
+    }
+    const chestStar = new THREE.Mesh(new THREE.OctahedronGeometry(0.048, 0), cmdGoldMat);
+    chestStar.scale.set(1.0, 1.0, 0.34);
+    chestStar.position.set(0, 0.01, 0.238);
+    const chestGlow = new THREE.Mesh(new THREE.TorusGeometry(0.056, 0.01, 8, 18), cmdCyanMat);
+    chestGlow.position.set(0, 0.01, 0.232);
+    cmdBodyGroup.add(chestStar, chestGlow);
+
+    // Royal-blue & gold fluttering Commander Cape!
+    const billieCapePivot = new THREE.Group();
+    billieCapePivot.name = 'Billie_CommanderCapePivot';
+    billieCapePivot.position.set(0, 0.125, 0.12);
+    const billieCape = new THREE.Mesh(new THREE.BoxGeometry(0.31, 0.02, 0.56), cmdNavyMat);
+    billieCape.position.set(0, 0.015, -0.28);
+    billieCape.rotation.x = 0.14;
+    const billieCapeTrim = new THREE.Mesh(new THREE.BoxGeometry(0.316, 0.024, 0.036), cmdGoldMat);
+    billieCapeTrim.position.set(0, -0.024, -0.55);
+    billieCapePivot.add(billieCape, billieCapeTrim);
+    cmdBodyGroup.add(billieCapePivot);
+    body.add(cmdBodyGroup);
+    this.billieCapePivot = billieCapePivot;
+    this.commanderCostumeParts.push(cmdBodyGroup);
+
     // Broad jowly tomcat head
     const head = new THREE.Group();
     head.name = 'b_head';
     head.position.set(0, 0.11, 0.25);
     body.add(head);
+
+    // Futuristic glowing cyan holographic Security Visor + gold crest across Billie's brow!
+    const cmdHeadGroup = new THREE.Group();
+    cmdHeadGroup.name = 'Billie_CommanderHead';
+    cmdHeadGroup.visible = false;
+    const visorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.254, 0.056, 0.06), cmdNavyMat);
+    visorFrame.position.set(0, 0.098, 0.128);
+    const visorLens = new THREE.Mesh(new THREE.BoxGeometry(0.225, 0.044, 0.026), cmdCyanMat);
+    visorLens.position.set(0, 0.098, 0.172);
+    const visorCrest = new THREE.Mesh(new THREE.ConeGeometry(0.024, 0.068, 4), cmdGoldMat);
+    visorCrest.position.set(0, 0.155, 0.148);
+    cmdHeadGroup.add(visorFrame, visorLens, visorCrest);
+    head.add(cmdHeadGroup);
+    this.commanderCostumeParts.push(cmdHeadGroup);
 
     const cranium = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.21, 0.21), blackMat);
     cranium.position.set(0, 0.075, 0.05);
@@ -1880,11 +2199,76 @@ export class CharacterRig {
     bowGroup.add(wingL, wingR, knot, bell);
     body.add(bowGroup);
 
+    // ---- SUPER MILO HERO COSTUME (fluttering crimson cape + royal-blue crest tunic + hero mask!) ----
+    const superBlueMat = new THREE.MeshStandardMaterial({
+      color: 0x1d4ed8,
+      emissive: 0x1e3a8a,
+      emissiveIntensity: 0.25,
+      roughness: 0.36,
+      metalness: 0.22,
+    });
+    const superRedMat = new THREE.MeshStandardMaterial({
+      color: 0xdc2626,
+      emissive: 0x991b1b,
+      emissiveIntensity: 0.28,
+      roughness: 0.42,
+      side: THREE.DoubleSide,
+    });
+    const superGoldMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.52,
+      roughness: 0.22,
+      metalness: 0.78,
+    });
+
+    const superBodyGroup = new THREE.Group();
+    superBodyGroup.name = 'Milo_SuperdogBody';
+    superBodyGroup.visible = false;
+    const superTunic = new THREE.Mesh(new THREE.BoxGeometry(0.194, 0.168, 0.32), superBlueMat);
+    superTunic.position.set(0, 0.004, -0.005);
+    superTunic.castShadow = true;
+    const superBelt = new THREE.Mesh(new THREE.BoxGeometry(0.204, 0.03, 0.044), superGoldMat);
+    superBelt.position.set(0, 0.005, -0.02);
+    const superCrest = new THREE.Mesh(new THREE.OctahedronGeometry(0.042, 0), superGoldMat);
+    superCrest.scale.set(1.15, 1.0, 0.28);
+    superCrest.position.set(0, 0.055, 0.168);
+    const superMedallion = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), superGoldMat);
+    superMedallion.position.set(0, 0.088, 0.14);
+    superBodyGroup.add(superTunic, superBelt, superCrest, superMedallion);
+
+    // Heroic fluttering bright-crimson Superdog Cape!
+    const miloCapePivot = new THREE.Group();
+    miloCapePivot.name = 'Milo_SuperdogCapePivot';
+    miloCapePivot.position.set(0, 0.088, 0.1);
+    const miloCape = new THREE.Mesh(new THREE.BoxGeometry(0.245, 0.018, 0.48), superRedMat);
+    miloCape.position.set(0, 0.02, -0.24);
+    miloCape.rotation.x = 0.12;
+    const miloCapeTrim = new THREE.Mesh(new THREE.BoxGeometry(0.252, 0.02, 0.032), superGoldMat);
+    miloCapeTrim.position.set(0, -0.012, -0.47);
+    miloCapePivot.add(miloCape, miloCapeTrim);
+    superBodyGroup.add(miloCapePivot);
+    body.add(superBodyGroup);
+    this.miloCapePivot = miloCapePivot;
+    this.superdogCostumeParts.push(superBodyGroup);
+
     // Chihuahua apple-dome head
     const head = new THREE.Group();
     head.name = 'm_head';
     head.position.set(0, 0.095, 0.19);
     body.add(head);
+
+    // Sleek crimson Super Milo hero domino eye-mask & golden brow emblem (keeps huge radar ears proud!)
+    const superHeadGroup = new THREE.Group();
+    superHeadGroup.name = 'Milo_SuperdogHead';
+    superHeadGroup.visible = false;
+    const maskBand = new THREE.Mesh(new THREE.BoxGeometry(0.165, 0.036, 0.042), superRedMat);
+    maskBand.position.set(0, 0.088, 0.106);
+    const browStar = new THREE.Mesh(new THREE.OctahedronGeometry(0.02, 0), superGoldMat);
+    browStar.position.set(0, 0.126, 0.118);
+    superHeadGroup.add(maskBand, browStar);
+    head.add(superHeadGroup);
+    this.superdogCostumeParts.push(superHeadGroup);
 
     const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 12), merleMat);
     cranium.position.set(0, 0.07, 0.03);
@@ -2294,6 +2678,131 @@ export class CharacterRig {
         Math.cos(this.elapsed * (this.mjolnirMode === 'raise' ? 11 : 3.5)) * 0.055;
     }
 
+    // 4b. Smooth Set Scene Scale Interpolation (e.g. Goddess Rani doubling cleanly to 2.0x!) & Goddess Shawl shimmer!
+    const scaleK = 1 - Math.exp(-5.5 * dt);
+    this.currentScale += (this.targetScale - this.currentScale) * scaleK;
+    if (Math.abs(this.currentScale - this.targetScale) < 0.004) {
+      this.currentScale = this.targetScale;
+    }
+    this.rigContainer.scale.setScalar(this.currentScale);
+    this.headSocket.position.y = this.baseHeadY * this.currentScale;
+
+    if (this.goddessShawlPivot && this.isGreekGoddess) {
+      this.goddessShawlPivot.rotation.x = Math.sin(this.elapsed * 3.8) * 0.09;
+      this.goddessShawlPivot.rotation.z = Math.cos(this.elapsed * 2.6) * 0.06;
+    }
+    if (this.goddessHaloRing && this.isGreekGoddess) {
+      this.goddessHaloRing.rotation.z = this.elapsed * 0.85;
+      const hs = 1 + Math.sin(this.elapsed * 4.2) * 0.06;
+      this.goddessHaloRing.scale.setScalar(hs);
+    }
+    if (this.billieCapePivot && this.isCommander) {
+      this.billieCapePivot.rotation.x = 0.08 + Math.sin(this.elapsed * 4.2) * 0.07;
+      this.billieCapePivot.rotation.z = Math.cos(this.elapsed * 2.8) * 0.04;
+    }
+    if (this.billieVisorMat && this.isCommander) {
+      this.billieVisorMat.opacity = 0.72 + Math.abs(Math.sin(this.elapsed * 6.5)) * 0.28;
+    }
+    if (this.miloCapePivot && this.isSuperdog) {
+      const flying = this.scenePose === 'super_fly';
+      this.miloCapePivot.rotation.x = flying
+        ? 0.04 + Math.sin(this.elapsed * 18.0) * 0.14
+        : 0.12 + Math.sin(this.elapsed * 5.0) * 0.06;
+      this.miloCapePivot.rotation.z = Math.cos(this.elapsed * (flying ? 14.0 : 3.2)) * (flying ? 0.1 : 0.04);
+    }
+
+    // 4c. Procedural Set Scene Choreography Poses (bipedal paw-tap, bows, salute, speed_run, super_fly, look_up!)
+    if (this.scenePose === 'bipedal_touch' && this.quadBody && this.quadHead) {
+      // Stands gracefully onto two hind legs and taps Mjölnir with front-left paw!
+      this.quadBody.position.y = this.characterId === 'milo' ? 0.35 : 0.43;
+      this.quadBody.rotation.set(-1.12, 0, 0);
+      this.quadHead.rotation.set(0.92, 0, Math.sin(this.elapsed * 2.8) * 0.06);
+      if (this.quadLegBL) this.quadLegBL.rotation.set(1.12, 0, 0);
+      if (this.quadLegBR) this.quadLegBR.rotation.set(1.12, 0, 0);
+      if (this.quadLegFL) {
+        this.quadLegFL.rotation.set(-0.34 + Math.sin(this.elapsed * 7.2) * 0.16, 0, -0.08);
+      }
+      if (this.quadLegFR) {
+        this.quadLegFR.rotation.set(0.55, 0, 0.14);
+      }
+    } else if (this.scenePose === 'speed_run' && this.quadBody && this.quadHead) {
+      // Hyper-speed Flash blur sprint — streamlined forward lean & super-rapid pumping legs!
+      const sprint = this.elapsed * 28.0;
+      this.quadBody.rotation.set(0.08, 0, Math.sin(sprint * 0.5) * 0.08);
+      this.quadHead.rotation.set(-0.14, 0, 0);
+      if (this.quadLegFL) this.quadLegFL.rotation.set(Math.sin(sprint) * 1.12, 0, 0);
+      if (this.quadLegFR) this.quadLegFR.rotation.set(Math.sin(sprint + 0.5) * 1.12, 0, 0);
+      if (this.quadLegBL) this.quadLegBL.rotation.set(Math.sin(sprint + Math.PI) * 1.12, 0, 0);
+      if (this.quadLegBR) this.quadLegBR.rotation.set(Math.sin(sprint + Math.PI + 0.5) * 1.12, 0, 0);
+    } else if (this.scenePose === 'super_fly' && this.quadBody && this.quadHead) {
+      // Classic Superdog flight pose: front paws stretched heroically forward, hind legs trailing straight back!
+      const hoverBob = Math.sin(this.elapsed * 6.5) * 0.025;
+      this.quadBody.position.y += hoverBob;
+      this.quadBody.rotation.set(-0.08, 0, 0);
+      this.quadHead.rotation.set(-0.22, 0, Math.sin(this.elapsed * 3.5) * 0.05);
+      if (this.quadLegFL) this.quadLegFL.rotation.set(-1.35 + Math.sin(this.elapsed * 8) * 0.08, 0, 0.08);
+      if (this.quadLegFR) this.quadLegFR.rotation.set(-1.35 - Math.sin(this.elapsed * 8) * 0.08, 0, -0.08);
+      if (this.quadLegBL) this.quadLegBL.rotation.set(1.28, 0, 0.05);
+      if (this.quadLegBR) this.quadLegBR.rotation.set(1.28, 0, -0.05);
+    } else if (this.scenePose === 'salute') {
+      if (
+        this.characterId === 'kandy' &&
+        this.kandyArmRUpper &&
+        this.kandyArmRFore &&
+        this.kandyTorso
+      ) {
+        this.kandyTorso.rotation.set(-0.04, 0, 0);
+        this.kandyArmRUpper.rotation.set(-1.72, 0.25, -0.58);
+        this.kandyArmRFore.rotation.set(-1.35, 0, 0.42);
+      } else if (this.quadBody && this.quadHead) {
+        // Pets stand briskly at attention with one paw raised in a cute salute!
+        this.quadBody.rotation.set(-0.22, 0, 0);
+        this.quadHead.rotation.set(0.14, 0, 0);
+        if (this.quadLegFL) this.quadLegFL.rotation.set(-1.05, 0, -0.16);
+      }
+    } else if (this.scenePose === 'look_up') {
+      // Everyone cranes their head skyward to watch Super Milo soaring 2m high (or Raja wall-running)!
+      if (this.characterId === 'kandy' && this.kandyHead) {
+        this.kandyHead.rotation.set(-0.56, Math.sin(this.elapsed * 2.5) * 0.1, 0);
+      } else if (this.quadHead && this.quadBody) {
+        this.quadBody.rotation.set(-0.18, 0, 0);
+        this.quadHead.rotation.set(-0.54, Math.sin(this.elapsed * 2.8) * 0.1, 0);
+      }
+    } else if (this.scenePose === 'bow' || this.scenePose === 'bow_and_toss') {
+      const bowWave = (1 - Math.cos(this.elapsed * 3.1)) * 0.5; // Smooth continuous bowing rhythm!
+      const tossWave = Math.max(0, Math.sin(this.elapsed * 3.1 + 0.65));
+      const isTossing = this.scenePose === 'bow_and_toss';
+
+      if (this.characterId === 'kandy' && this.kandyTorso) {
+        this.kandyTorso.rotation.x = 0.14 + bowWave * 0.62;
+        if (this.kandyHead) {
+          this.kandyHead.rotation.x = 0.14 + bowWave * 0.24;
+        }
+        if (this.kandyArmLUpper && this.kandyArmRUpper && this.kandyArmLFore && this.kandyArmRFore) {
+          if (isTossing) {
+            this.kandyArmRUpper.rotation.set(-0.55 - tossWave * 1.15, 0, -0.22);
+            this.kandyArmLUpper.rotation.set(-0.45 - tossWave * 0.95, 0, 0.22);
+            this.kandyArmRFore.rotation.set(-0.45 - tossWave * 0.35, 0, 0);
+            this.kandyArmLFore.rotation.set(-0.45 - tossWave * 0.35, 0, 0);
+          } else {
+            this.kandyArmRUpper.rotation.set(0.15, 0, -0.25);
+            this.kandyArmLUpper.rotation.set(0.15, 0, 0.25);
+          }
+        }
+      } else if (this.quadBody && this.quadHead) {
+        // Adorable pet royal court bow (front shoulders dip low, head reverently bowed, paw tosses flowers!)
+        this.quadBody.rotation.x = 0.08 + bowWave * 0.42;
+        this.quadBody.position.y -= bowWave * 0.045;
+        this.quadHead.rotation.x = 0.14 + bowWave * 0.26;
+        if (this.quadLegFL) {
+          this.quadLegFL.rotation.x = isTossing ? -0.42 - tossWave * 0.85 : -0.32 * bowWave;
+        }
+        if (this.quadLegFR) {
+          this.quadLegFR.rotation.x = -0.35 * bowWave;
+        }
+      }
+    }
+
     // 5. Gently bob carried item while walking & apply expressive emotion offsets (Angry / Startled / Awe / Tucked)!
     if (this.carriedItem !== 'none') {
       const baseCarryY =
@@ -2327,8 +2836,13 @@ export class CharacterRig {
       rigRotZ = Math.sin(this.elapsed * 4.5) * 0.05;
     }
 
+    const attK = 1 - Math.exp(-12.0 * dt);
+    this.smoothedPitch += (this.scenePitch - this.smoothedPitch) * attK;
+    this.smoothedRoll += (this.sceneRoll - this.smoothedRoll) * attK;
+
     this.rigContainer.position.set(rigOffsetX, rigOffsetY, 0);
-    this.rigContainer.rotation.z = rigRotZ;
+    this.rigContainer.rotation.x = this.smoothedPitch;
+    this.rigContainer.rotation.z = rigRotZ + this.smoothedRoll;
 
     // Floating red spiky anger mark (`💢`) above Milo when defending his items!
     if (this.angerGroup) {
@@ -2593,6 +3107,76 @@ export class CharacterRig {
     for (const part of this.thorCostumeParts) {
       part.visible = active;
     }
+  }
+
+  setGreekGoddessCostume(active: boolean): void {
+    if (this.isGreekGoddess === active) return;
+    this.isGreekGoddess = active;
+    for (const part of this.goddessCostumeParts) {
+      part.visible = active;
+    }
+  }
+
+  setSpeedsterCostume(active: boolean): void {
+    if (this.isSpeedster === active) return;
+    this.isSpeedster = active;
+    for (const part of this.speedsterCostumeParts) {
+      part.visible = active;
+    }
+  }
+
+  setCommanderCostume(active: boolean): void {
+    if (this.isCommander === active) return;
+    this.isCommander = active;
+    for (const part of this.commanderCostumeParts) {
+      part.visible = active;
+    }
+  }
+
+  setSuperdogCostume(active: boolean): void {
+    if (this.isSuperdog === active) return;
+    this.isSuperdog = active;
+    for (const part of this.superdogCostumeParts) {
+      part.visible = active;
+    }
+  }
+
+  setCostume(costume: CostumeKind): void {
+    if (this.characterId === 'kandy') {
+      this.setThorCostume(costume === 'thor');
+    } else if (this.characterId === 'rani') {
+      this.setGreekGoddessCostume(costume === 'greek_goddess');
+    } else if (this.characterId === 'raja') {
+      this.setSpeedsterCostume(costume === 'speedster');
+    } else if (this.characterId === 'billie') {
+      this.setCommanderCostume(costume === 'security_commander');
+    } else if (this.characterId === 'milo') {
+      this.setSuperdogCostume(costume === 'superdog');
+    }
+  }
+
+  setSceneAttitude(pitch: number, roll: number): void {
+    this.scenePitch = pitch;
+    this.sceneRoll = roll;
+  }
+
+  setScenePose(pose: ScenePose): void {
+    if (this.scenePose !== 'none' && pose === 'none') {
+      // Cleanly reset any procedural bone overrides back to neutral!
+      if (this.kandyTorso) this.kandyTorso.rotation.set(0, 0, 0);
+      if (this.kandyHead) this.kandyHead.rotation.set(0, 0, 0);
+      if (this.quadBody) this.quadBody.rotation.set(0, 0, 0);
+      if (this.quadHead) this.quadHead.rotation.set(0, 0, 0);
+    }
+    this.scenePose = pose;
+  }
+
+  setTargetScale(scale: number): void {
+    this.targetScale = Math.max(0.4, Math.min(3.0, scale));
+  }
+
+  getCurrentScale(): number {
+    return this.currentScale;
   }
 
   setMjolnirMode(mode: MjolnirMode): void {

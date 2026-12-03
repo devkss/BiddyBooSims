@@ -1,0 +1,1437 @@
+import type { SoundEffectId } from '../audio/SoundEngine';
+import {
+  tileToWorld,
+  type TileCoord,
+  type Vec3,
+} from '../config/houseLayout';
+import type { StageCameraShot } from '../render/CameraRig';
+import type { CostumeKind, MjolnirMode, ScenePose } from '../render/CharacterRig';
+import type { FloorViewMode } from '../render/DollhouseScene';
+import type { TimeOfDay } from '../dialogue/types';
+import type { CharacterAgent } from './CharacterAgent';
+import type { NavGrid } from './NavGrid';
+import type { PetBubbleCallback } from './PetBehaviorDirector';
+import type { PlacedObject, WorldRegistry } from './WorldRegistry';
+
+export type SceneParticipantId = 'kandy' | 'rani' | 'raja' | 'billie' | 'milo';
+
+export type SceneActorTarget = SceneParticipantId | 'lead' | 'audience' | 'all';
+
+export type SetScenePhase = 'idle' | 'gathering' | 'performing';
+export type SceneMotionKind = 'raja_wall_figure8' | 'milo_flight_2m';
+export type SceneVfxKind =
+  | 'thor_lightning'
+  | 'olympus_gold'
+  | 'raja_speed'
+  | 'billie_shield'
+  | 'milo_flight';
+
+export interface StageMarkSpec {
+  actorId: SceneParticipantId;
+  idealTile: TileCoord;
+  /** Optional custom status while marching to stage mark */
+  gatherStatus?: string;
+  /** Optional custom status once settled at mark waiting for scene start */
+  readyStatus?: string;
+  /** Optional pool of on-topic lines this character may say while gathering */
+  anticipationLines?: readonly string[];
+  anticipationSfx?: SoundEffectId;
+}
+
+export interface BystanderReactionSpec {
+  actorId: SceneParticipantId;
+  lines: readonly string[];
+  sfx?: SoundEffectId;
+}
+
+export type SceneBeat =
+  | { type: 'camera_shot'; shot: StageCameraShot }
+  | {
+      type: 'move_actor';
+      actor: SceneParticipantId | 'lead';
+      target: 'center' | 'trigger_prop' | TileCoord;
+      statusLabel: string;
+      timeoutSec?: number;
+    }
+  | {
+      type: 'face';
+      actor: SceneActorTarget;
+      target: 'camera' | 'trigger_prop' | 'lead' | 'center' | Vec3;
+    }
+  | { type: 'set_pose'; actor: SceneActorTarget; pose: ScenePose }
+  | { type: 'set_costume'; actor: SceneActorTarget; costume: CostumeKind }
+  | { type: 'set_scale'; actor: SceneParticipantId | 'lead'; scale: number }
+  | { type: 'set_mjolnir'; actor: SceneParticipantId | 'lead'; mode: MjolnirMode }
+  | { type: 'set_cabinet_mjolnir'; visible: boolean }
+  | { type: 'set_awe'; actor: SceneActorTarget; active: boolean }
+  | { type: 'set_security'; actor: SceneActorTarget; active: boolean }
+  | { type: 'set_status'; actor: SceneActorTarget; label: string }
+  | { type: 'set_vfx'; vfx: SceneVfxKind; active: boolean }
+  | {
+      type: 'start_motion';
+      actor: SceneParticipantId | 'lead';
+      kind: SceneMotionKind;
+    }
+  | {
+      type: 'land_motion';
+      actor: SceneParticipantId | 'lead';
+      durationSec?: number;
+      statusLabel?: string;
+    }
+  | { type: 'play_sfx'; sfx: SoundEffectId }
+  | {
+      type: 'say_pool';
+      actor: SceneParticipantId | 'lead';
+      lines: readonly string[];
+      durationSec?: number;
+      sfx?: SoundEffectId;
+      accentOverride?: string;
+      faceTarget?: 'camera' | 'lead' | 'center';
+    }
+  | { type: 'wait'; durationSec: number };
+
+export interface SetSceneDef {
+  id: string;
+  title: string;
+  menuLabel: string;
+  icon: string;
+  leadId: SceneParticipantId;
+  /** Optional furniture defId that triggers this scene (e.g. 'mjolnir_filing_cabinet') */
+  triggerObjectDefId?: string;
+  /** Fallback start tile for lead if no triggerObjectDefId is set */
+  leadStartTile?: TileCoord;
+  /** Center stage tile for hero performance (e.g. Living Room center { floor: 0, x: 17, z: 5 }) */
+  centerStageTile: TileCoord;
+  /** Audience/co-star stage marks arranged cleanly out of the lead's lane */
+  castMarks: readonly StageMarkSpec[];
+  /** Optional lead gather/wait labels & anticipation chatter */
+  leadGatherStatus?: string;
+  leadWaitStatus?: string;
+  leadAnticipationLines?: readonly string[];
+  leadAnticipationSfx?: SoundEffectId;
+  /** Subtitle shown in top Scene Banner during Gather & Performance */
+  gatherSubtitle?: string;
+  performingSubtitle?: string;
+  /**
+   * Optional curated stage camera shot (ONLY for showstopper scenes like Hammer scenes & big Guest moments!).
+   * Leave undefined for small or casual scenes so the player's camera stays completely free.
+   */
+  cameraShot?: StageCameraShot;
+  /** Optional temporary floor view switch during performance (restored cleanly on scene end) */
+  forceFloorMode?: FloorViewMode;
+  /** If true, audience members smoothly keep their gaze locked on the lead throughout the performance */
+  audienceTracksLead?: boolean;
+  /** Maximum gather duration before gracefully settling any blocked walker (default 20s) */
+  maxGatherSec?: number;
+  /** Ordered choreography beats executed once ALL cast members are in position */
+  beats: readonly SceneBeat[];
+  /** Optional closing status labels set on actors once released back to normal life */
+  postSceneStatus?: Partial<Record<SceneParticipantId, string>>;
+  /** Eligible for rare autonomous household triggers during daytime */
+  autoEligible?: boolean;
+  /**
+   * Optional bystander comments for future subset-cast vignettes (e.g. Kandy + Guest):
+   * non-participants stay free and may chime in if they happen to be in the same room!
+   */
+  bystanderReactions?: readonly BystanderReactionSpec[];
+}
+
+export interface SetSceneCallbacks {
+  showBubble: PetBubbleCallback;
+  playSound?: (id: SoundEffectId) => void;
+  /** Cleanly finishes/cancels conflicting household & pet routines for participating characters */
+  prepareHouseholdForScene?: (participants: readonly SceneParticipantId[]) => void;
+  /** Optional curated stage camera glide (ONLY invoked when scene.cameraShot is defined!) */
+  startStageShot?: (shot: StageCameraShot) => void;
+  /** Restores camera cleanly when a stage shot ends */
+  endStageShot?: () => void;
+  /** Immediately releases camera lock (Esc / Free Camera button) while scene continues */
+  releaseCameraLock?: () => void;
+  /** Optional temporary floor switch (e.g. 'downstairs') while performing */
+  setFloorModeForScene?: (mode: FloorViewMode) => void;
+  /** Restores player's previous floor view after scene ends */
+  restoreFloorMode?: () => void;
+  /** Updates top HUD Set Scene banner */
+  setSceneBanner?: (
+    active: boolean,
+    title: string,
+    subtitle: string,
+    cameraLocked: boolean
+  ) => void;
+  /** Shows/hides the display Mjölnir prop on the filing cabinet */
+  setCabinetMjolnirVisible?: (visible: boolean) => void;
+}
+
+export type SceneAgentMap = Record<SceneParticipantId, CharacterAgent>;
+
+interface GatherTrack {
+  actorId: SceneParticipantId;
+  isLead: boolean;
+  targetTile: TileCoord;
+  targetWorld: Vec3;
+  faceTarget: Vec3;
+  gatherStatus: string;
+  readyStatus: string;
+  dispatched: boolean;
+  ready: boolean;
+  retryTimer: number;
+}
+
+interface ActiveMoveBeat {
+  actorId: SceneParticipantId;
+  targetWorld: Vec3;
+  targetFloor: 0 | 1;
+  timeout: number;
+  retryTimer: number;
+  targetTile: TileCoord;
+  statusLabel: string;
+}
+
+interface ActiveStuntMotion {
+  actorId: SceneParticipantId;
+  kind: SceneMotionKind;
+  elapsed: number;
+  landing: boolean;
+  landElapsed: number;
+  landDuration: number;
+  landStartPos: Vec3;
+  landStartPitch: number;
+  landStartRoll: number;
+}
+
+interface StuntWaypoint {
+  x: number;
+  y: number;
+  z: number;
+  roll: number;
+}
+
+/**
+ * Raja's 12-waypoint 3D Figure-of-8 Speedster Circuit across the Living Room!
+ * Blasts across center -> Coffee Table -> Armchair -> sideways up the West Wall ->
+ * North Wall -> center crossover -> NE Wall -> sideways along East Wall -> PC Monitor Desk ->
+ * Navy 3-Seater Sofa -> back through center!
+ */
+const RAJA_FIGURE8_WAYPOINTS: readonly StuntWaypoint[] = [
+  { x: 8.75, y: 0.02, z: 2.75, roll: 0.0 },    // Center crossover
+  { x: 8.2, y: 0.48, z: 4.92, roll: 0.14 },    // Rustic Iron Coffee Table top!
+  { x: 5.95, y: 0.5, z: 4.95, roll: -0.32 },   // Navy Leather Armchair!
+  { x: 5.18, y: 1.48, z: 3.85, roll: -1.42 },  // Sideways wall-run on WEST WALL!
+  { x: 5.2, y: 1.66, z: 1.85, roll: -1.42 },   // High WEST WALL!
+  { x: 7.55, y: 1.64, z: 0.24, roll: -1.38 },  // High NORTH WALL above stairs & fan!
+  { x: 8.75, y: 0.04, z: 2.75, roll: 0.0 },    // Center crossover (X of the Figure-of-8!)
+  { x: 10.65, y: 1.56, z: 0.24, roll: 1.38 },  // High NE WALL above Marvel Hero Dresser!
+  { x: 12.24, y: 1.52, z: 2.35, roll: 1.42 },  // Sideways wall-run on EAST WALL!
+  { x: 11.42, y: 0.78, z: 4.15, roll: 0.24 },  // PC Pedestal Monitor Desk top!
+  { x: 9.35, y: 0.52, z: 6.26, roll: 0.22 },   // Navy 3-Seater Leather Sofa right!
+  { x: 7.65, y: 0.52, z: 6.26, roll: 0.14 },   // Navy 3-Seater Leather Sofa left!
+];
+
+function catmullRom(p0: number, p1: number, p2: number, p3: number, t: number): number {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return (
+    0.5 *
+    (2 * p1 +
+      (-p0 + p2) * t +
+      (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
+      (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
+  );
+}
+
+function sampleClosedFigure8(phase01: number): StuntWaypoint {
+  const pts = RAJA_FIGURE8_WAYPOINTS;
+  const n = pts.length;
+  const u = (((phase01 % 1) + 1) % 1) * n;
+  const i1 = Math.floor(u) % n;
+  const t = u - Math.floor(u);
+  const p0 = pts[(i1 - 1 + n) % n];
+  const p1 = pts[i1];
+  const p2 = pts[(i1 + 1) % n];
+  const p3 = pts[(i1 + 2) % n];
+  return {
+    x: catmullRom(p0.x, p1.x, p2.x, p3.x, t),
+    y: Math.max(0.02, catmullRom(p0.y, p1.y, p2.y, p3.y, t)),
+    z: catmullRom(p0.z, p1.z, p2.z, p3.z, t),
+    roll: catmullRom(p0.roll, p1.roll, p2.roll, p3.roll, t),
+  };
+}
+
+const SPEAKER_META: Record<SceneParticipantId, { label: string; color: string }> = {
+  kandy: { label: '👓 Kandy', color: '#d97706' },
+  rani: { label: '👑 Queen Rani', color: '#9d174d' },
+  raja: { label: '👼 Raja', color: '#ca8a04' },
+  billie: { label: '👼 Billie', color: '#334155' },
+  milo: { label: '🎀 Milo', color: '#0d9488' },
+};
+
+/**
+ * Data-driven Set Scene & Upgraded Gather Director (Phase 2 • V2.0).
+ *
+ * Orchestrates reusable repeatable set scenes (Thor Hammer, Goddess Rani, and future
+ * pet Hammer scenes & Guest vignettes):
+ * 1. `gathering` — Cleanly tidies ongoing activities, resolves non-overlapping Living Room
+ *    stage marks, sends cast to their marks, and holds the Lead at the trigger prop until
+ *    EVERY participant is cleanly in position (no random off-topic chatter!).
+ * 2. `performing` — Executes ordered choreography beats (costumes, 2× growth, bipedal/bow
+ *    poses, thunder/Olympus VFX, optional stage camera glide, randomized personality pools).
+ * 3. `cleanup` — Restores camera, floor mode, costumes, scale, poses, props, and releases
+ *    everyone smoothly back into normal autonomous household life!
+ */
+export class SetSceneDirector {
+  private scenes = new Map<string, SetSceneDef>();
+  private sceneOrder: string[] = [];
+
+  private phase: SetScenePhase = 'idle';
+  private activeDef: SetSceneDef | null = null;
+  private triggerObjectId: string | null = null;
+  private triggerPropWorld: Vec3 = { x: 11.25, y: 0, z: 0.25 };
+  private triggerApproachTile: TileCoord = { floor: 0, x: 22, z: 1 };
+  private centerStageTile: TileCoord = { floor: 0, x: 17, z: 5 };
+  private centerStageWorld: Vec3 = tileToWorld(17, 5, 0);
+
+  private participants: SceneParticipantId[] = [];
+  private audienceIds: SceneParticipantId[] = [];
+  private gatherTracks: GatherTrack[] = [];
+  private gatherTimer = 0;
+  private gatherAnticipationTimer = 0;
+  private gatherAnticipationFired = false;
+
+  private beatIndex = 0;
+  private waitTimer = 0;
+  private activeMove: ActiveMoveBeat | null = null;
+  private activeMotion: ActiveStuntMotion | null = null;
+  private stageShotStarted = false;
+  private floorModeSwitched = false;
+  private cameraLocked = false;
+
+  private thorLightningActive = false;
+  private olympusVFXActive = false;
+  private rajaSpeedVFXActive = false;
+  private billieShieldVFXActive = false;
+  private miloFlightVFXActive = false;
+
+  private lastPickedPoolIndex = new Map<string, number>();
+  private firedBystanders = new Set<SceneParticipantId>();
+  private bystanderCheckTimer = 1.5;
+
+  private autoCooldown = 95;
+  private lastAutoSceneIndex = -1;
+
+  registerScene(def: SetSceneDef): void {
+    if (!this.scenes.has(def.id)) {
+      this.sceneOrder.push(def.id);
+    }
+    this.scenes.set(def.id, def);
+  }
+
+  getScene(sceneId: string): SetSceneDef | undefined {
+    return this.scenes.get(sceneId);
+  }
+
+  getScenesForObject(defId: string): SetSceneDef[] {
+    return this.sceneOrder
+      .map((id) => this.scenes.get(id)!)
+      .filter((def) => def.triggerObjectDefId === defId);
+  }
+
+  get isSceneActive(): boolean {
+    return this.phase !== 'idle';
+  }
+
+  get currentPhase(): SetScenePhase {
+    return this.phase;
+  }
+
+  get activeSceneId(): string | null {
+    return this.activeDef?.id ?? null;
+  }
+
+  get activeSceneTitle(): string {
+    return this.activeDef?.title ?? '';
+  }
+
+  get activeTriggerObjectId(): string | null {
+    return this.triggerObjectId;
+  }
+
+  get isFullCastScene(): boolean {
+    return this.isSceneActive && this.participants.length >= 5;
+  }
+
+  get isCameraLocked(): boolean {
+    return this.cameraLocked;
+  }
+
+  get isThorLightningActive(): boolean {
+    return this.thorLightningActive;
+  }
+
+  get isOlympusVFXActive(): boolean {
+    return this.olympusVFXActive;
+  }
+
+  get isRajaSpeedVFXActive(): boolean {
+    return this.rajaSpeedVFXActive;
+  }
+
+  get isBillieShieldVFXActive(): boolean {
+    return this.billieShieldVFXActive;
+  }
+
+  get isMiloFlightVFXActive(): boolean {
+    return this.miloFlightVFXActive;
+  }
+
+  getParticipants(): readonly SceneParticipantId[] {
+    return this.participants;
+  }
+
+  isParticipant(actorId: string): boolean {
+    return this.participants.includes(actorId as SceneParticipantId);
+  }
+
+  getOlympusCenter(): Vec3 {
+    return { ...this.centerStageWorld };
+  }
+
+  getCenterStageWorld(): Vec3 {
+    return { ...this.centerStageWorld };
+  }
+
+  getOlympusThrowerPositions(agents: SceneAgentMap): Vec3[] {
+    return this.audienceIds.map((id) => ({ ...agents[id].position }));
+  }
+
+  /**
+   * Unlocks the stage camera immediately (e.g. Esc or Free Camera button)
+   * while letting the Set Scene keep playing uninterrupted!
+   */
+  releaseCamera(callbacks: SetSceneCallbacks): void {
+    if (!this.isSceneActive || !this.cameraLocked) return;
+    this.cameraLocked = false;
+    callbacks.releaseCameraLock?.();
+    if (this.activeDef) {
+      callbacks.setSceneBanner?.(
+        true,
+        `${this.activeDef.icon} ${this.activeDef.title}`,
+        `${this.activeDef.performingSubtitle ?? 'Scene in progress'} • Free camera active`,
+        false
+      );
+    }
+  }
+
+  /**
+   * Starts a registered Set Scene:
+   * - Cleanly tidies current household activities for participants
+   * - Resolves unique non-overlapping Living Room stage marks
+   * - Walks everyone to their marks while the lead walks to (and waits at!) the trigger prop
+   */
+  triggerScene(
+    sceneId: string,
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: SceneAgentMap,
+    allAgents: readonly CharacterAgent[],
+    callbacks: SetSceneCallbacks,
+    triggerObjectInstanceId?: string
+  ): boolean {
+    if (this.phase !== 'idle') return false;
+    const def = this.scenes.get(sceneId);
+    if (!def) return false;
+
+    // 1. Validate trigger furniture if required
+    let triggerObj: PlacedObject | undefined;
+    if (def.triggerObjectDefId) {
+      triggerObj =
+        (triggerObjectInstanceId ? registry.get(triggerObjectInstanceId) : undefined) ??
+        registry.getAll().find((o) => o.def.defId === def.triggerObjectDefId);
+      if (!triggerObj) return false;
+    }
+
+    // 2. Build participant list (lead + audience)
+    const audienceIds: SceneParticipantId[] = [];
+    for (const m of def.castMarks) {
+      if (m.actorId !== def.leadId && !audienceIds.includes(m.actorId)) {
+        audienceIds.push(m.actorId);
+      }
+    }
+    const participants: SceneParticipantId[] = [def.leadId, ...audienceIds];
+
+    // 3. Cleanly finish/cancel conflicting routines (smoke, Milo guard, outdoor doors, play chase!)
+    callbacks.prepareHouseholdForScene?.(participants);
+
+    // 4. Resolve Center Stage & Trigger Prop world coordinates and approach tiles
+    const reserved: TileCoord[] = [];
+    const leadAgent = agents[def.leadId];
+
+    const centerTile =
+      this.findUniqueWalkableTile(grid, def.centerStageTile, reserved, 4) ?? def.centerStageTile;
+    this.centerStageTile = centerTile;
+    this.centerStageWorld = tileToWorld(centerTile.x, centerTile.z, centerTile.floor);
+
+    let leadTargetTile: TileCoord;
+    if (triggerObj) {
+      this.triggerObjectId = triggerObj.instanceId;
+      this.triggerPropWorld = registry.getWorldCenter(triggerObj);
+      const matchingSlot =
+        registry.resolveSlots(triggerObj, leadAgent.species)[0] ??
+        registry.resolveSlots(triggerObj, 'human')[0];
+      const desiredApproach = matchingSlot?.approachTile ?? {
+        floor: triggerObj.floor,
+        x: triggerObj.x,
+        z: triggerObj.z + 1,
+      };
+      leadTargetTile =
+        this.findUniqueWalkableTile(grid, desiredApproach, reserved, 3) ?? desiredApproach;
+    } else {
+      this.triggerObjectId = null;
+      const fallbackLead = def.leadStartTile ?? centerTile;
+      leadTargetTile = this.findUniqueWalkableTile(grid, fallbackLead, reserved, 3) ?? fallbackLead;
+      this.triggerPropWorld = tileToWorld(
+        leadTargetTile.x,
+        leadTargetTile.z,
+        leadTargetTile.floor
+      );
+    }
+    this.triggerApproachTile = leadTargetTile;
+    reserved.push(leadTargetTile);
+    // Keep center stage tile reserved so audience marks never stand right in the hero's center spot!
+    const markReserved: TileCoord[] = [...reserved, centerTile];
+
+    // 5. Build Gather tracks for Lead + every Audience cast member
+    const tracks: GatherTrack[] = [];
+    const leadTargetWorld = tileToWorld(
+      leadTargetTile.x,
+      leadTargetTile.z,
+      leadTargetTile.floor
+    );
+    tracks.push({
+      actorId: def.leadId,
+      isLead: true,
+      targetTile: leadTargetTile,
+      targetWorld: leadTargetWorld,
+      faceTarget: this.triggerPropWorld,
+      gatherStatus: def.leadGatherStatus ?? `Heading to stage for ${def.title}`,
+      readyStatus: def.leadWaitStatus ?? 'Waiting for everyone to get in position...',
+      dispatched: false,
+      ready: false,
+      retryTimer: 0,
+    });
+
+    for (const mark of def.castMarks) {
+      if (mark.actorId === def.leadId) continue;
+      const resolvedMark =
+        this.findUniqueWalkableTile(grid, mark.idealTile, markReserved, 4) ?? mark.idealTile;
+      markReserved.push(resolvedMark);
+      tracks.push({
+        actorId: mark.actorId,
+        isLead: false,
+        targetTile: resolvedMark,
+        targetWorld: tileToWorld(resolvedMark.x, resolvedMark.z, resolvedMark.floor),
+        faceTarget: this.centerStageWorld,
+        gatherStatus: mark.gatherStatus ?? 'Getting into position in the Living Room!',
+        readyStatus: mark.readyStatus ?? 'In position — ready for the show!',
+        dispatched: false,
+        ready: false,
+        retryTimer: 0,
+      });
+    }
+
+    // 6. Claim every participant and immediately dispatch everyone not currently on stairs
+    this.activeDef = def;
+    this.participants = participants;
+    this.audienceIds = audienceIds;
+    this.gatherTracks = tracks;
+    this.gatherTimer = 0;
+    this.gatherAnticipationTimer = 1.1;
+    this.gatherAnticipationFired = false;
+    this.beatIndex = 0;
+    this.waitTimer = 0;
+    this.activeMove = null;
+    this.activeMotion = null;
+    this.stageShotStarted = false;
+    this.floorModeSwitched = false;
+    this.cameraLocked = false;
+    this.thorLightningActive = false;
+    this.olympusVFXActive = false;
+    this.rajaSpeedVFXActive = false;
+    this.billieShieldVFXActive = false;
+    this.miloFlightVFXActive = false;
+    this.firedBystanders.clear();
+    this.bystanderCheckTimer = 1.5;
+    this.phase = 'gathering';
+
+    for (const track of this.gatherTracks) {
+      const agent = agents[track.actorId];
+      agent.clearScriptOverride();
+      agent.inScriptOverride = true;
+      this.tryDispatchGatherWalk(track, agent, grid, allAgents);
+    }
+
+    // 7. Show non-intrusive Gather banner & fire lead's opening anticipation line!
+    callbacks.setSceneBanner?.(
+      true,
+      `${def.icon} ${def.title}`,
+      def.gatherSubtitle ?? 'Everyone is finishing up and taking their places...',
+      false
+    );
+
+    if (def.leadAnticipationLines && def.leadAnticipationLines.length > 0) {
+      const line = this.pickFromPool(`${def.id}:lead_gather`, def.leadAnticipationLines);
+      const meta = SPEAKER_META[def.leadId];
+      callbacks.showBubble(def.leadId, meta.label, meta.color, line, 3.0);
+      if (def.leadAnticipationSfx) {
+        callbacks.playSound?.(def.leadAnticipationSfx);
+      }
+    }
+
+    return true;
+  }
+
+  /**
+   * Immediately cancels any running Set Scene and cleanly restores camera, floor mode,
+   * VFX, display props, costumes, scales, poses, and actor autonomy.
+   */
+  cancelActiveScene(agents: SceneAgentMap, callbacks: SetSceneCallbacks): void {
+    if (this.phase === 'idle') return;
+    this.finishScene(agents, callbacks, true);
+  }
+
+  /**
+   * Main per-frame update driving Gathering -> Performing -> Cleanup (plus rare autonomous triggers).
+   */
+  update(
+    dt: number,
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: SceneAgentMap,
+    allAgents: readonly CharacterAgent[],
+    autonomyEnabled: boolean,
+    timeOfDay: TimeOfDay,
+    callbacks: SetSceneCallbacks
+  ): void {
+    // 0. Rare autonomous Set Scene trigger during daytime when all 5 characters are indoors & free!
+    if (this.phase === 'idle') {
+      if (autonomyEnabled && timeOfDay !== 'night') {
+        this.autoCooldown -= dt;
+        if (this.autoCooldown <= 0) {
+          this.tryTriggerAutonomousScene(grid, registry, agents, allAgents, callbacks);
+        }
+      }
+      return;
+    }
+
+    const def = this.activeDef;
+    if (!def) {
+      this.phase = 'idle';
+      return;
+    }
+
+    // 1. GATHERING PHASE: Everyone tidies up and walks to their stage mark; lead waits at hammer!
+    if (this.phase === 'gathering') {
+      this.updateGathering(dt, grid, agents, allAgents, callbacks, def);
+      return;
+    }
+
+    // 2. PERFORMING PHASE: Execute ordered choreography beats!
+    if (this.phase === 'performing') {
+      this.updatePerforming(dt, grid, agents, allAgents, callbacks, def);
+    }
+  }
+
+  // ==================== GATHERING PHASE ====================
+  private updateGathering(
+    dt: number,
+    grid: NavGrid,
+    agents: SceneAgentMap,
+    allAgents: readonly CharacterAgent[],
+    callbacks: SetSceneCallbacks,
+    def: SetSceneDef
+  ): void {
+    this.gatherTimer += dt;
+
+    // Optional single on-topic audience excitement bubble mid-gather (NO off-topic chatter!)
+    if (!this.gatherAnticipationFired) {
+      this.gatherAnticipationTimer -= dt;
+      if (this.gatherAnticipationTimer <= 0) {
+        this.gatherAnticipationFired = true;
+        const marksWithLines = def.castMarks.filter(
+          (m) => m.anticipationLines && m.anticipationLines.length > 0
+        );
+        if (marksWithLines.length > 0) {
+          const chosenMark =
+            marksWithLines[Math.floor(Math.random() * marksWithLines.length)];
+          const line = this.pickFromPool(
+            `${def.id}:gather:${chosenMark.actorId}`,
+            chosenMark.anticipationLines!
+          );
+          const meta = SPEAKER_META[chosenMark.actorId];
+          callbacks.showBubble(chosenMark.actorId, meta.label, meta.color, line, 2.8);
+          if (chosenMark.anticipationSfx) {
+            callbacks.playSound?.(chosenMark.anticipationSfx);
+          }
+        }
+      }
+    }
+
+    let readyCount = 0;
+    for (const track of this.gatherTracks) {
+      const agent = agents[track.actorId];
+
+      // If agent was climbing stairs or jumping when triggered, dispatch the instant they land!
+      if (!track.dispatched) {
+        if (!agent.onStairs && !agent.isJumping) {
+          this.tryDispatchGatherWalk(track, agent, grid, allAgents);
+        }
+        continue;
+      }
+
+      const dist = Math.hypot(
+        agent.position.x - track.targetWorld.x,
+        agent.position.z - track.targetWorld.z
+      );
+      const arrived =
+        agent.floor === track.targetTile.floor &&
+        !agent.onStairs &&
+        !agent.isJumping &&
+        (dist <= 0.28 || (agent.path.length === 0 && dist <= 0.42));
+
+      if (arrived) {
+        agent.path = [];
+        agent.speed = 0;
+        if (agent.state !== 'talking') {
+          agent.state = 'idle';
+        }
+        agent.faceToward(track.faceTarget);
+        agent.statusLabel = track.readyStatus;
+        track.ready = true;
+        readyCount++;
+        continue;
+      }
+
+      track.ready = false;
+
+      // If path stalled (e.g. momentary peer collision near stairs), re-dispatch cleanly
+      if (agent.path.length === 0 && !agent.onStairs && !agent.isJumping) {
+        track.retryTimer += dt;
+        if (track.retryTimer >= 0.45) {
+          track.retryTimer = 0;
+          const ok = agent.walkToTile(grid, track.targetTile, track.gatherStatus, allAgents);
+          if (!ok) {
+            const alt = this.findUniqueWalkableTile(grid, track.targetTile, [], 3);
+            if (alt) {
+              track.targetTile = alt;
+              track.targetWorld = tileToWorld(alt.x, alt.z, alt.floor);
+              agent.walkToTile(grid, alt, track.gatherStatus, allAgents);
+            }
+          }
+        }
+      } else {
+        track.retryTimer = 0;
+      }
+    }
+
+    const maxGather = def.maxGatherSec ?? 20.0;
+    const allReady = readyCount === this.gatherTracks.length;
+    const timedOut = this.gatherTimer >= maxGather;
+
+    if (!allReady && !timedOut) {
+      return;
+    }
+
+    // Safety fallback if custom Build Mode walls made a mark unreachable after maxGatherSec:
+    if (!allReady && timedOut) {
+      for (const track of this.gatherTracks) {
+        if (track.ready) continue;
+        const agent = agents[track.actorId];
+        if (agent.onStairs) continue;
+        agent.floor = track.targetTile.floor;
+        agent.position = { ...track.targetWorld };
+        agent.path = [];
+        agent.speed = 0;
+        agent.state = 'idle';
+        agent.faceToward(track.faceTarget);
+        track.ready = true;
+      }
+    }
+
+    // ALL IN POSITION! Begin Performance!
+    this.phase = 'performing';
+    this.beatIndex = 0;
+    this.waitTimer = 0;
+    this.activeMove = null;
+
+    if (def.forceFloorMode) {
+      callbacks.setFloorModeForScene?.(def.forceFloorMode);
+      this.floorModeSwitched = true;
+    }
+    if (def.cameraShot) {
+      callbacks.startStageShot?.(def.cameraShot);
+      this.stageShotStarted = true;
+      this.cameraLocked = def.cameraShot.lockControls ?? true;
+    }
+
+    callbacks.setSceneBanner?.(
+      true,
+      `${def.icon} ${def.title}`,
+      def.performingSubtitle ?? 'Showtime!',
+      this.cameraLocked
+    );
+
+    // Advance initial instant beats immediately on this tick!
+    this.advanceBeats(grid, agents, allAgents, callbacks, def);
+  }
+
+  private tryDispatchGatherWalk(
+    track: GatherTrack,
+    agent: CharacterAgent,
+    grid: NavGrid,
+    allAgents: readonly CharacterAgent[]
+  ): void {
+    if (agent.onStairs || agent.isJumping) {
+      track.dispatched = false;
+      return;
+    }
+    if (agent.getActiveSlot()) {
+      agent.vacateActiveSlot(grid, allAgents);
+    }
+
+    const dist = Math.hypot(
+      agent.position.x - track.targetWorld.x,
+      agent.position.z - track.targetWorld.z
+    );
+    if (agent.floor === track.targetTile.floor && dist <= 0.28) {
+      agent.path = [];
+      agent.speed = 0;
+      agent.state = 'idle';
+      agent.faceToward(track.faceTarget);
+      agent.statusLabel = track.readyStatus;
+      track.dispatched = true;
+      track.ready = true;
+      return;
+    }
+
+    const ok = agent.walkToTile(grid, track.targetTile, track.gatherStatus, allAgents);
+    track.dispatched = true;
+    track.ready = false;
+    if (!ok) {
+      const alt = this.findUniqueWalkableTile(grid, track.targetTile, [], 4);
+      if (alt) {
+        track.targetTile = alt;
+        track.targetWorld = tileToWorld(alt.x, alt.z, alt.floor);
+        agent.walkToTile(grid, alt, track.gatherStatus, allAgents);
+      }
+    }
+  }
+
+  // ==================== PERFORMING PHASE ====================
+  private updatePerforming(
+    dt: number,
+    grid: NavGrid,
+    agents: SceneAgentMap,
+    allAgents: readonly CharacterAgent[],
+    callbacks: SetSceneCallbacks,
+    def: SetSceneDef
+  ): void {
+    // Keep audience eyes smoothly tracking the lead throughout the choreography!
+    if (def.audienceTracksLead !== false) {
+      const leadPos = agents[def.leadId].position;
+      for (const audId of this.audienceIds) {
+        const aud = agents[audId];
+        if (aud.path.length === 0 && !aud.onStairs) {
+          aud.faceToward(leadPos);
+        }
+      }
+    }
+
+    // Drive concurrent 3D stunt motion (Raja's wall/furniture figure-of-8 run or Super Milo's 2m aerial flight!)
+    if (this.activeMotion) {
+      const finishedLanding = this.updateActiveMotion(dt, agents);
+      if (this.activeMotion.landing) {
+        if (finishedLanding) {
+          const actor = agents[this.activeMotion.actorId];
+          actor.inFreeformMotion = false;
+          actor.scenePitch = 0;
+          actor.sceneRoll = 0;
+          actor.speed = 0;
+          actor.state = 'idle';
+          this.activeMotion = null;
+          this.advanceBeats(grid, agents, allAgents, callbacks, def);
+        }
+        return;
+      }
+    }
+
+    // Optional bystander reactions for subset-cast vignettes (non-participants staying free!)
+    if (def.bystanderReactions && def.bystanderReactions.length > 0 && !this.isFullCastScene) {
+      this.bystanderCheckTimer -= dt;
+      if (this.bystanderCheckTimer <= 0) {
+        this.bystanderCheckTimer = 2.0;
+        const leadRoom = agents[def.leadId].currentRoom;
+        for (const spec of def.bystanderReactions) {
+          if (this.isParticipant(spec.actorId) || this.firedBystanders.has(spec.actorId)) {
+            continue;
+          }
+          const bystander = agents[spec.actorId];
+          if (
+            bystander.currentRoom === leadRoom &&
+            !bystander.onStairs &&
+            !bystander.isOutdoors &&
+            !bystander.inScriptOverride
+          ) {
+            this.firedBystanders.add(spec.actorId);
+            const line = this.pickFromPool(`${def.id}:bystander:${spec.actorId}`, spec.lines);
+            const meta = SPEAKER_META[spec.actorId];
+            bystander.faceToward(agents[def.leadId].position);
+            callbacks.showBubble(spec.actorId, meta.label, meta.color, line, 3.2);
+            if (spec.sfx) callbacks.playSound?.(spec.sfx);
+            break;
+          }
+        }
+      }
+    }
+
+    // Handle active wait beat
+    if (this.waitTimer > 0) {
+      this.waitTimer -= dt;
+      if (this.waitTimer > 0) return;
+      this.waitTimer = 0;
+      this.advanceBeats(grid, agents, allAgents, callbacks, def);
+      return;
+    }
+
+    // Handle active move_actor beat
+    if (this.activeMove) {
+      const mv = this.activeMove;
+      const actor = agents[mv.actorId];
+      mv.timeout -= dt;
+      const dist = Math.hypot(
+        actor.position.x - mv.targetWorld.x,
+        actor.position.z - mv.targetWorld.z
+      );
+      const arrived =
+        (actor.floor === mv.targetFloor && dist <= 0.55) ||
+        (actor.path.length === 0 && actor.floor === mv.targetFloor && dist <= 0.85) ||
+        mv.timeout <= 0;
+
+      if (arrived) {
+        actor.path = [];
+        actor.speed = 0;
+        if (actor.state === 'walking') actor.state = 'idle';
+        this.activeMove = null;
+        this.advanceBeats(grid, agents, allAgents, callbacks, def);
+      } else if (actor.path.length === 0 && !actor.onStairs) {
+        mv.retryTimer += dt;
+        if (mv.retryTimer >= 0.4) {
+          mv.retryTimer = 0;
+          actor.walkToTile(grid, mv.targetTile, mv.statusLabel, allAgents);
+        }
+      }
+      return;
+    }
+
+    this.advanceBeats(grid, agents, allAgents, callbacks, def);
+  }
+
+  private advanceBeats(
+    grid: NavGrid,
+    agents: SceneAgentMap,
+    allAgents: readonly CharacterAgent[],
+    callbacks: SetSceneCallbacks,
+    def: SetSceneDef
+  ): void {
+    while (this.beatIndex < def.beats.length) {
+      const beat = def.beats[this.beatIndex++];
+      const blocking = this.executeBeat(beat, this.beatIndex - 1, grid, agents, allAgents, callbacks, def);
+      if (blocking) {
+        return;
+      }
+    }
+
+    // All beats complete! Cleanly restore everything & release cast!
+    this.finishScene(agents, callbacks, false);
+  }
+
+  /**
+   * Executes one beat. Returns `true` if the director must pause until the beat completes
+   * (`wait` or `move_actor`), or `false` if instant.
+   */
+  private executeBeat(
+    beat: SceneBeat,
+    beatIdx: number,
+    grid: NavGrid,
+    agents: SceneAgentMap,
+    allAgents: readonly CharacterAgent[],
+    callbacks: SetSceneCallbacks,
+    def: SetSceneDef
+  ): boolean {
+    switch (beat.type) {
+      case 'camera_shot': {
+        callbacks.startStageShot?.(beat.shot);
+        this.stageShotStarted = true;
+        this.cameraLocked = beat.shot.lockControls ?? true;
+        callbacks.setSceneBanner?.(
+          true,
+          `${def.icon} ${def.title}`,
+          def.performingSubtitle ?? 'Showtime!',
+          this.cameraLocked
+        );
+        return false;
+      }
+
+      case 'move_actor': {
+        const actorId = beat.actor === 'lead' ? def.leadId : beat.actor;
+        const actor = agents[actorId];
+        const targetTile =
+          beat.target === 'center'
+            ? this.centerStageTile
+            : beat.target === 'trigger_prop'
+              ? this.triggerApproachTile
+              : beat.target;
+        const targetWorld = tileToWorld(targetTile.x, targetTile.z, targetTile.floor);
+        const alreadyClose =
+          actor.floor === targetTile.floor &&
+          Math.hypot(actor.position.x - targetWorld.x, actor.position.z - targetWorld.z) <= 0.45;
+        if (alreadyClose) {
+          actor.statusLabel = beat.statusLabel;
+          return false;
+        }
+        actor.walkToTile(grid, targetTile, beat.statusLabel, allAgents);
+        this.activeMove = {
+          actorId,
+          targetTile,
+          targetWorld,
+          targetFloor: targetTile.floor,
+          timeout: beat.timeoutSec ?? 12.0,
+          retryTimer: 0,
+          statusLabel: beat.statusLabel,
+        };
+        return true;
+      }
+
+      case 'face': {
+        const list = this.resolveTargetActors(beat.actor, agents, def);
+        for (const a of list) {
+          if (beat.target === 'camera') {
+            a.faceToward({ x: a.position.x, y: a.position.y, z: a.position.z + 4.0 });
+            a.yaw = 0;
+          } else if (beat.target === 'trigger_prop') {
+            a.faceToward(this.triggerPropWorld);
+          } else if (beat.target === 'lead') {
+            a.faceToward(agents[def.leadId].position);
+          } else if (beat.target === 'center') {
+            a.faceToward(this.centerStageWorld);
+          } else {
+            a.faceToward(beat.target);
+          }
+        }
+        return false;
+      }
+
+      case 'set_pose': {
+        const list = this.resolveTargetActors(beat.actor, agents, def);
+        for (const a of list) {
+          a.scenePose = beat.pose;
+          if (beat.pose !== 'none') {
+            a.path = [];
+            a.speed = 0;
+            a.state = 'idle';
+          }
+        }
+        return false;
+      }
+
+      case 'set_costume': {
+        const list = this.resolveTargetActors(beat.actor, agents, def);
+        for (const a of list) {
+          a.costume = beat.costume;
+          a.isThor = beat.costume === 'thor';
+        }
+        return false;
+      }
+
+      case 'set_scale': {
+        const actorId = beat.actor === 'lead' ? def.leadId : beat.actor;
+        agents[actorId].targetScale = beat.scale;
+        return false;
+      }
+
+      case 'set_mjolnir': {
+        const actorId = beat.actor === 'lead' ? def.leadId : beat.actor;
+        agents[actorId].mjolnirMode = beat.mode;
+        return false;
+      }
+
+      case 'set_cabinet_mjolnir': {
+        callbacks.setCabinetMjolnirVisible?.(beat.visible);
+        return false;
+      }
+
+      case 'set_awe': {
+        const list = this.resolveTargetActors(beat.actor, agents, def);
+        for (const a of list) {
+          a.isInAwe = beat.active;
+        }
+        return false;
+      }
+
+      case 'set_security': {
+        const list = this.resolveTargetActors(beat.actor, agents, def);
+        for (const a of list) {
+          a.isSecurityMode = beat.active;
+        }
+        return false;
+      }
+
+      case 'set_status': {
+        const list = this.resolveTargetActors(beat.actor, agents, def);
+        for (const a of list) {
+          a.statusLabel = beat.label;
+        }
+        return false;
+      }
+
+      case 'set_vfx': {
+        if (beat.vfx === 'thor_lightning') {
+          this.thorLightningActive = beat.active;
+        } else if (beat.vfx === 'olympus_gold') {
+          this.olympusVFXActive = beat.active;
+        } else if (beat.vfx === 'raja_speed') {
+          this.rajaSpeedVFXActive = beat.active;
+        } else if (beat.vfx === 'billie_shield') {
+          this.billieShieldVFXActive = beat.active;
+        } else if (beat.vfx === 'milo_flight') {
+          this.miloFlightVFXActive = beat.active;
+        }
+        return false;
+      }
+
+      case 'start_motion': {
+        const actorId = beat.actor === 'lead' ? def.leadId : beat.actor;
+        const actor = agents[actorId];
+        actor.path = [];
+        actor.inFreeformMotion = true;
+        this.activeMotion = {
+          actorId,
+          kind: beat.kind,
+          elapsed: 0,
+          landing: false,
+          landElapsed: 0,
+          landDuration: 0.85,
+          landStartPos: { ...actor.position },
+          landStartPitch: actor.scenePitch,
+          landStartRoll: actor.sceneRoll,
+        };
+        return false;
+      }
+
+      case 'land_motion': {
+        const actorId = beat.actor === 'lead' ? def.leadId : beat.actor;
+        const actor = agents[actorId];
+        if (!this.activeMotion || this.activeMotion.actorId !== actorId) {
+          actor.position = { ...this.centerStageWorld };
+          actor.floor = this.centerStageTile.floor;
+          actor.inFreeformMotion = false;
+          actor.scenePitch = 0;
+          actor.sceneRoll = 0;
+          return false;
+        }
+        if (beat.statusLabel) {
+          actor.statusLabel = beat.statusLabel;
+        }
+        this.activeMotion.landing = true;
+        this.activeMotion.landElapsed = 0;
+        this.activeMotion.landDuration = beat.durationSec ?? 0.9;
+        this.activeMotion.landStartPos = { ...actor.position };
+        this.activeMotion.landStartPitch = actor.scenePitch;
+        this.activeMotion.landStartRoll = actor.sceneRoll;
+        return true;
+      }
+
+      case 'play_sfx': {
+        callbacks.playSound?.(beat.sfx);
+        return false;
+      }
+
+      case 'say_pool': {
+        const actorId = beat.actor === 'lead' ? def.leadId : beat.actor;
+        const actor = agents[actorId];
+        const line = this.pickFromPool(`${def.id}:beat:${beatIdx}:${actorId}`, beat.lines);
+        const meta = SPEAKER_META[actorId];
+        if (beat.faceTarget === 'camera') {
+          actor.faceToward({ x: actor.position.x, y: actor.position.y, z: actor.position.z + 4.0 });
+        } else if (beat.faceTarget === 'lead') {
+          actor.faceToward(agents[def.leadId].position);
+        } else if (beat.faceTarget === 'center') {
+          actor.faceToward(this.centerStageWorld);
+        }
+        actor.setTalking(Math.min(2.6, beat.durationSec ?? 3.2));
+        callbacks.showBubble(
+          actorId,
+          meta.label,
+          beat.accentOverride ?? meta.color,
+          line,
+          beat.durationSec ?? 3.4
+        );
+        if (beat.sfx) {
+          callbacks.playSound?.(beat.sfx);
+        }
+        return false;
+      }
+
+      case 'wait': {
+        this.waitTimer = beat.durationSec;
+        return true;
+      }
+    }
+  }
+
+  private updateActiveMotion(dt: number, agents: SceneAgentMap): boolean {
+    const m = this.activeMotion;
+    if (!m) return true;
+    const actor = agents[m.actorId];
+    actor.floor = 0;
+
+    if (m.landing) {
+      m.landElapsed += dt;
+      const rawT = Math.min(1, m.landElapsed / Math.max(0.05, m.landDuration));
+      const ease = rawT * rawT * (3 - 2 * rawT);
+      const tx = this.centerStageWorld.x;
+      const ty = this.centerStageWorld.y;
+      const tz = this.centerStageWorld.z;
+      const nx = m.landStartPos.x + (tx - m.landStartPos.x) * ease;
+      const ny = m.landStartPos.y + (ty - m.landStartPos.y) * ease;
+      const nz = m.landStartPos.z + (tz - m.landStartPos.z) * ease;
+      const dx = tx - actor.position.x;
+      const dz = tz - actor.position.z;
+      if (Math.hypot(dx, dz) > 0.08) {
+        actor.yaw = Math.atan2(dx, dz);
+      } else {
+        actor.yaw = 0;
+      }
+      actor.position = { x: nx, y: Math.max(0, ny), z: nz };
+      actor.scenePitch = m.landStartPitch * (1 - ease);
+      actor.sceneRoll = m.landStartRoll * (1 - ease);
+      actor.speed = (1 - ease) * 3.0;
+      return rawT >= 1;
+    }
+
+    m.elapsed += dt;
+
+    if (m.kind === 'raja_wall_figure8') {
+      // High-speed 3D Figure-of-8 across Coffee Table, Armchair, West Wall, North Wall, East Wall, PC Desk & Navy Sofa!
+      const LAP_SEC = 3.15;
+      const phase = (m.elapsed / LAP_SEC) % 1;
+      const cur = sampleClosedFigure8(phase);
+      const next = sampleClosedFigure8((phase + 0.015) % 1);
+      const dx = next.x - cur.x;
+      const dy = next.y - cur.y;
+      const dz = next.z - cur.z;
+      const horiz = Math.max(0.001, Math.hypot(dx, dz));
+      actor.position = { x: cur.x, y: cur.y, z: cur.z };
+      actor.yaw = Math.atan2(dx, dz);
+      actor.scenePitch = Math.max(-0.72, Math.min(0.72, -Math.atan2(dy, horiz)));
+      actor.sceneRoll = cur.roll;
+      actor.speed = 6.5;
+      return false;
+    }
+
+    if (m.kind === 'milo_flight_2m') {
+      // Super Milo takes off cleanly to 2.0m height and flies triumphant banked victory ovals above the Living Room!
+      const cx = this.centerStageWorld.x;
+      const cz = this.centerStageWorld.z;
+      const TARGET_ALT = 2.0;
+      const RX = 2.05;
+      const RZ = 1.4;
+      const TAKEOFF_SEC = 0.95;
+
+      if (m.elapsed < TAKEOFF_SEC) {
+        const t = m.elapsed / TAKEOFF_SEC;
+        const ease = t * t * (3 - 2 * t);
+        const ang = ease * 0.65;
+        const r = ease;
+        const x = cx + Math.cos(ang) * RX * r;
+        const z = cz + Math.sin(ang) * RZ * r;
+        const y = TARGET_ALT * ease;
+        const dx = x - actor.position.x;
+        const dz = z - actor.position.z;
+        if (Math.hypot(dx, dz) > 0.01) {
+          actor.yaw = Math.atan2(dx, dz);
+        }
+        actor.position = { x, y, z };
+        actor.scenePitch = -0.48 * (1 - ease * 0.6);
+        actor.sceneRoll = -0.25 * ease;
+        actor.speed = 3.2;
+      } else {
+        const flyT = m.elapsed - TAKEOFF_SEC;
+        const ang = 0.65 + flyT * 1.72; // Grand aerial loop every ~3.65s!
+        const nextAng = ang + 0.06;
+        const x = cx + Math.cos(ang) * RX;
+        const z = cz + Math.sin(ang) * RZ;
+        const y = TARGET_ALT + Math.sin(ang * 2) * 0.12; // Cruises right around 2.0m high (1.88m..2.12m)!
+        const nx = cx + Math.cos(nextAng) * RX;
+        const nz = cz + Math.sin(nextAng) * RZ;
+        const ny = TARGET_ALT + Math.sin(nextAng * 2) * 0.12;
+        const dx = nx - x;
+        const dy = ny - y;
+        const dz = nz - z;
+        actor.position = { x, y, z };
+        actor.yaw = Math.atan2(dx, dz);
+        actor.scenePitch = Math.max(-0.35, Math.min(0.35, -Math.atan2(dy, Math.hypot(dx, dz))));
+        actor.sceneRoll = -0.38;
+        actor.speed = 3.8;
+      }
+      return false;
+    }
+
+    return false;
+  }
+
+  private finishScene(
+    agents: SceneAgentMap,
+    callbacks: SetSceneCallbacks,
+    cancelled: boolean
+  ): void {
+    const def = this.activeDef;
+    this.thorLightningActive = false;
+    this.olympusVFXActive = false;
+    this.rajaSpeedVFXActive = false;
+    this.billieShieldVFXActive = false;
+    this.miloFlightVFXActive = false;
+    callbacks.setCabinetMjolnirVisible?.(true);
+
+    if (this.stageShotStarted) {
+      callbacks.endStageShot?.();
+    }
+    if (this.floorModeSwitched) {
+      callbacks.restoreFloorMode?.();
+    }
+    callbacks.setSceneBanner?.(false, '', '', false);
+
+    for (const id of this.participants) {
+      const a = agents[id];
+      // If cancelled mid-wall-run or mid-2m-flight, safely return the stunt actor to ground level at center stage!
+      if (a.inFreeformMotion || a.position.y > 0.2 && a.floor === 0) {
+        a.floor = this.centerStageTile.floor;
+        a.position = { ...this.centerStageWorld };
+      }
+      a.clearScriptOverride();
+      a.state = 'idle';
+      a.statusLabel = cancelled
+        ? 'Relaxing'
+        : def?.postSceneStatus?.[id] ?? 'Relaxing';
+    }
+
+    this.phase = 'idle';
+    this.activeDef = null;
+    this.triggerObjectId = null;
+    this.participants = [];
+    this.audienceIds = [];
+    this.gatherTracks = [];
+    this.gatherTimer = 0;
+    this.beatIndex = 0;
+    this.waitTimer = 0;
+    this.activeMove = null;
+    this.activeMotion = null;
+    this.stageShotStarted = false;
+    this.floorModeSwitched = false;
+    this.cameraLocked = false;
+    this.firedBystanders.clear();
+    this.autoCooldown = 115 + Math.random() * 45;
+  }
+
+  private tryTriggerAutonomousScene(
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: SceneAgentMap,
+    allAgents: readonly CharacterAgent[],
+    callbacks: SetSceneCallbacks
+  ): void {
+    const eligible = this.sceneOrder
+      .map((id) => this.scenes.get(id)!)
+      .filter((d) => d.autoEligible);
+    if (eligible.length === 0) {
+      this.autoCooldown = 60;
+      return;
+    }
+
+    // Only auto-start when all 5 household members are indoors, off stairs, and not busy in another script
+    const allAvailable = allAgents.every(
+      (a) => !a.isOutdoors && !a.onStairs && !a.inScriptOverride
+    );
+    if (!allAvailable) {
+      this.autoCooldown = 22;
+      return;
+    }
+
+    this.lastAutoSceneIndex = (this.lastAutoSceneIndex + 1) % eligible.length;
+    const chosen = eligible[this.lastAutoSceneIndex];
+    const started = this.triggerScene(chosen.id, grid, registry, agents, allAgents, callbacks);
+    if (!started) {
+      this.autoCooldown = 35;
+    }
+  }
+
+  // ==================== HELPERS ====================
+  private resolveTargetActors(
+    target: SceneActorTarget,
+    agents: SceneAgentMap,
+    def: SetSceneDef
+  ): CharacterAgent[] {
+    if (target === 'lead') return [agents[def.leadId]];
+    if (target === 'audience') return this.audienceIds.map((id) => agents[id]);
+    if (target === 'all') return this.participants.map((id) => agents[id]);
+    return [agents[target]];
+  }
+
+  private pickFromPool(key: string, lines: readonly string[]): string {
+    if (lines.length <= 1) return lines[0] ?? '';
+    const prev = this.lastPickedPoolIndex.get(key) ?? -1;
+    let idx = Math.floor(Math.random() * lines.length);
+    if (idx === prev) {
+      idx = (idx + 1) % lines.length;
+    }
+    this.lastPickedPoolIndex.set(key, idx);
+    return lines[idx];
+  }
+
+  private findUniqueWalkableTile(
+    grid: NavGrid,
+    ideal: TileCoord,
+    reserved: readonly TileCoord[],
+    maxRadius: number
+  ): TileCoord | null {
+    const hasSpace = (x: number, z: number, minDistTiles: number): boolean =>
+      reserved.every(
+        (r) => r.floor !== ideal.floor || Math.hypot(r.x - x, r.z - z) >= minDistTiles
+      );
+
+    // Prefer keeping >= 2 tiles (1.0m+) elbow room from any other reserved mark or center stage!
+    for (const minGap of [2, 1]) {
+      if (grid.isWalkable(ideal.floor, ideal.x, ideal.z) && hasSpace(ideal.x, ideal.z, minGap)) {
+        return { ...ideal };
+      }
+      for (let radius = 1; radius <= maxRadius; radius++) {
+        let best: TileCoord | null = null;
+        let bestDist = Infinity;
+        for (let dz = -radius; dz <= radius; dz++) {
+          for (let dx = -radius; dx <= radius; dx++) {
+            if (Math.abs(dx) !== radius && Math.abs(dz) !== radius) continue;
+            const x = ideal.x + dx;
+            const z = ideal.z + dz;
+            if (!grid.isWalkable(ideal.floor, x, z) || !hasSpace(x, z, minGap)) continue;
+            const d = Math.hypot(dx, dz);
+            if (d < bestDist) {
+              bestDist = d;
+              best = { floor: ideal.floor, x, z };
+            }
+          }
+        }
+        if (best) return best;
+      }
+    }
+
+    return grid.findNearestWalkable(ideal, maxRadius + 2);
+  }
+}

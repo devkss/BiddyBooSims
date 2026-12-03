@@ -228,6 +228,41 @@ body,
   gap: 6px;
 }
 
+/* Set Scene Cinema Banner */
+.scene-banner {
+  position: absolute;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1.5px solid rgba(250, 204, 21, 0.58);
+  box-shadow: var(--shadow-soft);
+  backdrop-filter: blur(12px);
+  z-index: 26;
+}
+
+.scene-banner.hidden {
+  display: none;
+}
+
+.scene-banner-title {
+  font-weight: 800;
+  color: #fde047;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.scene-banner-sub {
+  font-size: 12px;
+  color: #e2e8f0;
+  white-space: nowrap;
+}
+
 /* Build Banner */
 .build-banner {
   position: absolute;

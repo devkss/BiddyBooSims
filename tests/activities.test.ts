@@ -4,7 +4,6 @@ import { CharacterRig } from '../src/render/CharacterRig';
 import { CharacterAgent } from '../src/sim/CharacterAgent';
 import {
   HouseholdActivityDirector,
-  THOR_INSCRIPTION_QUOTE,
   type ActivityAgents,
   type ActivityCallbacks,
 } from '../src/sim/HouseholdActivityDirector';
@@ -368,67 +367,18 @@ describe('V1.60 Household Activities: Door Service, Cat Flap, Blanket Routine, M
     expect(h.director.smokeBreakPhase).toBe('idle');
   });
 
-  it('Clicking Thor’s Hammer sends Kandy to lift Mjölnir, speak the inscription, transform with thunder & lightning, awe Living Room pets, and revert', () => {
+  it('tidyForSetScene cleanly wraps up active smoking/guard/outdoor routines for Set Scene participants', () => {
     const h = createHouseholdHarness();
-    // Rani, Raja & Milo are in Living Room; Billie is in the Kitchen (should NOT react!)
-    expect(h.agents.rani.currentRoom).toBe('living_room');
-    expect(h.agents.raja.currentRoom).toBe('living_room');
-    expect(h.agents.milo.currentRoom).toBe('living_room');
-    expect(h.agents.billie.currentRoom).toBe('kitchen');
-
     expect(
-      h.director.triggerThorWorthiness(h.grid, h.world, h.agents, h.allAgents, h.callbacks, 'mjolnir_filing_cabinet_1')
+      h.director.triggerKandySmokeBreak(h.grid, h.world, h.props, h.agents, h.allAgents, h.callbacks)
     ).toBe(true);
+    expect(h.director.smokeBreakPhase).not.toBe('idle');
 
-    let sawHammerHiddenFromCabinet = false;
-    let sawRaisedHammer = false;
-    let sawThorTransform = false;
-    let sawLightningStorm = false;
-    let sawRaniAwe = false;
-    let sawRajaAwe = false;
-    let sawMiloAwe = false;
-    let sawBillieAwe = false;
-
-    for (let tick = 0; tick < 700; tick++) {
-      h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'afternoon', 'clear', h.callbacks);
-      for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
-      if (!h.cabinetState.mjolnirVisible) sawHammerHiddenFromCabinet = true;
-      if (h.agents.kandy.mjolnirMode === 'raise') sawRaisedHammer = true;
-      if (h.agents.kandy.isThor) sawThorTransform = true;
-      if (h.director.isThorLightningActive) sawLightningStorm = true;
-      if (h.agents.rani.isInAwe) sawRaniAwe = true;
-      if (h.agents.raja.isInAwe) sawRajaAwe = true;
-      if (h.agents.milo.isInAwe) sawMiloAwe = true;
-      if (h.agents.billie.isInAwe) sawBillieAwe = true;
-      if (sawThorTransform && !h.director.isThorActive) break;
-    }
-
-    expect(sawHammerHiddenFromCabinet).toBe(true);
-    expect(sawRaisedHammer).toBe(true);
-    expect(sawThorTransform).toBe(true);
-    expect(sawLightningStorm).toBe(true);
-    expect(h.bubbles.some((b) => b.speakerId === 'kandy' && b.text === THOR_INSCRIPTION_QUOTE)).toBe(true);
-    expect(h.sounds).toContain('mjolnir_pickup');
-    expect(h.sounds).toContain('thor_thunder');
-    expect(h.sounds).toContain('thor_revert');
-
-    // Living Room pets looked in awe & said hero lines; Kitchen pet Billie stayed undisturbed!
-    expect(sawRaniAwe).toBe(true);
-    expect(sawRajaAwe).toBe(true);
-    expect(sawMiloAwe).toBe(true);
-    expect(sawBillieAwe).toBe(false);
-    expect(h.bubbles.some((b) => b.speakerId === 'rani' && b.text.toLowerCase().includes('you are my hero'))).toBe(true);
-    expect(h.bubbles.some((b) => b.speakerId === 'raja' && b.text.toLowerCase().includes('you are my hero'))).toBe(true);
-    expect(h.bubbles.some((b) => b.speakerId === 'milo' && b.text.toLowerCase().includes('you are my hero'))).toBe(true);
-
-    // After returning hammer to cabinet, Kandy reverted cleanly to normal clothes & actions!
-    expect(h.director.isThorActive).toBe(false);
-    expect(h.director.isThorLightningActive).toBe(false);
-    expect(h.cabinetState.mjolnirVisible).toBe(true);
-    expect(h.agents.kandy.isThor).toBe(false);
-    expect(h.agents.kandy.mjolnirMode).toBe('none');
-    expect(h.agents.rani.isInAwe).toBe(false);
-    expect(h.agents.milo.isInAwe).toBe(false);
+    // Subset tidy for just Kandy cleanly ends Kandy's smoke break without throwing
+    h.director.tidyForSetScene(['kandy'], h.agents, h.world, h.callbacks);
+    expect(h.director.smokeBreakPhase).toBe('idle');
+    expect(h.agents.kandy.isSmoking).toBe(false);
+    expect(h.agents.kandy.inScriptOverride).toBe(false);
   });
 
   it('animates Kandy’s smoking arm up/down + smoke rings, toggles Thor costume/raised Mjölnir, and dispatches SoundEngine SFX cleanly', () => {

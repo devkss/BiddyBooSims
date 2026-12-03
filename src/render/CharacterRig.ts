@@ -3,9 +3,19 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { CHARACTER_ASSET_MANIFEST } from '../config/assetManifest';
 import type { AgentActivityState } from '../sim/CharacterAgent';
+import {
+  buildCoffeeMugMesh,
+  buildMiloBallMesh,
+  buildMiloBlanketMesh,
+  buildMiloTeddyMesh,
+} from './models/householdProps';
+import { buildMjolnirHandheldMesh } from './models/marvelCollectorFurniture';
+import { markSharedTexture } from './resourceManager';
 
 export type RigClipName = 'idle' | 'walk' | 'climb' | 'sit' | 'nap' | 'eat' | 'talk';
 export type HouseholdCharacterId = 'kandy' | 'rani' | 'raja' | 'billie' | 'milo';
+export type CarriedPropKind = 'none' | 'milo_blanket' | 'milo_ball' | 'milo_teddy' | 'coffee_mug';
+export type MjolnirMode = 'none' | 'carry' | 'raise';
 
 const gltfLoader = new GLTFLoader();
 
@@ -61,7 +71,7 @@ function getSparkleTexture(): THREE.CanvasTexture | undefined {
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  cachedSparkleTex = tex;
+  cachedSparkleTex = markSharedTexture(tex);
   return tex;
 }
 
@@ -121,6 +131,56 @@ export class CharacterRig {
   private tiaraActivity = 0;
   private tiaraPhase = 0;
 
+  // Lightweight carried-prop socket (Milo blanket/ball/teddy, Kandy coffee mug) & smoking VFX
+  private carrySocket = new THREE.Group();
+  private carriedItem: CarriedPropKind = 'none';
+  private carriedMeshes: Partial<Record<Exclude<CarriedPropKind, 'none'>, THREE.Group>> = {};
+  private smokingGroup: THREE.Group | null = null;
+  private cigaretteEmberMat: THREE.MeshStandardMaterial | null = null;
+  private smokePuffs: THREE.Mesh[] = [];
+  private smokeRings: Array<{
+    mesh: THREE.Mesh;
+    mat: THREE.MeshBasicMaterial;
+    age: number;
+    maxAge: number;
+    active: boolean;
+    origin: THREE.Vector3;
+    vel: THREE.Vector3;
+  }> = [];
+  private smokeCycleTimer = 0;
+  private smokeRingCount = 0;
+  private exhaledInCycle = false;
+  private isSmoking = false;
+  private tuckedUnderBlanket = false;
+
+  // Kandy articulated bone refs for animated smoking arm, Thor costume & Mjölnir poses!
+  private kandyHead: THREE.Group | null = null;
+  private kandyArmLUpper: THREE.Group | null = null;
+  private kandyArmLFore: THREE.Group | null = null;
+  private kandyArmRUpper: THREE.Group | null = null;
+  private kandyArmRFore: THREE.Group | null = null;
+  private kandyRightHand: THREE.Group | null = null;
+  private kandyMouthSocket: THREE.Object3D | null = null;
+  private kandyCasualParts: THREE.Object3D[] = [];
+  private thorCostumeParts: THREE.Object3D[] = [];
+  private thorCapePivot: THREE.Group | null = null;
+  private kandyMjolnirGroup: THREE.Group | null = null;
+  private mjolnirAuraMat: THREE.MeshBasicMaterial | null = null;
+  private mjolnirHeadSocket: THREE.Object3D | null = null;
+  private isThorCostume = false;
+  private mjolnirMode: MjolnirMode = 'none';
+  private mjolnirRaiseBlend = 0;
+
+  // Expressive emotional state VFX (Angry Milo, Startled Thief Shake, Starry-Eyed Awe for Thor!)
+  private isAngry = false;
+  private isStartled = false;
+  private isInAwe = false;
+  private angerGroup: THREE.Group | null = null;
+  private aweStars: THREE.Sprite[] = [];
+
+  /** Optional hook fired right when Kandy exhales a smoke ring */
+  onSmokeExhale?: () => void;
+
   private elapsed = 0;
 
   constructor(characterId: HouseholdCharacterId) {
@@ -128,6 +188,12 @@ export class CharacterRig {
     this.root.name = `Character_${characterId}`;
     this.root.add(this.rigContainer);
     this.root.add(this.headSocket);
+    this.root.add(this.carrySocket);
+    this.carrySocket.position.set(
+      characterId === 'kandy' ? 0.3 : 0,
+      characterId === 'kandy' ? 0.88 : characterId === 'milo' ? 0.2 : 0.28,
+      characterId === 'kandy' ? 0.26 : characterId === 'milo' ? 0.26 : 0.34
+    );
 
     const built = this.buildCharacterById(characterId);
     this.rigContainer.add(built.mesh);
@@ -136,6 +202,12 @@ export class CharacterRig {
       characterId === 'kandy' ? 1.88 : characterId === 'milo' ? 0.62 : 0.76,
       0
     );
+
+    if (characterId === 'kandy') {
+      this.buildSmokingEffect();
+    } else {
+      this.buildPetEmotionEffects();
+    }
 
     this.mixer = new THREE.AnimationMixer(built.mesh);
     for (const [name, clip] of Object.entries(built.clips) as Array<
@@ -271,12 +343,94 @@ export class CharacterRig {
     const strR = strL.clone();
     strR.position.x = 0.05;
     torso.add(strL, strR);
+    this.kandyCasualParts.push(pocket, hood, strL, strR);
+
+    // ---- THOR ASGARDIAN ARMOR & BILLOWING CRIMSON CAPE (hidden until Thor transformation!) ----
+    const thorArmorMat = stdMat(0x1f2937, 0.34, 0.62);
+    const thorSilverMat = stdMat(0xdbe4ee, 0.22, 0.84);
+    const thorDiscMat = new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.48,
+      roughness: 0.2,
+      metalness: 0.85,
+    });
+    const thorCapeMat = new THREE.MeshStandardMaterial({
+      color: 0xb91c1c,
+      roughness: 0.72,
+      metalness: 0.05,
+      side: THREE.DoubleSide,
+    });
+    const thorGoldMat = stdMat(0xeab308, 0.25, 0.8);
+
+    const thorTorsoGroup = new THREE.Group();
+    thorTorsoGroup.name = 'Kandy_ThorTorsoArmor';
+    thorTorsoGroup.visible = false;
+    const breastplate = new THREE.Mesh(new THREE.BoxGeometry(0.475, 0.545, 0.305), thorArmorMat);
+    breastplate.position.set(0, 0.275, 0);
+    breastplate.castShadow = true;
+    thorTorsoGroup.add(breastplate);
+
+    // 6 Iconic Silver-Blue Asgardian Breastplate Discs (2 cols x 3 rows)
+    for (const dx of [-0.115, 0.115]) {
+      for (const dy of [0.16, 0.295, 0.43]) {
+        const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.048, 0.022, 16), thorDiscMat);
+        disc.rotation.x = Math.PI / 2;
+        disc.position.set(dx, dy, 0.155);
+        thorTorsoGroup.add(disc);
+      }
+    }
+    // Forged Asgardian Waist Belt + Silver Buckle
+    const belt = new THREE.Mesh(new THREE.BoxGeometry(0.485, 0.075, 0.315), thorSilverMat);
+    belt.position.set(0, 0.035, 0);
+    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.085, 0.03), thorGoldMat);
+    buckle.position.set(0, 0.035, 0.16);
+    thorTorsoGroup.add(belt, buckle);
+
+    // Sculpted Silver Shoulder Pauldrons & Golden Cape Clasps
+    for (const sx of [-1, 1]) {
+      const pauldron = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 10), thorSilverMat);
+      pauldron.scale.set(1.05, 0.75, 1.15);
+      pauldron.position.set(sx * 0.27, 0.51, 0);
+      pauldron.castShadow = true;
+      const clasp = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.018, 12), thorGoldMat);
+      clasp.rotation.x = Math.PI / 2;
+      clasp.position.set(sx * 0.16, 0.51, 0.148);
+      thorTorsoGroup.add(pauldron, clasp);
+    }
+
+    // Flowing Crimson Red Superhero Cape (pivots dynamically on walk & thunder storm!)
+    const capePivot = new THREE.Group();
+    capePivot.name = 'Kandy_ThorCapePivot';
+    capePivot.position.set(0, 0.52, -0.145);
+    const capeMain = new THREE.Mesh(new THREE.BoxGeometry(0.54, 1.18, 0.032), thorCapeMat);
+    capeMain.position.set(0, -0.59, -0.025);
+    capeMain.castShadow = true;
+    const capeTrimL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.16, 0.03), thorCapeMat);
+    capeTrimL.position.set(-0.27, -0.58, -0.005);
+    capeTrimL.rotation.y = 0.28;
+    const capeTrimR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.16, 0.03), thorCapeMat);
+    capeTrimR.position.set(0.27, -0.58, -0.005);
+    capeTrimR.rotation.y = -0.28;
+    capePivot.add(capeMain, capeTrimL, capeTrimR);
+    capePivot.rotation.x = 0.12;
+    thorTorsoGroup.add(capePivot);
+    torso.add(thorTorsoGroup);
+    this.thorCapePivot = capePivot;
+    this.thorCostumeParts.push(thorTorsoGroup);
 
     // Head
     const head = new THREE.Group();
     head.name = 'k_head';
     head.position.set(0, 0.56, 0);
     torso.add(head);
+    this.kandyHead = head;
+
+    const mouthSocket = new THREE.Object3D();
+    mouthSocket.name = 'k_mouthSocket';
+    mouthSocket.position.set(0, 0.135, 0.15);
+    head.add(mouthSocket);
+    this.kandyMouthSocket = mouthSocket;
 
     const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.1, 10), skinMat);
     neck.position.set(0, 0.03, 0);
@@ -331,6 +485,43 @@ export class CharacterRig {
     bridge.position.set(0, 0.23, 0.14);
     head.add(bridge);
 
+    // ---- WINGED SILVER ASGARDIAN THOR HELMET + ELECTRIC-BLUE LIGHTNING EYES ----
+    const thorHeadGroup = new THREE.Group();
+    thorHeadGroup.name = 'Kandy_ThorHelmet';
+    thorHeadGroup.visible = false;
+    const helmDome = new THREE.Mesh(
+      new THREE.SphereGeometry(0.178, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.56),
+      thorSilverMat
+    );
+    helmDome.position.set(0, 0.29, -0.005);
+    helmDome.scale.set(1.0, 0.92, 1.02);
+    helmDome.castShadow = true;
+    const helmBand = new THREE.Mesh(new THREE.BoxGeometry(0.31, 0.052, 0.295), thorSilverMat);
+    helmBand.position.set(0, 0.292, -0.005);
+    const helmCrest = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.065, 0.28), thorSilverMat);
+    helmCrest.position.set(0, 0.43, -0.01);
+    thorHeadGroup.add(helmDome, helmBand, helmCrest);
+
+    const thorEyeMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc });
+    for (const side of [-1, 1]) {
+      // Sculpted silver temple wings flaring back & upward!
+      const wingMain = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.125, 0.16), thorSilverMat);
+      wingMain.position.set(side * 0.185, 0.365, -0.035);
+      wingMain.rotation.z = -side * 0.34;
+      wingMain.rotation.x = 0.26;
+      wingMain.castShadow = true;
+      const wingTip = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.08, 0.11), thorSilverMat);
+      wingTip.position.set(side * 0.225, 0.435, -0.075);
+      wingTip.rotation.z = -side * 0.48;
+      wingTip.rotation.x = 0.32;
+      // Glowing electric-blue eyes shining right behind Kandy's glasses!
+      const glowEye = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), thorEyeMat);
+      glowEye.position.set(side * 0.064, 0.225, 0.146);
+      thorHeadGroup.add(wingMain, wingTip, glowEye);
+    }
+    head.add(thorHeadGroup);
+    this.thorCostumeParts.push(thorHeadGroup);
+
     // Articulated Arms (Upper + Forearm + Hand)
     const buildArm = (side: -1 | 1, namePrefix: string) => {
       const upper = new THREE.Group();
@@ -343,6 +534,12 @@ export class CharacterRig {
       sleeve.castShadow = true;
       upper.add(sleeve);
 
+      const thorUpperSleeve = new THREE.Mesh(new THREE.BoxGeometry(0.142, 0.265, 0.142), thorArmorMat);
+      thorUpperSleeve.position.set(0, -0.12, 0);
+      thorUpperSleeve.visible = false;
+      upper.add(thorUpperSleeve);
+      this.thorCostumeParts.push(thorUpperSleeve);
+
       const fore = new THREE.Group();
       fore.name = `${namePrefix}_fore`;
       fore.position.set(0, -0.25, 0);
@@ -353,14 +550,43 @@ export class CharacterRig {
       lowerSleeve.castShadow = true;
       fore.add(lowerSleeve);
 
+      // Forged silver Asgardian vambrace/gauntlet
+      const vambrace = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.21, 0.13), thorSilverMat);
+      vambrace.position.set(0, -0.105, 0);
+      vambrace.visible = false;
+      fore.add(vambrace);
+      this.thorCostumeParts.push(vambrace);
+
+      const handGroup = new THREE.Group();
+      handGroup.name = `${namePrefix}_hand`;
+      handGroup.position.set(0, -0.23, 0);
+      fore.add(handGroup);
+
       const hand = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 10), skinMat);
-      hand.position.set(0, -0.23, 0);
-      fore.add(hand);
+      handGroup.add(hand);
+
+      if (side === -1) {
+        this.kandyArmLUpper = upper;
+        this.kandyArmLFore = fore;
+      } else {
+        this.kandyArmRUpper = upper;
+        this.kandyArmRFore = fore;
+        this.kandyRightHand = handGroup;
+
+        // Handheld Thor's Hammer (Mjölnir) attached to Kandy's right hand!
+        const mjolnir = buildMjolnirHandheldMesh();
+        mjolnir.visible = false;
+        handGroup.add(mjolnir);
+        this.kandyMjolnirGroup = mjolnir;
+        const auraMesh = mjolnir.getObjectByName('MjolnirElectricAura') as THREE.Mesh | undefined;
+        this.mjolnirAuraMat = (auraMesh?.material as THREE.MeshBasicMaterial) ?? null;
+        this.mjolnirHeadSocket = mjolnir.getObjectByName('MjolnirHeadSocket') ?? null;
+      }
     };
     buildArm(-1, 'k_armL');
     buildArm(1, 'k_armR');
 
-    // Articulated Legs (Thigh + Shin + Casual Trainer)
+    // Articulated Legs (Thigh + Shin + Casual Trainer / Asgardian Boots)
     const buildLeg = (side: -1 | 1, namePrefix: string) => {
       const thigh = new THREE.Group();
       thigh.name = `${namePrefix}_thigh`;
@@ -372,6 +598,12 @@ export class CharacterRig {
       thighMesh.castShadow = true;
       thigh.add(thighMesh);
 
+      const thorThigh = new THREE.Mesh(new THREE.BoxGeometry(0.172, 0.405, 0.182), thorArmorMat);
+      thorThigh.position.set(0, -0.2, 0);
+      thorThigh.visible = false;
+      thigh.add(thorThigh);
+      this.thorCostumeParts.push(thorThigh);
+
       const shin = new THREE.Group();
       shin.name = `${namePrefix}_shin`;
       shin.position.set(0, -0.4, 0);
@@ -381,6 +613,16 @@ export class CharacterRig {
       shinMesh.position.set(0, -0.17, 0);
       shinMesh.castShadow = true;
       shin.add(shinMesh);
+
+      // Asgardian silver-trimmed armoured boot greave
+      const thorBoot = new THREE.Mesh(new THREE.BoxGeometry(0.164, 0.38, 0.174), thorArmorMat);
+      thorBoot.position.set(0, -0.18, 0);
+      thorBoot.visible = false;
+      const bootTrim = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.055, 0.18), thorSilverMat);
+      bootTrim.position.set(0, -0.03, 0);
+      thorBoot.add(bootTrim);
+      shin.add(thorBoot);
+      this.thorCostumeParts.push(thorBoot);
 
       const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.155, 0.09, 0.26), shoeMat);
       shoe.position.set(0, -0.37, 0.045);
@@ -1749,10 +1991,476 @@ export class CharacterRig {
       this.tiaraGemMat.emissiveIntensity =
         0.34 + this.tiaraActivity * 0.28 + shimmerPeak * 0.62;
     }
+
+    // Reset Kandy's head on clips that don't keyframe k_head ('sit', 'walk', 'climb')
+    // so smoking exhales or Thor upward gazes NEVER accumulate or leave his head tilted back!
+    if (
+      this.kandyHead &&
+      (this.currentClip === 'sit' || this.currentClip === 'walk' || this.currentClip === 'climb')
+    ) {
+      this.kandyHead.rotation.set(0, 0, 0);
+    }
+
+    // 3. Kandy Animated Smoking Arm (raises cigarette to mouth & lowers back down) + Expanding 3D Smoke Rings!
+    if (this.smokingGroup && this.kandyArmRUpper && this.kandyArmRFore) {
+      this.smokingGroup.visible = this.isSmoking;
+      if (this.isSmoking) {
+        const CYCLE = 3.1;
+        this.smokeCycleTimer += dt;
+        if (this.smokeCycleTimer >= CYCLE) {
+          this.smokeCycleTimer -= CYCLE;
+          this.exhaledInCycle = false;
+        }
+        const phase = this.smokeCycleTimer / CYCLE;
+
+        // Smooth arm lift to mouth (0..0.24), hold drag (0.24..0.42), lower back down (0.42..0.66), relax (0.66..1.0)
+        const smooth = (t: number) => t * t * (3 - 2 * t);
+        let liftAmt = 0;
+        let inhaling = false;
+        if (phase < 0.24) {
+          liftAmt = smooth(phase / 0.24);
+        } else if (phase < 0.42) {
+          liftAmt = 1;
+          inhaling = true;
+        } else if (phase < 0.66) {
+          liftAmt = 1 - smooth((phase - 0.42) / 0.24);
+        }
+
+        // Interpolate right shoulder & elbow cleanly from relaxed rest to mouth!
+        const restUpperX = state === 'sitting' ? -0.35 : -0.18;
+        const restUpperZ = -0.12;
+        const restForeX = state === 'sitting' ? -0.55 : -0.32;
+
+        const mouthUpperX = -1.36;
+        const mouthUpperY = -0.34;
+        const mouthUpperZ = 0.24;
+        const mouthForeX = -1.32;
+        const mouthForeZ = 0.26;
+
+        this.kandyArmRUpper.rotation.set(
+          THREE.MathUtils.lerp(restUpperX, mouthUpperX, liftAmt),
+          THREE.MathUtils.lerp(0, mouthUpperY, liftAmt),
+          THREE.MathUtils.lerp(restUpperZ, mouthUpperZ, liftAmt)
+        );
+        this.kandyArmRFore.rotation.set(
+          THREE.MathUtils.lerp(restForeX, mouthForeX, liftAmt),
+          0,
+          THREE.MathUtils.lerp(0, mouthForeZ, liftAmt)
+        );
+
+        // Ember flares bright orange while taking a drag!
+        if (this.cigaretteEmberMat) {
+          this.cigaretteEmberMat.emissiveIntensity = inhaling
+            ? 4.4 + Math.sin(this.elapsed * 18) * 0.45
+            : 1.85;
+        }
+
+        // Trigger smoke exhale + occasional smoke rings right as Kandy lowers his hand!
+        if (phase >= 0.47 && !this.exhaledInCycle) {
+          this.exhaledInCycle = true;
+          this.smokeRingCount++;
+          // Blow a crisp smoke ring on the 1st, 2nd & every alternate exhale (and a cool double-ring occasionally!)
+          if (this.smokeRingCount % 3 !== 2) {
+            this.spawnSmokeRing(0);
+            if (this.smokeRingCount % 3 === 1) {
+              this.spawnSmokeRing(0.18);
+            }
+          }
+          this.onSmokeExhale?.();
+        }
+
+        // Subtle head tilt back while exhaling smoke rings (absolute assignment — returns smoothly to 0!)
+        if (this.kandyHead) {
+          if (phase >= 0.45 && phase <= 0.78) {
+            const exT = Math.sin(((phase - 0.45) / 0.33) * Math.PI);
+            this.kandyHead.rotation.x = -exT * 0.16;
+          } else {
+            this.kandyHead.rotation.x = 0;
+          }
+        }
+
+        // Continuous wispy ember smoke puffs rising from the lit cigarette tip
+        for (let i = 0; i < this.smokePuffs.length; i++) {
+          const puff = this.smokePuffs[i];
+          const pPhase = (this.elapsed * 0.62 + i / this.smokePuffs.length) % 1;
+          puff.position.set(
+            Math.sin(this.elapsed * 2.4 + i * 2) * 0.025 * pPhase,
+            0.02 + pPhase * 0.24,
+            0.09 + Math.cos(this.elapsed * 1.8 + i) * 0.02 * pPhase
+          );
+          puff.scale.setScalar(0.55 + pPhase * 1.45);
+          (puff.material as THREE.MeshBasicMaterial).opacity = Math.sin(pPhase * Math.PI) * 0.36;
+        }
+      }
+    }
+
+    // Update any active floating 3D smoke rings (even for ~1.5s after Kandy finishes smoking!)
+    for (const ring of this.smokeRings) {
+      if (!ring.active) continue;
+      ring.age += dt;
+      if (ring.age < 0) {
+        ring.mesh.visible = false;
+        continue;
+      }
+      const t = ring.age / ring.maxAge;
+      if (t >= 1) {
+        ring.active = false;
+        ring.mesh.visible = false;
+        continue;
+      }
+      ring.mesh.visible = true;
+      ring.mesh.position.set(
+        ring.origin.x + ring.vel.x * ring.age + Math.sin(ring.age * 3.1) * 0.018,
+        ring.origin.y + ring.vel.y * ring.age,
+        ring.origin.z + ring.vel.z * ring.age
+      );
+      const scale = 0.72 + t * 2.95;
+      ring.mesh.scale.set(scale, scale, 0.75 + t * 0.65);
+      // Tilt slightly upward as the smoke ring floats out of Kandy's mouth
+      ring.mesh.rotation.x = -0.35 - t * 0.48;
+      ring.mat.opacity = Math.sin(Math.min(1, t) * Math.PI) * 0.56 * (1 - t * 0.35);
+    }
+
+    // 4. Kandy Handheld Mjölnir (Carry & Skyward Raise Pose) + Billowing Thor Cape!
+    if (this.kandyMjolnirGroup && this.kandyArmRUpper && this.kandyArmRFore) {
+      const holding = this.mjolnirMode !== 'none';
+      this.kandyMjolnirGroup.visible = holding;
+      const targetRaise = this.mjolnirMode === 'raise' ? 1 : 0;
+      this.mjolnirRaiseBlend += (targetRaise - this.mjolnirRaiseBlend) * (1 - Math.exp(-9 * dt));
+
+      if (holding) {
+        const r = this.mjolnirRaiseBlend;
+        // Carry pose at side/front -> Thrust straight UP skyward overhead!
+        this.kandyArmRUpper.rotation.set(
+          THREE.MathUtils.lerp(-0.42, -3.02, r),
+          0,
+          THREE.MathUtils.lerp(-0.14, -0.1, r)
+        );
+        this.kandyArmRFore.rotation.set(
+          THREE.MathUtils.lerp(-0.5, -0.06, r),
+          0,
+          0
+        );
+        if (this.kandyHead && r > 0.05) {
+          this.kandyHead.rotation.x = -0.2 * r;
+        }
+      }
+      if (this.mjolnirAuraMat) {
+        if (this.isThorCostume && holding) {
+          this.mjolnirAuraMat.opacity =
+            this.mjolnirMode === 'raise'
+              ? 0.42 + Math.abs(Math.sin(this.elapsed * 26)) * 0.38
+              : 0.16 + Math.abs(Math.sin(this.elapsed * 10)) * 0.12;
+        } else {
+          this.mjolnirAuraMat.opacity = 0;
+        }
+      }
+    }
+
+    if (this.thorCapePivot && this.isThorCostume) {
+      const stormBillow = this.mjolnirMode === 'raise' ? 0.38 : isMoving ? 0.24 : 0.08;
+      this.thorCapePivot.rotation.x =
+        0.1 + stormBillow + Math.sin(this.elapsed * (this.mjolnirMode === 'raise' ? 14 : 5)) * 0.09;
+      this.thorCapePivot.rotation.z =
+        Math.cos(this.elapsed * (this.mjolnirMode === 'raise' ? 11 : 3.5)) * 0.055;
+    }
+
+    // 5. Gently bob carried item while walking & apply expressive emotion offsets (Angry / Startled / Awe / Tucked)!
+    if (this.carriedItem !== 'none') {
+      const baseCarryY =
+        this.characterId === 'kandy' ? (state === 'sitting' ? 0.72 : 0.88) : this.characterId === 'milo' ? 0.2 : 0.28;
+      this.carrySocket.position.y = baseCarryY + (isMoving ? Math.sin(this.elapsed * 11) * 0.018 : 0);
+    }
+
+    let rigOffsetX = 0;
+    let rigOffsetY = this.tuckedUnderBlanket ? -0.045 : 0;
+    let rigRotZ = 0;
+
+    if (this.isStartled) {
+      // Rapid terrified tremble-shake + startled mini-hop before dropping Milo's stolen item!
+      rigOffsetX = Math.sin(this.elapsed * 58) * 0.045;
+      rigOffsetY += Math.abs(Math.sin(this.elapsed * 22)) * 0.065;
+      rigRotZ = Math.sin(this.elapsed * 54) * 0.09;
+      // Kandy throws both hands up defensively in surprise!
+      if (this.kandyArmLUpper && this.kandyArmRUpper && this.kandyArmLFore && this.kandyArmRFore && this.mjolnirMode === 'none') {
+        this.kandyArmLUpper.rotation.set(-1.35, 0, 0.45);
+        this.kandyArmRUpper.rotation.set(-1.35, 0, -0.45);
+        this.kandyArmLFore.rotation.set(-0.9, 0, 0);
+        this.kandyArmRFore.rotation.set(-0.9, 0, 0);
+      }
+    } else if (this.isAngry) {
+      // Fierce furious Terrier bounce & head-shake!
+      rigOffsetY += Math.abs(Math.sin(this.elapsed * 24)) * 0.07;
+      rigRotZ = Math.sin(this.elapsed * 32) * 0.11;
+    } else if (this.isInAwe) {
+      // Starry-eyed admiring upward gaze & happy bounce while watching Thor!
+      rigOffsetY += Math.abs(Math.sin(this.elapsed * 7.5)) * 0.032;
+      rigRotZ = Math.sin(this.elapsed * 4.5) * 0.05;
+    }
+
+    this.rigContainer.position.set(rigOffsetX, rigOffsetY, 0);
+    this.rigContainer.rotation.z = rigRotZ;
+
+    // Floating red spiky anger mark (`💢`) above Milo when defending his items!
+    if (this.angerGroup) {
+      this.angerGroup.visible = this.isAngry;
+      if (this.isAngry) {
+        const pulse = 0.88 + Math.sin(this.elapsed * 20) * 0.24;
+        this.angerGroup.scale.setScalar(pulse);
+        this.angerGroup.position.y = this.headSocket.position.y + 0.14 + Math.sin(this.elapsed * 16) * 0.025;
+        this.angerGroup.rotation.y = this.elapsed * 3.2;
+      }
+    }
+
+    // Floating twinkling golden-blue awe stars above pets watching Thor!
+    if (this.aweStars.length > 0) {
+      for (let i = 0; i < this.aweStars.length; i++) {
+        const sp = this.aweStars[i];
+        sp.visible = this.isInAwe;
+        if (this.isInAwe) {
+          const ang = this.elapsed * 2.4 + (i * Math.PI * 2) / this.aweStars.length;
+          sp.position.set(
+            Math.cos(ang) * 0.19,
+            this.headSocket.position.y + 0.1 + Math.sin(this.elapsed * 5 + i) * 0.04,
+            Math.sin(ang) * 0.19
+          );
+          const s = 0.08 + Math.abs(Math.sin(this.elapsed * 6 + i * 1.4)) * 0.07;
+          sp.scale.set(s, s, 1);
+          (sp.material as THREE.SpriteMaterial).opacity = 0.88;
+        }
+      }
+    }
+  }
+
+  private spawnSmokeRing(delaySec: number): void {
+    const slot = this.smokeRings.find((r) => !r.active) ?? this.smokeRings[0];
+    if (!slot) return;
+
+    // Position right in front of Kandy's mouth in this.root local coordinates
+    const origin = new THREE.Vector3(0, 1.05, 0.2);
+    if (this.kandyMouthSocket) {
+      this.root.updateMatrixWorld(true);
+      const mouthWorld = this.kandyMouthSocket.getWorldPosition(new THREE.Vector3());
+      origin.copy(this.root.worldToLocal(mouthWorld));
+      origin.z += 0.07;
+    }
+
+    slot.origin.copy(origin);
+    slot.vel.set((Math.random() - 0.5) * 0.03, 0.18 + Math.random() * 0.04, 0.24 + Math.random() * 0.05);
+    slot.age = -delaySec;
+    slot.maxAge = 1.85;
+    slot.active = true;
+    slot.mesh.visible = delaySec <= 0;
+  }
+
+  private buildSmokingEffect(): void {
+    const g = new THREE.Group();
+    g.name = 'Kandy_SmokingVFX';
+    g.visible = false;
+
+    // White cigarette rod + filter + glowing orange ember tip held cleanly in Kandy's right hand!
+    const filter = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.005, 0.005, 0.024, 6),
+      stdMat(0xd99b52, 0.8)
+    );
+    filter.rotation.x = Math.PI / 2;
+    filter.position.set(0, 0, 0.024);
+    const paper = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0048, 0.0048, 0.055, 6),
+      stdMat(0xf8fafc, 0.85)
+    );
+    paper.rotation.x = Math.PI / 2;
+    paper.position.set(0, 0, 0.062);
+    const emberMat = new THREE.MeshStandardMaterial({
+      color: 0xff5a1f,
+      emissive: 0xff4500,
+      emissiveIntensity: 2.0,
+      roughness: 0.4,
+    });
+    this.cigaretteEmberMat = emberMat;
+    const ember = new THREE.Mesh(new THREE.SphereGeometry(0.0068, 8, 8), emberMat);
+    ember.position.set(0, 0, 0.092);
+    g.add(filter, paper, ember);
+
+    for (let i = 0; i < 3; i++) {
+      const puff = new THREE.Mesh(
+        new THREE.SphereGeometry(0.024, 8, 8),
+        new THREE.MeshBasicMaterial({
+          color: 0xe2e8f0,
+          transparent: true,
+          opacity: 0.3,
+          depthWrite: false,
+        })
+      );
+      g.add(puff);
+      this.smokePuffs.push(puff);
+    }
+
+    this.smokingGroup = g;
+    if (this.kandyRightHand) {
+      g.position.set(-0.015, -0.02, 0.035);
+      this.kandyRightHand.add(g);
+    } else {
+      this.root.add(g);
+    }
+
+    // Pre-allocate 4 expanding translucent 3D torus smoke rings emitted from Kandy's mouth!
+    const ringGeo = new THREE.TorusGeometry(0.032, 0.0075, 8, 22);
+    for (let i = 0; i < 4; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xe2e8f0,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(ringGeo, mat);
+      mesh.name = `Kandy_SmokeRing_${i}`;
+      mesh.visible = false;
+      this.root.add(mesh);
+      this.smokeRings.push({
+        mesh,
+        mat,
+        age: 0,
+        maxAge: 1.85,
+        active: false,
+        origin: new THREE.Vector3(),
+        vel: new THREE.Vector3(),
+      });
+    }
+  }
+
+  private buildPetEmotionEffects(): void {
+    // Cartoon red spiky anger burst (`💢`) above Milo when defending his toys/blanket
+    const anger = new THREE.Group();
+    anger.name = `${this.characterId}_AngerVFX`;
+    anger.visible = false;
+    const redMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2 + Math.PI / 4;
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.024, 0.024), redMat);
+      bar.position.set(Math.cos(a) * 0.04, 0, Math.sin(a) * 0.04);
+      bar.rotation.y = -a;
+      anger.add(bar);
+    }
+    anger.position.set(0, this.headSocket.position.y + 0.14, 0);
+    this.root.add(anger);
+    this.angerGroup = anger;
+
+    // Twinkling golden-blue awe star sprites when admiring Thor!
+    const tex = getSparkleTexture();
+    for (let i = 0; i < 3; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: tex,
+        color: i % 2 === 0 ? 0x7dd3fc : 0xfde047,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      const sp = new THREE.Sprite(mat);
+      sp.visible = false;
+      this.root.add(sp);
+      this.aweStars.push(sp);
+    }
+  }
+
+  setCarriedItem(item: CarriedPropKind): void {
+    if (this.carriedItem === item) return;
+    this.carriedItem = item;
+    for (const [key, mesh] of Object.entries(this.carriedMeshes)) {
+      if (mesh) mesh.visible = key === item;
+    }
+    if (item === 'none') return;
+
+    let mesh = this.carriedMeshes[item];
+    if (!mesh) {
+      mesh =
+        item === 'milo_blanket'
+          ? buildMiloBlanketMesh()
+          : item === 'milo_ball'
+            ? buildMiloBallMesh()
+            : item === 'milo_teddy'
+              ? buildMiloTeddyMesh()
+              : buildCoffeeMugMesh(0xd97706);
+      const scale =
+        item === 'milo_blanket'
+          ? 0.62
+          : item === 'milo_teddy'
+            ? 0.82
+            : item === 'coffee_mug'
+              ? 1.0
+              : 0.92;
+      mesh.scale.setScalar(scale);
+      this.carriedMeshes[item] = mesh;
+      this.carrySocket.add(mesh);
+    }
+    mesh.visible = true;
+  }
+
+  setSmoking(active: boolean): void {
+    if (active && !this.isSmoking) {
+      this.smokeCycleTimer = 0;
+      this.exhaledInCycle = false;
+    }
+    if (!active && this.isSmoking && this.kandyHead) {
+      this.kandyHead.rotation.set(0, 0, 0);
+    }
+    this.isSmoking = active;
+    if (this.smokingGroup) {
+      this.smokingGroup.visible = active;
+    }
+  }
+
+  setThorCostume(active: boolean): void {
+    if (this.isThorCostume === active) return;
+    this.isThorCostume = active;
+    for (const part of this.kandyCasualParts) {
+      part.visible = !active;
+    }
+    for (const part of this.thorCostumeParts) {
+      part.visible = active;
+    }
+  }
+
+  setMjolnirMode(mode: MjolnirMode): void {
+    this.mjolnirMode = mode;
+    if (this.kandyMjolnirGroup) {
+      this.kandyMjolnirGroup.visible = mode !== 'none';
+    }
+    if (mode === 'none') {
+      this.mjolnirRaiseBlend = 0;
+      if (this.kandyHead) {
+        this.kandyHead.rotation.set(0, 0, 0);
+      }
+    }
+  }
+
+  setAngry(active: boolean): void {
+    this.isAngry = active;
+  }
+
+  setStartled(active: boolean): void {
+    this.isStartled = active;
+  }
+
+  setInAwe(active: boolean): void {
+    this.isInAwe = active;
+  }
+
+  setTuckedUnderBlanket(active: boolean): void {
+    this.tuckedUnderBlanket = active;
   }
 
   getHeadWorldPosition(out = new THREE.Vector3()): THREE.Vector3 {
     this.root.updateMatrixWorld(true);
     return this.headSocket.getWorldPosition(out);
+  }
+
+  /** Returns the exact 3D world position of Mjölnir's raised Uru head (origin for lightning bolts!) */
+  getMjolnirHeadWorldPosition(out = new THREE.Vector3()): THREE.Vector3 {
+    this.root.updateMatrixWorld(true);
+    if (this.mjolnirHeadSocket) {
+      return this.mjolnirHeadSocket.getWorldPosition(out);
+    }
+    return this.headSocket.getWorldPosition(out).add(new THREE.Vector3(0.28, 0.42, 0));
   }
 }

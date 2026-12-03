@@ -144,7 +144,15 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(grid.isWalkable(0, 16, 8)).toBe(true); // North open floor!
     expect(world.resolveSlots(world.get('navy_sofa_1')!, 'human').length).toBe(3);
     expect(world.resolveSlots(world.get('navy_armchair_1')!, 'human').length).toBe(1);
-    expect(world.resolveSlots(world.get('rustic_iron_coffee_table_1')!, 'human').length).toBe(1);
+    expect(world.resolveSlots(world.get('rustic_iron_coffee_table_1')!, 'human').length).toBe(2);
+    expect(world.resolveSlots(world.get('rustic_iron_coffee_table_1')!, 'cat').length).toBe(2);
+    expect(world.get('pet_bowls_1')).toMatchObject({ floor: 0, x: 3, z: 9, rotation: 0 });
+    expect(world.get('milo_corner_1')).toMatchObject({ floor: 0, x: 8, z: 5, rotation: 0 });
+    expect(world.get('milo_blanket_1')).toMatchObject({ floor: 0, x: 13, z: 13, rotation: 180 });
+    expect(world.get('milo_teddy_1')).toMatchObject({ floor: 0, x: 12, z: 13, rotation: 180 });
+    expect(world.get('milo_ball_1')).toMatchObject({ floor: 0, x: 14, z: 11, rotation: 180 });
+    expect(world.get('raja_cat_bed_1')).toMatchObject({ floor: 1, x: 19, z: 0, rotation: 0 });
+    expect(world.get('billie_cat_bed_1')).toMatchObject({ floor: 1, x: 21, z: 0, rotation: 0 });
     expect(world.get('bathroom_sink_1')).toBeDefined();
     expect(world.get('bathtub_1')).toBeDefined();
     expect(world.get('toilet_1')).toBeDefined();
@@ -179,7 +187,7 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(world.resolveSlots(world.get('striped_yellow_chair_1')!, 'human').length).toBe(1);
     expect(world.resolveSlots(world.get('striped_yellow_chair_2')!, 'human').length).toBe(1);
     expect(world.resolveSlots(world.get('pc_pedestal_desk_1')!, 'human').length).toBe(1);
-    expect(world.resolveSlots(world.get('pc_pedestal_desk_1')!, 'cat').length).toBe(1);
+    expect(world.resolveSlots(world.get('pc_pedestal_desk_1')!, 'cat').length).toBe(2);
     expect(world.resolveSlots(world.get('sihoo_office_chair_1')!, 'human').length).toBeGreaterThanOrEqual(1);
     expect(world.get('rainbow_wicker_drawer_1')).toMatchObject({ floor: 0, x: 19, z: 12, rotation: 180 });
     expect(OBJECT_CATALOG.bakers_rack).toBeDefined();
@@ -239,8 +247,8 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     // Reject placing a second wall-mounted item directly overlapping an existing wall-mounted item!
     expect(world.placeNew('pegboard_overlap', 'maker_pegboard', 0, 24, 11, 90).valid).toBe(false);
 
-    expect(world.getAll().filter((o) => o.floor === 1).length).toBe(8);
-    expect(world.getAll().length).toBe(34);
+    expect(world.getAll().filter((o) => o.floor === 1).length).toBe(10);
+    expect(world.getAll().length).toBe(41);
 
     expect(world.resolveSlots(world.get('kitchen_cooker_1')!, 'human').length).toBeGreaterThanOrEqual(1);
     expect(world.resolveSlots(world.get('kitchen_sink_washer_1')!, 'human').length).toBeGreaterThanOrEqual(2);
@@ -381,7 +389,7 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(world.removeObject('cat_tree_test').valid).toBe(true);
     expect(grid.isWalkable(0, 22, 11)).toBe(true);
 
-    expect(world.placeNew('bakers_rack_test', 'bakers_rack', 0, 3, 8, 90).valid).toBe(true);
+    expect(world.placeNew('bakers_rack_test', 'bakers_rack', 0, 2, 6, 270).valid).toBe(true);
     expect(world.resolveSlots(world.get('bakers_rack_test')!, 'human').length).toBeGreaterThanOrEqual(1);
     expect(world.removeObject('bakers_rack_test').valid).toBe(true);
 
@@ -389,9 +397,9 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(world.resolveSlots(world.get('rainbow_drawer_test')!, 'cat').length).toBeGreaterThanOrEqual(1);
     expect(world.removeObject('rainbow_drawer_test').valid).toBe(true);
 
-    // Place cat bowls & Milo's bowl inside the new 5.0m x 5.0m Kitchen (X: 0..9, Z: 0..9)
-    expect(world.placeNew('pet_bowls_test', 'pet_bowls', 0, 3, 8, 0).valid).toBe(true);
-    expect(world.placeNew('milo_corner_test', 'milo_corner', 0, 5, 4, 0).valid).toBe(true);
+    // Default separate Cat Bowls (3, 9) & Milo Bowls (8, 5) are already pre-placed in the Kitchen!
+    expect(world.get('pet_bowls_1')).toBeDefined();
+    expect(world.get('milo_corner_1')).toBeDefined();
 
     const billie = new CharacterAgent({
       id: 'billie',
@@ -421,7 +429,7 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
       energyLevel: 'high',
     });
 
-    const catBowl = world.get('pet_bowls_test')!;
+    const catBowl = world.get('pet_bowls_1')!;
     const dogSlot = world.resolveSlots(catBowl, 'dog')[0];
     expect(milo.goToSlot(grid, dogSlot)).toBe(true);
 
@@ -485,7 +493,6 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
   it('prevents cats and Kandy from claiming or sitting on top of the same furniture slot', () => {
     const grid = new NavGrid();
     const world = new WorldRegistry(grid, true);
-    expect(world.placeNew('pet_bowls_overlap', 'pet_bowls', 0, 3, 8, 0).valid).toBe(true);
 
     const kandy = new CharacterAgent({
       id: 'kandy',
@@ -558,7 +565,7 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(billie.goToSlot(grid, sofaSlots[1], peers)).toBe(false);
 
     // 3. Cross-species anchor conflict at cat bowls
-    const bowls = world.get('pet_bowls_overlap')!;
+    const bowls = world.get('pet_bowls_1')!;
     const catEatSlot = world.resolveSlots(bowls, 'cat')[0];
     const humanRefillSlot = world.resolveSlots(bowls, 'human')[0];
     expect(billie.goToSlot(grid, catEatSlot, peers)).toBe(true);
@@ -887,7 +894,7 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
         expect(a.position.z).toBeGreaterThanOrEqual(0);
         expect(a.position.z).toBeLessThanOrEqual(GRID_DEPTH * TILE_SIZE);
 
-        if (!a.onStairs && !a.getActiveSlot()) {
+        if (!a.onStairs && !a.getActiveSlot() && !a.isJumping) {
           const tile = a.getCurrentTile();
           expect(
             isInsideHouse(tile.x, tile.z),

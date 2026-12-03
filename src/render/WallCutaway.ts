@@ -221,6 +221,11 @@ export class WallCutawaySystem {
   private wallParts: AnimatedWallPart[] = [];
   private bathWallTileMat: THREE.MeshStandardMaterial;
   private kandyFrontDoorSignTex: THREE.Texture | null = null;
+  private doorPivots: Partial<Record<'front' | 'back', THREE.Group>> = {};
+  private doorTargets: Record<'front' | 'back', number> = { front: 0, back: 0 };
+  private catFlapPivot: THREE.Group | null = null;
+  private catFlapTarget = 0;
+  readonly exteriorDoorPickTargets: THREE.Object3D[] = [];
   mode: WallCutawayMode = 'auto';
 
   private houseCenter = new THREE.Vector3(
@@ -520,6 +525,20 @@ export class WallCutawaySystem {
               ? buildFrontDoorAssembly(this.kandyFrontDoorSignTex)
               : buildBackDoorAssembly(Boolean(op.hasCatFlap));
 
+          const doorKind: 'front' | 'back' = op.label === 'KANDY' ? 'front' : 'back';
+          const pivot = doorAssembly.userData.doorHingePivot as THREE.Group | undefined;
+          if (pivot) {
+            this.doorPivots[doorKind] = pivot;
+          }
+          const flapPivot = doorAssembly.userData.catFlapPivot as THREE.Group | undefined;
+          if (flapPivot) {
+            this.catFlapPivot = flapPivot;
+          }
+          doorAssembly.traverse((child) => {
+            child.userData.exteriorDoor = doorKind;
+          });
+          this.exteriorDoorPickTargets.push(doorAssembly);
+
           if (isHorizontal) {
             const wx = (Math.min(def.x1, def.x2) + midOffset) * TILE_SIZE;
             const wz = def.z1 * TILE_SIZE;
@@ -533,7 +552,8 @@ export class WallCutawaySystem {
           }
           fullGroup.add(doorAssembly);
 
-          // Crisp white low threshold curb in cutaway mode so door openings stay unmistakable
+          // Crisp white low threshold curb in cutaway mode so door openings stay unmistakable & clickable!
+          const prevCutawayCount = cutawayGroup.children.length;
           addBox(
             cutawayGroup,
             op.start + 0.08,
@@ -543,6 +563,11 @@ export class WallCutawaySystem {
             frameMat,
             WALL_THICKNESS + 0.06
           );
+          for (let ci = prevCutawayCount; ci < cutawayGroup.children.length; ci++) {
+            const curb = cutawayGroup.children[ci];
+            curb.userData.exteriorDoor = doorKind;
+            this.exteriorDoorPickTargets.push(curb);
+          }
         } else {
           // Open white interior doorframe posts (Bathroom, Bedroom 1, Bedroom 2)
           addBox(fullGroup, op.start, op.start + 0.14, 0, 2.18, frameMat, WALL_THICKNESS + 0.04);
@@ -756,10 +781,31 @@ export class WallCutawaySystem {
     }
   }
 
+  setDoorOpen(which: 'front' | 'back', open: boolean): void {
+    this.doorTargets[which] = open ? 1.28 : 0; // ~73° crisp inward swing!
+  }
+
+  /** Swings the Kitchen Back Door microchip cat flap outward (-1), inward (+1), or shut (0) */
+  setCatFlapOpen(dir: -1 | 0 | 1): void {
+    this.catFlapTarget = dir * 1.18;
+  }
+
   /**
-   * Updates wall cutaway state every frame based on camera angle & selected mode.
+   * Updates wall cutaway state & smooth exterior door/cat-flap hinges every frame.
    */
-  update(camera: THREE.Camera): void {
+  update(camera: THREE.Camera, dt = 0.016): void {
+    const smooth = 1 - Math.exp(-7.5 * Math.max(0.001, dt));
+    for (const key of ['front', 'back'] as const) {
+      const pivot = this.doorPivots[key];
+      if (pivot) {
+        pivot.rotation.y += (this.doorTargets[key] - pivot.rotation.y) * smooth;
+      }
+    }
+    if (this.catFlapPivot) {
+      const flapSmooth = 1 - Math.exp(-12 * Math.max(0.001, dt));
+      this.catFlapPivot.rotation.x += (this.catFlapTarget - this.catFlapPivot.rotation.x) * flapSmooth;
+    }
+
     const camDir = new THREE.Vector3()
       .subVectors(camera.position, this.houseCenter)
       .setY(0)

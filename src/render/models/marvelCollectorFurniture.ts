@@ -654,9 +654,23 @@ export function buildMjolnirFilingCabinetMesh(): THREE.Group {
   // Handle (+Y) points diagonally UP-RIGHT (~36° above horizontal) while the chunky
   // hammer head (long axis X) sits TRUE 90° perpendicular to the handle (T-shaped!),
   // plunging its lower-right beveled strike face straight into the cracked crater!
-  const hammerPivot = new THREE.Group();
+  const hammerPivot = buildMjolnirHammerAssembly();
+  hammerPivot.name = 'MjolnirDisplayHammer';
   hammerPivot.position.set(-0.025, 0.112, 0);
   hammerPivot.rotation.z = -0.94;
+
+  mjolnirRoot.add(hammerPivot);
+  root.add(mjolnirRoot);
+  return root;
+}
+
+/**
+ * Shared sculptural Mjölnir hammer assembly (engraved Uru head + beveled strike faces
+ * + leather-wrapped handle + silver pommel + oval wrist strap).
+ * Origin (0, 0, 0) sits at the center of the Uru head, with the handle extending along +Y.
+ */
+function buildMjolnirHammerAssembly(): THREE.Group {
+  const hammerPivot = new THREE.Group();
 
   const uruTex = getMjolnirEngravedMetalTexture();
   const uruSideMat = new THREE.MeshStandardMaterial({
@@ -751,9 +765,50 @@ export function buildMjolnirFilingCabinetMesh(): THREE.Group {
   strap.castShadow = true;
   hammerPivot.add(strap);
 
-  mjolnirRoot.add(hammerPivot);
-  root.add(mjolnirRoot);
-  return root;
+  return hammerPivot;
+}
+
+/**
+ * Handheld Mjölnir oriented for Kandy's right hand grip:
+ * origin sits at mid-handle grip, hammer head extends along -Y (so raising arm straight up
+ * thrusts the engraved Uru hammer head high above Kandy's hand into the sky!).
+ * Includes an emissive electric-blue lightning aura sub-mesh `'MjolnirElectricAura'`.
+ */
+export function buildMjolnirHandheldMesh(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'Mjolnir_Handheld';
+
+  const hammer = buildMjolnirHammerAssembly();
+  // Flip handle along +Y -> head along -Y, centered so grip midpoint sits at local (0, 0, 0)
+  // In assembly, head is at y=0 and handle midpoint is at y = 0.053 + 0.018 + 0.1025 = +0.1735
+  // When Kandy's arm hangs down (-Y along forearm), hand is at forearm y=-0.23.
+  // Placing head at -Y (y = -0.22) means when arm points DOWN, head points forward/down;
+  // when arm raises STRAIGHT UP (-PI around X), forearm -Y points STRAIGHT UP (+Y world),
+  // thrusting Mjölnir's chunky Uru head heroically skyward!
+  hammer.position.set(0, -0.21, 0);
+  hammer.scale.setScalar(1.18);
+  g.add(hammer);
+
+  // Glowing electric-blue lightning aura wrapping the hammer head (illuminates during Thor storm!)
+  const auraMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const aura = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.165, 0.165), auraMat);
+  aura.name = 'MjolnirElectricAura';
+  aura.position.set(0, -0.21, 0);
+  g.add(aura);
+
+  // World-position marker right at the center of Mjölnir's Uru head for lightning bolt origin
+  const headSocket = new THREE.Object3D();
+  headSocket.name = 'MjolnirHeadSocket';
+  headSocket.position.set(0, -0.21, 0);
+  g.add(headSocket);
+
+  return g;
 }
 
 /**

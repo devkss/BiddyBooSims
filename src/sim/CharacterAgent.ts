@@ -12,6 +12,8 @@ import {
   type Vec3,
 } from '../config/houseLayout';
 import type { AgentSpecies, PostureType } from '../config/objectCatalog';
+import type { TimeOfDay } from '../dialogue/types';
+import type { CarriedPropKind, MjolnirMode } from '../render/CharacterRig';
 import { getCharacterEnvelope } from './CharacterBounds';
 import type { NavGrid } from './NavGrid';
 import {
@@ -66,14 +68,35 @@ export class CharacterAgent {
   state: AgentActivityState = 'idle';
   statusLabel = 'Relaxing';
 
-  /** True when a short scripted interaction (Billie Bowl Guardian / Raja-Milo play) owns movement */
+  /** True when a short scripted interaction (Billie Bowl Guardian / Raja-Milo play / Door service) owns movement */
   inScriptOverride = false;
+  /** True when Queen Rani has stepped outside past the open exterior door */
+  isOutdoors = false;
+  /** Visible carried prop synced to CharacterRig (blanket, ball, teddy, coffee mug) */
+  carriedItem: CarriedPropKind = 'none';
+  /** True during Kandy's 10-second cigarette break while seated */
+  isSmoking = false;
+  /** Kandy's Thor transformation & handheld Mjölnir state */
+  mjolnirMode: MjolnirMode = 'none';
+  isThor = false;
+  /** Expressive script flags synced to CharacterRig (Angry Milo, Startled Thief Shake, Starry-Eyed Awe!) */
+  isAngry = false;
+  isStartled = false;
+  isInAwe = false;
 
   path: PathWaypoint[] = [];
   waypointIndex = 0;
   private goalTile: TileCoord | null = null;
   private pendingSlot: ResolvedInteractionSlot | null = null;
   private activeSlot: ResolvedInteractionSlot | null = null;
+  private jumpArc: {
+    from: Vec3;
+    to: Vec3;
+    progress: number;
+    duration: number;
+    peakAdd: number;
+    targetYaw: number;
+  } | null = null;
   private desiredIdleYaw: number | null = null;
   private activityTimer = 0;
   private autonomyTimer = 2.5;
@@ -123,10 +146,40 @@ export class CharacterAgent {
 
   clearScriptOverride(): void {
     this.inScriptOverride = false;
+    this.isAngry = false;
+    this.isStartled = false;
+    this.isInAwe = false;
+  }
+
+  /**
+   * Gently pauses an idle/strolling agent and turns them toward their conversation partner
+   * so speakers actually face each other instead of wandering off mid-chat!
+   */
+  pauseForConversation(durationSec: number, lookAtPos: Vec3): void {
+    if (this.onStairs || this.inScriptOverride || this.isOutdoors) return;
+    if (!this.activeSlot && !this.pendingSlot) {
+      this.path = [];
+      this.goalTile = null;
+      this.speed = 0;
+      this.autonomyTimer = Math.max(this.autonomyTimer, durationSec + 0.8);
+      this.faceToward(lookAtPos);
+    }
+    this.setTalking(durationSec);
+  }
+
+  /**
+   * Forces the character to vacate their current active slot cleanly (e.g. when a script takes over).
+   */
+  vacateActiveSlot(grid: NavGrid, peers: readonly CharacterAgent[] = []): void {
+    this.releaseActiveSlot(grid, peers);
   }
 
   get onStairs(): boolean {
     return this.state === 'climbing_up' || this.state === 'climbing_down';
+  }
+
+  get isJumping(): boolean {
+    return this.jumpArc !== null;
   }
 
   /** True when the agent's immediate next waypoint steps onto the stairs */
@@ -249,7 +302,12 @@ export class CharacterAgent {
         ? findNearestUnoccupiedWalkableTile(grid, this.activeSlot.approachTile, peers, this.id, 3)
         : grid.findNearestWalkable(this.activeSlot.approachTile, 3)) ??
       this.getStartTileForPathing(grid);
-    this.position = grid.getCenteredWaypointPos(exitTile);
+    const wasElevatedCat =
+      this.species === 'cat' &&
+      this.position.y - this.floor * FLOOR_HEIGHT >= 0.35;
+    const prevPos = { ...this.position };
+    const landPos = grid.getCenteredWaypointPos(exitTile);
+    this.position = landPos;
     this.floor = exitTile.floor;
     this.activeSlot = null;
     this.ensureNaturalIdleFacing(grid);
@@ -262,6 +320,16 @@ export class CharacterAgent {
       this.yaw,
       env
     );
+    if (wasElevatedCat) {
+      this.jumpArc = {
+        from: prevPos,
+        to: { ...landPos },
+        progress: 0,
+        duration: 0.34,
+        peakAdd: 0.2,
+        targetYaw: this.yaw,
+      };
+    }
   }
 
   walkToTile(
@@ -440,7 +508,8 @@ export class CharacterAgent {
     grid: NavGrid,
     registry: WorldRegistry,
     peers: readonly CharacterAgent[],
-    autonomyEnabled: boolean
+    autonomyEnabled: boolean,
+    timeOfDay: TimeOfDay = 'afternoon'
   ): void {
     if (this.talkTimer > 0) {
       this.talkTimer = Math.max(0, this.talkTimer - dt);
@@ -450,6 +519,34 @@ export class CharacterAgent {
     }
     if (this.relaxSeparationTimer > 0) {
       this.relaxSeparationTimer = Math.max(0, this.relaxSeparationTimer - dt);
+    }
+
+    // Outdoor excursion (e.g. Queen Rani stepping outside through the open front door):
+    // movement is driven directly by HouseholdActivityDirector so indoor wall clamps don't pull her back!
+    if (this.isOutdoors) {
+      return;
+    }
+
+    // Smooth parabolic cat leap up onto or down from elevated surfaces (Kitchen Counter, Coffee Table, Monitor Desk!)
+    if (this.jumpArc) {
+      this.jumpArc.progress = Math.min(1, this.jumpArc.progress + dt / this.jumpArc.duration);
+      const t = this.jumpArc.progress;
+      this.position = {
+        x: this.jumpArc.from.x + (this.jumpArc.to.x - this.jumpArc.from.x) * t,
+        y:
+          this.jumpArc.from.y +
+          (this.jumpArc.to.y - this.jumpArc.from.y) * t +
+          Math.sin(t * Math.PI) * this.jumpArc.peakAdd,
+        z: this.jumpArc.from.z + (this.jumpArc.to.z - this.jumpArc.from.z) * t,
+      };
+      this.yaw = dampAngle(this.yaw, this.jumpArc.targetYaw, 14, dt);
+      this.speed = 0.8;
+      if (t >= 1) {
+        this.position = { ...this.jumpArc.to };
+        this.jumpArc = null;
+        this.speed = 0;
+      }
+      return;
     }
 
     // Active path locomotion
@@ -740,7 +837,7 @@ export class CharacterAgent {
     if (autonomyEnabled && !this.inScriptOverride) {
       this.autonomyTimer -= dt;
       if (this.autonomyTimer <= 0) {
-        this.pickAutonomousGoal(grid, registry, peers);
+        this.pickAutonomousGoal(grid, registry, peers, timeOfDay);
       }
     }
   }
@@ -947,13 +1044,37 @@ export class CharacterAgent {
         return;
       }
 
+      const prevPos = { ...this.position };
+      const isCatElevatedJump =
+        this.species === 'cat' &&
+        slot.anchorPos.y - slot.approachTile.floor * FLOOR_HEIGHT >= 0.35;
+
       this.activeSlot = slot;
       this.desiredIdleYaw = null;
-      this.position = { ...slot.anchorPos };
       this.floor = slot.approachTile.floor;
       this.state = this.postureToState(slot.posture);
       this.statusLabel = slot.label;
-      this.activityTimer = this.nextActivityDuration();
+      const isNightBedSlot =
+        slot.defId === 'raja_cat_bed' ||
+        slot.defId === 'billie_cat_bed' ||
+        slot.defId === 'double_bed' ||
+        slot.defId === 'milo_blanket';
+      this.activityTimer = isNightBedSlot
+        ? this.nextActivityDuration() * 1.45
+        : this.nextActivityDuration();
+
+      if (isCatElevatedJump) {
+        this.jumpArc = {
+          from: prevPos,
+          to: { ...slot.anchorPos },
+          progress: 0,
+          duration: 0.36,
+          peakAdd: 0.24,
+          targetYaw: slot.facingYaw,
+        };
+      } else {
+        this.position = { ...slot.anchorPos };
+      }
     } else {
       this.state = this.talkTimer > 0 ? 'talking' : 'idle';
       this.statusLabel =
@@ -979,18 +1100,72 @@ export class CharacterAgent {
   private pickAutonomousGoal(
     grid: NavGrid,
     registry: WorldRegistry,
-    peers: readonly CharacterAgent[]
+    peers: readonly CharacterAgent[],
+    timeOfDay: TimeOfDay = 'afternoon'
   ): void {
     // High-energy pets (Milo & Raja) roam & zoomie more often; chill pets lounge more!
     // When the other floor has no furniture yet (e.g., empty upstairs), reserve ~32% for cross-floor roaming!
     const allSlots: ResolvedInteractionSlot[] = [];
     for (const obj of registry.getAll()) {
       for (const slot of registry.resolveSlots(obj, this.species)) {
+        // Canon rule: Milo ONLY snoozes under his plaid blanket (never naps elsewhere)!
+        if (this.id === 'milo' && slot.posture === 'nap' && slot.defId !== 'milo_blanket') {
+          continue;
+        }
+        // Cats don't steal another cat's named bed if their own bed is free; Rani uses Kandy's plum double bed at night!
+        if (this.id === 'raja' && slot.defId === 'billie_cat_bed') continue;
+        if (this.id === 'billie' && slot.defId === 'raja_cat_bed') continue;
+        // Don't randomly pick up Milo's items via plain slot autonomy (handled deliberately by HouseholdActivityDirector!)
+        if (
+          slot.slotId === 'pickup_blanket' ||
+          slot.slotId === 'cat_pickup_blanket' ||
+          slot.slotId === 'pickup_milo_ball' ||
+          slot.slotId === 'cat_pickup_milo_ball' ||
+          slot.slotId === 'pickup_milo_teddy' ||
+          slot.slotId === 'cat_pickup_milo_teddy' ||
+          slot.slotId === 'grab_smoke'
+        ) {
+          continue;
+        }
         if (!getSlotOccupant(slot, peers, this.id, true)) {
           allSlots.push(slot);
         }
       }
     }
+
+    // Nighttime long-sleep routing:
+    // - Rani heads to Kandy's plum double bed (`double_bed`)
+    // - Raja & Billie head to their Bedroom 1 cat beds (`raja_cat_bed` / `billie_cat_bed`)
+    // - Milo sleeps under `milo_blanket` (carried upstairs to Bedroom 1 by HouseholdActivityDirector!)
+    if (timeOfDay === 'night' && allSlots.length > 0) {
+      const preferredNightDefId =
+        this.id === 'rani'
+          ? 'double_bed'
+          : this.id === 'raja'
+            ? 'raja_cat_bed'
+            : this.id === 'billie'
+              ? 'billie_cat_bed'
+              : this.id === 'milo'
+                ? 'milo_blanket'
+                : null;
+      if (preferredNightDefId && Math.random() < 0.78) {
+        const nightSlots = allSlots.filter(
+          (s) => s.defId === preferredNightDefId && s.posture === 'nap'
+        );
+        if (nightSlots.length > 0) {
+          if (this.goToSlot(grid, nightSlots[0], peers)) {
+            this.statusLabel =
+              this.id === 'rani'
+                ? 'Heading to the plum double bed 👑'
+                : this.id === 'milo'
+                  ? 'Tucking under blanket for night 🎀'
+                  : 'Heading to cat bed for night sleep';
+            return;
+          }
+        }
+      }
+    }
+
     const otherFloorSlots = allSlots.filter(
       (s) => s.approachTile.floor !== this.floor
     );
@@ -1011,6 +1186,20 @@ export class CharacterAgent {
         if (bowlPool.length > 0) {
           const chosenBowl = bowlPool[Math.floor(Math.random() * bowlPool.length)];
           if (this.goToSlot(grid, chosenBowl, peers)) return;
+        }
+      }
+
+      // Cats love occasionally hopping up onto the Kitchen Counter, Coffee Table, or Monitor Desk!
+      if (this.species === 'cat' && Math.random() < (this.id === 'raja' ? 0.28 : 0.16)) {
+        const jumpSlots = allSlots.filter(
+          (s) =>
+            s.slotId === 'cat_jump_coffee_table' ||
+            s.slotId === 'cat_jump_kitchen_counter' ||
+            s.slotId === 'cat_jump_pc_desk'
+        );
+        if (jumpSlots.length > 0) {
+          const pick = jumpSlots[Math.floor(Math.random() * jumpSlots.length)];
+          if (this.goToSlot(grid, pick, peers)) return;
         }
       }
 

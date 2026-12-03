@@ -1,9 +1,11 @@
 import { OBJECT_CATALOG, type SmartObjectDef } from '../config/objectCatalog';
-import type { WeatherKind } from '../dialogue/types';
+import type { TimeOfDay, WeatherKind } from '../dialogue/types';
 import type { HouseholdCharacterId } from '../render/CharacterRig';
 import type { FloorViewMode } from '../render/DollhouseScene';
 import type { WallCutawayMode } from '../render/WallCutaway';
 import type { ResolvedInteractionSlot } from '../sim/WorldRegistry';
+
+export type TimeMode = 'auto' | TimeOfDay;
 
 export interface HudHandlers {
   onFloorMode: (mode: FloorViewMode) => void;
@@ -18,6 +20,8 @@ export interface HudHandlers {
   onToggleAutonomy: () => void;
   onSparkChat: () => void;
   onCycleWeather: () => void;
+  onCycleTime: () => void;
+  onToggleSound: () => void;
   onToggleNavDebug: () => void;
   onResetCamera: () => void;
 }
@@ -45,6 +49,8 @@ export class HudController {
   private autonomyBtn = document.getElementById('btn-autonomy') as HTMLButtonElement;
   private chatBtn = document.getElementById('btn-chat-now') as HTMLButtonElement;
   private weatherBtn = document.getElementById('btn-weather') as HTMLButtonElement;
+  private timeBtn = document.getElementById('btn-time') as HTMLButtonElement | null;
+  private soundBtn = document.getElementById('btn-sound') as HTMLButtonElement | null;
   private navDebugBtn = document.getElementById('btn-debug-nav') as HTMLButtonElement;
   private resetCamBtn = document.getElementById('btn-reset-cam') as HTMLButtonElement;
 
@@ -98,6 +104,8 @@ export class HudController {
     this.autonomyBtn.addEventListener('click', () => handlers.onToggleAutonomy());
     this.chatBtn.addEventListener('click', () => handlers.onSparkChat());
     this.weatherBtn.addEventListener('click', () => handlers.onCycleWeather());
+    this.timeBtn?.addEventListener('click', () => handlers.onCycleTime());
+    this.soundBtn?.addEventListener('click', () => handlers.onToggleSound());
     this.navDebugBtn.addEventListener('click', () => handlers.onToggleNavDebug());
     this.resetCamBtn.addEventListener('click', () => handlers.onResetCamera());
 
@@ -144,6 +152,13 @@ export class HudController {
   private renderCatalogGrid(): void {
     // Surface custom / newly crafted items right at the very top so they are immediately visible!
     const featuredOrder = [
+      'pet_bowls',
+      'milo_corner',
+      'milo_blanket',
+      'milo_ball',
+      'milo_teddy',
+      'raja_cat_bed',
+      'billie_cat_bed',
       'navy_armchair',
       'navy_sofa',
       'pc_pedestal_desk',
@@ -269,6 +284,30 @@ export class HudController {
       snow: '❄️ Snow',
     };
     this.weatherBtn.textContent = labelMap[weather];
+  }
+
+  setTimeUI(mode: TimeMode, resolved: TimeOfDay): void {
+    if (!this.timeBtn) return;
+    if (mode === 'auto') {
+      const icon = resolved === 'night' ? '🌙' : resolved === 'morning' ? '🌅' : '🕒';
+      this.timeBtn.textContent = `${icon} Auto`;
+      this.timeBtn.classList.remove('active');
+      return;
+    }
+    const labelMap: Record<TimeOfDay, string> = {
+      morning: '🌅 Morning',
+      afternoon: '☀️ Afternoon',
+      evening: '🌇 Evening',
+      night: '🌙 Night',
+    };
+    this.timeBtn.textContent = labelMap[mode];
+    this.timeBtn.classList.toggle('active', mode === 'night');
+  }
+
+  setSoundUI(muted: boolean): void {
+    if (!this.soundBtn) return;
+    this.soundBtn.classList.toggle('active', !muted);
+    this.soundBtn.textContent = muted ? '🔇 Muted' : '🔊 Sound';
   }
 
   setNavDebugUI(on: boolean): void {

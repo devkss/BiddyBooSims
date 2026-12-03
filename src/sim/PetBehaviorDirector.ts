@@ -1,3 +1,4 @@
+import type { SoundEffectId } from '../audio/SoundEngine';
 import type { TileCoord } from '../config/houseLayout';
 import type { CharacterAgent } from './CharacterAgent';
 import type { NavGrid } from './NavGrid';
@@ -63,14 +64,15 @@ export class PetBehaviorDirector {
     raja: CharacterAgent,
     autonomyEnabled: boolean,
     showBubble: PetBubbleCallback,
-    allAgents: readonly CharacterAgent[] = [billie, milo, raja]
+    allAgents: readonly CharacterAgent[] = [billie, milo, raja],
+    playSound?: (id: SoundEffectId) => void
   ): void {
     if (this.bowlGuardCooldown > 0) this.bowlGuardCooldown -= dt;
     if (this.playCooldown > 0) this.playCooldown -= dt;
 
-    this.updateBowlGuardian(dt, grid, registry, billie, milo, raja, showBubble, allAgents);
+    this.updateBowlGuardian(dt, grid, registry, billie, milo, raja, showBubble, allAgents, playSound);
     if (autonomyEnabled) {
-      this.updateRajaMiloPlay(dt, grid, billie, milo, raja, showBubble, allAgents);
+      this.updateRajaMiloPlay(dt, grid, billie, milo, raja, showBubble, allAgents, playSound);
     }
   }
 
@@ -82,14 +84,22 @@ export class PetBehaviorDirector {
     milo: CharacterAgent,
     raja: CharacterAgent,
     showBubble: PetBubbleCallback,
-    allAgents: readonly CharacterAgent[]
+    allAgents: readonly CharacterAgent[],
+    playSound?: (id: SoundEffectId) => void
   ): void {
     const miloEatingCatBowl =
       milo.state === 'eating' && milo.getActiveSlot()?.defId === 'pet_bowls';
 
-    // 1. Trigger Billie interception the instant Milo starts sneaking from cat bowls!
+    // 1. Trigger Billie interception when Milo sneaks from cat bowls (only when Billie is on Floor 0!)
     if (this.bowlGuardPhase === 'idle') {
-      if (miloEatingCatBowl && this.bowlGuardCooldown <= 0 && !billie.onStairs) {
+      if (
+        miloEatingCatBowl &&
+        this.bowlGuardCooldown <= 0 &&
+        !billie.onStairs &&
+        billie.floor === 0 &&
+        !billie.inScriptOverride &&
+        !milo.inScriptOverride
+      ) {
         // Cancel Raja-Milo play if it somehow overlapped
         if (this.playActive) this.teardownPlayChase(raja, milo);
 
@@ -105,6 +115,7 @@ export class PetBehaviorDirector {
           milo.statusLabel = 'Sneaking cat biscuits!';
           showBubble('milo', '🎀 Milo', '#0d9488', 'Ooh, sneaky cat biscuits! 🎀', 2.4);
           showBubble('billie', '👼 Billie', '#334155', 'HMPH. Not on my watch.', 2.6);
+          playSound?.('meow_billie');
         }
       }
       return;
@@ -165,6 +176,7 @@ export class PetBehaviorDirector {
           'YIP!! Going to my own turquoise bowl! 🎀',
           2.8
         );
+        playSound?.('bark_milo');
         this.sendMiloToOwnSpot(grid, registry, milo, allAgents);
         billie.statusLabel = 'Guarding the cat bowls';
         this.bowlGuardPhase = 'billie_holding';
@@ -178,6 +190,7 @@ export class PetBehaviorDirector {
       this.bowlGuardTimer -= dt;
       if (this.bowlGuardTimer <= 0) {
         showBubble('billie', '👼 Billie', '#334155', 'Mrow. Bowls secured.', 2.2);
+        playSound?.('meow_billie');
         this.teardownBowlGuard(billie, milo);
         const billieTile = billie.getCurrentTile();
         if (!grid.isOpenIdleTile(billieTile.floor, billieTile.x, billieTile.z)) {
@@ -246,18 +259,25 @@ export class PetBehaviorDirector {
     milo: CharacterAgent,
     raja: CharacterAgent,
     showBubble: PetBubbleCallback,
-    allAgents: readonly CharacterAgent[]
+    allAgents: readonly CharacterAgent[],
+    playSound?: (id: SoundEffectId) => void
   ): void {
     if (this.bowlGuardPhase !== 'idle') return;
 
     if (!this.playActive) {
+      const sameRoomDist = Math.hypot(
+        raja.position.x - milo.position.x,
+        raja.position.z - milo.position.z
+      );
       if (
         this.playCooldown <= 0 &&
         !raja.onStairs &&
         !milo.onStairs &&
         !raja.inScriptOverride &&
         !milo.inScriptOverride &&
-        raja.floor === milo.floor
+        raja.floor === milo.floor &&
+        raja.currentRoom === milo.currentRoom &&
+        sameRoomDist <= 4.6
       ) {
         this.playActive = true;
         this.playRemaining = 8.5;
@@ -266,6 +286,8 @@ export class PetBehaviorDirector {
         milo.inScriptOverride = true;
         showBubble('raja', '👼 Raja', '#ca8a04', 'Race you, Milo! Zoomies time! 👼', 2.6);
         showBubble('milo', '🎀 Milo', '#0d9488', 'YIP!! Catch me, Raja!! 🎀', 2.6);
+        playSound?.('meow_raja');
+        playSound?.('bark_milo');
       }
       return;
     }

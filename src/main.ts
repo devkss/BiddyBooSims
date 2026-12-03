@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { SoundEngine } from './audio/SoundEngine';
 import {
+  getRoomAtTile,
   isInsideHouse,
   tileToWorld,
   worldToTile,
@@ -19,6 +21,10 @@ import { createFurnitureMeshGroup } from './render/FurnitureMesh';
 import { disposeObject3D } from './render/resourceManager';
 import { CharacterAgent } from './sim/CharacterAgent';
 import {
+  HouseholdActivityDirector,
+  type ActivityCallbacks,
+} from './sim/HouseholdActivityDirector';
+import {
   LAYOUT_STORAGE_KEY,
   clearSavedLayout,
   loadLayoutPlacements,
@@ -27,9 +33,9 @@ import {
 import { NavGrid } from './sim/NavGrid';
 import { getSlotOccupant } from './sim/Occupancy';
 import { PetBehaviorDirector } from './sim/PetBehaviorDirector';
-import { ShuffleBag } from './sim/ShuffleBag';
+import { TabletopPropManager } from './sim/TabletopPropManager';
 import { WorldRegistry, type PlacedObject } from './sim/WorldRegistry';
-import { HudController } from './ui/HudController';
+import { HudController, type TimeMode } from './ui/HudController';
 
 // ---------- 1. Renderer & Scene Bootstrap ----------
 const versionEl = document.getElementById('app-version');
@@ -87,6 +93,35 @@ function rebuildAllFurnitureMeshes(): void {
 }
 
 rebuildAllFurnitureMeshes();
+
+/**
+ * Incrementally syncs furniture meshes when an activity script temporarily lifts or drops
+ * a movable pet item (like Milo carrying his blanket upstairs or a cat pinching his ball).
+ */
+function syncDynamicFurnitureMeshes(): void {
+  const liveIds = new Set<string>();
+  for (const placed of worldRegistry.getAll()) {
+    liveIds.add(placed.instanceId);
+    if (!furnitureMeshes.has(placed.instanceId)) {
+      const group = createFurnitureMeshGroup(placed);
+      furnitureMeshes.set(placed.instanceId, group);
+      dollhouse.floorContainers[placed.floor].add(group);
+    }
+    syncFurnitureMeshTransform(placed);
+  }
+  for (const [id, mesh] of [...furnitureMeshes.entries()]) {
+    if (!liveIds.has(id)) {
+      mesh.parent?.remove(mesh);
+      disposeObject3D(mesh);
+      furnitureMeshes.delete(id);
+    }
+  }
+}
+
+// Knockable tabletop & countertop props (mugs on Kitchen Counter, Coffee Table & Monitor Desk + Ashtray & Cigarettes!)
+const propManager = new TabletopPropManager(true);
+dollhouse.floorContainers[0].add(propManager.rootGroup);
+propManager.update(0, worldRegistry);
 
 // ---------- 3. Full Household Cast: Kandy + Queen Rani, Raja, Billie & Milo ----------
 const kandyAgent = new CharacterAgent({
@@ -171,30 +206,79 @@ for (const rig of rigs.values()) {
   dollhouse.scene.add(rig.root);
 }
 
-// ---------- 4. Bio-Driven Conversation Engine + Pet Behavior Director ----------
+// ---------- 4. Context-Aware Conversation Engine + Pet & Household Activity Directors ----------
 const bioRegistry = new BioRegistry();
 const convGen = new ConversationGenerator(bioRegistry);
 const speechOverlay = new SpeechOverlay(speechLayer);
+const soundEngine = new SoundEngine();
 const petDirector = new PetBehaviorDirector();
+const activityDirector = new HouseholdActivityDirector();
+activityDirector.syncHomePositions(worldRegistry);
 
-const householdPairBag = new ShuffleBag<HouseholdCharacterId[]>([
-  ['kandy', 'rani'],
-  ['kandy', 'raja'],
-  ['kandy', 'billie'],
-  ['kandy', 'milo'],
-  ['rani', 'raja', 'billie'],
-  ['billie', 'milo'],
-  ['rani', 'milo'],
-  ['raja', 'milo'],
-]);
+// Unlock Web Audio context smoothly on the very first user gesture
+const unlockAudioOnce = () => {
+  soundEngine.unlock();
+};
+window.addEventListener('pointerdown', unlockAudioOnce, { once: true });
+window.addEventListener('keydown', unlockAudioOnce, { once: true });
+
+const kandyRigRef = rigs.get('kandy');
+if (kandyRigRef) {
+  kandyRigRef.onSmokeExhale = () => soundEngine.play('smoke_exhale');
+}
+
+let cabinetMjolnirVisible = true;
+function applyCabinetMjolnirVisibility(): void {
+  for (const placed of worldRegistry.getAll()) {
+    if (placed.def.defId !== 'mjolnir_filing_cabinet') continue;
+    const mesh = furnitureMeshes.get(placed.instanceId);
+    const displayHammer = mesh?.getObjectByName('MjolnirDisplayHammer');
+    if (displayHammer) {
+      displayHammer.visible = cabinetMjolnirVisible;
+    }
+  }
+}
+
+let isTransientScriptMutation = false;
+const activityCallbacks: ActivityCallbacks = {
+  showBubble: (speakerId, label, color, text, dur) => {
+    speechOverlay.showSingleBubble(speakerId, label, color, text, dur ?? 2.8);
+  },
+  setDoorOpen: (which, open) => {
+    dollhouse.setDoorOpen(which, open);
+  },
+  setCatFlapOpen: (dir) => {
+    dollhouse.setCatFlapOpen(dir);
+  },
+  runTransientWorldMutation: (fn) => {
+    isTransientScriptMutation = true;
+    try {
+      fn();
+    } finally {
+      isTransientScriptMutation = false;
+    }
+    syncDynamicFurnitureMeshes();
+    applyCabinetMjolnirVisibility();
+    refreshCatalogPlacedCounts();
+  },
+  playSound: (id) => {
+    soundEngine.play(id);
+  },
+  setCabinetMjolnirVisible: (visible) => {
+    cabinetMjolnirVisible = visible;
+    applyCabinetMjolnirVisibility();
+  },
+};
 
 let weather: WeatherKind = 'clear';
+let timeMode: TimeMode = 'auto';
 let autonomyEnabled = true;
 let navDebugVisible = false;
 let selectedAgentId: HouseholdCharacterId = 'kandy';
 let ambientChatCooldown = 5.5;
 
 function getUkTimeOfDay(): TimeOfDay {
+  if (timeMode !== 'auto') return timeMode;
   const hr = new Date().getHours();
   if (hr < 12) return 'morning';
   if (hr < 17) return 'afternoon';
@@ -202,26 +286,167 @@ function getUkTimeOfDay(): TimeOfDay {
   return 'night';
 }
 
-function triggerHouseholdChat(forcedCast?: HouseholdCharacterId[]): void {
-  const speakers = forcedCast ?? householdPairBag.next() ?? ['kandy', 'rani'];
+function updateSkyMood(): void {
+  const tod = getUkTimeOfDay();
+  if (tod === 'night') {
+    dollhouse.scene.background = new THREE.Color(
+      weather === 'snow' ? 0x26354d : 0x1e293b
+    );
+    return;
+  }
+  if (tod === 'morning') {
+    dollhouse.scene.background = new THREE.Color(
+      weather === 'clear' ? 0xfce7cf : weather === 'rain' ? 0xa3b3c4 : 0xdbeafe
+    );
+    return;
+  }
+  dollhouse.scene.background = new THREE.Color(
+    weather === 'clear' ? 0xcdeaff : weather === 'rain' ? 0x9ab0c7 : 0xdbeafe
+  );
+}
+
+const ROOM_TO_DIALOGUE_ROOM: Record<string, DialogueRoom> = {
+  kitchen: 'kitchen',
+  living_room: 'living_room',
+  bedroom_1: 'bedroom',
+  bedroom_2: 'bedroom',
+  bathroom: 'bathroom',
+  landing: 'bedroom',
+};
+
+/**
+ * Finds speakers genuinely co-located in the SAME room & within conversational range (`<= 4.8m`),
+ * builds live object/prop context, makes speakers face each other, and dispatches any linked physical action.
+ * Exception: Queen Rani may shout across rooms to ask to go out (`triggerRaniDoorService`)!
+ */
+function triggerHouseholdChat(forcedCast?: HouseholdCharacterId[], fromUserButton = false): boolean {
+  const indoorFree = agents.filter((a) => !a.onStairs && !a.isOutdoors);
+
+  let speakers: HouseholdCharacterId[] | null = null;
+  if (forcedCast && forcedCast.length >= 2) {
+    const forcedAgents = forcedCast.map((id) => agentById[id]);
+    const sameRoom =
+      forcedAgents.every((a) => !a.onStairs && !a.isOutdoors) &&
+      forcedAgents.every((a) => a.currentRoom === forcedAgents[0].currentRoom);
+    if (sameRoom) {
+      speakers = forcedCast;
+    }
+  }
+
+  if (!speakers) {
+    // Group indoor characters by exact room
+    const byRoom = new Map<string, CharacterAgent[]>();
+    for (const a of indoorFree) {
+      const list = byRoom.get(a.currentRoom) ?? [];
+      list.push(a);
+      byRoom.set(a.currentRoom, list);
+    }
+
+    const candidateGroups: HouseholdCharacterId[][] = [];
+    for (const roomAgents of byRoom.values()) {
+      if (roomAgents.length < 2) continue;
+      // Special 3-cat Kitchen Conspiracy when all 3 cats are actually in the Kitchen together!
+      const catsHere = roomAgents.filter((a) => a.species === 'cat');
+      if (roomAgents[0].currentRoom === 'kitchen' && catsHere.length === 3) {
+        candidateGroups.push(['rani', 'raja', 'billie']);
+      }
+      // Every co-located pair within 4.8m in the same room!
+      for (let i = 0; i < roomAgents.length; i++) {
+        for (let j = i + 1; j < roomAgents.length; j++) {
+          const a = roomAgents[i];
+          const b = roomAgents[j];
+          if (Math.hypot(a.position.x - b.position.x, a.position.z - b.position.z) <= 4.8) {
+            // Put Kandy first if present so topic packs match cleanly
+            const pair: HouseholdCharacterId[] =
+              b.id === 'kandy'
+                ? [b.id as HouseholdCharacterId, a.id as HouseholdCharacterId]
+                : [a.id as HouseholdCharacterId, b.id as HouseholdCharacterId];
+            candidateGroups.push(pair);
+          }
+        }
+      }
+    }
+
+    if (candidateGroups.length > 0) {
+      speakers = candidateGroups[Math.floor(Math.random() * candidateGroups.length)];
+    } else {
+      // Cross-room exception: Queen Rani can shout from anywhere to ask Kandy for the front door!
+      if (activityDirector.triggerRaniDoorService(navGrid, agentById, agents, activityCallbacks)) {
+        return true;
+      }
+      if (fromUserButton) {
+        hud.showToast('Everyone is in different rooms right now — wait until two meet, or move them together!');
+      }
+      return false;
+    }
+  }
+
   const lead = agentById[speakers[0]];
-  const roomMap: Record<string, DialogueRoom> = {
-    kitchen: 'kitchen',
-    living_room: 'living_room',
-    bedroom_1: 'bedroom',
-    bedroom_2: 'bedroom',
-    bathroom: 'bathroom',
-    landing: 'bedroom',
-  };
-  const room = roomMap[lead.currentRoom] ?? 'living_room';
+  const partner = agentById[speakers[1]];
+  const simRoom = lead.currentRoom;
+  const room = ROOM_TO_DIALOGUE_ROOM[simRoom] ?? 'living_room';
+
+  // Pause & face each other briefly so conversations feel genuinely interactive!
+  lead.pauseForConversation(4.0, partner.position);
+  partner.pauseForConversation(4.0, lead.position);
+  if (speakers[2]) {
+    agentById[speakers[2]].pauseForConversation(4.0, lead.position);
+  }
+
+  // Build exact live world & room object/prop awareness
+  const presentObjects = new Set<string>();
+  const roomObjects = new Set<string>();
+  for (const obj of worldRegistry.getAll()) {
+    presentObjects.add(obj.def.defId);
+    const objRoom = getRoomAtTile(obj.floor, obj.x, obj.z);
+    if (objRoom === simRoom) {
+      roomObjects.add(obj.def.defId);
+    }
+  }
+
+  const intactProps = new Set<string>();
+  if (simRoom === 'kitchen' && roomObjects.has('kitchen_right_return')) {
+    intactProps.add('kettle');
+    intactProps.add('teapot');
+  }
+  for (const p of propManager.getAll()) {
+    if (p.status !== 'on_surface') continue;
+    const parent = propManager.getParentObject(worldRegistry, p.surfaceDefId);
+    if (parent && getRoomAtTile(parent.floor, parent.x, parent.z) === simRoom) {
+      intactProps.add(p.kind);
+    }
+  }
+
   const allPets = speakers.every((id) => id !== 'kandy');
   const conv = convGen.generate(speakers, {
     room,
     weather,
     timeOfDay: getUkTimeOfDay(),
     activity: allPets ? 'pet_moment' : room === 'kitchen' ? 'tea_coffee' : 'hanging_out',
+    presentObjects,
+    roomObjects,
+    intactProps,
+    speakerFloor: lead.floor,
+    strictContext: true,
   });
   speechOverlay.playConversation(conv);
+
+  // Execute the linked physical action so talk matches real behaviour!
+  if (conv.actionTrigger === 'rani_door_service') {
+    activityDirector.triggerRaniDoorService(navGrid, agentById, agents, activityCallbacks);
+  } else if (conv.actionTrigger === 'rani_go_upstairs_bed') {
+    activityDirector.triggerRaniUpstairsBed(navGrid, worldRegistry, agentById, agents);
+  } else if (conv.actionTrigger === 'kandy_make_brew') {
+    activityDirector.triggerKandyBrew(navGrid, worldRegistry, agentById, agents, activityCallbacks);
+  } else if (conv.actionTrigger === 'rani_glare_milo_sofa') {
+    activityDirector.triggerRaniGlareMiloSofa(navGrid, worldRegistry, agentById, agents);
+  } else if (conv.actionTrigger === 'raja_bap_mug') {
+    activityDirector.triggerRajaJumpAndBap(navGrid, worldRegistry, propManager, agentById, agents);
+  } else if (conv.actionTrigger === 'kandy_smoke_break') {
+    activityDirector.triggerKandySmokeBreak(navGrid, worldRegistry, propManager, agentById, agents, activityCallbacks);
+  }
+
+  return true;
 }
 
 // Blocked-path playful bubbles!
@@ -291,10 +516,13 @@ const hud = new HudController({
   onResetLayout: () => {
     buildTool.cancelHold();
     clearSavedLayout();
+    activityDirector.cancelAll(agentById, worldRegistry, activityCallbacks);
     isSyncingExternalLayout = true;
     worldRegistry.loadPlacements(INITIAL_PLACEMENTS, true);
     isSyncingExternalLayout = false;
     rebuildAllFurnitureMeshes();
+    activityDirector.syncHomePositions(worldRegistry);
+    propManager.update(0, worldRegistry);
     buildTool.syncNextSpawnSeq();
     refreshCatalogPlacedCounts();
     hud.showToast('Restored default house furniture layout!');
@@ -314,16 +542,14 @@ const hud = new HudController({
     hud.setAutonomyUI(autonomyEnabled);
   },
   onSparkChat: () => {
-    triggerHouseholdChat();
+    triggerHouseholdChat(undefined, true);
     ambientChatCooldown = 16;
   },
   onCycleWeather: () => {
     const order: WeatherKind[] = ['clear', 'rain', 'snow'];
     weather = order[(order.indexOf(weather) + 1) % order.length];
     hud.setWeatherUI(weather);
-    dollhouse.scene.background = new THREE.Color(
-      weather === 'clear' ? 0xcdeaff : weather === 'rain' ? 0x9ab0c7 : 0xdbeafe
-    );
+    updateSkyMood();
     hud.showToast(
       weather === 'clear'
         ? 'Sunny UK weather!'
@@ -332,6 +558,27 @@ const hud = new HudController({
           : 'Snowy day — cosy inside!'
     );
     triggerHouseholdChat();
+  },
+  onCycleTime: () => {
+    const order: TimeMode[] = ['auto', 'morning', 'afternoon', 'night'];
+    timeMode = order[(order.indexOf(timeMode) + 1) % order.length];
+    const resolved = getUkTimeOfDay();
+    hud.setTimeUI(timeMode, resolved);
+    updateSkyMood();
+    hud.showToast(
+      timeMode === 'night'
+        ? '🌙 Night time — Milo takes his blanket to Bedroom 1 & cats head to bed!'
+        : timeMode === 'morning'
+          ? '🌅 Morning — Milo brings his plaid blanket back downstairs!'
+          : timeMode === 'afternoon'
+            ? '☀️ Afternoon — cats roam, snooze & jump on tables!'
+            : `🕒 Auto UK clock (${resolved})`
+    );
+  },
+  onToggleSound: () => {
+    const muted = soundEngine.toggleMute();
+    hud.setSoundUI(muted);
+    hud.showToast(muted ? '🔇 Sound effects muted' : '🔊 Sound effects ON!');
   },
   onToggleNavDebug: () => {
     navDebugVisible = !navDebugVisible;
@@ -351,6 +598,8 @@ function refreshCatalogPlacedCounts(): void {
   hud.refreshCatalogCounts(counts);
 }
 refreshCatalogPlacedCounts();
+hud.setTimeUI(timeMode, getUkTimeOfDay());
+updateSkyMood();
 
 const buildTool = new BuildModeTool(dollhouse.scene, worldRegistry, furnitureMeshes, {
   onStatusChange: (hint, holdingExisting, holdingNew) => {
@@ -406,10 +655,15 @@ function toggleBuildMode(): void {
 // Instant NavGrid, agent re-routing, and persistent localStorage save whenever furniture changes!
 let isSyncingExternalLayout = false;
 worldRegistry.onChange(() => {
+  if (isTransientScriptMutation) {
+    return;
+  }
   if (!isSyncingExternalLayout) {
     saveLayoutPlacements(worldRegistry.getAll());
+    activityDirector.syncHomePositions(worldRegistry);
   }
   petDirector.cancelAll(billieAgent, miloAgent, rajaAgent);
+  activityDirector.cancelAll(agentById, worldRegistry, activityCallbacks);
   for (const agent of agents) {
     agent.handleWorldChanged(navGrid, worldRegistry);
   }
@@ -420,10 +674,13 @@ window.addEventListener('storage', (e) => {
   if (e.key !== LAYOUT_STORAGE_KEY) return;
   const latest = loadLayoutPlacements() ?? INITIAL_PLACEMENTS;
   buildTool.cancelHold();
+  activityDirector.cancelAll(agentById, worldRegistry, activityCallbacks);
   isSyncingExternalLayout = true;
   worldRegistry.loadPlacements(latest, true);
   isSyncingExternalLayout = false;
   rebuildAllFurnitureMeshes();
+  activityDirector.syncHomePositions(worldRegistry);
+  propManager.update(0, worldRegistry);
   buildTool.syncNextSpawnSeq();
   refreshCatalogPlacedCounts();
 });
@@ -469,7 +726,7 @@ function raycastFloor(): { point: THREE.Vector3; floor: FloorIndex } | null {
   return null;
 }
 
-function raycastFurniture(): PlacedObject | null {
+function raycastFurnitureHit(): { obj: PlacedObject; hitMjolnirHammer: boolean } | null {
   const mode = dollhouse.getFloorMode();
   const targets: THREE.Object3D[] = [];
   for (const placed of worldRegistry.getAll()) {
@@ -480,8 +737,49 @@ function raycastFurniture(): PlacedObject | null {
   raycaster.setFromCamera(pointerNDC, cameraRig.camera);
   const hits = raycaster.intersectObjects(targets, true);
   if (hits.length === 0) return null;
-  const objId = hits[0].object.userData.objectId as string | undefined;
-  return objId ? worldRegistry.get(objId) ?? null : null;
+  const hitObj = hits[0].object;
+  const objId = hitObj.userData.objectId as string | undefined;
+  const obj = objId ? worldRegistry.get(objId) ?? null : null;
+  if (!obj) return null;
+
+  let hitMjolnirHammer = false;
+  let cur: THREE.Object3D | null = hitObj;
+  while (cur) {
+    if (cur.name === 'MjolnirDisplayHammer') {
+      hitMjolnirHammer = true;
+      break;
+    }
+    cur = cur.parent;
+  }
+  return { obj, hitMjolnirHammer };
+}
+
+function raycastFurniture(): PlacedObject | null {
+  return raycastFurnitureHit()?.obj ?? null;
+}
+
+function raycastExteriorDoor(): 'front' | 'back' | null {
+  const targets = dollhouse.walls.exteriorDoorPickTargets.filter((t) => {
+    let cur: THREE.Object3D | null = t;
+    while (cur) {
+      if (!cur.visible) return false;
+      cur = cur.parent;
+    }
+    return true;
+  });
+  if (targets.length === 0) return null;
+  raycaster.setFromCamera(pointerNDC, cameraRig.camera);
+  const hits = raycaster.intersectObjects(targets, true);
+  if (hits.length === 0) return null;
+  const kind = hits[0].object.userData.exteriorDoor as 'front' | 'back' | undefined;
+  return kind ?? null;
+}
+
+function raycastClickedRani(): boolean {
+  const raniRig = rigs.get('rani');
+  if (!raniRig || !raniRig.root.visible) return false;
+  raycaster.setFromCamera(pointerNDC, cameraRig.camera);
+  return raycaster.intersectObject(raniRig.root, true).length > 0;
 }
 
 renderer.domElement.addEventListener('pointerdown', (e) => {
@@ -531,28 +829,134 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   // Mode B: Live Sims Play Mode
   const activeAgent = agentById[selectedAgentId];
   petDirector.cancelPlayForUserCommand(activeAgent.id, rajaAgent, miloAgent);
-  const clickedObj = raycastFurniture();
+
+  // If Queen Rani is waiting outside & the user clicks on Rani herself, send Kandy to open her door!
+  if (activityDirector.isRaniWaitingOutside && raycastClickedRani()) {
+    if (activityDirector.summonKandyToLetRaniIn(navGrid, agentById, agents, activityCallbacks)) {
+      const doorLabel = activityDirector.activeRaniDoor === 'back' ? 'Back Door' : 'Front Door';
+      hud.showToast(`👑 Kandy is heading to open the ${doorLabel} for Queen Rani!`);
+    }
+    return;
+  }
+
+  // Click Front Door or Kitchen Back Door (w/ Cat Flap!)
+  const clickedDoor = raycastExteriorDoor();
+  if (clickedDoor) {
+    // 1. If Queen Rani is waiting outside that door, immediately send Kandy to open it for her!
+    if (activityDirector.isRaniWaitingOutside && activityDirector.activeRaniDoor === clickedDoor) {
+      if (activityDirector.summonKandyToLetRaniIn(navGrid, agentById, agents, activityCallbacks)) {
+        hud.showToast(
+          `👑 Kandy is opening the ${clickedDoor === 'back' ? 'Back Door' : 'Front Door'} to let Queen Rani in!`
+        );
+      }
+      return;
+    }
+    // 2. Back Door Cat Flap: Raja & Billie push straight through independently; Queen Rani refuses & summons Kandy!
+    if (clickedDoor === 'back' && (activeAgent.id === 'raja' || activeAgent.id === 'billie')) {
+      if (activityDirector.triggerCatFlapTrip(activeAgent, navGrid, agentById, agents, activityCallbacks)) {
+        hud.showToast(`🚪 ${activeAgent.displayName} is using the Back Door cat flap!`);
+      }
+      return;
+    }
+    // 3. Otherwise trigger Queen Rani's Royal Door Service on the clicked door (Front or Back)!
+    if (activityDirector.triggerRaniDoorService(navGrid, agentById, agents, activityCallbacks, clickedDoor)) {
+      hud.showToast(
+        clickedDoor === 'back'
+          ? '👑 Queen Rani refuses the cat flap — Kandy is opening the Back Door!'
+          : '👑 Queen Rani summoned Kandy to open the Front Door!'
+      );
+      return;
+    }
+  }
+
+  const furnitureHit = raycastFurnitureHit();
+  const clickedObj = furnitureHit?.obj ?? null;
   if (clickedObj) {
+    // Clicking directly on Thor's Hammer (Mjölnir) sends Kandy to summon the Power of Thor even if a pet is selected!
+    if (
+      clickedObj.def.defId === 'mjolnir_filing_cabinet' &&
+      (activeAgent.id === 'kandy' || furnitureHit?.hitMjolnirHammer)
+    ) {
+      if (
+        activityDirector.triggerThorWorthiness(
+          navGrid,
+          worldRegistry,
+          agentById,
+          agents,
+          activityCallbacks,
+          clickedObj.instanceId
+        )
+      ) {
+        dollhouse.showMoveMarker(tileToWorld(clickedObj.x, clickedObj.z + 1, clickedObj.floor));
+        hud.showToast("⚡ Kandy is heading for Thor's Hammer (Mjölnir)!");
+      } else {
+        hud.showToast('Kandy is busy right now — try Thor’s Hammer again in a moment!');
+      }
+      return;
+    }
+
+    const dispatchSlotAction = (slot: ReturnType<typeof worldRegistry.resolveSlots>[number]) => {
+      if (slot.slotId === 'lift_mjolnir' && activeAgent.id === 'kandy') {
+        activityDirector.triggerThorWorthiness(
+          navGrid,
+          worldRegistry,
+          agentById,
+          agents,
+          activityCallbacks,
+          slot.objectId
+        );
+        return;
+      }
+      if (slot.slotId === 'grab_smoke' && activeAgent.id === 'kandy') {
+        if (!activityDirector.triggerKandySmokeBreak(navGrid, worldRegistry, propManager, agentById, agents, activityCallbacks)) {
+          hud.showToast('Cigarette pack is knocked off the table or Kandy is busy!');
+        }
+        return;
+      }
+      if (slot.slotId === 'prep_brew' && activeAgent.id === 'kandy') {
+        activityDirector.triggerKandyBrew(navGrid, worldRegistry, agentById, agents, activityCallbacks);
+        return;
+      }
+      if (
+        (slot.slotId === 'pickup_blanket' ||
+          slot.slotId === 'cat_pickup_blanket' ||
+          slot.slotId === 'pickup_milo_ball' ||
+          slot.slotId === 'cat_pickup_milo_ball' ||
+          slot.slotId === 'pickup_milo_teddy' ||
+          slot.slotId === 'cat_pickup_milo_teddy') &&
+        activeAgent.id !== 'milo'
+      ) {
+        activityDirector.triggerItemPickup(
+          activeAgent,
+          slot.objectId,
+          navGrid,
+          worldRegistry,
+          agentById,
+          agents,
+          activityCallbacks
+        );
+        return;
+      }
+
+      const occupant = getSlotOccupant(slot, agents, activeAgent.id, true);
+      if (occupant) {
+        hud.showToast(`${slot.label} is currently taken by ${occupant.displayName}!`);
+        return;
+      }
+      if (activeAgent.goToSlot(navGrid, slot, agents)) {
+        dollhouse.showMoveMarker(
+          tileToWorld(slot.approachTile.x, slot.approachTile.z, slot.approachTile.floor)
+        );
+      }
+    };
+
     // When clicking anywhere on a vertical stack (e.g. Bambu spools), interact with the TOP spool!
     const targetObj = clickedObj.def.stackable
       ? worldRegistry.getTopOfStack(clickedObj.floor, clickedObj.x, clickedObj.z) ?? clickedObj
       : clickedObj;
     const slots = worldRegistry.resolveSlots(targetObj, activeAgent.species);
     if (slots.length === 1) {
-      const occupant = getSlotOccupant(slots[0], agents, activeAgent.id, true);
-      if (occupant) {
-        hud.showToast(`${slots[0].label} is currently taken by ${occupant.displayName}!`);
-        return;
-      }
-      if (activeAgent.goToSlot(navGrid, slots[0], agents)) {
-        dollhouse.showMoveMarker(
-          tileToWorld(
-            slots[0].approachTile.x,
-            slots[0].approachTile.z,
-            slots[0].approachTile.floor
-          )
-        );
-      }
+      dispatchSlotAction(slots[0]);
       return;
     }
     if (slots.length > 1) {
@@ -561,18 +965,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
         e.clientY,
         clickedObj.def.name,
         slots,
-        (slot) => {
-          const occupant = getSlotOccupant(slot, agents, activeAgent.id, true);
-          if (occupant) {
-            hud.showToast(`${slot.label} is currently taken by ${occupant.displayName}!`);
-            return;
-          }
-          if (activeAgent.goToSlot(navGrid, slot, agents)) {
-            dollhouse.showMoveMarker(
-              tileToWorld(slot.approachTile.x, slot.approachTile.z, slot.approachTile.floor)
-            );
-          }
-        },
+        (slot) => dispatchSlotAction(slot),
         (slot) => getSlotOccupant(slot, agents, activeAgent.id, true)?.displayName ?? null
       );
       return;
@@ -635,6 +1028,7 @@ setTimeout(() => {
 
 const clock = new THREE.Clock();
 let debugRefreshTimer = 0;
+let ambientPurrTimer = 8.5;
 
 function collectBlockedTiles(): Array<{ floor: FloorIndex; x: number; z: number }> {
   const blocked: Array<{ floor: FloorIndex; x: number; z: number }> = [];
@@ -653,8 +1047,9 @@ function collectBlockedTiles(): Array<{ floor: FloorIndex; x: number; z: number 
 function animate(): void {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
+  const currentTime = getUkTimeOfDay();
 
-  // 1. Simulation update + signature pet behaviors (Billie Bowl Guardian & Raja-Milo Play!)
+  // 1. Simulation update + signature pet & household activity directors
   petDirector.update(
     dt,
     navGrid,
@@ -666,13 +1061,41 @@ function animate(): void {
     (speakerId, label, color, text, dur) => {
       speechOverlay.showSingleBubble(speakerId, label, color, text, dur ?? 2.6);
     },
-    agents
+    agents,
+    (id) => soundEngine.play(id)
   );
 
+  activityDirector.update(
+    dt,
+    navGrid,
+    worldRegistry,
+    propManager,
+    agentById,
+    agents,
+    autonomyEnabled,
+    currentTime,
+    weather,
+    activityCallbacks
+  );
+
+  propManager.update(dt, worldRegistry);
+
   for (const agent of agents) {
-    agent.update(dt, navGrid, worldRegistry, agents, autonomyEnabled);
+    agent.update(dt, navGrid, worldRegistry, agents, autonomyEnabled, currentTime);
     const rig = rigs.get(agent.id as HouseholdCharacterId)!;
     const isRajaPlayingWithMilo = agent.id === 'raja' && petDirector.isPlayChaseActive;
+    const isMiloUnderBlanket =
+      agent.id === 'milo' &&
+      agent.state === 'napping' &&
+      agent.getActiveSlot()?.defId === 'milo_blanket';
+    rig.setCarriedItem(agent.carriedItem);
+    rig.setSmoking(agent.isSmoking);
+    rig.setThorCostume(agent.isThor);
+    rig.setMjolnirMode(agent.mjolnirMode);
+    rig.setAngry(agent.isAngry);
+    rig.setStartled(agent.isStartled);
+    rig.setInAwe(agent.isInAwe);
+    rig.setTuckedUnderBlanket(isMiloUnderBlanket);
     rig.syncAndUpdate(
       dt,
       agent.position,
@@ -685,6 +1108,37 @@ function animate(): void {
     // Hide upstairs characters cleanly when viewing Downstairs-only
     const floorMode = dollhouse.getFloorMode();
     rig.root.visible = floorMode !== 'downstairs' || agent.floor === 0 || agent.position.y < 1.8;
+  }
+
+  // Sync room-wide 3D Thor lightning bolts straight from Kandy's raised Mjölnir head!
+  const kandyRigLive = rigs.get('kandy')!;
+  dollhouse.setThorLightning(
+    activityDirector.isThorLightningActive,
+    activityDirector.isThorLightningActive ? kandyRigLive.getMjolnirHeadWorldPosition() : undefined
+  );
+
+  // Subtle cozy cat purr when any cat is napping peacefully on a visible floor!
+  ambientPurrTimer -= dt;
+  if (ambientPurrTimer <= 0) {
+    ambientPurrTimer = 8.5 + Math.random() * 5.0;
+    const floorMode = dollhouse.getFloorMode();
+    const sleepingCat = [raniAgent, rajaAgent, billieAgent].find(
+      (c) => c.state === 'napping' && (floorMode !== 'downstairs' || c.floor === 0)
+    );
+    if (sleepingCat) {
+      soundEngine.play('purr');
+    }
+  }
+
+  // Toggle Milo's raised cozy plaid blanket mound whenever Milo burrows underneath to snooze!
+  const miloBlanketObj = worldRegistry.getAll().find((o) => o.def.defId === 'milo_blanket');
+  if (miloBlanketObj) {
+    const blanketMesh = furnitureMeshes.get(miloBlanketObj.instanceId);
+    const mound = blanketMesh?.getObjectByName('MiloUnderBlanketMound');
+    if (mound) {
+      mound.visible =
+        miloAgent.state === 'napping' && miloAgent.getActiveSlot()?.defId === 'milo_blanket';
+    }
   }
 
   // 2. Periodic bio-driven household banter
@@ -716,6 +1170,12 @@ function animate(): void {
     onSpeakerTalk: (speakerId, durationSec) => {
       const target = agents.find((a) => a.id === speakerId);
       target?.setTalking(durationSec);
+      if (speakerId === 'rani') soundEngine.play('meow_rani');
+      else if (speakerId === 'raja') soundEngine.play('meow_raja');
+      else if (speakerId === 'billie') soundEngine.play('meow_billie');
+      else if (speakerId === 'milo') {
+        soundEngine.play(miloAgent.isAngry ? 'bark_milo_angry' : 'bark_milo');
+      }
     },
   });
 

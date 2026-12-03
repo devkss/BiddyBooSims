@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { TILE_SIZE } from '../../config/houseLayout';
 import { texMapProps } from '../resourceManager';
+import { buildKettleMesh, buildTeapotMesh } from './householdProps';
 
 function createGraniteWorktopTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -677,6 +678,17 @@ export function buildKitchenRightReturnMesh(wTiles: number, hTiles: number): THR
     roughness: 0.25,
   });
   g.add(makeBox(0.025, 0.54, totalD + 0.14, tileMatReturn, wallRightX - 0.012, 1.175, -0.07));
+
+  // 5. Brew Station on the Granite Worktop (y = 0.906m): Electric Kettle + Maggie's Duck-Egg Teapot!
+  const kettle = buildKettleMesh();
+  kettle.position.set(wallRightX - 0.2, 0.906, -0.44);
+  kettle.rotation.y = -Math.PI / 2;
+  g.add(kettle);
+
+  const teapot = buildTeapotMesh();
+  teapot.position.set(wallRightX - 0.22, 0.906, -0.1);
+  teapot.rotation.y = Math.PI * 0.72;
+  g.add(teapot);
 
   return g;
 }

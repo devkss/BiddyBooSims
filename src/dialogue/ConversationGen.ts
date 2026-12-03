@@ -61,16 +61,19 @@ export class ConversationGenerator {
       throw new Error('ConversationGenerator requires at least 2 valid speaker IDs.');
     }
 
-    const pairKey = [...uniqueIds].sort().join('+');
     const matchingThreads = this.findMatchingThreads(uniqueIds, context);
 
-    // Combine matching authored Topic Pack threads + a dynamic bio-synthesized slot
-    // so conversations never run dry even if the user hits Generate 20 times in a row!
-    const candidateIds = [
-      ...matchingThreads.map((t) => t.id),
-      '__bio_synth_fact__',
-      '__bio_synth_joke__',
-    ];
+    // Combine matching authored Topic Pack threads + bio-synthesized fallback.
+    // In strictContext live 3D mode, if context-matched topic packs exist, prefer them
+    // over generic bio synthesis so every bubble stays grounded in the exact room & objects!
+    const candidateIds =
+      context.strictContext && matchingThreads.length > 0
+        ? matchingThreads.map((t) => t.id)
+        : [...matchingThreads.map((t) => t.id), '__bio_synth_fact__', '__bio_synth_joke__'];
+
+    const pairKey = context.strictContext
+      ? `${[...uniqueIds].sort().join('+')}@${context.room}:f${context.speakerFloor ?? 'x'}:${[...candidateIds].sort().join(',')}`
+      : [...uniqueIds].sort().join('+');
 
     let bag = this.pairBags.get(pairKey);
     if (!bag || bag.size !== candidateIds.length) {
@@ -113,22 +116,56 @@ export class ConversationGenerator {
         t.participants.every((p) => selectedSet.has(p))
     );
 
-    // Score threads by context match so rain triggers rain threads, kitchen triggers kitchen, etc.
-    const scored = exactOrSubset.map((thread) => {
-      let score = 1;
-      if (thread.weathers?.includes(context.weather)) score += 3;
-      if (thread.rooms?.includes(context.room)) score += 2;
-      if (thread.times?.includes(context.timeOfDay)) score += 1.5;
-      if (thread.activities?.includes(context.activity)) score += 2.5;
-      if (context.nearbyPetId && thread.nearbyPets?.includes(context.nearbyPetId)) {
-        score += 2;
-      }
-      // Deprioritize weather-specific threads when weather doesn't match
-      if (thread.weathers && !thread.weathers.includes(context.weather)) {
-        score -= 10;
-      }
-      return { thread, score };
-    });
+    // Score threads by context match (and enforce strict room, floor, object & prop filters in live 3D sim!)
+    const scored = exactOrSubset
+      .filter((thread) => {
+        if (!context.strictContext) return true;
+        if (thread.rooms && !thread.rooms.includes(context.room)) return false;
+        if (
+          thread.requiredFloor !== undefined &&
+          context.speakerFloor !== undefined &&
+          thread.requiredFloor !== context.speakerFloor
+        ) {
+          return false;
+        }
+        if (
+          thread.requiredObjects &&
+          context.presentObjects &&
+          !thread.requiredObjects.every((id) => context.presentObjects!.has(id))
+        ) {
+          return false;
+        }
+        if (
+          thread.requiredRoomObjects &&
+          context.roomObjects &&
+          !thread.requiredRoomObjects.every((id) => context.roomObjects!.has(id))
+        ) {
+          return false;
+        }
+        if (
+          thread.requiredProps &&
+          context.intactProps &&
+          !thread.requiredProps.every((p) => context.intactProps!.has(p))
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .map((thread) => {
+        let score = 1;
+        if (thread.weathers?.includes(context.weather)) score += 3;
+        if (thread.rooms?.includes(context.room)) score += 2;
+        if (thread.times?.includes(context.timeOfDay)) score += 1.5;
+        if (thread.activities?.includes(context.activity)) score += 2.5;
+        if (context.nearbyPetId && thread.nearbyPets?.includes(context.nearbyPetId)) {
+          score += 2;
+        }
+        // Deprioritize weather-specific threads when weather doesn't match
+        if (thread.weathers && !thread.weathers.includes(context.weather)) {
+          score -= 10;
+        }
+        return { thread, score };
+      });
 
     return scored
       .filter((s) => s.score > 0)
@@ -175,6 +212,7 @@ export class ConversationGenerator {
       beats,
       traceTags: [...new Set(traceTags)],
       issues,
+      ...(thread.actionTrigger ? { actionTrigger: thread.actionTrigger } : {}),
     };
   }
 
@@ -193,11 +231,16 @@ export class ConversationGenerator {
     const bioC = speakerIds[2] ? this.registry.get(speakerIds[2]) : undefined;
 
     const contextTags = [context.room, context.weather, context.timeOfDay, context.activity];
+    const allHumans = [bioA, bioB, ...(bioC ? [bioC] : [])].every((b) => b.species === 'human');
+    const factOpts = {
+      allowHumanOnly: allHumans,
+      presentObjects: context.presentObjects,
+    };
     const relAB =
       this.registry.getRelationship(bioA.id, bioB.id) ??
       this.registry.getRelationship(bioB.id, bioA.id);
-    const factA = this.registry.pickFact(bioA, undefined, contextTags);
-    const factB = this.registry.pickFact(bioB, undefined, contextTags);
+    const factA = this.registry.pickFact(bioA, undefined, contextTags, factOpts);
+    const factB = this.registry.pickFact(bioB, undefined, contextTags, factOpts);
 
     const traceTags = [
       'engine:bio_synthesized',
@@ -208,10 +251,21 @@ export class ConversationGenerator {
     if (factB) traceTags.push(`fact:${bioB.id}.${factB.id}`);
     if (relAB) traceTags.push(`rel:${bioA.id}_${bioB.id}`);
 
-    const openerA = this.pickRandom(bioA.voice.openers) ?? `Hey ${bioB.displayName}!`;
+    const safeOpeners = bioA.voice.openers.filter((o) =>
+      this.isLineValidInContext(o, context)
+    );
+    const safeCatchesA = bioA.voice.catchphrases.filter((c) =>
+      this.isLineValidInContext(c, context)
+    );
+    const safeCatchesB = bioB.voice.catchphrases.filter((c) =>
+      this.isLineValidInContext(c, context)
+    );
+
+    const openerA =
+      this.pickRandom(safeOpeners) ?? `Cosy vibe in the ${ROOM_LABELS[context.room]}!`;
     const reactionB = this.pickRandom(bioB.voice.reactions) ?? 'Fair enough!';
-    const catchA = this.pickRandom(bioA.voice.catchphrases) ?? 'Love it!';
-    const catchB = this.pickRandom(bioB.voice.catchphrases) ?? 'Classic!';
+    const catchA = this.pickRandom(safeCatchesA) ?? 'Love it!';
+    const catchB = this.pickRandom(safeCatchesB) ?? 'Classic!';
 
     const beats: DialogueBeat[] = [];
     let topicTitle = `${bioA.displayName} & ${bioB.displayName} Banter`;
@@ -258,7 +312,7 @@ export class ConversationGenerator {
         )
       );
       if (bioC) {
-        const factC = this.registry.pickFact(bioC, undefined, contextTags);
+        const factC = this.registry.pickFact(bioC, undefined, contextTags, factOpts);
         if (factC) traceTags.push(`fact:${bioC.id}.${factC.id}`);
         beats.push(
           this.makeBeat(
@@ -359,6 +413,27 @@ export class ConversationGenerator {
       wordCount: words,
       durationSec,
     };
+  }
+
+  private isLineValidInContext(line: string, context: DialogueContext): boolean {
+    if (!context.strictContext) return true;
+    const lower = line.toLowerCase();
+    if ((lower.includes('brew') || lower.includes('kettle')) && context.room !== 'kitchen') {
+      return false;
+    }
+    if (lower.includes('mug') && context.intactProps && !context.intactProps.has('coffee_mug')) {
+      return false;
+    }
+    if (lower.includes('bowl') && context.roomObjects && !context.roomObjects.has('pet_bowls')) {
+      return false;
+    }
+    if (lower.includes('ball') && context.presentObjects && !context.presentObjects.has('milo_ball')) {
+      return false;
+    }
+    if (lower.includes('has she gone') || lower.includes('velvet bed')) {
+      return false;
+    }
+    return true;
   }
 
   private pickRandom<T>(arr: readonly T[]): T | undefined {

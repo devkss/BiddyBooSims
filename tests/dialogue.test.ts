@@ -230,4 +230,98 @@ describe('Bio-Driven Conversation Generator & Canon Validator', () => {
       }
     }
   });
+
+  it('strictly enforces room, floor, placed-object, and prop gating in live 3D strictContext mode', () => {
+    const registry = new BioRegistry();
+    const gen = new ConversationGenerator(registry);
+
+    // 1. Queen Rani upstairs bedroom thread references plum double bed (NEVER "velvet bed")
+    //    and triggers rani_go_upstairs_bed only when downstairs with double_bed placed.
+    const raniDownstairs = new Set<string>();
+    let sawPlumBed = false;
+    let sawUpstairsAction = false;
+    for (let i = 0; i < 12; i++) {
+      const conv = gen.generate(['kandy', 'rani'], {
+        room: 'living_room',
+        weather: 'clear',
+        timeOfDay: 'night',
+        activity: 'hanging_out',
+        speakerFloor: 0,
+        presentObjects: new Set(['double_bed', 'navy_sofa']),
+        roomObjects: new Set(['navy_sofa']),
+        intactProps: new Set(['coffee_mug']),
+        strictContext: true,
+      });
+      raniDownstairs.add(conv.topicTitle);
+      for (const beat of conv.beats) {
+        expect(beat.text.toLowerCase()).not.toContain('velvet bed');
+        if (beat.text.toLowerCase().includes('plum double bed')) sawPlumBed = true;
+      }
+      if (conv.actionTrigger === 'rani_go_upstairs_bed') sawUpstairsAction = true;
+    }
+    expect(sawPlumBed).toBe(true);
+    expect(sawUpstairsAction).toBe(true);
+
+    // When Rani is already UPSTAIRS (floor 1), she must never announce "heading upstairs"
+    for (let i = 0; i < 8; i++) {
+      const upstairsConv = gen.generate(['kandy', 'rani'], {
+        room: 'bedroom',
+        weather: 'clear',
+        timeOfDay: 'night',
+        activity: 'hanging_out',
+        speakerFloor: 1,
+        presentObjects: new Set(['double_bed', 'raja_cat_bed', 'billie_cat_bed']),
+        roomObjects: new Set(['double_bed', 'raja_cat_bed', 'billie_cat_bed']),
+        intactProps: new Set(),
+        strictContext: true,
+      });
+      expect(upstairsConv.actionTrigger).not.toBe('rani_go_upstairs_bed');
+      for (const beat of upstairsConv.beats) {
+        expect(beat.text.toLowerCase()).not.toContain('heading upstairs');
+        expect(beat.text.toLowerCase()).not.toContain('velvet bed');
+      }
+    }
+
+    // 2. Raja must NEVER talk about sliding a mug off when there is no intact coffee_mug in the room!
+    for (let i = 0; i < 10; i++) {
+      const noMugConv = gen.generate(['kandy', 'raja'], {
+        room: 'living_room',
+        weather: 'clear',
+        timeOfDay: 'afternoon',
+        activity: 'hanging_out',
+        speakerFloor: 0,
+        presentObjects: new Set(['navy_sofa', 'rustic_iron_coffee_table']),
+        roomObjects: new Set(['navy_sofa', 'rustic_iron_coffee_table']),
+        intactProps: new Set(),
+        strictContext: true,
+      });
+      expect(noMugConv.actionTrigger).not.toBe('raja_bap_prop');
+      for (const beat of noMugConv.beats) {
+        expect(beat.text.toLowerCase()).not.toContain('mug slide');
+      }
+    }
+
+    // 3. Kandy must NOT bring up human-only topics (XRP, pub pool, BMW) when chatting with pets!
+    for (const petId of ['rani', 'raja', 'billie', 'milo']) {
+      for (let i = 0; i < 6; i++) {
+        const petConv = gen.generate(['kandy', petId], {
+          room: 'bathroom',
+          weather: 'clear',
+          timeOfDay: 'afternoon',
+          activity: 'hanging_out',
+          speakerFloor: 1,
+          presentObjects: new Set(),
+          roomObjects: new Set(),
+          intactProps: new Set(),
+          strictContext: true,
+        });
+        for (const beat of petConv.beats) {
+          const lower = beat.text.toLowerCase();
+          expect(lower).not.toContain('xrp');
+          expect(lower).not.toContain('pub pool');
+          expect(lower).not.toContain('bmw');
+        }
+      }
+    }
+  });
 });

@@ -20,6 +20,14 @@ import {
   buildNavyLeatherArmchairMesh,
   buildNavyLeatherSofaMesh,
 } from './models/leatherReclinerSuite';
+import {
+  buildCatBedMesh,
+  buildCatBowlsStationMesh,
+  buildMiloBallMesh,
+  buildMiloBlanketMesh,
+  buildMiloBowlsStationMesh,
+  buildMiloTeddyMesh,
+} from './models/householdProps';
 import { buildPcPedestalDeskMesh } from './models/pcPedestalDesk';
 import {
   buildMarvelHeroDresserMesh,
@@ -241,59 +249,37 @@ export function buildStylizedFurnitureMesh(
     }
 
     case 'pet_bowls': {
-      // Royal mat + 2 ceramic bowls (gold trim for Queen Rani & cats!)
-      g.add(box(w - 0.12, 0.03, d - 0.08, 0x60a5fa, 0, 0.015, 0, 0.9));
-      g.add(cyl(0.14, 0.16, 0.09, 0xf5b942, -0.22, 0.06, 0));
-      g.add(cyl(0.11, 0.11, 0.02, 0x7c3f1d, -0.22, 0.1, 0)); // food kibble
-      g.add(cyl(0.14, 0.16, 0.09, 0x38bdf8, 0.22, 0.06, 0));
-      g.add(cyl(0.11, 0.11, 0.02, 0xbae6fd, 0.22, 0.1, 0)); // water
+      g.add(buildCatBowlsStationMesh());
       break;
     }
 
     case 'milo_corner': {
-      // Milo's kitchen pee mat (left) + turquoise bone-emblem food bowl (right)!
-      g.add(box(0.46, 0.02, d - 0.08, 0xe0f2fe, -0.22, 0.01, 0, 0.92));
-      g.add(box(0.38, 0.022, d - 0.16, 0xf8fafc, -0.22, 0.014, 0, 0.95));
-      g.add(cyl(0.14, 0.16, 0.085, 0x14b8a6, 0.24, 0.055, 0)); // turquoise bowl
-      g.add(cyl(0.11, 0.11, 0.02, 0x78350f, 0.24, 0.095, 0)); // dog kibble
-      g.add(box(0.08, 0.03, 0.03, 0xf8fafc, 0.37, 0.055, 0)); // bone emblem
+      g.add(buildMiloBowlsStationMesh());
       break;
     }
 
     case 'milo_blanket': {
-      // Cosy sky-blue plaid blanket + lime-yellow ball + favourite brown teddy bear!
-      g.add(box(w - 0.12, 0.045, d - 0.12, 0x7dd3fc, 0, 0.022, 0, 0.95));
-      // Subtle plaid cross-stripes
-      g.add(box(w - 0.12, 0.05, 0.09, 0x38bdf8, 0, 0.025, -0.18, 0.95));
-      g.add(box(w - 0.12, 0.05, 0.09, 0x38bdf8, 0, 0.025, 0.18, 0.95));
-      g.add(box(0.09, 0.05, d - 0.12, 0xbae6fd, -0.18, 0.025, 0, 0.95));
-      g.add(box(0.09, 0.05, d - 0.12, 0xbae6fd, 0.18, 0.025, 0, 0.95));
-      // Milo's lime-yellow tennis/rubber ball!
-      const ball = new THREE.Mesh(
-        new THREE.SphereGeometry(0.07, 12, 12),
-        mat(0xbef264, 0.45)
-      );
-      ball.position.set(0.28, 0.11, -0.24);
-      ball.castShadow = true;
-      g.add(ball);
-      // Milo's scruffy brown teddy bear!
-      const teddyBody = new THREE.Mesh(
-        new THREE.SphereGeometry(0.085, 10, 10),
-        mat(0x8b5a2b, 0.92)
-      );
-      teddyBody.position.set(-0.26, 0.11, 0.2);
-      teddyBody.scale.set(0.95, 0.78, 1.15);
-      teddyBody.castShadow = true;
-      const teddyHead = new THREE.Mesh(
-        new THREE.SphereGeometry(0.065, 10, 10),
-        mat(0x9a6534, 0.92)
-      );
-      teddyHead.position.set(-0.26, 0.16, 0.29);
-      const earL = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 8), mat(0x7c4d25, 0.92));
-      earL.position.set(-0.31, 0.21, 0.29);
-      const earR = earL.clone();
-      earR.position.x = -0.21;
-      g.add(teddyBody, teddyHead, earL, earR);
+      g.add(buildMiloBlanketMesh());
+      break;
+    }
+
+    case 'milo_ball': {
+      g.add(buildMiloBallMesh());
+      break;
+    }
+
+    case 'milo_teddy': {
+      g.add(buildMiloTeddyMesh());
+      break;
+    }
+
+    case 'raja_cat_bed': {
+      g.add(buildCatBedMesh('raja'));
+      break;
+    }
+
+    case 'billie_cat_bed': {
+      g.add(buildCatBedMesh('billie'));
       break;
     }
 

@@ -583,6 +583,22 @@ export class DollhouseScene {
   private targetRing: THREE.Mesh;
   private targetRingTimer = 0;
 
+  // Thor's Hammer (Mjölnir) room-wide 3D lightning storm & thunder flash VFX!
+  private thorLightningGroup = new THREE.Group();
+  private thorLight: THREE.PointLight;
+  private thorOriginGlow: THREE.Mesh;
+  private thorShockwaveRing: THREE.Mesh;
+  private thorBolts: Array<{
+    outer: THREE.Line;
+    inner: THREE.Line;
+    outerPositions: Float32Array;
+    innerPositions: Float32Array;
+  }> = [];
+  private thorLightningActive = false;
+  private thorOrigin = new THREE.Vector3(8.5, 2.0, 2.8);
+  private thorBoltRefreshTimer = 0;
+  private thorStormElapsed = 0;
+
   constructor() {
     this.scene.background = new THREE.Color(0xcdeaff);
     this.scene.fog = new THREE.Fog(0xdaf0ff, 26, 52);
@@ -629,6 +645,69 @@ export class DollhouseScene {
 
     this.navDebugGroup.visible = false;
     this.scene.add(this.navDebugGroup);
+
+    // Pre-allocate Thor Mjölnir lightning bolts, thunder point light & expanding shockwave ring!
+    this.thorLightningGroup.name = 'Thor_LightningStormVFX';
+    this.thorLightningGroup.visible = false;
+
+    this.thorLight = new THREE.PointLight(0x7dd3fc, 0, 14, 1.35);
+    this.thorLightningGroup.add(this.thorLight);
+
+    this.thorOriginGlow = new THREE.Mesh(
+      new THREE.SphereGeometry(0.16, 12, 12),
+      new THREE.MeshBasicMaterial({
+        color: 0xe0f2fe,
+        transparent: true,
+        opacity: 0.88,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    this.thorLightningGroup.add(this.thorOriginGlow);
+
+    const shockGeo = new THREE.RingGeometry(0.24, 0.42, 32);
+    shockGeo.rotateX(-Math.PI / 2);
+    this.thorShockwaveRing = new THREE.Mesh(
+      shockGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    this.thorLightningGroup.add(this.thorShockwaveRing);
+
+    const SEGMENTS = 10;
+    const outerMat = new THREE.LineBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+    });
+    const innerMat = new THREE.LineBasicMaterial({
+      color: 0xf8fafc,
+      transparent: true,
+      opacity: 0.98,
+      blending: THREE.AdditiveBlending,
+    });
+    for (let b = 0; b < 12; b++) {
+      const outerPositions = new Float32Array(SEGMENTS * 3);
+      const innerPositions = new Float32Array(SEGMENTS * 3);
+      const outerGeo = new THREE.BufferGeometry();
+      outerGeo.setAttribute('position', new THREE.BufferAttribute(outerPositions, 3));
+      const innerGeo = new THREE.BufferGeometry();
+      innerGeo.setAttribute('position', new THREE.BufferAttribute(innerPositions, 3));
+      const outer = new THREE.Line(outerGeo, outerMat);
+      const inner = new THREE.Line(innerGeo, innerMat);
+      outer.frustumCulled = false;
+      inner.frustumCulled = false;
+      this.thorLightningGroup.add(outer, inner);
+      this.thorBolts.push({ outer, inner, outerPositions, innerPositions });
+    }
+    this.scene.add(this.thorLightningGroup);
   }
 
   private setupLighting(): void {
@@ -1123,6 +1202,80 @@ export class DollhouseScene {
     this.walls.mode = mode;
   }
 
+  setDoorOpen(which: 'front' | 'back', open: boolean): void {
+    this.walls.setDoorOpen(which, open);
+  }
+
+  setCatFlapOpen(dir: -1 | 0 | 1): void {
+    this.walls.setCatFlapOpen(dir);
+  }
+
+  /**
+   * Activates or stops the room-wide 3D electric lightning storm shooting from Mjölnir!
+   */
+  setThorLightning(active: boolean, origin?: { x: number; y: number; z: number }): void {
+    if (origin) {
+      this.thorOrigin.set(origin.x, origin.y, origin.z);
+    }
+    if (active && !this.thorLightningActive) {
+      this.thorStormElapsed = 0;
+      this.thorBoltRefreshTimer = 0;
+      this.regenerateThorBolts();
+    }
+    this.thorLightningActive = active;
+    this.thorLightningGroup.visible = active;
+    if (!active) {
+      this.thorLight.intensity = 0;
+    }
+  }
+
+  private regenerateThorBolts(): void {
+    const ox = this.thorOrigin.x;
+    const oy = this.thorOrigin.y;
+    const oz = this.thorOrigin.z;
+
+    // 10 bolts shooting all across the Living Room (walls, ceiling, sofa, desk, floor) + 2 sky bolts straight up!
+    const roomTargets: Array<[number, number, number]> = [
+      [5.4 + Math.random() * 1.2, 0.3 + Math.random() * 2.1, 0.4 + Math.random() * 5.8], // West living room / kitchen doorway
+      [12.1, 0.5 + Math.random() * 2.0, 1.0 + Math.random() * 5.0], // East window & desk wall
+      [6.0 + Math.random() * 5.8, 0.5 + Math.random() * 2.1, 0.35], // North Marvel wall
+      [6.0 + Math.random() * 5.8, 0.4 + Math.random() * 1.9, 6.45], // South navy sofa & chimney
+      [5.8 + Math.random() * 6.0, 0.12, 0.8 + Math.random() * 5.4], // Living room floor strike 1
+      [6.2 + Math.random() * 5.6, 0.12, 1.0 + Math.random() * 5.0], // Living room floor strike 2
+      [7.5 + Math.random() * 3.8, 2.75, 0.9 + Math.random() * 4.8], // Upper ceiling arc 1
+      [6.0 + Math.random() * 5.2, 2.65, 1.2 + Math.random() * 4.6], // Upper ceiling arc 2
+      [ox + (Math.random() - 0.5) * 3.6, 0.6 + Math.random() * 1.8, oz + (Math.random() - 0.5) * 3.6], // Mid-room crackle 1
+      [ox + (Math.random() - 0.5) * 4.2, 0.5 + Math.random() * 2.0, oz + (Math.random() - 0.5) * 4.2], // Mid-room crackle 2
+      [ox + (Math.random() - 0.5) * 0.9, oy + 4.4, oz + (Math.random() - 0.5) * 0.9], // Skyward thunderbolt pillar 1!
+      [ox + (Math.random() - 0.5) * 1.3, oy + 4.8, oz + (Math.random() - 0.5) * 1.3], // Skyward thunderbolt pillar 2!
+    ];
+
+    for (let b = 0; b < this.thorBolts.length; b++) {
+      const bolt = this.thorBolts[b];
+      const [tx, ty, tz] = roomTargets[b % roomTargets.length];
+      const count = bolt.outerPositions.length / 3;
+      for (let i = 0; i < count; i++) {
+        const frac = i / (count - 1);
+        const jitter = frac > 0 && frac < 1 ? Math.sin(frac * Math.PI) * 0.34 : 0;
+        const px = THREE.MathUtils.lerp(ox, tx, frac) + (Math.random() - 0.5) * jitter;
+        const py = Math.max(0.06, THREE.MathUtils.lerp(oy, ty, frac) + (Math.random() - 0.5) * jitter * 0.85);
+        const pz = THREE.MathUtils.lerp(oz, tz, frac) + (Math.random() - 0.5) * jitter;
+
+        const idx = i * 3;
+        bolt.outerPositions[idx] = px;
+        bolt.outerPositions[idx + 1] = py;
+        bolt.outerPositions[idx + 2] = pz;
+
+        // Slightly offset razor-bright white inner core along the same jagged lightning spine
+        bolt.innerPositions[idx] = px + (Math.random() - 0.5) * 0.035;
+        bolt.innerPositions[idx + 1] = py + (Math.random() - 0.5) * 0.035;
+        bolt.innerPositions[idx + 2] = pz + (Math.random() - 0.5) * 0.035;
+      }
+      (bolt.outer.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+      (bolt.inner.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+    }
+  }
+
   showMoveMarker(worldPos: { x: number; y: number; z: number }): void {
     this.targetRing.position.set(worldPos.x, worldPos.y + 0.04, worldPos.z);
     this.targetRing.scale.setScalar(1);
@@ -1176,7 +1329,7 @@ export class DollhouseScene {
   }
 
   update(dt: number, camera: THREE.Camera): void {
-    this.walls.update(camera);
+    this.walls.update(camera, dt);
 
     if (this.targetRingTimer > 0) {
       this.targetRingTimer -= dt;
@@ -1187,6 +1340,29 @@ export class DollhouseScene {
       if (this.targetRingTimer <= 0) {
         this.targetRing.visible = false;
       }
+    }
+
+    if (this.thorLightningActive) {
+      this.thorStormElapsed += dt;
+      this.thorBoltRefreshTimer -= dt;
+      if (this.thorBoltRefreshTimer <= 0) {
+        this.thorBoltRefreshTimer = 0.065;
+        this.regenerateThorBolts();
+      }
+      this.thorLight.position.copy(this.thorOrigin);
+      this.thorOriginGlow.position.copy(this.thorOrigin);
+      const initialBlast = Math.max(0, 1 - this.thorStormElapsed / 0.45);
+      const flicker = 0.6 + Math.random() * 0.85;
+      this.thorLight.intensity = 10 * flicker + initialBlast * 20;
+      const glowScale = 0.9 + Math.random() * 0.65 + initialBlast * 1.4;
+      this.thorOriginGlow.scale.setScalar(glowScale);
+
+      // Pulsing electric shockwave ring radiating along the Living Room floor beneath Kandy!
+      const wavePhase = (this.thorStormElapsed * 1.35) % 1;
+      this.thorShockwaveRing.position.set(this.thorOrigin.x, 0.05, this.thorOrigin.z);
+      this.thorShockwaveRing.scale.setScalar(0.8 + wavePhase * 8.2);
+      (this.thorShockwaveRing.material as THREE.MeshBasicMaterial).opacity =
+        Math.sin(wavePhase * Math.PI) * 0.55;
     }
   }
 }

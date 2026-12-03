@@ -64,6 +64,7 @@ export const STARTER_BIOS: CharacterBio[] = [
         summary: 'Loves fresh coffee, cooking, and putting the kettle on for guests.',
         shortHook: 'fresh kitchen coffee',
         contextHints: ['kitchen', 'tea_coffee', 'morning'],
+        requiredObjects: ['kitchen_right_return'],
       },
       {
         id: 'k_coding',
@@ -71,6 +72,7 @@ export const STARTER_BIOS: CharacterBio[] = [
         summary: 'Longtime programmer who codes/games on his PC desk and loves tech.',
         shortHook: 'coding at the PC desk',
         contextHints: ['living_room', 'afternoon'],
+        requiredObjects: ['pc_pedestal_desk'],
       },
       {
         id: 'k_bmw',
@@ -78,6 +80,7 @@ export const STARTER_BIOS: CharacterBio[] = [
         summary: 'Drives the BMW 335i M Sport Convertible (E93) he bought from Gav.',
         shortHook: 'taking the BMW 335i out',
         contextHints: ['living_room', 'hanging_out'],
+        humanOnly: true,
       },
       {
         id: 'k_pool',
@@ -85,6 +88,7 @@ export const STARTER_BIOS: CharacterBio[] = [
         summary: 'Usually beats Gav at pub pool (even if Gav wins at Gran Turismo).',
         shortHook: 'beating Gav at pub pool',
         contextHints: ['hanging_out', 'evening'],
+        humanOnly: true,
       },
       {
         id: 'k_comics70s',
@@ -99,13 +103,15 @@ export const STARTER_BIOS: CharacterBio[] = [
         summary: 'Introduced Suky and Maggie to XRP crypto and gets teased about when they will be millionaires.',
         shortHook: 'our XRP millionaire plan',
         contextHints: ['living_room', 'tea_coffee'],
+        humanOnly: true,
       },
       {
         id: 'k_3dprint',
         category: 'hobby',
         summary: 'Loves 3D printing, bought Hope a Bambu Lab A1, and lends Lacey filament reels and collects her Amazon parcels.',
-        shortHook: '3D printing & Amazon parcel duty',
+        shortHook: '3D printing on the Bambu P2S',
         contextHints: ['living_room', 'front_door'],
+        requiredObjects: ['bambu_p2s_printer'],
       },
     ],
     boundaries: {

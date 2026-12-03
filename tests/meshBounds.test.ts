@@ -35,6 +35,19 @@ import {
   buildMjolnirFilingCabinetMesh,
   buildPhotoFridgeFreezerMesh,
 } from '../src/render/models/marvelCollectorFurniture';
+import {
+  buildAshtrayMesh,
+  buildCatBedMesh,
+  buildCatBowlsStationMesh,
+  buildCigarettePackMesh,
+  buildCoffeeMugMesh,
+  buildKettleMesh,
+  buildMiloBallMesh,
+  buildMiloBlanketMesh,
+  buildMiloBowlsStationMesh,
+  buildMiloTeddyMesh,
+  buildTeapotMesh,
+} from '../src/render/models/householdProps';
 import { buildOakWhiteDresserMesh } from '../src/render/models/oakWhiteDresser';
 import {
   buildPcPedestalDeskMesh,
@@ -52,6 +65,7 @@ import {
   markSharedTexture,
 } from '../src/render/resourceManager';
 import { NavGrid } from '../src/sim/NavGrid';
+import { TabletopPropManager } from '../src/sim/TabletopPropManager';
 import { WorldRegistry } from '../src/sim/WorldRegistry';
 
 describe('3D Mesh Bounds, Skirting Clearance, GPU Disposal & Low-FPS Monitor', () => {
@@ -380,5 +394,68 @@ describe('3D Mesh Bounds, Skirting Clearance, GPU Disposal & Low-FPS Monitor', (
         (globalThis as Record<string, unknown>).document = originalDoc;
       }
     }
+  });
+
+  it('keeps V1.58 kitchen bowls, bedroom cat beds, Milo items, hinged doors, and knockable tabletop props cleanly within bounds', () => {
+    const skirtingInnerZ = -TILE_SIZE / 2 + WALL_THICKNESS / 2 + 0.0125;
+
+    for (const [label, group] of [
+      ['pet_bowls', buildCatBowlsStationMesh()],
+      ['milo_corner', buildMiloBowlsStationMesh()],
+    ] as const) {
+      const b = new THREE.Box3().setFromObject(group);
+      expect(b.min.y, label).toBeGreaterThanOrEqual(-0.001);
+      expect(b.min.z, label).toBeGreaterThanOrEqual(skirtingInnerZ);
+      expect(b.max.z, label).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
+    }
+
+    for (const [label, group] of [
+      ['raja_cat_bed', buildCatBedMesh('raja')],
+      ['billie_cat_bed', buildCatBedMesh('billie')],
+      ['milo_blanket', buildMiloBlanketMesh()],
+      ['milo_ball', buildMiloBallMesh()],
+      ['milo_teddy', buildMiloTeddyMesh()],
+    ] as const) {
+      const b = new THREE.Box3().setFromObject(group);
+      expect(b.min.y, label).toBeGreaterThanOrEqual(-0.001);
+      expect(b.min.x, label).toBeGreaterThanOrEqual(-TILE_SIZE / 2);
+      expect(b.max.x, label).toBeLessThanOrEqual(TILE_SIZE / 2);
+      expect(b.min.z, label).toBeGreaterThanOrEqual(skirtingInnerZ);
+      expect(b.max.z, label).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
+    }
+
+    expect(buildMiloBlanketMesh().getObjectByName('MiloUnderBlanketMound')).toBeDefined();
+    expect(buildFrontDoorAssembly(null).userData.doorHingePivot).toBeDefined();
+    const backDoor = buildBackDoorAssembly(true);
+    expect(backDoor.userData.doorHingePivot).toBeDefined();
+    expect(backDoor.userData.catFlapPivot).toBeDefined();
+
+    for (const propMesh of [
+      buildKettleMesh(),
+      buildTeapotMesh(),
+      buildCoffeeMugMesh(),
+      buildAshtrayMesh(),
+      buildCigarettePackMesh(),
+    ]) {
+      const b = new THREE.Box3().setFromObject(propMesh);
+      expect(b.min.y).toBeGreaterThanOrEqual(-0.001);
+      expect(b.max.y).toBeLessThan(0.25);
+    }
+
+    // TabletopPropManager manages all 6 knockable props cleanly across fall & reset lifecycle!
+    const grid = new NavGrid();
+    const world = new WorldRegistry(grid, true);
+    const props = new TabletopPropManager(true);
+    props.update(0, world);
+    expect(props.getAll().length).toBe(6);
+    expect(props.getOnSurface('kitchen_right_return').length).toBe(2);
+    expect(props.getOnSurface('rustic_iron_coffee_table').length).toBe(3);
+    expect(props.getOnSurface('pc_pedestal_desk').length).toBe(1);
+
+    expect(props.knockProp('coffee_table_ashtray', 'raja')).toBe(true);
+    for (let i = 0; i < 20; i++) props.update(0.05, world);
+    expect(props.getById('coffee_table_ashtray')?.status).toBe('knocked');
+    expect(props.resetProp('coffee_table_ashtray')).toBe(true);
+    expect(props.getById('coffee_table_ashtray')?.status).toBe('on_surface');
   });
 });

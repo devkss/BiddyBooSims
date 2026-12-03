@@ -122,6 +122,17 @@ export function buildFrontDoorAssembly(kandySignTex: THREE.Texture | null): THRE
     root.add(jamb);
   }
 
+  // Hinged door leaf pivot anchored at right hinge stile (x = +0.43m) so Kandy can swing the door open!
+  const hingePivot = new THREE.Group();
+  hingePivot.name = 'FrontDoor_HingePivot';
+  hingePivot.position.set(0.43, 0, 0);
+  root.add(hingePivot);
+
+  const leafGroup = new THREE.Group();
+  leafGroup.position.set(-0.43, 0, 0);
+  hingePivot.add(leafGroup);
+  root.userData.doorHingePivot = hingePivot;
+
   // Main door leaf with TRUE semi-circular fanlight arch cutout (`ExtrudeGeometry`)!
   const leafW = 0.86;
   const leafBot = 0.04;
@@ -153,7 +164,7 @@ export function buildFrontDoorAssembly(kandySignTex: THREE.Texture | null): THRE
   const leafMesh = new THREE.Mesh(leafGeo, leafCreamMat);
   leafMesh.castShadow = true;
   leafMesh.receiveShadow = true;
-  root.add(leafMesh);
+  leafGroup.add(leafMesh);
 
   // Translucent stippled FROSTED GLASS semi-circle filling the arch cutout!
   const glassShape = new THREE.Shape();
@@ -168,7 +179,7 @@ export function buildFrontDoorAssembly(kandySignTex: THREE.Texture | null): THRE
   });
   glassGeo.translate(0, 0, -0.008);
   const glassMesh = new THREE.Mesh(glassGeo, frostedMat);
-  root.add(glassMesh);
+  leafGroup.add(glassMesh);
 
   // Build crisp 3D mouldings, sunburst spokes, 4 Georgian panels, brass letterbox & handle on BOTH faces!
   for (const side of [1, -1] as const) {
@@ -182,13 +193,13 @@ export function buildFrontDoorAssembly(kandySignTex: THREE.Texture | null): THRE
         trimWhiteMat
       );
       stile.position.set(sx * (leafW / 2 - stileW / 2), (leafTop + leafBot) / 2, faceZ + side * 0.005);
-      root.add(stile);
+      leafGroup.add(stile);
     }
     const topRail = new THREE.Mesh(new THREE.BoxGeometry(leafW, 0.095, 0.014), trimWhiteMat);
     topRail.position.set(0, leafTop - 0.0475, faceZ + side * 0.005);
     const botRail = new THREE.Mesh(new THREE.BoxGeometry(leafW, 0.12, 0.014), trimWhiteMat);
     botRail.position.set(0, leafBot + 0.06, faceZ + side * 0.005);
-    root.add(topRail, botRail);
+    leafGroup.add(topRail, botRail);
 
     // Sculpted Semi-Circular White Arch Moulding Rim + Base Sill Bar + Stepped Sunburst Hub!
     const archRim = new THREE.Mesh(
@@ -196,21 +207,21 @@ export function buildFrontDoorAssembly(kandySignTex: THREE.Texture | null): THRE
       trimWhiteMat
     );
     archRim.position.set(0, archCenterY, faceZ + side * 0.008);
-    root.add(archRim);
+    leafGroup.add(archRim);
 
     const archOuterRing = new THREE.Mesh(
       new THREE.TorusGeometry(archR + 0.044, 0.01, 8, 28, Math.PI),
       frameWhiteMat
     );
     archOuterRing.position.set(0, archCenterY, faceZ + side * 0.006);
-    root.add(archOuterRing);
+    leafGroup.add(archOuterRing);
 
     const archBaseBar = new THREE.Mesh(
       new THREE.BoxGeometry((archR + 0.05) * 2, 0.036, 0.024),
       trimWhiteMat
     );
     archBaseBar.position.set(0, archCenterY - 0.004, faceZ + side * 0.008);
-    root.add(archBaseBar);
+    leafGroup.add(archBaseBar);
 
     // Semi-circular domed center sunburst hub at bottom-center of fanlight arch
     const hubShape = new THREE.Shape();
@@ -226,7 +237,7 @@ export function buildFrontDoorAssembly(kandySignTex: THREE.Texture | null): THRE
     hubGeo.translate(0, 0, -0.011);
     const hub = new THREE.Mesh(hubGeo, trimWhiteMat);
     hub.position.set(0, archCenterY + 0.002, faceZ + side * 0.007);
-    root.add(hub);
+    leafGroup.add(hub);
 
     // 4 Radial White Sunburst Mullions dividing the frosted arch into 5 classic fan panes!
     for (const deg of [36, 72, 108, 144]) {
@@ -236,7 +247,7 @@ export function buildFrontDoorAssembly(kandySignTex: THREE.Texture | null): THRE
       const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.018, spokeLen, 0.02), trimWhiteMat);
       spoke.position.set(Math.cos(rad) * midR, archCenterY + Math.sin(rad) * midR, side * 0.012);
       spoke.rotation.z = rad - Math.PI / 2;
-      root.add(spoke);
+      leafGroup.add(spoke);
     }
 
     // 4 Raised Rectangular Georgian Moulded Panels (2 upper + 2 lower!)
@@ -254,14 +265,14 @@ export function buildFrontDoorAssembly(kandySignTex: THREE.Texture | null): THRE
         leafCreamMat
       );
       innerPanel.position.set(px, py, faceZ + side * 0.009);
-      root.add(outerMold, innerPanel);
+      leafGroup.add(outerMold, innerPanel);
     }
 
     // Polished Brass Letterbox Slot centered between upper & lower Georgian panels!
     const letterbox = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.062, 0.018), brassMat);
     letterbox.position.set(0, 0.8, faceZ + side * 0.012);
     letterbox.castShadow = true;
-    root.add(letterbox);
+    leafGroup.add(letterbox);
 
     // Polished Brass Lever Handle & Backplate on left stile (x = -0.35m, y = 0.96m)!
     const hx = -0.355;
@@ -274,7 +285,7 @@ export function buildFrontDoorAssembly(kandySignTex: THREE.Texture | null): THRE
     const leverArm = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.018, 0.014), brassMat);
     leverArm.position.set(hx + 0.052, hy + 0.01, faceZ + side * 0.052);
     leverArm.castShadow = true;
-    root.add(backplate, leverSpindle, leverArm);
+    leafGroup.add(backplate, leverSpindle, leverArm);
 
     // Tiny brass peephole & deadbolt knob centered below the arch
     const peephole = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.014, 12), brassMat);
@@ -283,7 +294,7 @@ export function buildFrontDoorAssembly(kandySignTex: THREE.Texture | null): THRE
     const deadbolt = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.014, 12), brassMat);
     deadbolt.rotation.x = Math.PI / 2;
     deadbolt.position.set(0, 1.32, faceZ + side * 0.01);
-    root.add(peephole, deadbolt);
+    leafGroup.add(peephole, deadbolt);
   }
 
   // 3 Slim metallic butt hinges on right jamb (interior side)
@@ -378,6 +389,17 @@ export function buildBackDoorAssembly(hasCatFlap: boolean): THREE.Group {
     root.add(jamb);
   }
 
+  // Hinged Back Door leaf pivot anchored at right hinge stile (x = +0.43m)
+  const hingePivot = new THREE.Group();
+  hingePivot.name = 'BackDoor_HingePivot';
+  hingePivot.position.set(0.43, 0, 0);
+  root.add(hingePivot);
+
+  const leafGroup = new THREE.Group();
+  leafGroup.position.set(-0.43, 0, 0);
+  hingePivot.add(leafGroup);
+  root.userData.doorHingePivot = hingePivot;
+
   // White UPVC Door Leaf with TRUE Large Upper Rectangular Glass Cutout (`ExtrudeGeometry`)!
   const leafW = 0.86;
   const leafBot = 0.045;
@@ -410,7 +432,7 @@ export function buildBackDoorAssembly(hasCatFlap: boolean): THREE.Group {
   const leafMesh = new THREE.Mesh(leafGeo, upvcWhiteMat);
   leafMesh.castShadow = true;
   leafMesh.receiveShadow = true;
-  root.add(leafMesh);
+  leafGroup.add(leafMesh);
 
   // Translucent Stippled FROSTED PRIVACY GLASS Pane filling the entire upper window opening!
   const glassMesh = new THREE.Mesh(
@@ -418,7 +440,7 @@ export function buildBackDoorAssembly(hasCatFlap: boolean): THREE.Group {
     frostedMat
   );
   glassMesh.position.set(0, (glassBot + glassTop) / 2, 0);
-  root.add(glassMesh);
+  leafGroup.add(glassMesh);
 
   // Crisp UPVC glazing beads, recessed lower solid panel, silver handles, & cat flap on BOTH faces!
   for (const side of [1, -1] as const) {
@@ -433,17 +455,17 @@ export function buildBackDoorAssembly(hasCatFlap: boolean): THREE.Group {
     beadL.position.set(-glassX - 0.01, (glassBot + glassTop) / 2, faceZ + side * 0.004);
     const beadR = beadL.clone();
     beadR.position.x = glassX + 0.01;
-    root.add(beadTop, beadBot, beadL, beadR);
+    leafGroup.add(beadTop, beadBot, beadL, beadR);
 
     // Lower solid recessed UPVC infill panel (`y = 0.16 .. 0.77m`) framed by thick horizontal mid-rail!
     const lowerPanel = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.61, 0.008), panelInsetMat);
     lowerPanel.position.set(0, 0.465, faceZ + side * 0.002);
-    root.add(lowerPanel);
+    leafGroup.add(lowerPanel);
     const lowerTopBar = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.026, 0.014), upvcWhiteMat);
     lowerTopBar.position.set(0, 0.78, faceZ + side * 0.005);
     const lowerBotBar = lowerTopBar.clone();
     lowerBotBar.position.y = 0.155;
-    root.add(lowerTopBar, lowerBotBar);
+    leafGroup.add(lowerTopBar, lowerBotBar);
 
     // Brushed-Silver UPVC Lever Door Handle & Long Vertical Backplate on left stile!
     const hx = -0.365;
@@ -456,7 +478,7 @@ export function buildBackDoorAssembly(hasCatFlap: boolean): THREE.Group {
     const lever = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.017, 0.014), chromeMat);
     lever.position.set(hx + 0.052, hy + 0.015, faceZ + side * 0.048);
     lever.castShadow = true;
-    root.add(backplate, spindle, lever);
+    leafGroup.add(backplate, spindle, lever);
 
     // Cute tiny silver key + red fob dangling from the inside keyhole (Photo 4 detail!)
     if (side === 1) {
@@ -465,21 +487,45 @@ export function buildBackDoorAssembly(hasCatFlap: boolean): THREE.Group {
       const redFob = new THREE.Mesh(new THREE.SphereGeometry(0.015, 10, 8), redFobMat);
       redFob.scale.set(0.9, 1.15, 0.65);
       redFob.position.set(hx - 0.008, hy - 0.105, faceZ + 0.026);
-      root.add(keyRing, redFob);
+      leafGroup.add(keyRing, redFob);
     }
 
-    // White Microchip Cat Flap with clear/smoked inner flap at bottom center of lower panel!
+    // White Microchip Cat Flap outer bezel & lock dial on both faces of the lower panel!
     if (hasCatFlap) {
       const flapY = 0.27;
-      const outerBezel = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.23, 0.028), upvcWhiteMat);
-      outerBezel.position.set(0, flapY, faceZ + side * 0.014);
-      outerBezel.castShadow = true;
-      const innerWindow = new THREE.Mesh(new THREE.BoxGeometry(0.155, 0.15, 0.032), flapSmokedMat);
-      innerWindow.position.set(0, flapY + 0.004, faceZ + side * 0.015);
+      const frameH = 0.23;
+      const frameW = 0.22;
+      const border = 0.032;
+      // 4-sided hollow bezel frame so the hinged flap can visibly swing open!
+      const topBar = new THREE.Mesh(new THREE.BoxGeometry(frameW, border, 0.028), upvcWhiteMat);
+      topBar.position.set(0, flapY + frameH / 2 - border / 2, faceZ + side * 0.014);
+      const botBar = new THREE.Mesh(new THREE.BoxGeometry(frameW, border + 0.014, 0.028), upvcWhiteMat);
+      botBar.position.set(0, flapY - frameH / 2 + (border + 0.014) / 2, faceZ + side * 0.014);
+      const leftBar = new THREE.Mesh(new THREE.BoxGeometry(border, frameH, 0.028), upvcWhiteMat);
+      leftBar.position.set(-frameW / 2 + border / 2, flapY, faceZ + side * 0.014);
+      const rightBar = new THREE.Mesh(new THREE.BoxGeometry(border, frameH, 0.028), upvcWhiteMat);
+      rightBar.position.set(frameW / 2 - border / 2, flapY, faceZ + side * 0.014);
       const lockDial = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.016, 0.034), chromeMat);
       lockDial.position.set(0, flapY - 0.09, faceZ + side * 0.016);
-      root.add(outerBezel, innerWindow, lockDial);
+      leafGroup.add(topBar, botBar, leftBar, rightBar, lockDial);
     }
+  }
+
+  // Top-hinged swinging smoked-acrylic cat flap panel (rotates around X when Raja/Billie push through!)
+  if (hasCatFlap) {
+    const flapY = 0.27;
+    const flapPivot = new THREE.Group();
+    flapPivot.name = 'BackDoor_CatFlapPivot';
+    flapPivot.position.set(0, flapY + 0.075, 0);
+    const flapPane = new THREE.Mesh(
+      new THREE.BoxGeometry(0.155, 0.148, leafD + 0.024),
+      flapSmokedMat
+    );
+    flapPane.position.set(0, -0.074, 0);
+    flapPane.castShadow = true;
+    flapPivot.add(flapPane);
+    leafGroup.add(flapPivot);
+    root.userData.catFlapPivot = flapPivot;
   }
 
   // 3 Crisp white UPVC barrel hinges along right jamb (interior side)

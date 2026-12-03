@@ -54,14 +54,28 @@ export class BioRegistry {
   pickFact(
     bio: CharacterBio,
     preferredCategory?: BioFact['category'],
-    contextTags: readonly string[] = []
+    contextTags: readonly string[] = [],
+    opts?: { allowHumanOnly?: boolean; presentObjects?: ReadonlySet<string> }
   ): BioFact | undefined {
     if (bio.bioFacts.length === 0) return undefined;
 
+    const eligible = bio.bioFacts.filter((f) => {
+      if (opts?.allowHumanOnly === false && f.humanOnly) return false;
+      if (
+        opts?.presentObjects &&
+        f.requiredObjects &&
+        !f.requiredObjects.every((id) => opts.presentObjects!.has(id))
+      ) {
+        return false;
+      }
+      return true;
+    });
+    const basePool = eligible.length > 0 ? eligible : bio.bioFacts;
+
     const categoryMatches = preferredCategory
-      ? bio.bioFacts.filter((f) => f.category === preferredCategory)
-      : bio.bioFacts;
-    const pool = categoryMatches.length > 0 ? categoryMatches : bio.bioFacts;
+      ? basePool.filter((f) => f.category === preferredCategory)
+      : basePool;
+    const pool = categoryMatches.length > 0 ? categoryMatches : basePool;
 
     if (contextTags.length > 0) {
       const contextMatches = pool.filter((f) =>

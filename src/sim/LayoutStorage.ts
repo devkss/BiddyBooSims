@@ -141,6 +141,41 @@ const DEFAULT_MIGRATIONS: ReadonlyArray<DefaultPlacementMigration> = [
     placement: { instanceId: 'pc_pedestal_desk_1', defId: 'pc_pedestal_desk', floor: 0, x: 22, z: 7, rotation: 90 },
     skipIfDefExistsOnFloor: true,
   },
+  {
+    id: 'v1.58_kitchen_cat_bowls',
+    placement: { instanceId: 'pet_bowls_1', defId: 'pet_bowls', floor: 0, x: 3, z: 9, rotation: 0 },
+    skipIfDefExistsOnFloor: true,
+  },
+  {
+    id: 'v1.58_kitchen_milo_bowls',
+    placement: { instanceId: 'milo_corner_1', defId: 'milo_corner', floor: 0, x: 8, z: 5, rotation: 0 },
+    skipIfDefExistsOnFloor: true,
+  },
+  {
+    id: 'v1.58_living_milo_blanket',
+    placement: { instanceId: 'milo_blanket_1', defId: 'milo_blanket', floor: 0, x: 13, z: 13, rotation: 180 },
+    skipIfDefExistsOnFloor: true,
+  },
+  {
+    id: 'v1.58_living_milo_teddy',
+    placement: { instanceId: 'milo_teddy_1', defId: 'milo_teddy', floor: 0, x: 12, z: 13, rotation: 180 },
+    skipIfDefExistsOnFloor: true,
+  },
+  {
+    id: 'v1.58_living_milo_ball',
+    placement: { instanceId: 'milo_ball_1', defId: 'milo_ball', floor: 0, x: 14, z: 11, rotation: 180 },
+    skipIfDefExistsOnFloor: true,
+  },
+  {
+    id: 'v1.58_bedroom_raja_bed',
+    placement: { instanceId: 'raja_cat_bed_1', defId: 'raja_cat_bed', floor: 1, x: 19, z: 0, rotation: 0 },
+    skipIfDefExistsOnFloor: true,
+  },
+  {
+    id: 'v1.58_bedroom_billie_bed',
+    placement: { instanceId: 'billie_cat_bed_1', defId: 'billie_cat_bed', floor: 1, x: 21, z: 0, rotation: 0 },
+    skipIfDefExistsOnFloor: true,
+  },
 ];
 
 /**

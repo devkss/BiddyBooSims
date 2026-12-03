@@ -4,10 +4,12 @@ import type { InitialPlacement } from './types';
  * Default house furniture layout used on fresh visits or after clicking "Reset Layout".
  */
 export const INITIAL_PLACEMENTS: InitialPlacement[] = [
-  // Downstairs — Kitchen (Real-life U-shaped honey-oak fitted kitchen, sink under West window & washer!)
+  // Downstairs — Kitchen (Real-life U-shaped honey-oak fitted kitchen + separate Cat & Milo bowls!)
   { instanceId: 'kitchen_sink_washer_1', defId: 'kitchen_sink_washer_run', floor: 0, x: 0, z: 0, rotation: 0 },
   { instanceId: 'kitchen_cooker_1', defId: 'kitchen_cooker_run', floor: 0, x: 2, z: 0, rotation: 0 },
   { instanceId: 'kitchen_right_return_1', defId: 'kitchen_right_return', floor: 0, x: 8, z: 2, rotation: 0 },
+  { instanceId: 'pet_bowls_1', defId: 'pet_bowls', floor: 0, x: 3, z: 9, rotation: 0 },
+  { instanceId: 'milo_corner_1', defId: 'milo_corner', floor: 0, x: 8, z: 5, rotation: 0 },
 
   // Downstairs — Living Room (Navy Sofa flush against South wall under Marvel Comics beside Chimney Breast,
   // Navy Armchair shifted relative to Sofa, Marvel Rack, Rainbow Drawer, & SE Corner Maker Alcove!)
@@ -36,6 +38,10 @@ export const INITIAL_PLACEMENTS: InitialPlacement[] = [
   // Wall-mounted 3-Tier Maker Shelves above SE alcove printer/spools + SKÅDIS Pegboard on adjacent East wall!
   { instanceId: 'alcove_maker_shelves_1', defId: 'alcove_maker_shelves', floor: 0, x: 22, z: 13, rotation: 180 },
   { instanceId: 'maker_pegboard_1', defId: 'maker_pegboard', floor: 0, x: 24, z: 11, rotation: 90 },
+  // Milo's Standalone Movable & Pickupable Blanket, Brown Teddy & Lime Ball (Living Room starting spots!)
+  { instanceId: 'milo_blanket_1', defId: 'milo_blanket', floor: 0, x: 13, z: 13, rotation: 180 },
+  { instanceId: 'milo_teddy_1', defId: 'milo_teddy', floor: 0, x: 12, z: 13, rotation: 180 },
+  { instanceId: 'milo_ball_1', defId: 'milo_ball', floor: 0, x: 14, z: 11, rotation: 180 },
 
   // Upstairs — Bathroom (Default starting suite matching user's layout screenshot!)
   { instanceId: 'bathroom_sink_1', defId: 'bathroom_sink', floor: 1, x: 0, z: 0, rotation: 0 },
@@ -43,8 +49,10 @@ export const INITIAL_PLACEMENTS: InitialPlacement[] = [
   { instanceId: 'toilet_1', defId: 'toilet', floor: 1, x: 0, z: 8, rotation: 0 },
   { instanceId: 'bathroom_radiator_1', defId: 'bathroom_radiator', floor: 1, x: 3, z: 9, rotation: 180 },
 
-  // Upstairs — Bedroom 1 (NE Chest of Drawers + South Wall Double Bed flanked by Alcove Wardrobes!)
+  // Upstairs — Bedroom 1 (NE Chest, Raja & Billie Night Cat Beds, + South Wall Plum Double Bed & Wardrobes!)
   { instanceId: 'oak_white_dresser_1', defId: 'oak_white_dresser', floor: 1, x: 24, z: 0, rotation: 90 },
+  { instanceId: 'raja_cat_bed_1', defId: 'raja_cat_bed', floor: 1, x: 19, z: 0, rotation: 0 },
+  { instanceId: 'billie_cat_bed_1', defId: 'billie_cat_bed', floor: 1, x: 21, z: 0, rotation: 0 },
   { instanceId: 'white_open_wardrobe_1', defId: 'white_open_wardrobe', floor: 1, x: 17, z: 13, rotation: 180 },
   { instanceId: 'double_bed_1', defId: 'double_bed', floor: 1, x: 19, z: 7, rotation: 180 },
   { instanceId: 'white_closed_wardrobe_1', defId: 'white_closed_wardrobe', floor: 1, x: 23, z: 13, rotation: 180 },

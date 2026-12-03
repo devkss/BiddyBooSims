@@ -14,6 +14,14 @@ export type DialogueActivity =
   | 'kitchen_disco'
   | 'pet_moment';
 
+export type DialogueActionTrigger =
+  | 'rani_door_service'
+  | 'rani_go_upstairs_bed'
+  | 'kandy_make_brew'
+  | 'rani_glare_milo_sofa'
+  | 'raja_bap_mug'
+  | 'kandy_smoke_break';
+
 export interface BioFact {
   id: string;
   category:
@@ -31,6 +39,10 @@ export interface BioFact {
   shortHook: string;
   /** Optional context tags that boost relevance when active */
   contextHints?: string[];
+  /** True if this fact only makes sense when chatting with another human (not a pet!) */
+  humanOnly?: boolean;
+  /** Optional defIds required in the house for this fact to be contextually valid */
+  requiredObjects?: string[];
 }
 
 export interface RelationshipBio {
@@ -78,6 +90,16 @@ export interface DialogueContext {
   timeOfDay: TimeOfDay;
   activity: DialogueActivity;
   nearbyPetId?: string;
+  /** All object defIds currently placed anywhere in the house */
+  presentObjects?: ReadonlySet<string>;
+  /** Object defIds currently placed in the speakers' room */
+  roomObjects?: ReadonlySet<string>;
+  /** Intact tabletop/countertop prop kinds in the speakers' room (e.g. 'coffee_mug', 'kettle', 'teapot', 'ashtray', 'cigarettes') */
+  intactProps?: ReadonlySet<string>;
+  /** Floor the speakers are currently standing on (0 = downstairs, 1 = upstairs) */
+  speakerFloor?: 0 | 1;
+  /** When true (live 3D sim), rooms, floor, objects & props are enforced as hard filters */
+  strictContext?: boolean;
 }
 
 export interface TopicBeatTemplate {
@@ -94,12 +116,22 @@ export interface TopicThreadDef {
   /** Specific speaker IDs required, or leave empty for generic bio-driven templates */
   participants: string[];
   tags: string[];
-  /** Optional context boosters */
+  /** Optional context filters/boosters */
   rooms?: DialogueRoom[];
   weathers?: WeatherKind[];
   times?: TimeOfDay[];
   activities?: DialogueActivity[];
   nearbyPets?: string[];
+  /** All defIds that must exist somewhere in the house (enforced when strictContext=true) */
+  requiredObjects?: string[];
+  /** All defIds that must exist in the speakers' current room (enforced when strictContext=true) */
+  requiredRoomObjects?: string[];
+  /** Intact tabletop/countertop prop kinds required in the speakers' room */
+  requiredProps?: string[];
+  /** Optional floor requirement (e.g. 0 = downstairs before walking upstairs!) */
+  requiredFloor?: 0 | 1;
+  /** Physical simulation action triggered immediately when this conversation plays! */
+  actionTrigger?: DialogueActionTrigger;
   beats: TopicBeatTemplate[];
 }
 
@@ -128,4 +160,5 @@ export interface GeneratedConversation {
   beats: DialogueBeat[];
   traceTags: string[];
   issues: ValidationIssue[];
+  actionTrigger?: DialogueActionTrigger;
 }

@@ -247,6 +247,54 @@ const DEFAULT_MIGRATIONS: ReadonlyArray<{
     },
     skipIfDefExistsOnFloor: true,
   },
+  {
+    id: 'v1.51_striped_yellow_chair_1',
+    placement: {
+      instanceId: 'striped_yellow_chair_1',
+      defId: 'striped_yellow_chair',
+      floor: 0,
+      x: 24,
+      z: 6,
+      rotation: 90,
+    },
+    skipIfDefExistsOnFloor: false,
+  },
+  {
+    id: 'v1.51_striped_yellow_chair_2',
+    placement: {
+      instanceId: 'striped_yellow_chair_2',
+      defId: 'striped_yellow_chair',
+      floor: 0,
+      x: 24,
+      z: 10,
+      rotation: 90,
+    },
+    skipIfDefExistsOnFloor: false,
+  },
+  {
+    id: 'v1.51_sihoo_office_chair_1',
+    placement: {
+      instanceId: 'sihoo_office_chair_1',
+      defId: 'sihoo_office_chair',
+      floor: 0,
+      x: 21,
+      z: 8,
+      rotation: 270,
+    },
+    skipIfDefExistsOnFloor: true,
+  },
+  {
+    id: 'v1.52_pc_pedestal_desk',
+    placement: {
+      instanceId: 'pc_pedestal_desk_1',
+      defId: 'pc_pedestal_desk',
+      floor: 0,
+      x: 22,
+      z: 7,
+      rotation: 90,
+    },
+    skipIfDefExistsOnFloor: true,
+  },
 ];
 
 interface StoredLayoutPayload {
@@ -313,6 +361,8 @@ export function saveLayoutPlacements(
         'v1.46_swap_dyson_pot',
         'v1.48_fridge_north_armchair_west',
         'v1.49_armchair_open_aisle',
+        'v1.52_desk_chair_east_window',
+        'v1.53_yellow_chairs_flank_desk',
       ],
     };
     storage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(payload));
@@ -581,6 +631,64 @@ export function loadLayoutPlacements(
         }
       }
       applied.add('v1.49_armchair_open_aisle');
+      migrated = true;
+    }
+
+    // One-time V1.52 migration: pull the SIHOO Office Chair centered in front of the new East-window
+    // Pedestal PC Desk (22, 7, rot 90°) at (21, 8, rot 270° facing East) & nudge yellow chair #2 to (23, 5)!
+    if (!applied.has('v1.52_desk_chair_east_window')) {
+      for (const p of valid) {
+        if (
+          p.defId === 'sihoo_office_chair' &&
+          p.floor === 0 &&
+          p.x === 23 &&
+          p.z === 9 &&
+          p.rotation === 90
+        ) {
+          p.x = 21;
+          p.z = 8;
+          p.rotation = 270;
+        } else if (
+          p.defId === 'striped_yellow_chair' &&
+          p.floor === 0 &&
+          p.x === 23 &&
+          p.z === 6 &&
+          p.rotation === 90
+        ) {
+          p.z = 5;
+        }
+      }
+      applied.add('v1.52_desk_chair_east_window');
+      migrated = true;
+    }
+
+    // One-time V1.53 migration: tuck both Mustard Striped Velvet Chairs symmetrically on either side
+    // of the East-window monitor table (22..24, 7..9) with backs flush against the East wall (x=24, rot=90°)!
+    if (!applied.has('v1.53_yellow_chairs_flank_desk')) {
+      for (const p of valid) {
+        if (
+          p.defId === 'striped_yellow_chair' &&
+          p.floor === 0 &&
+          p.x === 22 &&
+          p.z === 4 &&
+          p.rotation === 0
+        ) {
+          p.x = 24;
+          p.z = 6;
+          p.rotation = 90;
+        } else if (
+          p.defId === 'striped_yellow_chair' &&
+          p.floor === 0 &&
+          p.x === 23 &&
+          (p.z === 5 || p.z === 6) &&
+          p.rotation === 90
+        ) {
+          p.x = 24;
+          p.z = 10;
+          p.rotation = 90;
+        }
+      }
+      applied.add('v1.53_yellow_chairs_flank_desk');
       migrated = true;
     }
 

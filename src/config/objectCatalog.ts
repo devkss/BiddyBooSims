@@ -131,7 +131,7 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
 
   navy_sofa: {
     defId: 'navy_sofa',
-    name: 'Navy Sofa',
+    name: 'Navy 3-Seater Leather Recliner Sofa',
     icon: '🛋️',
     category: 'seating',
     footprint: { w: 5, h: 2 },
@@ -140,29 +140,38 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
     interactionSlots: [
       {
         id: 'sit_left',
-        label: 'Sit on Sofa (Left)',
+        label: 'Sit on Leather Sofa (Left)',
         approachOffset: { x: 1, z: -1 },
-        anchorOffset: { x: 1.4, z: 0.75, y: 0.44 },
+        anchorOffset: { x: 1.15, z: 0.72, y: 0.45 },
         facingYaw: Math.PI, // Facing North (-Z) toward Coffee Table & TV
         posture: 'sit',
         allowedSpecies: ['human', 'cat', 'dog'],
       },
       {
+        id: 'sit_center',
+        label: 'Sit on Leather Sofa (Center)',
+        approachOffset: { x: 2, z: -1 },
+        anchorOffset: { x: 2.5, z: 0.72, y: 0.45 },
+        facingYaw: Math.PI,
+        posture: 'sit',
+        allowedSpecies: ['human', 'cat', 'dog'],
+      },
+      {
         id: 'sit_right',
-        label: 'Sit on Sofa (Right)',
+        label: 'Sit on Leather Sofa (Right)',
         approachOffset: { x: 3, z: -1 },
-        anchorOffset: { x: 3.6, z: 0.75, y: 0.44 },
+        anchorOffset: { x: 3.85, z: 0.72, y: 0.45 },
         facingYaw: Math.PI,
         posture: 'sit',
         allowedSpecies: ['human', 'cat', 'dog'],
       },
     ],
-    needEffects: { energy: 15, fun: 15 },
+    needEffects: { energy: 18, fun: 16 },
   },
 
   navy_armchair: {
     defId: 'navy_armchair',
-    name: 'Navy Armchair',
+    name: 'Navy Leather Recliner Armchair',
     icon: '🪑',
     category: 'seating',
     footprint: { w: 2, h: 2 },
@@ -170,15 +179,15 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
     interactionSlots: [
       {
         id: 'sit_chair',
-        label: 'Lounge in Armchair',
+        label: 'Recline in Leather Armchair',
         approachOffset: { x: 2, z: 1 },
-        anchorOffset: { x: 1.15, z: 1.0, y: 0.44 },
+        anchorOffset: { x: 1.18, z: 1.0, y: 0.45 },
         facingYaw: Math.PI / 2, // Facing East (+X) toward Coffee Table
         posture: 'sit',
         allowedSpecies: ['human', 'cat', 'dog'],
       },
     ],
-    needEffects: { energy: 12, fun: 10 },
+    needEffects: { energy: 16, fun: 12 },
   },
 
   ottoman: {
@@ -839,6 +848,90 @@ export const OBJECT_CATALOG: Record<string, SmartObjectDef> = {
     needEffects: { hunger: 28, fun: 8 },
   },
 
+  sihoo_office_chair: {
+    defId: 'sihoo_office_chair',
+    name: 'SIHOO Ergonomic Office Chair',
+    icon: '💺',
+    category: 'seating',
+    footprint: { w: 1, h: 1 },
+    movable: true,
+    topSurfaceHeight: 0.48,
+    interactionSlots: [
+      {
+        id: 'sit_sihoo_office_chair',
+        label: 'Sit in SIHOO Office Chair',
+        approachOffset: { x: 0, z: 1 },
+        anchorOffset: { x: 0.5, z: 0.52, y: 0.46 },
+        facingYaw: 0,
+        posture: 'sit',
+        allowedSpecies: ['human', 'cat', 'dog'],
+      },
+      {
+        id: 'sit_sihoo_office_chair_side',
+        label: 'Sit at PC Desk (SIHOO Chair)',
+        approachOffset: { x: -1, z: 0 },
+        anchorOffset: { x: 0.5, z: 0.52, y: 0.46 },
+        facingYaw: 0,
+        posture: 'sit',
+        allowedSpecies: ['human', 'cat', 'dog'],
+      },
+    ],
+    needEffects: { energy: 12, fun: 12 },
+  },
+
+  pc_pedestal_desk: {
+    defId: 'pc_pedestal_desk',
+    name: 'Pedestal PC Desk & Monitor',
+    icon: '🖥️',
+    category: 'table',
+    footprint: { w: 3, h: 3 },
+    movable: true,
+    topSurfaceHeight: 0.74,
+    interactionSlots: [
+      {
+        id: 'check_pc_monitor',
+        label: 'Check PC Monitor',
+        approachOffset: { x: 0, z: 3 },
+        anchorOffset: { x: 0.42, z: 3.65, y: 0 },
+        facingYaw: Math.PI,
+        posture: 'stand',
+        allowedSpecies: ['human'],
+      },
+      {
+        id: 'cat_watch_monitor',
+        label: 'Watch Retro Pong Screen',
+        approachOffset: { x: 2, z: 3 },
+        anchorOffset: { x: 2.58, z: 3.98, y: 0 },
+        facingYaw: Math.PI,
+        posture: 'stand',
+        allowedSpecies: ['cat', 'dog'],
+      },
+    ],
+    needEffects: { fun: 18 },
+  },
+
+  striped_yellow_chair: {
+    defId: 'striped_yellow_chair',
+    name: 'Mustard Striped Velvet Chair',
+    icon: '🪑',
+    category: 'seating',
+    footprint: { w: 1, h: 1 },
+    movable: true,
+    topSurfaceHeight: 0.46,
+    interactionSlots: [
+      {
+        id: 'sit_striped_yellow_chair',
+        label: 'Sit in Mustard Striped Chair',
+        approachOffset: { x: 0, z: 1 },
+        anchorOffset: { x: 0.5, z: 0.52, y: 0.44 },
+        facingYaw: 0,
+        posture: 'sit',
+        allowedSpecies: ['human', 'cat', 'dog'],
+      },
+    ],
+    needEffects: { energy: 10, fun: 8 },
+  },
+
   pet_bowls: {
     defId: 'pet_bowls',
     name: 'Cat Food & Water Bowls',
@@ -1290,6 +1383,10 @@ export const INITIAL_PLACEMENTS: InitialPlacement[] = [
   { instanceId: 'marvel_hero_dresser_1', defId: 'marvel_hero_dresser', floor: 0, x: 20, z: 0, rotation: 0 },
   { instanceId: 'mjolnir_filing_cabinet_1', defId: 'mjolnir_filing_cabinet', floor: 0, x: 22, z: 0, rotation: 0 },
   { instanceId: 'photo_fridge_freezer_1', defId: 'photo_fridge_freezer', floor: 0, x: 10, z: 12, rotation: 180 },
+  { instanceId: 'striped_yellow_chair_1', defId: 'striped_yellow_chair', floor: 0, x: 24, z: 6, rotation: 90 },
+  { instanceId: 'striped_yellow_chair_2', defId: 'striped_yellow_chair', floor: 0, x: 24, z: 10, rotation: 90 },
+  { instanceId: 'pc_pedestal_desk_1', defId: 'pc_pedestal_desk', floor: 0, x: 22, z: 7, rotation: 90 },
+  { instanceId: 'sihoo_office_chair_1', defId: 'sihoo_office_chair', floor: 0, x: 21, z: 8, rotation: 270 },
   { instanceId: 'rainbow_wicker_drawer_1', defId: 'rainbow_wicker_drawer', floor: 0, x: 19, z: 12, rotation: 180 },
   { instanceId: 'bambu_p2s_printer_1', defId: 'bambu_p2s_printer', floor: 0, x: 24, z: 13, rotation: 180 },
   // 6 Individual Stackable Bambu Filament Spools (Bottom -> Top: White, Orange, Green, Yellow, Blue, Red!)

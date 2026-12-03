@@ -12,6 +12,7 @@ import {
   buildBackDoorAssembly,
   buildFrontDoorAssembly,
 } from './models/exteriorDoors';
+import { buildCatKeyHoldersAssembly } from './models/catKeyHolders';
 import {
   buildStairCornerDividerWall,
   buildStairCornerNorthWall,
@@ -1002,6 +1003,12 @@ export class WallCutawaySystem {
       const switchRocker = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.032, 0.016), switchMat);
       switchRocker.position.set(12.16, 1.24, wallFrontZ + 0.01);
       galleryGroup.add(switchPlate, switchRocker);
+
+      // Pair of glossy Black & White Sunglasses Cat Key Holders w/ hanging keys, tan leather strap,
+      // standing Meerkat keychain, and dark brown leather fob directly beneath the NE light switch!
+      const catKeyHolders = buildCatKeyHoldersAssembly();
+      catKeyHolders.position.set(12.16, 1.11, wallFrontZ);
+      galleryGroup.add(catKeyHolders);
 
       northLiving.fullGroup.add(galleryGroup);
     }

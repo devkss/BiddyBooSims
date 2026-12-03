@@ -15,14 +15,14 @@ export class CameraRig {
   );
 
   constructor(domElement: HTMLElement, aspect: number) {
-    // Low-FOV perspective gives crisp Sims 4 / Two Point dollhouse depth
-    this.camera = new THREE.PerspectiveCamera(32, aspect, 0.2, 120);
+    // Low-FOV perspective gives crisp Sims 4 / Two Point dollhouse depth, with close-up zoom to inspect small props
+    this.camera = new THREE.PerspectiveCamera(32, aspect, 0.1, 120);
     this.controls = new OrbitControls(this.camera, domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
     this.controls.maxPolarAngle = Math.PI * 0.46;
     this.controls.minPolarAngle = Math.PI * 0.12;
-    this.controls.minDistance = 7.5;
+    this.controls.minDistance = 2.2;
     this.controls.maxDistance = 30;
     this.controls.panSpeed = 0.85;
     this.controls.rotateSpeed = 0.72;

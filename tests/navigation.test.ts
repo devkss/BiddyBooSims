@@ -31,6 +31,11 @@ import {
   buildTerracottaPotMesh,
 } from '../src/render/models/livingRoomAccents';
 import {
+  buildSihooOfficeChairMesh,
+  buildStripedYellowChairMesh,
+} from '../src/render/models/livingRoomChairs';
+import { buildPcPedestalDeskMesh } from '../src/render/models/pcPedestalDesk';
+import {
   buildMarvelHeroDresserMesh,
   buildMjolnirFilingCabinetMesh,
   buildPhotoFridgeFreezerMesh,
@@ -43,6 +48,7 @@ import {
   buildBackDoorAssembly,
   buildFrontDoorAssembly,
 } from '../src/render/models/exteriorDoors';
+import { buildCatKeyHoldersAssembly } from '../src/render/models/catKeyHolders';
 import { buildBathroomRadiatorMesh } from '../src/render/models/bathroomSuite';
 import {
   buildWhiteClosedWardrobeMesh,
@@ -186,7 +192,7 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(grid.isWalkable(0, 14, 10)).toBe(true); // West aisle between armchair & coffee table!
     expect(grid.isWalkable(0, 18, 10)).toBe(true); // East open floor!
     expect(grid.isWalkable(0, 16, 8)).toBe(true); // North open floor!
-    expect(world.resolveSlots(world.get('navy_sofa_1')!, 'human').length).toBe(2);
+    expect(world.resolveSlots(world.get('navy_sofa_1')!, 'human').length).toBe(3);
     expect(world.resolveSlots(world.get('navy_armchair_1')!, 'human').length).toBe(1);
     expect(world.resolveSlots(world.get('rustic_iron_coffee_table_1')!, 'human').length).toBe(1);
     expect(world.get('bathroom_sink_1')).toBeDefined();
@@ -203,16 +209,28 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(world.get('marvel_hero_dresser_1')).toMatchObject({ floor: 0, x: 20, z: 0, rotation: 0 });
     expect(world.get('mjolnir_filing_cabinet_1')).toMatchObject({ floor: 0, x: 22, z: 0, rotation: 0 });
     expect(world.get('photo_fridge_freezer_1')).toMatchObject({ floor: 0, x: 10, z: 12, rotation: 180 });
+    expect(world.get('striped_yellow_chair_1')).toMatchObject({ floor: 0, x: 24, z: 6, rotation: 90 });
+    expect(world.get('striped_yellow_chair_2')).toMatchObject({ floor: 0, x: 24, z: 10, rotation: 90 });
+    expect(world.get('pc_pedestal_desk_1')).toMatchObject({ floor: 0, x: 22, z: 7, rotation: 90 });
+    expect(world.get('sihoo_office_chair_1')).toMatchObject({ floor: 0, x: 21, z: 8, rotation: 270 });
     expect(OBJECT_CATALOG.terracotta_pot).toBeDefined();
     expect(OBJECT_CATALOG.dyson_fan).toBeDefined();
     expect(OBJECT_CATALOG.marvel_hero_dresser).toBeDefined();
     expect(OBJECT_CATALOG.mjolnir_filing_cabinet).toBeDefined();
     expect(OBJECT_CATALOG.photo_fridge_freezer).toBeDefined();
+    expect(OBJECT_CATALOG.pc_pedestal_desk).toMatchObject({ category: 'table', movable: true });
+    expect(OBJECT_CATALOG.sihoo_office_chair).toMatchObject({ category: 'seating', movable: true });
+    expect(OBJECT_CATALOG.striped_yellow_chair).toMatchObject({ category: 'seating', movable: true });
     expect(world.resolveSlots(world.get('terracotta_pot_1')!, 'human').length).toBe(1);
     expect(world.resolveSlots(world.get('dyson_fan_1')!, 'human').length).toBe(1);
     expect(world.resolveSlots(world.get('marvel_hero_dresser_1')!, 'human').length).toBe(1);
     expect(world.resolveSlots(world.get('mjolnir_filing_cabinet_1')!, 'human').length).toBe(1);
     expect(world.resolveSlots(world.get('photo_fridge_freezer_1')!, 'human').length).toBeGreaterThanOrEqual(1);
+    expect(world.resolveSlots(world.get('striped_yellow_chair_1')!, 'human').length).toBe(1);
+    expect(world.resolveSlots(world.get('striped_yellow_chair_2')!, 'human').length).toBe(1);
+    expect(world.resolveSlots(world.get('pc_pedestal_desk_1')!, 'human').length).toBe(1);
+    expect(world.resolveSlots(world.get('pc_pedestal_desk_1')!, 'cat').length).toBe(1);
+    expect(world.resolveSlots(world.get('sihoo_office_chair_1')!, 'human').length).toBeGreaterThanOrEqual(1);
     expect(world.get('rainbow_wicker_drawer_1')).toMatchObject({ floor: 0, x: 19, z: 12, rotation: 180 });
     expect(OBJECT_CATALOG.bakers_rack).toBeDefined();
     expect(OBJECT_CATALOG.marvel_bakers_rack).toBeDefined();
@@ -272,7 +290,7 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(world.placeNew('pegboard_overlap', 'maker_pegboard', 0, 24, 11, 90).valid).toBe(false);
 
     expect(world.getAll().filter((o) => o.floor === 1).length).toBe(8);
-    expect(world.getAll().length).toBe(30);
+    expect(world.getAll().length).toBe(34);
 
     expect(world.resolveSlots(world.get('kitchen_cooker_1')!, 'human').length).toBeGreaterThanOrEqual(1);
     expect(world.resolveSlots(world.get('kitchen_sink_washer_1')!, 'human').length).toBeGreaterThanOrEqual(2);
@@ -290,7 +308,7 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
       { floor: 0, x: 20, z: 4 }, // Rani
       { floor: 0, x: 15, z: 6 }, // Raja
       { floor: 0, x: 5, z: 6 }, // Billie
-      { floor: 0, x: 21, z: 8 }, // Milo
+      { floor: 0, x: 19, z: 7 }, // Milo
     ];
     for (const start of starts) {
       expect(grid.isOpenIdleTile(start.floor, start.x, start.z)).toBe(true);
@@ -578,12 +596,14 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
       Math.hypot(raja.position.x - rani.position.x, raja.position.z - rani.position.z)
     ).toBeGreaterThan(0.35);
 
-    // 2. Two distinct Navy Sofa cushions can be shared by Kandy (Left) + Raja (Right), while Billie is blocked
+    // 2. All THREE distinct Navy Leather Recliner Sofa bays (Left, Center, Right) can be shared simultaneously,
+    //    while Billie is blocked from stealing any of the 3 occupied cushions!
     const sofa = world.get('navy_sofa_1')!;
     const sofaSlots = world.resolveSlots(sofa, 'human');
-    expect(sofaSlots.length).toBe(2);
+    expect(sofaSlots.length).toBe(3);
     expect(kandy.goToSlot(grid, sofaSlots[0], peers)).toBe(true);
     expect(raja.goToSlot(grid, sofaSlots[1], peers)).toBe(true);
+    expect(billie.goToSlot(grid, sofaSlots[2], peers)).toBe(true);
     expect(billie.goToSlot(grid, sofaSlots[0], peers)).toBe(false);
     expect(billie.goToSlot(grid, sofaSlots[1], peers)).toBe(false);
 
@@ -688,7 +708,7 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
       id: 'rani',
       displayName: 'Queen Rani',
       species: 'cat',
-      startTile: { floor: 0, x: 24, z: 6 },
+      startTile: { floor: 0, x: 24, z: 3 },
       maxSpeed: 1.35,
       radius: 0.17,
     });
@@ -887,7 +907,7 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
       id: 'milo',
       displayName: 'Milo',
       species: 'dog',
-      startTile: { floor: 0, x: 21, z: 8 },
+      startTile: { floor: 0, x: 19, z: 7 },
       maxSpeed: 2.15,
       radius: 0.14,
       energyLevel: 'high',
@@ -1505,6 +1525,31 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
       z: 0,
       rotation: 0,
     });
+    expect(healed.filter((p) => p.defId === 'striped_yellow_chair').length).toBe(2);
+    expect(healed.find((p) => p.instanceId === 'striped_yellow_chair_1')).toMatchObject({
+      floor: 0,
+      x: 24,
+      z: 6,
+      rotation: 90,
+    });
+    expect(healed.find((p) => p.instanceId === 'striped_yellow_chair_2')).toMatchObject({
+      floor: 0,
+      x: 24,
+      z: 10,
+      rotation: 90,
+    });
+    expect(healed.find((p) => p.instanceId === 'pc_pedestal_desk_1')).toMatchObject({
+      floor: 0,
+      x: 22,
+      z: 7,
+      rotation: 90,
+    });
+    expect(healed.find((p) => p.instanceId === 'sihoo_office_chair_1')).toMatchObject({
+      floor: 0,
+      x: 21,
+      z: 8,
+      rotation: 270,
+    });
   });
 
   it('prevents Billie and all characters from clipping heads/noses/halos into Bedroom door walls, Bedroom drawers, or ANY furniture/wall boundary', () => {
@@ -1556,8 +1601,10 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(pegboardBox.min.z).toBeGreaterThanOrEqual(wallPlasterZ);
     expect(pegboardBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
     expect(pegboardBox.min.y).toBeGreaterThanOrEqual(0.75);
-    // Navy Sofa flush against South wall & beside white chimney breast must clear BOTH South & side skirting!
+    // Navy 3-Seater Leather Recliner Sofa flush against South wall & beside white chimney breast must clear BOTH South & side skirting!
     const sofaBox = new THREE.Box3().setFromObject(buildStylizedFurnitureMesh('navy_sofa', 5, 2));
+    expect(sofaBox.min.y).toBeGreaterThanOrEqual(-0.002);
+    expect(sofaBox.max.y).toBeGreaterThan(0.9); // Tall 3-channel tufted leather headrests!
     expect(sofaBox.max.z).toBeLessThanOrEqual(TILE_SIZE - WALL_THICKNESS / 2 - 0.0125);
     expect(sofaBox.max.x).toBeLessThanOrEqual((5 * TILE_SIZE) / 2 - WALL_THICKNESS / 2 - 0.0125);
     // Wrought-Iron & Pine Coffee Table stays cleanly inside its 3 x 2 tile footprint (1.5m x 1.0m)!
@@ -1621,8 +1668,10 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(fridgeBox.min.x).toBeGreaterThanOrEqual(twoTileSkirtingZ);
     expect(fridgeBox.max.x).toBeLessThanOrEqual(-twoTileSkirtingZ);
 
-    // Navy Armchair flush against West stepout wall (`X=10`) must strictly clear West wall skirting!
+    // Navy Leather Recliner Armchair flush against West stepout wall (`X=10`) must strictly clear West wall skirting!
     const armchairBox = new THREE.Box3().setFromObject(buildStylizedFurnitureMesh('navy_armchair', 2, 2));
+    expect(armchairBox.min.y).toBeGreaterThanOrEqual(-0.002);
+    expect(armchairBox.max.y).toBeGreaterThan(0.9); // Tall 3-channel tufted headrest!
     expect(armchairBox.min.x).toBeGreaterThanOrEqual(twoTileSkirtingZ);
     expect(armchairBox.max.x).toBeLessThanOrEqual(TILE_SIZE);
 
@@ -1634,6 +1683,48 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     const backDoorBox = new THREE.Box3().setFromObject(buildBackDoorAssembly(true));
     expect(backDoorBox.min.y).toBeGreaterThanOrEqual(-0.001);
     expect(backDoorBox.max.y).toBeLessThanOrEqual(2.3);
+
+    // V1.55 NE-corner Sunglasses Cat Key Holders & Hanging Keys sit flush on wall plaster (z >= 0)
+    // directly beneath the light switch (1.24m - 0.044m = 1.196m) and strictly clear of NE corner!
+    const catKeys = buildCatKeyHoldersAssembly();
+    catKeys.position.set(12.16, 1.11, WALL_THICKNESS / 2);
+    catKeys.updateMatrixWorld(true);
+    const catKeysBox = new THREE.Box3().setFromObject(catKeys);
+    expect(catKeysBox.min.z).toBeGreaterThanOrEqual(WALL_THICKNESS / 2 - 0.001);
+    expect(catKeysBox.max.z).toBeLessThanOrEqual(WALL_THICKNESS / 2 + 0.06);
+    expect(catKeysBox.max.y).toBeLessThan(1.196); // Cleanly below light switch bottom edge!
+    expect(catKeysBox.min.x).toBeGreaterThan(11.8); // Clear right of pet gallery photos!
+    expect(catKeysBox.max.x).toBeLessThan(12.4); // Clear left of East wall corner!
+
+    // V1.51 SIHOO Ergonomic Office Chair & Mustard Striped Velvet Chair stay grounded and inside 1x1 tile bounds!
+    const sihooChairBox = new THREE.Box3().setFromObject(buildSihooOfficeChairMesh());
+    expect(sihooChairBox.min.y).toBeGreaterThanOrEqual(-0.002);
+    expect(sihooChairBox.min.x).toBeGreaterThanOrEqual(-TILE_SIZE / 2 - 0.005);
+    expect(sihooChairBox.max.x).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
+    expect(sihooChairBox.min.z).toBeGreaterThanOrEqual(-TILE_SIZE / 2 - 0.005);
+    expect(sihooChairBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
+    expect(sihooChairBox.max.y).toBeGreaterThan(1.0); // Tall ergonomic headrest!
+
+    const yellowChairBox = new THREE.Box3().setFromObject(buildStripedYellowChairMesh());
+    expect(yellowChairBox.min.y).toBeGreaterThanOrEqual(-0.002);
+    expect(yellowChairBox.min.x).toBeGreaterThanOrEqual(-TILE_SIZE / 2 - 0.005);
+    expect(yellowChairBox.max.x).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
+    // Clears East exterior wall skirting (-0.1675m) cleanly when placed flush against East wall!
+    expect(yellowChairBox.min.z).toBeGreaterThanOrEqual(skirtingInnerZ);
+    expect(yellowChairBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
+    expect(yellowChairBox.max.y).toBeGreaterThan(0.8);
+
+    // V1.52 Round Pedestal PC Desk & Monitor (3x3 = 1.5m x 1.5m) rests flush at y=0, clears East window sill
+    // & skirting (-0.655m), rises cleanly to ~1.29m, and exposes named swappable MonitorScreen_Canvas mesh!
+    const pcDeskGroup = buildPcPedestalDeskMesh();
+    const pcDeskBox = new THREE.Box3().setFromObject(pcDeskGroup);
+    expect(pcDeskBox.min.y).toBeGreaterThanOrEqual(-0.001);
+    expect(pcDeskBox.min.x).toBeGreaterThanOrEqual(-0.655);
+    expect(pcDeskBox.max.x).toBeLessThanOrEqual(0.655);
+    expect(pcDeskBox.min.z).toBeGreaterThanOrEqual(-0.655);
+    expect(pcDeskBox.max.z).toBeLessThanOrEqual(0.655);
+    expect(pcDeskBox.max.y).toBeGreaterThan(1.2);
+    expect(pcDeskGroup.getObjectByName('MonitorScreen_Canvas')).toBeDefined();
 
     // Individual stacked spool top-pickup lifecycle (ready for future guests to grab the top spool!)
     const stackGrid = new NavGrid();

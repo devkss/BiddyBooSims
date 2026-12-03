@@ -13,6 +13,15 @@ import {
   buildTerracottaPotMesh,
 } from './models/livingRoomAccents';
 import {
+  buildSihooOfficeChairMesh,
+  buildStripedYellowChairMesh,
+} from './models/livingRoomChairs';
+import {
+  buildNavyLeatherArmchairMesh,
+  buildNavyLeatherSofaMesh,
+} from './models/leatherReclinerSuite';
+import { buildPcPedestalDeskMesh } from './models/pcPedestalDesk';
+import {
   buildMarvelHeroDresserMesh,
   buildMjolnirFilingCabinetMesh,
   buildPhotoFridgeFreezerMesh,
@@ -115,50 +124,16 @@ export function buildStylizedFurnitureMesh(
     }
 
     case 'navy_sofa': {
-      // Cosy plush navy sofa facing North (-Z), sized so back (+Z <= 0.415m) & sides (|x| <= 1.16m)
-      // sit dead-flush against both the South wall skirting and adjacent white chimney breast!
-      const navy = 0x2a456b;
-      const navyLight = 0x375887;
-      const sofaW = w - 0.18; // 2.32m -> ±1.16m cleanly clears adjacent chimney breast skirting!
-      const sofaD = d - 0.13; // 0.87m
-      const zOff = -0.022; // Shifts back edge from +0.46m to +0.413m (< +0.4175m South skirting!)
-      g.add(box(sofaW, 0.34, sofaD, navy, 0, 0.22, zOff, 0.85)); // base
-      g.add(box(sofaW - 0.06, 0.56, 0.24, navy, 0, 0.58, zOff + sofaD / 2 - 0.12, 0.85)); // backrest at +Z
-      // Armrests
-      g.add(box(0.22, 0.48, sofaD, navy, -sofaW / 2 + 0.11, 0.44, zOff, 0.85));
-      g.add(box(0.22, 0.48, sofaD, navy, sofaW / 2 - 0.11, 0.44, zOff, 0.85));
-      // 3 plush seat cushions
-      const cushW = (sofaW - 0.48) / 3;
-      for (let i = -1; i <= 1; i++) {
-        g.add(box(cushW - 0.03, 0.14, sofaD - 0.28, navyLight, i * cushW, 0.42, zOff - 0.07, 0.9));
-      }
-      // Accent mustard & cream throw pillows
-      const p1 = box(0.3, 0.28, 0.12, 0xf5b942, -sofaW / 2 + 0.42, 0.62, zOff + sofaD / 2 - 0.28, 0.9);
-      p1.rotation.z = 0.16;
-      const p2 = box(0.3, 0.28, 0.12, 0xf6ebd4, sofaW / 2 - 0.42, 0.62, zOff + sofaD / 2 - 0.28, 0.9);
-      p2.rotation.z = -0.14;
-      g.add(p1, p2);
-      // Wooden stub feet
-      for (const sx of [-1, 1]) {
-        for (const sz of [-1, 1]) {
-          g.add(cyl(0.04, 0.03, 0.08, 0x5c3a1f, sx * (sofaW / 2 - 0.12), 0.04, zOff + sz * (sofaD / 2 - 0.11)));
-        }
-      }
+      // Photo-matched 3-seater pebbled navy leather recliner sofa facing North (-Z),
+      // sized strictly clear of both South wall skirting (+0.4175m) & white chimney breast (+1.1675m)!
+      g.add(buildNavyLeatherSofaMesh());
       break;
     }
 
     case 'navy_armchair': {
-      // Chunky navy armchair facing East (+X), matching sofa depth (0.87m) & offset cleanly clear of West wall skirting!
-      const navy = 0x2a456b;
-      const navyLight = 0x3b5d8f;
-      const chairD = w - 0.13; // 0.87m front-to-back depth along X
-      const chairW = d - 0.08; // 0.92m side-to-side width along Z
-      const xOff = 0.022; // Shifts back edge to -0.413m (strictly clear of -0.4175m West skirting!)
-      g.add(box(chairD, 0.34, chairW, navy, xOff, 0.22, 0, 0.85));
-      g.add(box(0.22, 0.54, chairW - 0.02, navy, xOff - chairD / 2 + 0.11, 0.56, 0, 0.85)); // backrest at -X
-      g.add(box(chairD - 0.02, 0.46, 0.18, navy, xOff, 0.43, -chairW / 2 + 0.09, 0.85));
-      g.add(box(chairD - 0.02, 0.46, 0.18, navy, xOff, 0.43, chairW / 2 - 0.09, 0.85));
-      g.add(box(chairD - 0.24, 0.14, chairW - 0.38, navyLight, xOff + 0.09, 0.42, 0, 0.9));
+      // Photo-matched pebbled navy leather recliner armchair facing East (+X),
+      // sized strictly clear of West stepout wall skirting (-0.4175m)!
+      g.add(buildNavyLeatherArmchairMesh());
       break;
     }
 
@@ -553,6 +528,25 @@ export function buildStylizedFurnitureMesh(
       break;
     }
 
+    case 'sihoo_office_chair': {
+      g.add(buildSihooOfficeChairMesh());
+      break;
+    }
+
+    case 'striped_yellow_chair': {
+      g.add(buildStripedYellowChairMesh());
+      break;
+    }
+
+    case 'pc_pedestal_desk': {
+      const desk = buildPcPedestalDeskMesh();
+      if (desk.userData.monitorScreen) {
+        g.userData.monitorScreen = desk.userData.monitorScreen;
+      }
+      g.add(desk);
+      break;
+    }
+
     case 'rainbow_wicker_drawer': {
       g.add(buildWickerRainbowDrawerMesh());
       break;
@@ -602,6 +596,9 @@ export function createFurnitureMeshGroup(placed: PlacedObject): THREE.Group {
     placed.def.footprint.h,
     placed.colorHex
   );
+  if (fallback.userData.monitorScreen) {
+    root.userData.monitorScreen = fallback.userData.monitorScreen;
+  }
   root.add(fallback);
 
   const manifest = FURNITURE_ASSET_MANIFEST[placed.def.defId];

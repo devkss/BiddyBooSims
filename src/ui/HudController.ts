@@ -144,6 +144,11 @@ export class HudController {
   private renderCatalogGrid(): void {
     // Surface custom / newly crafted items right at the very top so they are immediately visible!
     const featuredOrder = [
+      'navy_armchair',
+      'navy_sofa',
+      'pc_pedestal_desk',
+      'sihoo_office_chair',
+      'striped_yellow_chair',
       'marvel_hero_dresser',
       'mjolnir_filing_cabinet',
       'photo_fridge_freezer',

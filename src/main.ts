@@ -135,7 +135,7 @@ const miloAgent = new CharacterAgent({
   id: 'milo',
   displayName: 'Milo',
   species: 'dog',
-  startTile: { floor: 0, x: 21, z: 8 },
+  startTile: { floor: 0, x: 19, z: 7 },
   maxSpeed: 2.15,
   radius: 0.14,
   energyLevel: 'high',

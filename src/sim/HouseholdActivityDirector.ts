@@ -22,13 +22,27 @@ export interface ActivityAgents {
   raja: CharacterAgent;
   billie: CharacterAgent;
   milo: CharacterAgent;
+  /** Optional visiting neighbourhood Ginger Intruder Cat (appears outside Back Door cat flap!) */
+  ginger?: CharacterAgent;
 }
+
+export type GardenFlowerKind = 'yellow_flower' | 'red_rose';
+export type OutdoorCatActivity = 'chase_bird' | 'grass_poo';
 
 export interface ActivityCallbacks {
   showBubble: PetBubbleCallback;
   setDoorOpen: (which: 'front' | 'back', open: boolean) => void;
   /** Optional callback to swing the Kitchen Back Door cat flap outward (-1), shut (0), or inward (+1) */
   setCatFlapOpen?: (dir: -1 | 0 | 1) => void;
+  /** Optional callback to pop up a 3D yellow flower (Raja/Billie) or small red rose (Rani!) on the grass */
+  spawnGardenFlower?: (kind: GardenFlowerKind, x: number, z: number) => void;
+  /** Optional callback to move/flap/hide the 3D outdoor garden robin chased by cats */
+  setGardenBirdState?: (
+    active: boolean,
+    pos?: { x: number; y: number; z: number },
+    yaw?: number,
+    flapping?: boolean
+  ) => void;
   /** Runs a temporary registry mutation (pick up / drop carried item) without overwriting saved localStorage */
   runTransientWorldMutation: (fn: () => void) => void;
   /** Optional procedural SFX hook (meows, barks, lighter, kettle, ceramic clatter, thunderclap, etc.) */
@@ -124,25 +138,96 @@ const DOOR_SPECS: Record<ExteriorDoorKind, DoorGeometrySpec> = {
 const CAT_FLAP_IN_TILE: TileCoord = { floor: 0, x: 7, z: 9 };
 const CAT_FLAP_INSIDE_POS = { x: 3.5, y: 0, z: 4.52 };
 const CAT_FLAP_OUTSIDE_POS = { x: 3.5, y: 0, z: 5.36 };
-const CAT_FLAP_PATIO_SPOTS: Record<string, { x: number; y: number; z: number }> = {
-  raja: { x: 2.35, y: 0, z: 6.05 },
-  billie: { x: 1.55, y: 0, z: 5.95 },
+const GRASS_Y = -0.11;
+
+// Open green grass lawn coordinates (clear of patio slab, bushes & house walls!)
+const LAWN_BIRD_ROUTES: Record<ExteriorDoorKind, Array<{ x: number; z: number }>> = {
+  back: [
+    { x: 2.75, z: 7.65 },
+    { x: 4.55, z: 8.25 },
+    { x: 3.15, z: 8.85 },
+    { x: 4.65, z: 7.55 },
+    { x: 2.45, z: 8.55 },
+  ],
+  front: [
+    { x: 13.75, z: 2.25 },
+    { x: 15.25, z: 2.75 },
+    { x: 14.35, z: 0.05 },
+    { x: 15.35, z: 2.05 },
+    { x: 13.65, z: 2.85 },
+  ],
 };
+
+const LAWN_POO_SPOTS: Record<ExteriorDoorKind, Array<{ x: number; z: number }>> = {
+  back: [
+    { x: 2.85, z: 7.75 },
+    { x: 3.85, z: 8.15 },
+    { x: 4.55, z: 7.85 },
+    { x: 3.2, z: 8.65 },
+    { x: 4.25, z: 8.75 },
+  ],
+  front: [
+    { x: 13.9, z: 2.35 },
+    { x: 14.85, z: 2.65 },
+    { x: 14.2, z: -0.35 },
+    { x: 15.15, z: 2.15 },
+    { x: 13.65, z: 2.75 },
+  ],
+};
+
+const GINGER_SPAWN_POS = { x: -0.85, y: GRASS_Y, z: 6.45 };
+const GINGER_FLEE_POS = { x: -1.85, y: GRASS_Y, z: 6.85 };
+
+type OutdoorSubPhase =
+  | 'to_grass'
+  | 'bird_chasing'
+  | 'bird_fly_away'
+  | 'poo_squatting'
+  | 'poo_admiring';
+
+interface OutdoorActivityRun {
+  kind: OutdoorCatActivity;
+  door: ExteriorDoorKind;
+  subPhase: OutdoorSubPhase;
+  targetSpot: { x: number; y: number; z: number };
+  stepAsideSpot: { x: number; y: number; z: number };
+  timer: number;
+  // Bird chase state
+  birdPos: { x: number; y: number; z: number };
+  birdTarget: { x: number; y: number; z: number };
+  birdYaw: number;
+  birdHopsLeft: number;
+  birdHopProgress: number;
+}
 
 type CatFlapPhase =
   | 'to_flap_in'
   | 'pushing_out'
-  | 'to_patio_spot'
-  | 'outside_patio'
+  | 'outside_activity'
   | 'to_flap_out'
   | 'pushing_in';
 
 interface CatFlapTrip {
   catId: 'raja' | 'billie';
   phase: CatFlapPhase;
+  preferredActivity?: OutdoorCatActivity;
+  outdoorRun: OutdoorActivityRun | null;
   timer: number;
   hardTimeout: number;
 }
+
+export type GingerIntruderPhase =
+  | 'idle'
+  | 'approaching_flap'
+  | 'entering_flap'
+  | 'to_bowls'
+  | 'eating_bowls'
+  | 'billie_sniffing'
+  | 'billie_intercepting'
+  | 'telling_off'
+  | 'escorting_to_flap'
+  | 'exiting_flap'
+  | 'fleeing_away';
 
 interface StoredItemHome {
   instanceId: string;
@@ -169,16 +254,28 @@ export class HouseholdActivityDirector {
   // 1. Queen Rani Door Service (Front Door & Kitchen Back Door — NEVER uses cat flap & NEVER enters without Kandy!)
   private doorPhase: DoorServicePhase = 'idle';
   private activeDoor: ExteriorDoorKind = 'front';
+  private raniPreferredOutdoorActivity?: OutdoorCatActivity;
+  private raniOutdoorRun: OutdoorActivityRun | null = null;
   private doorTimer = 0;
   private doorReminderTimer = 0;
   private doorHardTimeout = 0;
   private doorCooldown = 26;
   private kandySummonedForReturn = false;
 
-  // 1b. Independent Cat Flap Trips for Raja & Billie (NEVER Queen Rani!)
+  // 1b. Independent Cat Flap Trips for Raja & Billie (NEVER Queen Rani!) + shared garden bird lock
   private catFlapTrips = new Map<'raja' | 'billie', CatFlapTrip>();
   private catFlapAutoCooldown = 28;
   private catFlapCloseTimer = 0;
+  private birdOwnerCatId: string | null = null;
+  private lawnSpotSeq = 0;
+
+  // 1c. Visiting Ginger Intruder Cat & Billie Security Escort!
+  private gingerIntruderPhase: GingerIntruderPhase = 'idle';
+  private gingerVisible = false;
+  private gingerTimer = 0;
+  private gingerHardTimeout = 0;
+  private gingerAutoCooldown = 32;
+  private billieDetectedFromOutsideKitchen = false;
 
   // 2. Milo Night/Morning Blanket Routine
   private blanketPhase: BlanketRoutinePhase = 'idle';
@@ -238,6 +335,22 @@ export class HouseholdActivityDirector {
 
   isCatUsingCatFlap(catId: string): boolean {
     return this.catFlapTrips.has(catId as 'raja' | 'billie');
+  }
+
+  get isGingerIntruderActive(): boolean {
+    return this.gingerIntruderPhase !== 'idle';
+  }
+
+  get isGingerVisible(): boolean {
+    return this.gingerVisible;
+  }
+
+  get gingerPhase(): GingerIntruderPhase {
+    return this.gingerIntruderPhase;
+  }
+
+  get didBillieSmellIntruderFromOtherRoom(): boolean {
+    return this.billieDetectedFromOutsideKitchen;
   }
 
   get isMiloBlanketRoutineActive(): boolean {
@@ -307,6 +420,7 @@ export class HouseholdActivityDirector {
   cancelAll(agents: ActivityAgents, registry: WorldRegistry, callbacks: ActivityCallbacks): void {
     this.teardownDoorService(agents, callbacks);
     this.teardownCatFlapTrips(agents, callbacks);
+    this.teardownGingerIntruder(agents, callbacks);
     this.teardownBlanketRoutine(agents, registry, callbacks);
     this.teardownMiloGuard(agents, registry, callbacks);
     this.teardownSmokeBreak(agents);
@@ -385,7 +499,8 @@ export class HouseholdActivityDirector {
     agents: ActivityAgents,
     allAgents: readonly CharacterAgent[],
     callbacks: ActivityCallbacks,
-    preferredDoor?: ExteriorDoorKind
+    preferredDoor?: ExteriorDoorKind,
+    preferredOutdoorActivity?: OutdoorCatActivity
   ): boolean {
     if (this.doorPhase !== 'idle') return false;
     const { kandy, rani } = agents;
@@ -416,6 +531,8 @@ export class HouseholdActivityDirector {
     if (!raniOk || !kandyOk) return false;
 
     this.activeDoor = door;
+    this.raniPreferredOutdoorActivity = preferredOutdoorActivity;
+    this.raniOutdoorRun = null;
     this.doorPhase = 'summoning';
     this.doorHardTimeout = 36;
     this.doorReminderTimer = 7.0;
@@ -462,6 +579,11 @@ export class HouseholdActivityDirector {
 
     // If Rani was still wandering outside, bring her immediately to the outside threshold
     if (this.doorPhase === 'rani_outside') {
+      if (this.birdOwnerCatId === 'rani') {
+        this.birdOwnerCatId = null;
+        callbacks.setGardenBirdState?.(false);
+      }
+      this.raniOutdoorRun = null;
       this.doorPhase = 'rani_waiting_return';
       this.doorReminderTimer = 8.0;
       rani.state = 'walking';
@@ -503,7 +625,8 @@ export class HouseholdActivityDirector {
     grid: NavGrid,
     _agents: ActivityAgents,
     allAgents: readonly CharacterAgent[],
-    callbacks: ActivityCallbacks
+    callbacks: ActivityCallbacks,
+    preferredActivity?: OutdoorCatActivity
   ): boolean {
     if (cat.species !== 'cat') return false;
     // Queen Rani is strictly too proud to ever use a cat flap!
@@ -513,8 +636,13 @@ export class HouseholdActivityDirector {
     const catId = cat.id as 'raja' | 'billie';
     const existing = this.catFlapTrips.get(catId);
     if (existing) {
-      // If cat is already chilling outside on patio and user clicks Back Door, call them back in through flap!
-      if (existing.phase === 'outside_patio' || existing.phase === 'to_patio_spot') {
+      // If cat is already outside on the grass and user clicks Back Door, call them back in through flap!
+      if (existing.phase === 'outside_activity') {
+        if (this.birdOwnerCatId === cat.id) {
+          this.birdOwnerCatId = null;
+          callbacks.setGardenBirdState?.(false);
+        }
+        existing.outdoorRun = null;
         existing.phase = 'to_flap_out';
         existing.timer = 0;
         cat.state = 'walking';
@@ -538,6 +666,8 @@ export class HouseholdActivityDirector {
     this.catFlapTrips.set(catId, {
       catId,
       phase: 'to_flap_in',
+      preferredActivity,
+      outdoorRun: null,
       timer: 0,
       hardTimeout: 28,
     });
@@ -552,6 +682,60 @@ export class HouseholdActivityDirector {
       2.6
     );
     callbacks.playSound?.(catId === 'raja' ? 'meow_raja' : 'meow_billie');
+    return true;
+  }
+
+  /**
+   * Spawns the cheeky neighbourhood Ginger Intruder Cat outside the Back Door cat flap!
+   * It sneaks in through the cat flap and eats from the Kitchen cat bowls (`pet_bowls`),
+   * prompting Billie (whether already in the Kitchen OR smelling the intruder from any other room!)
+   * to enter Security Mode, tell off the ginger cat, and escort it right back out through the cat flap and away!
+   */
+  triggerGingerIntruder(
+    _grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    _allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks
+  ): boolean {
+    if (this.gingerIntruderPhase !== 'idle') return false;
+    const { ginger, billie } = agents;
+    if (!ginger) return false;
+    if (billie.isOutdoors || billie.onStairs || billie.inScriptOverride) return false;
+
+    const catBowls = registry
+      .getAll()
+      .find((o) => o.def.defId === 'pet_bowls' && o.floor === 0);
+    if (!catBowls) return false;
+
+    ginger.floor = 0;
+    ginger.isOutdoors = true;
+    ginger.position = { ...GINGER_SPAWN_POS };
+    ginger.yaw = Math.atan2(
+      CAT_FLAP_OUTSIDE_POS.x - GINGER_SPAWN_POS.x,
+      CAT_FLAP_OUTSIDE_POS.z - GINGER_SPAWN_POS.z
+    );
+    ginger.path = [];
+    ginger.speed = 0;
+    ginger.state = 'walking';
+    ginger.inScriptOverride = true;
+    ginger.isStartled = false;
+    ginger.statusLabel = 'Sneaking toward the cat flap... 🐱';
+
+    this.gingerVisible = true;
+    this.gingerIntruderPhase = 'approaching_flap';
+    this.gingerTimer = 0;
+    this.gingerHardTimeout = 45;
+    this.billieDetectedFromOutsideKitchen = false;
+
+    callbacks.showBubble(
+      'ginger',
+      '🐱 Ginger Intruder',
+      '#ea580c',
+      'Ooh, smell those fancy cat biscuits through the cat flap... 🐱',
+      3.0
+    );
+    callbacks.playSound?.('meow_ginger');
     return true;
   }
 
@@ -799,6 +983,7 @@ export class HouseholdActivityDirector {
   ): void {
     if (this.doorCooldown > 0) this.doorCooldown -= dt;
     if (this.catFlapAutoCooldown > 0) this.catFlapAutoCooldown -= dt;
+    if (this.gingerAutoCooldown > 0) this.gingerAutoCooldown -= dt;
     if (this.guardAutoCooldown > 0) this.guardAutoCooldown -= dt;
     if (this.smokeCooldown > 0) this.smokeCooldown -= dt;
     if (this.tidyCooldown > 0) this.tidyCooldown -= dt;
@@ -826,6 +1011,9 @@ export class HouseholdActivityDirector {
 
     // 1b. Update independent Back Door Cat Flap trips for Raja & Billie (NEVER Queen Rani!)
     this.updateCatFlapTrips(dt, grid, agents, allAgents, autonomyEnabled, timeOfDay, weather, callbacks);
+
+    // 1c. Update visiting Ginger Intruder Cat & Billie's Full-House Security Escort!
+    this.updateGingerIntruder(dt, grid, registry, agents, allAgents, autonomyEnabled, timeOfDay, callbacks);
 
     // 2. Update Milo's Night & Morning Blanket Routine (carries upstairs to Bedroom 1 at night, downstairs in morning!)
     this.updateMiloBlanketRoutine(dt, grid, registry, agents, allAgents, timeOfDay, callbacks);
@@ -980,23 +1168,36 @@ export class HouseholdActivityDirector {
     if (this.doorPhase === 'rani_stepping_out') {
       const done = this.glideAgentToward(rani, spec.outsideSpot, 1.35, dt);
       if (done) {
-        // Kandy closes the door behind Rani & returns to free autonomy while Rani explores outside!
+        // Kandy closes the door behind Rani & returns to free autonomy while Rani plays on the grass!
         callbacks.setDoorOpen(door, false);
         callbacks.playSound?.('door_close');
         kandy.clearScriptOverride();
         kandy.statusLabel = `Let Queen Rani out (${spec.label})`;
-        rani.state = 'idle';
-        rani.statusLabel = door === 'back' ? 'Sunbathing on back patio! 👑' : 'Exploring the garden! 👑';
+        this.raniOutdoorRun = this.createOutdoorActivityRun(
+          rani,
+          door,
+          this.raniPreferredOutdoorActivity,
+          callbacks
+        );
         this.doorPhase = 'rani_outside';
-        this.doorTimer = 12.5;
-        this.doorHardTimeout = 28;
+        this.doorTimer = 0;
+        this.doorHardTimeout = 36;
       }
       return;
     }
 
     if (this.doorPhase === 'rani_outside') {
-      this.doorTimer -= dt;
-      if (this.doorTimer <= 0) {
+      let activityFinished = true;
+      if (this.raniOutdoorRun) {
+        activityFinished = this.stepOutdoorActivityRun(
+          dt,
+          rani,
+          this.raniOutdoorRun,
+          callbacks
+        );
+      }
+      if (activityFinished) {
+        this.raniOutdoorRun = null;
         this.doorPhase = 'rani_waiting_return';
         this.doorReminderTimer = 8.5;
         rani.state = 'walking';
@@ -1122,6 +1323,12 @@ export class HouseholdActivityDirector {
 
   private teardownDoorService(agents: ActivityAgents, callbacks: ActivityCallbacks): void {
     const spec = DOOR_SPECS[this.activeDoor];
+    if (this.birdOwnerCatId === 'rani') {
+      this.birdOwnerCatId = null;
+      callbacks.setGardenBirdState?.(false);
+    }
+    this.raniOutdoorRun = null;
+    this.raniPreferredOutdoorActivity = undefined;
     if (agents.rani.isOutdoors) {
       agents.rani.isOutdoors = false;
       agents.rani.floor = 0;
@@ -1141,6 +1348,240 @@ export class HouseholdActivityDirector {
     this.kandySummonedForReturn = false;
   }
 
+  // ==================== 1a. OUTDOOR LAWN ACTIVITIES (BIRD CHASE & GRASS POO -> FLOWER/ROSE!) ====================
+  private createOutdoorActivityRun(
+    cat: CharacterAgent,
+    door: ExteriorDoorKind,
+    preferredActivity: OutdoorCatActivity | undefined,
+    callbacks: ActivityCallbacks
+  ): OutdoorActivityRun {
+    // Only one cat chases the garden robin at a time; otherwise choose 50/50 or preferred!
+    let kind: OutdoorCatActivity =
+      preferredActivity ?? (Math.random() < 0.5 ? 'chase_bird' : 'grass_poo');
+    if (kind === 'chase_bird' && this.birdOwnerCatId !== null && this.birdOwnerCatId !== cat.id) {
+      kind = 'grass_poo';
+    }
+
+    const seq = this.lawnSpotSeq++;
+    const jitterX = ((seq * 37) % 5 - 2) * 0.14;
+    const jitterZ = ((seq * 53) % 5 - 2) * 0.12;
+
+    if (kind === 'chase_bird') {
+      this.birdOwnerCatId = cat.id;
+      const route = LAWN_BIRD_ROUTES[door];
+      const startPt = route[seq % route.length];
+      const nextPt = route[(seq + 1) % route.length];
+      const birdPos = { x: startPt.x, y: GRASS_Y, z: startPt.z };
+      const birdTarget = { x: nextPt.x, y: GRASS_Y, z: nextPt.z };
+      const birdYaw = Math.atan2(birdTarget.x - birdPos.x, birdTarget.z - birdPos.z);
+
+      callbacks.setGardenBirdState?.(true, birdPos, birdYaw, true);
+      callbacks.playSound?.('bird_chirp');
+
+      const accent =
+        cat.id === 'rani' ? '#9d174d' : cat.id === 'raja' ? '#ca8a04' : '#334155';
+      const icon = cat.id === 'rani' ? '👑' : '👼';
+      callbacks.showBubble(
+        cat.id,
+        `${icon} ${cat.displayName}`,
+        accent,
+        cat.id === 'rani'
+          ? 'Ooh, a cheeky garden bird on my lawn! Royal chase! 👑🐦'
+          : cat.id === 'raja'
+            ? 'BIRD ON THE GRASS!! Chase time!! 🐦👼'
+            : 'Mrow — cheeky robin on the grass. Coming for you. 🐦👼',
+        3.0
+      );
+
+      cat.state = 'walking';
+      cat.statusLabel = 'Chasing a bird on the grass! 🐦';
+      return {
+        kind: 'chase_bird',
+        door,
+        subPhase: 'bird_chasing',
+        targetSpot: { ...birdPos },
+        stepAsideSpot: { ...birdPos },
+        timer: 0,
+        birdPos,
+        birdTarget,
+        birdYaw,
+        birdHopsLeft: 4,
+        birdHopProgress: 0,
+      };
+    }
+
+    // Grass Poo -> Yellow Flower (Raja/Billie) or Small Red Rose (Queen Rani)!
+    const spots = LAWN_POO_SPOTS[door];
+    const base = spots[seq % spots.length];
+    const spot = { x: base.x + jitterX, y: GRASS_Y, z: base.z + jitterZ };
+    const stepAsideSpot = { x: spot.x + (door === 'front' ? -0.45 : 0.45), y: GRASS_Y, z: spot.z - 0.28 };
+
+    cat.state = 'walking';
+    cat.statusLabel = 'Finding a quiet patch of grass...';
+    return {
+      kind: 'grass_poo',
+      door,
+      subPhase: 'to_grass',
+      targetSpot: spot,
+      stepAsideSpot,
+      timer: 0,
+      birdPos: { ...spot },
+      birdTarget: { ...spot },
+      birdYaw: 0,
+      birdHopsLeft: 0,
+      birdHopProgress: 0,
+    };
+  }
+
+  /**
+   * Advances a cat's outdoor grass activity. Returns `true` when finished and ready to return indoors!
+   */
+  private stepOutdoorActivityRun(
+    dt: number,
+    cat: CharacterAgent,
+    run: OutdoorActivityRun,
+    callbacks: ActivityCallbacks
+  ): boolean {
+    const accent =
+      cat.id === 'rani' ? '#9d174d' : cat.id === 'raja' ? '#ca8a04' : '#334155';
+    const icon = cat.id === 'rani' ? '👑' : '👼';
+
+    if (run.kind === 'chase_bird') {
+      if (run.subPhase === 'bird_chasing') {
+        // Bird hops briskly in playful parabolic flutter arcs across the green grass!
+        const hopSpeed = 1.65;
+        const dxB = run.birdTarget.x - run.birdPos.x;
+        const dzB = run.birdTarget.z - run.birdPos.z;
+        const distB = Math.hypot(dxB, dzB);
+        run.birdHopProgress = (run.birdHopProgress + dt * 2.8) % 1;
+
+        if (distB <= 0.14) {
+          run.birdPos.x = run.birdTarget.x;
+          run.birdPos.z = run.birdTarget.z;
+          run.birdHopsLeft--;
+          if (run.birdHopsLeft <= 0) {
+            run.subPhase = 'bird_fly_away';
+            run.timer = 1.5;
+            callbacks.playSound?.('bird_chirp');
+            cat.state = 'idle';
+            cat.speed = 0;
+            cat.statusLabel = 'Watching bird fly away! 🐦';
+            callbacks.showBubble(
+              cat.id,
+              `${icon} ${cat.displayName}`,
+              accent,
+              cat.id === 'rani'
+                ? 'Hmph — scared that bird clean into the clouds! 👑🐦'
+                : 'Whoa — it flew right off! Great chase! 🐦👼',
+              2.6
+            );
+          } else {
+            const route = LAWN_BIRD_ROUTES[run.door];
+            const nextPt = route[(this.lawnSpotSeq++ + run.birdHopsLeft) % route.length];
+            run.birdTarget = { x: nextPt.x, y: GRASS_Y, z: nextPt.z };
+            callbacks.playSound?.('bird_chirp');
+          }
+        } else {
+          const stepB = Math.min(distB, hopSpeed * dt);
+          run.birdPos.x += (dxB / distB) * stepB;
+          run.birdPos.z += (dzB / distB) * stepB;
+          run.birdYaw = Math.atan2(dxB, dzB);
+        }
+
+        const hopArcY = GRASS_Y + Math.sin(run.birdHopProgress * Math.PI) * 0.24;
+        run.birdPos.y = hopArcY;
+        callbacks.setGardenBirdState?.(true, run.birdPos, run.birdYaw, true);
+
+        // Cat enthusiastically chases after the bird across the grass!
+        cat.state = 'walking';
+        this.glideAgentToward(cat, { x: run.birdPos.x, y: GRASS_Y, z: run.birdPos.z }, 1.85, dt);
+        return false;
+      }
+
+      if (run.subPhase === 'bird_fly_away') {
+        run.timer -= dt;
+        // Bird flaps straight up and away into the sky!
+        run.birdPos.y += dt * 3.1;
+        run.birdPos.x += Math.sin(run.birdYaw) * dt * 2.0;
+        run.birdPos.z += Math.cos(run.birdYaw) * dt * 2.0;
+        callbacks.setGardenBirdState?.(true, run.birdPos, run.birdYaw, true);
+        cat.faceToward({ x: run.birdPos.x, y: GRASS_Y, z: run.birdPos.z });
+
+        if (run.timer <= 0) {
+          if (this.birdOwnerCatId === cat.id) {
+            this.birdOwnerCatId = null;
+          }
+          callbacks.setGardenBirdState?.(false);
+          return true;
+        }
+        return false;
+      }
+    }
+
+    // Grass Poo -> Yellow Flower (Raja/Billie) or Small Red Rose (Queen Rani!)
+    if (run.subPhase === 'to_grass') {
+      cat.state = 'walking';
+      const arrived = this.glideAgentToward(cat, run.targetSpot, 1.35, dt);
+      if (arrived) {
+        cat.state = 'sitting';
+        cat.speed = 0;
+        cat.statusLabel = 'Having a poo on the grass...';
+        callbacks.playSound?.('grass_rustle');
+        callbacks.showBubble(
+          cat.id,
+          `${icon} ${cat.displayName}`,
+          accent,
+          cat.id === 'rani'
+            ? 'Ahem — royal privacy on the lawn, please! 👑'
+            : 'Quick private visit on the grass...',
+          2.6
+        );
+        run.subPhase = 'poo_squatting';
+        run.timer = 2.8;
+      }
+      return false;
+    }
+
+    if (run.subPhase === 'poo_squatting') {
+      run.timer -= dt;
+      if (run.timer <= 0) {
+        // Finished! Pop up a Small Red Rose for Queen Rani, or a Small Yellow Flower for Raja & Billie!
+        const flowerKind: GardenFlowerKind = cat.id === 'rani' ? 'red_rose' : 'yellow_flower';
+        callbacks.spawnGardenFlower?.(flowerKind, run.targetSpot.x, run.targetSpot.z);
+        callbacks.playSound?.('flower_pop');
+        callbacks.showBubble(
+          cat.id,
+          `${icon} ${cat.displayName}`,
+          accent,
+          cat.id === 'rani'
+            ? 'Naturally, Royalty leaves a small red rose behind! 🌹👑'
+            : cat.id === 'raja'
+              ? 'Ta-da! A little yellow flower popped right up! 🌼👼'
+              : 'Mrow. Neat little yellow flower on the grass. 🌼👼',
+          3.0
+        );
+        cat.state = 'walking';
+        cat.statusLabel =
+          cat.id === 'rani' ? 'Admiring her red rose! 🌹' : 'Admiring yellow flower! 🌼';
+        run.subPhase = 'poo_admiring';
+        run.timer = 1.4;
+      }
+      return false;
+    }
+
+    if (run.subPhase === 'poo_admiring') {
+      const stepped = this.glideAgentToward(cat, run.stepAsideSpot, 1.2, dt);
+      if (stepped) {
+        cat.state = 'idle';
+        cat.faceToward(run.targetSpot);
+      }
+      run.timer -= dt;
+      return run.timer <= 0;
+    }
+
+    return true;
+  }
+
   // ==================== 1b. INDEPENDENT BACK DOOR CAT FLAP TRIPS (RAJA & BILLIE ONLY!) ====================
   private updateCatFlapTrips(
     dt: number,
@@ -1152,13 +1593,14 @@ export class HouseholdActivityDirector {
     weather: WeatherKind,
     callbacks: ActivityCallbacks
   ): void {
-    // Autonomous clear-day cat-flap patio trips for Raja & Billie (NEVER Queen Rani!)
+    // Autonomous clear-day cat-flap grass trips for Raja & Billie (NEVER Queen Rani!)
     if (
       autonomyEnabled &&
       weather === 'clear' &&
       timeOfDay !== 'night' &&
       this.catFlapAutoCooldown <= 0 &&
-      this.catFlapTrips.size === 0
+      this.catFlapTrips.size === 0 &&
+      this.gingerIntruderPhase === 'idle'
     ) {
       const eligible = [agents.raja, agents.billie].filter(
         (c) => !c.onStairs && !c.inScriptOverride && !c.isOutdoors && c.floor === 0
@@ -1177,7 +1619,6 @@ export class HouseholdActivityDirector {
 
     for (const [catId, trip] of [...this.catFlapTrips.entries()]) {
       const cat = agents[catId];
-      const patioSpot = CAT_FLAP_PATIO_SPOTS[catId] ?? { x: 2.35, y: 0, z: 6.05 };
 
       trip.hardTimeout -= dt;
       if (trip.hardTimeout <= 0) {
@@ -1207,32 +1648,33 @@ export class HouseholdActivityDirector {
       if (trip.phase === 'pushing_out') {
         const out = this.glideAgentToward(cat, CAT_FLAP_OUTSIDE_POS, 1.45, dt);
         if (out) {
-          trip.phase = 'to_patio_spot';
-          cat.statusLabel = 'Exploring the back patio! 👼';
+          trip.outdoorRun = this.createOutdoorActivityRun(
+            cat,
+            'back',
+            trip.preferredActivity,
+            callbacks
+          );
+          trip.phase = 'outside_activity';
+          trip.hardTimeout = 36;
         }
         continue;
       }
 
-      if (trip.phase === 'to_patio_spot') {
-        const arrived = this.glideAgentToward(cat, patioSpot, 1.35, dt);
-        if (arrived) {
-          cat.state = 'idle';
-          cat.statusLabel =
-            catId === 'raja' ? 'Patio sun-zoomies! 👼' : 'Chilling on the back patio 👼';
-          trip.phase = 'outside_patio';
-          trip.timer = 11 + Math.random() * 3.5;
-          trip.hardTimeout = 32;
+      if (trip.phase === 'outside_activity') {
+        let done = true;
+        if (trip.outdoorRun) {
+          done = this.stepOutdoorActivityRun(dt, cat, trip.outdoorRun, callbacks);
         }
-        continue;
-      }
-
-      if (trip.phase === 'outside_patio') {
-        trip.timer -= dt;
-        // Come back indoors promptly if rain/snow starts or night falls!
-        if (trip.timer <= 0 || weather !== 'clear' || timeOfDay === 'night') {
+        if (done || weather !== 'clear' || timeOfDay === 'night') {
+          if (this.birdOwnerCatId === cat.id) {
+            this.birdOwnerCatId = null;
+            callbacks.setGardenBirdState?.(false);
+          }
+          trip.outdoorRun = null;
           trip.phase = 'to_flap_out';
           cat.state = 'walking';
           cat.statusLabel = 'Trotting back to the cat flap! 👼';
+          trip.hardTimeout = 22;
         }
         continue;
       }
@@ -1260,6 +1702,10 @@ export class HouseholdActivityDirector {
   }
 
   private finishCatFlapTrip(cat: CharacterAgent, callbacks: ActivityCallbacks): void {
+    if (this.birdOwnerCatId === cat.id) {
+      this.birdOwnerCatId = null;
+      callbacks.setGardenBirdState?.(false);
+    }
     if (cat.isOutdoors) {
       cat.isOutdoors = false;
       cat.floor = 0;
@@ -1278,6 +1724,313 @@ export class HouseholdActivityDirector {
     }
     this.catFlapCloseTimer = 0;
     callbacks.setCatFlapOpen?.(0);
+  }
+
+  // ==================== 1c. GINGER INTRUDER CAT & BILLIE SECURITY MODE ESCORT ====================
+  private updateGingerIntruder(
+    dt: number,
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    autonomyEnabled: boolean,
+    timeOfDay: TimeOfDay,
+    callbacks: ActivityCallbacks
+  ): void {
+    const { ginger, billie } = agents;
+    if (!ginger) return;
+
+    if (this.gingerIntruderPhase === 'idle') {
+      if (
+        autonomyEnabled &&
+        timeOfDay !== 'night' &&
+        this.gingerAutoCooldown <= 0 &&
+        !billie.isOutdoors &&
+        !billie.onStairs &&
+        !billie.inScriptOverride &&
+        this.catFlapTrips.size === 0
+      ) {
+        if (this.triggerGingerIntruder(grid, registry, agents, allAgents, callbacks)) {
+          this.gingerAutoCooldown = 58 + Math.random() * 22;
+        } else {
+          this.gingerAutoCooldown = 16;
+        }
+      }
+      return;
+    }
+
+    this.gingerHardTimeout -= dt;
+    if (this.gingerHardTimeout <= 0) {
+      this.teardownGingerIntruder(agents, callbacks);
+      return;
+    }
+
+    if (this.gingerIntruderPhase === 'approaching_flap') {
+      const atFlap = this.glideAgentToward(ginger, CAT_FLAP_OUTSIDE_POS, 1.35, dt);
+      if (atFlap) {
+        callbacks.setCatFlapOpen?.(1);
+        callbacks.playSound?.('cat_flap');
+        this.catFlapCloseTimer = 0.75;
+        ginger.statusLabel = 'Sneaking in through the cat flap! 🐱';
+        this.gingerIntruderPhase = 'entering_flap';
+      }
+      return;
+    }
+
+    if (this.gingerIntruderPhase === 'entering_flap') {
+      const inside = this.glideAgentToward(ginger, CAT_FLAP_INSIDE_POS, 1.4, dt);
+      if (inside) {
+        ginger.isOutdoors = false;
+        ginger.floor = 0;
+        const catBowls = registry
+          .getAll()
+          .find((o) => o.def.defId === 'pet_bowls' && o.floor === 0);
+        if (!catBowls) {
+          this.teardownGingerIntruder(agents, callbacks);
+          return;
+        }
+        const bowlSlot = registry.resolveSlots(catBowls, 'cat')[0];
+        const targetTile =
+          bowlSlot?.approachTile ??
+          findNearestUnoccupiedWalkableTile(
+            grid,
+            { floor: 0, x: catBowls.x, z: Math.max(0, catBowls.z - 1) },
+            allAgents,
+            ginger.id,
+            2
+          );
+        if (!targetTile || !ginger.walkToTile(grid, targetTile, 'Sneaking to the cat bowls! 🐱', allAgents)) {
+          this.teardownGingerIntruder(agents, callbacks);
+          return;
+        }
+        this.gingerIntruderPhase = 'to_bowls';
+        this.gingerHardTimeout = 28;
+      }
+      return;
+    }
+
+    if (this.gingerIntruderPhase === 'to_bowls' && ginger.path.length === 0) {
+      ginger.path = [];
+      ginger.speed = 0;
+      ginger.state = 'eating';
+      ginger.statusLabel = 'Sneakily eating the cat bowls! 🐱';
+      const catBowls = registry.getAll().find((o) => o.def.defId === 'pet_bowls');
+      if (catBowls) {
+        ginger.faceToward(tileToWorld(catBowls.x, catBowls.z, 0));
+      }
+      callbacks.showBubble(
+        'ginger',
+        '🐱 Ginger Intruder',
+        '#ea580c',
+        'Mmmm!! Free deluxe cat biscuits!! 😸',
+        3.0
+      );
+      callbacks.playSound?.('meow_ginger');
+      this.gingerIntruderPhase = 'eating_bowls';
+      this.gingerTimer = 0.85;
+      this.gingerHardTimeout = 48;
+      return;
+    }
+
+    if (this.gingerIntruderPhase === 'eating_bowls') {
+      this.gingerTimer -= dt;
+      if (this.gingerTimer <= 0 && !billie.onStairs && !billie.isOutdoors) {
+        if (billie.getActiveSlot()) billie.vacateActiveSlot(grid, allAgents);
+        billie.inScriptOverride = true;
+        billie.isSecurityMode = true;
+        callbacks.playSound?.('security_alert');
+        callbacks.playSound?.('meow_billie');
+
+        const inKitchen = billie.floor === 0 && billie.currentRoom === 'kitchen';
+        this.billieDetectedFromOutsideKitchen = !inKitchen;
+
+        if (inKitchen) {
+          // Billie is ALREADY in the Kitchen -> IMMEDIATE Security Mode interception!
+          callbacks.showBubble(
+            'billie',
+            '👼 Billie [SECURITY]',
+            '#1d4ed8',
+            'SECURITY MODE!! Hey ginger intruder — step away from our bowls!! 👼🛡️',
+            3.2
+          );
+          const intercept =
+            findNearestUnoccupiedWalkableTile(grid, ginger.getCurrentTile(), allAgents, billie.id, 3) ??
+            { floor: 0 as const, x: 4, z: 8 };
+          billie.walkToTile(grid, intercept, 'Security Mode: Confronting intruder! 🛡️', allAgents);
+          this.gingerIntruderPhase = 'billie_intercepting';
+          this.gingerHardTimeout = 32;
+        } else {
+          // Billie is in ANY OTHER ROOM -> smells the intruder & marches straight to the Kitchen!
+          billie.path = [];
+          billie.speed = 0;
+          billie.state = 'talking';
+          billie.statusLabel = 'Smelled ginger intruder in Kitchen! 👃🛡️';
+          callbacks.showBubble(
+            'billie',
+            '👼 Billie [SECURITY]',
+            '#1d4ed8',
+            'Sniff... sniff... INTRUDER SMELL IN THE KITCHEN!! Heading down now!! 👃🛡️',
+            3.2
+          );
+          this.gingerIntruderPhase = 'billie_sniffing';
+          this.gingerTimer = 1.15;
+          this.gingerHardTimeout = 50;
+        }
+      }
+      return;
+    }
+
+    if (this.gingerIntruderPhase === 'billie_sniffing') {
+      this.gingerTimer -= dt;
+      if (this.gingerTimer <= 0) {
+        const intercept =
+          findNearestUnoccupiedWalkableTile(grid, ginger.getCurrentTile(), allAgents, billie.id, 3) ??
+          { floor: 0 as const, x: 4, z: 8 };
+        billie.walkToTile(
+          grid,
+          intercept,
+          'Security Mode: Marching to Kitchen! 🛡️',
+          allAgents
+        );
+        this.gingerIntruderPhase = 'billie_intercepting';
+        this.gingerHardTimeout = 48;
+      }
+      return;
+    }
+
+    if (this.gingerIntruderPhase === 'billie_intercepting') {
+      const dist = Math.hypot(
+        billie.position.x - ginger.position.x,
+        billie.position.z - ginger.position.z
+      );
+      if (billie.floor === 0 && (dist <= 1.35 || (billie.path.length === 0 && !billie.onStairs && billie.currentRoom === 'kitchen'))) {
+        billie.path = [];
+        billie.speed = 0;
+        billie.state = 'talking';
+        billie.faceToward(ginger.position);
+        billie.statusLabel = 'Telling off ginger intruder! 🛡️';
+
+        ginger.path = [];
+        ginger.speed = 0;
+        ginger.state = 'idle';
+        ginger.isStartled = true;
+        ginger.faceToward(billie.position);
+        ginger.statusLabel = 'Caught red-pawed by Billie! 🙀';
+
+        callbacks.playSound?.('meow_billie');
+        callbacks.playSound?.('startle_yelp');
+        callbacks.playSound?.('meow_ginger');
+        callbacks.showBubble(
+          'billie',
+          '👼 Billie [SECURITY]',
+          '#1d4ed8',
+          'HMPH!! Out! Now! These bowls are strictly household VIPs ONLY!! 👼🛡️',
+          3.0
+        );
+        callbacks.showBubble(
+          'ginger',
+          '🐱 Ginger Intruder',
+          '#ea580c',
+          'YIKES!! Alright, alright — I’m leaving!! 🙀',
+          2.6
+        );
+        this.gingerIntruderPhase = 'telling_off';
+        this.gingerTimer = 1.75;
+        this.gingerHardTimeout = 28;
+      } else if (billie.path.length === 0 && !billie.onStairs) {
+        const retry =
+          findNearestUnoccupiedWalkableTile(grid, ginger.getCurrentTile(), allAgents, billie.id, 3) ??
+          { floor: 0 as const, x: 4, z: 8 };
+        billie.walkToTile(grid, retry, 'Security Mode: Marching to Kitchen! 🛡️', allAgents);
+      }
+      return;
+    }
+
+    if (this.gingerIntruderPhase === 'telling_off') {
+      billie.faceToward(ginger.position);
+      ginger.faceToward(billie.position);
+      this.gingerTimer -= dt;
+      if (this.gingerTimer <= 0) {
+        ginger.isStartled = false;
+        const flapApproach =
+          findNearestUnoccupiedWalkableTile(grid, CAT_FLAP_IN_TILE, allAgents, ginger.id, 2) ??
+          CAT_FLAP_IN_TILE;
+        ginger.walkToTile(grid, flapApproach, 'Being escorted out the cat flap! 🙀', allAgents);
+        // Billie escorts right behind the intruder to the Back Door!
+        const escortTile: TileCoord = { floor: 0, x: 6, z: 8 };
+        billie.walkToTile(grid, escortTile, 'Escorting ginger intruder out! 🛡️', allAgents);
+        this.gingerIntruderPhase = 'escorting_to_flap';
+        this.gingerHardTimeout = 24;
+      }
+      return;
+    }
+
+    if (this.gingerIntruderPhase === 'escorting_to_flap') {
+      const gingerAtFlap =
+        ginger.floor === 0 &&
+        Math.hypot(ginger.position.x - CAT_FLAP_INSIDE_POS.x, ginger.position.z - CAT_FLAP_INSIDE_POS.z) < 0.85;
+      if (gingerAtFlap || ginger.path.length === 0) {
+        ginger.path = [];
+        ginger.speed = 0;
+        ginger.isOutdoors = true;
+        ginger.state = 'walking';
+        ginger.statusLabel = 'Scrambling out the cat flap! 🙀';
+        callbacks.setCatFlapOpen?.(-1);
+        callbacks.playSound?.('cat_flap');
+        this.catFlapCloseTimer = 0.75;
+
+        billie.faceToward(CAT_FLAP_OUTSIDE_POS);
+        billie.statusLabel = 'Guarding cat flap — intruder evicted! 🛡️';
+        callbacks.showBubble(
+          'billie',
+          '👼 Billie [SECURITY]',
+          '#1d4ed8',
+          'And stay out! Bowls & perimeter secured. 👼🛡️',
+          3.0
+        );
+        callbacks.playSound?.('meow_billie');
+        this.gingerIntruderPhase = 'exiting_flap';
+      }
+      return;
+    }
+
+    if (this.gingerIntruderPhase === 'exiting_flap') {
+      const outside = this.glideAgentToward(ginger, CAT_FLAP_OUTSIDE_POS, 1.65, dt);
+      if (outside) {
+        ginger.statusLabel = 'Running away from Security Billie! 🙀';
+        this.gingerIntruderPhase = 'fleeing_away';
+      }
+      return;
+    }
+
+    if (this.gingerIntruderPhase === 'fleeing_away') {
+      billie.faceToward(CAT_FLAP_OUTSIDE_POS);
+      const gone = this.glideAgentToward(ginger, GINGER_FLEE_POS, 2.25, dt);
+      if (gone) {
+        this.teardownGingerIntruder(agents, callbacks);
+        billie.statusLabel = 'Intruder escorted out! 👼🛡️';
+      }
+    }
+  }
+
+  private teardownGingerIntruder(agents: ActivityAgents, callbacks: ActivityCallbacks): void {
+    const { ginger, billie } = agents;
+    if (ginger) {
+      ginger.path = [];
+      ginger.speed = 0;
+      ginger.state = 'idle';
+      ginger.isOutdoors = true;
+      ginger.position = { ...GINGER_SPAWN_POS };
+      ginger.clearScriptOverride();
+    }
+    if (this.gingerIntruderPhase !== 'idle') {
+      billie.clearScriptOverride();
+    }
+    callbacks.setCatFlapOpen?.(0);
+    this.gingerVisible = false;
+    this.gingerIntruderPhase = 'idle';
+    this.gingerTimer = 0;
+    this.gingerHardTimeout = 0;
   }
 
   // ==================== 2. MILO NIGHT / MORNING BLANKET ROUTINE ====================

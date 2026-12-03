@@ -497,15 +497,15 @@ body,
   color: #1b1204;
 }
 
-/* Bottom HUD Dock */
+/* Bottom HUD Dock — Locked in position (zero jumping when status text or button labels change!) */
 .hud-bottom {
   position: absolute;
   bottom: 14px;
   left: 16px;
   right: 16px;
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
+  flex-wrap: nowrap;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
   z-index: 20;
@@ -518,15 +518,18 @@ body,
 
 .cast-dock {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  flex-wrap: nowrap;
+  gap: 7px;
+  flex-shrink: 0;
 }
 
 .cast-card {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 7px 11px 7px 8px;
+  width: 162px;
+  flex: 0 0 162px;
+  padding: 7px 10px 7px 8px;
   border-radius: 16px;
   background: var(--bg-glass);
   border: 2px solid var(--border-glass);
@@ -536,6 +539,11 @@ body,
   backdrop-filter: blur(12px);
   box-shadow: var(--shadow-soft);
   transition: border-color 0.16s ease, transform 0.12s ease;
+}
+
+.cast-meta {
+  min-width: 0;
+  flex: 1;
 }
 
 .cast-card:hover {
@@ -585,7 +593,7 @@ body,
 .cast-state {
   font-size: 11px;
   color: var(--text-muted);
-  max-width: 118px;
+  width: 100%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -593,22 +601,65 @@ body,
 
 .sim-controls {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  flex-wrap: nowrap;
+  gap: 7px;
+  flex-shrink: 0;
 }
 
 .sim-btn {
   border: 1px solid var(--border-glass);
   background: var(--bg-glass);
   color: var(--text-main);
-  padding: 9px 13px;
+  padding: 9px 11px;
   border-radius: 14px;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  text-align: center;
   cursor: pointer;
   backdrop-filter: blur(12px);
   box-shadow: var(--shadow-soft);
   transition: background 0.14s ease, transform 0.12s ease;
+}
+
+/* Fixed minimum widths on cycling toggles so clicking them never nudges neighbour buttons */
+#btn-autonomy {
+  min-width: 122px;
+}
+
+#btn-weather {
+  min-width: 96px;
+}
+
+#btn-time {
+  min-width: 104px;
+}
+
+#btn-sound {
+  min-width: 84px;
+}
+
+#btn-debug-nav {
+  min-width: 118px;
+}
+
+/* On narrower windows (< 1680px), lock strictly into a stable 2-row bottom stack (never bouncing mid-game!) */
+@media (max-width: 1680px) {
+  .hud-bottom {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .cast-dock,
+  .sim-controls {
+    flex-wrap: wrap;
+  }
+
+  .hud-toast {
+    bottom: 124px;
+  }
 }
 
 .sim-btn:hover {

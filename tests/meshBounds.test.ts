@@ -18,6 +18,12 @@ import {
   buildFrontDoorAssembly,
 } from '../src/render/models/exteriorDoors';
 import {
+  buildGardenBirdMesh,
+  buildRedRoseFlowerMesh,
+  buildYellowGardenFlowerMesh,
+} from '../src/render/models/gardenLife';
+import { CharacterRig } from '../src/render/CharacterRig';
+import {
   buildDysonFanMesh,
   buildTerracottaPotMesh,
 } from '../src/render/models/livingRoomAccents';
@@ -457,5 +463,31 @@ describe('3D Mesh Bounds, Skirting Clearance, GPU Disposal & Low-FPS Monitor', (
     expect(props.getById('coffee_table_ashtray')?.status).toBe('knocked');
     expect(props.resetProp('coffee_table_ashtray')).toBe(true);
     expect(props.getById('coffee_table_ashtray')?.status).toBe('on_surface');
+
+    // V1.61 Outdoor garden flowers (yellow flower + Rani's red rose), flapping robin, Ginger Cat rig & Billie Security Shield!
+    for (const gardenMesh of [
+      buildYellowGardenFlowerMesh(),
+      buildRedRoseFlowerMesh(),
+      buildGardenBirdMesh(),
+    ]) {
+      const b = new THREE.Box3().setFromObject(gardenMesh);
+      expect(b.min.y).toBeGreaterThanOrEqual(-0.005);
+      expect(b.max.y).toBeGreaterThan(0.14);
+      expect(b.max.y).toBeLessThan(0.32);
+    }
+    const bird = buildGardenBirdMesh();
+    expect(bird.getObjectByName('BirdWingL')).toBeDefined();
+    expect(bird.getObjectByName('BirdWingR')).toBeDefined();
+
+    const gingerRig = new CharacterRig('ginger');
+    expect(gingerRig.root.getObjectByName('ginger_root')).toBeDefined();
+
+    const billieRig = new CharacterRig('billie');
+    const shield = billieRig.root.getObjectByName('Billie_SecurityShieldVFX')!;
+    expect(shield).toBeDefined();
+    expect(shield.visible).toBe(false);
+    billieRig.setSecurityMode(true);
+    billieRig.syncAndUpdate(0.05, { x: 2, y: 0, z: 4 }, 0, 'walking', 1.1, false);
+    expect(shield.visible).toBe(true);
   });
 });

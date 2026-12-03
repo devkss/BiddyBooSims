@@ -14,6 +14,7 @@ import { markSharedTexture } from './resourceManager';
 
 export type RigClipName = 'idle' | 'walk' | 'climb' | 'sit' | 'nap' | 'eat' | 'talk';
 export type HouseholdCharacterId = 'kandy' | 'rani' | 'raja' | 'billie' | 'milo';
+export type CharacterRigId = HouseholdCharacterId | 'ginger';
 export type CarriedPropKind = 'none' | 'milo_blanket' | 'milo_ball' | 'milo_teddy' | 'coffee_mug';
 export type MjolnirMode = 'none' | 'carry' | 'raise';
 
@@ -111,7 +112,7 @@ export class CharacterRig {
   private mixer: THREE.AnimationMixer;
   private actions = new Map<RigClipName, THREE.AnimationAction>();
   private currentClip: RigClipName = 'idle';
-  private characterId: HouseholdCharacterId;
+  private characterId: CharacterRigId;
 
   // Movement-driven celestial glow & spin for Raja & Billie's angel halos
   private haloGroup: THREE.Group | null = null;
@@ -171,11 +172,13 @@ export class CharacterRig {
   private mjolnirMode: MjolnirMode = 'none';
   private mjolnirRaiseBlend = 0;
 
-  // Expressive emotional state VFX (Angry Milo, Startled Thief Shake, Starry-Eyed Awe for Thor!)
+  // Expressive emotional state VFX (Angry Milo, Startled Thief Shake, Starry-Eyed Awe, Billie Security Shield!)
   private isAngry = false;
   private isStartled = false;
   private isInAwe = false;
+  private isSecurityMode = false;
   private angerGroup: THREE.Group | null = null;
+  private securityShieldGroup: THREE.Group | null = null;
   private aweStars: THREE.Sprite[] = [];
 
   /** Optional hook fired right when Kandy exhales a smoke ring */
@@ -183,7 +186,7 @@ export class CharacterRig {
 
   private elapsed = 0;
 
-  constructor(characterId: HouseholdCharacterId) {
+  constructor(characterId: CharacterRigId) {
     this.characterId = characterId;
     this.root.name = `Character_${characterId}`;
     this.root.add(this.rigContainer);
@@ -225,7 +228,7 @@ export class CharacterRig {
     this.tryLoadExternalGlb();
   }
 
-  private buildCharacterById(id: HouseholdCharacterId): {
+  private buildCharacterById(id: CharacterRigId): {
     mesh: THREE.Group;
     clips: Record<RigClipName, THREE.AnimationClip>;
   } {
@@ -240,10 +243,13 @@ export class CharacterRig {
         return this.buildBillieProcedural();
       case 'milo':
         return this.buildMiloProcedural();
+      case 'ginger':
+        return this.buildGingerIntruderProcedural();
     }
   }
 
   private tryLoadExternalGlb(): void {
+    if (this.characterId === 'ginger') return;
     const entry = CHARACTER_ASSET_MANIFEST[this.characterId];
     if (!entry?.glbUrl) return;
 
@@ -1248,8 +1254,9 @@ export class CharacterRig {
     group.add(aura);
 
     // Delicate star glint that sweeps smoothly around the halo rim during its glow/spin moment
+    const glintTex = getSparkleTexture();
     const glintMat = new THREE.SpriteMaterial({
-      map: getSparkleTexture(),
+      ...(glintTex ? { map: glintTex } : {}),
       color: 0xfffbeb,
       transparent: true,
       opacity: 0,
@@ -1545,6 +1552,128 @@ export class CharacterRig {
     tail2.add(tMesh2);
 
     return { mesh: cat, clips: this.buildQuadrupedClips('rj', 0.25, 0.28) };
+  }
+
+  /**
+   * Cheeky Neighbourhood Ginger Intruder Cat — Warm marmalade-orange tabby (#e57a25)
+   * with deep russet mackerel stripes (#9a3412), creamy-white chest/muzzle/paws,
+   * mischievous bright green eyes, & striped ginger tail (NO angel halo or crown!).
+   */
+  private buildGingerIntruderProcedural(): {
+    mesh: THREE.Group;
+    clips: Record<RigClipName, THREE.AnimationClip>;
+  } {
+    const gingerMat = stdMat(0xe57a25, 0.84);
+    const stripeMat = stdMat(0x9a3412, 0.86);
+    const creamMat = stdMat(0xfef3c7, 0.88);
+    const eyeMat = stdMat(0x4ade80, 0.18);
+    const pupilMat = stdMat(0x141414, 0.1);
+    const noseMat = stdMat(0xfb7185, 0.55);
+
+    const cat = new THREE.Group();
+    cat.name = 'ginger_root';
+
+    const body = new THREE.Group();
+    body.name = 'gn_body';
+    body.position.set(0, 0.25, 0);
+    cat.add(body);
+
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.195, 0.46), gingerMat);
+    torso.castShadow = true;
+    body.add(torso);
+
+    const belly = new THREE.Mesh(new THREE.BoxGeometry(0.165, 0.055, 0.36), creamMat);
+    belly.position.set(0, -0.085, 0.01);
+    body.add(belly);
+
+    const chestBib = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.12, 0.06), creamMat);
+    chestBib.position.set(0, -0.02, 0.215);
+    body.add(chestBib);
+
+    // Rich marmalade russet tabby stripes along back and flanks
+    for (const sz of [-0.14, -0.04, 0.06, 0.14]) {
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.052, 0.035), stripeMat);
+      stripe.position.set(0, 0.075, sz);
+      body.add(stripe);
+    }
+
+    const head = new THREE.Group();
+    head.name = 'gn_head';
+    head.position.set(0, 0.1, 0.25);
+    body.add(head);
+
+    const cranium = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.18, 0.2), gingerMat);
+    cranium.position.set(0, 0.07, 0.05);
+    cranium.castShadow = true;
+    head.add(cranium);
+
+    const browStripe = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.036, 0.022), stripeMat);
+    browStripe.position.set(0, 0.125, 0.148);
+    head.add(browStripe);
+
+    const muzzle = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.062, 0.055), creamMat);
+    muzzle.position.set(0, 0.03, 0.155);
+    head.add(muzzle);
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.017, 8, 8), noseMat);
+    nose.position.set(0, 0.046, 0.185);
+    head.add(nose);
+
+    for (const side of [-1, 1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.027, 10, 10), eyeMat);
+      eye.position.set(side * 0.05, 0.088, 0.145);
+      head.add(eye);
+      const pupil = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.034, 0.012), pupilMat);
+      pupil.position.set(side * 0.05, 0.088, 0.169);
+      head.add(pupil);
+    }
+
+    const earGeo = new THREE.ConeGeometry(0.046, 0.118, 4);
+    const earL = new THREE.Mesh(earGeo, gingerMat);
+    earL.position.set(0.068, 0.21, 0.04);
+    earL.rotation.z = -0.14;
+    const earR = new THREE.Mesh(earGeo, gingerMat);
+    earR.position.set(-0.068, 0.21, 0.04);
+    earR.rotation.z = 0.14;
+    head.add(earL, earR);
+
+    const buildLeg = (name: string, x: number, z: number) => {
+      const leg = new THREE.Group();
+      leg.name = name;
+      leg.position.set(x, -0.05, z);
+      body.add(leg);
+      const limb = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.027, 0.185, 8), gingerMat);
+      limb.position.set(0, -0.09, 0);
+      limb.castShadow = true;
+      leg.add(limb);
+      const paw = new THREE.Mesh(new THREE.SphereGeometry(0.033, 8, 8), creamMat);
+      paw.scale.set(1, 0.65, 1.25);
+      paw.position.set(0, -0.185, 0.012);
+      leg.add(paw);
+    };
+    buildLeg('gn_legFL', 0.072, 0.16);
+    buildLeg('gn_legFR', -0.072, 0.16);
+    buildLeg('gn_legBL', 0.072, -0.16);
+    buildLeg('gn_legBR', -0.072, -0.16);
+
+    const tail1 = new THREE.Group();
+    tail1.name = 'gn_tail1';
+    tail1.position.set(0, 0.04, -0.22);
+    body.add(tail1);
+    const tMesh1 = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.036, 0.19, 8), gingerMat);
+    tMesh1.position.set(0, 0.09, -0.03);
+    tMesh1.rotation.x = -0.35;
+    tail1.add(tMesh1);
+
+    const tail2 = new THREE.Group();
+    tail2.name = 'gn_tail2';
+    tail2.position.set(0, 0.17, -0.06);
+    tail1.add(tail2);
+    const tMesh2 = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.03, 0.19, 8), stripeMat);
+    tMesh2.position.set(0, 0.09, -0.02);
+    tMesh2.rotation.x = -0.2;
+    tail2.add(tMesh2);
+
+    return { mesh: cat, clips: this.buildQuadrupedClips('gn', 0.25, 0.25) };
   }
 
   /**
@@ -2212,6 +2341,18 @@ export class CharacterRig {
       }
     }
 
+    // Floating royal-blue & gold Security Shield badge above Billie when escorting a ginger intruder!
+    if (this.securityShieldGroup) {
+      this.securityShieldGroup.visible = this.isSecurityMode;
+      if (this.isSecurityMode) {
+        this.securityShieldGroup.position.y =
+          this.headSocket.position.y + 0.2 + Math.sin(this.elapsed * 7) * 0.028;
+        this.securityShieldGroup.rotation.y = this.elapsed * 2.4;
+        const s = 0.94 + Math.sin(this.elapsed * 12) * 0.1;
+        this.securityShieldGroup.scale.setScalar(s);
+      }
+    }
+
     // Floating twinkling golden-blue awe stars above pets watching Thor!
     if (this.aweStars.length > 0) {
       for (let i = 0; i < this.aweStars.length; i++) {
@@ -2346,11 +2487,44 @@ export class CharacterRig {
     this.root.add(anger);
     this.angerGroup = anger;
 
+    // Glowing Royal-Blue & Gold Security Shield emblem above Billie during Intruder Security Mode!
+    if (this.characterId === 'billie') {
+      const shield = new THREE.Group();
+      shield.name = 'Billie_SecurityShieldVFX';
+      shield.visible = false;
+      const rimMat = new THREE.MeshStandardMaterial({
+        color: 0xfacc15,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 0.75,
+        metalness: 0.6,
+        roughness: 0.25,
+      });
+      const coreMat = new THREE.MeshStandardMaterial({
+        color: 0x2563eb,
+        emissive: 0x3b82f6,
+        emissiveIntensity: 0.65,
+        metalness: 0.35,
+        roughness: 0.3,
+      });
+      const outerBody = new THREE.Mesh(new THREE.BoxGeometry(0.135, 0.15, 0.026), rimMat);
+      const innerFace = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.12, 0.032), coreMat);
+      const bottomPoint = new THREE.Mesh(new THREE.ConeGeometry(0.068, 0.075, 4), rimMat);
+      bottomPoint.rotation.x = Math.PI;
+      bottomPoint.rotation.y = Math.PI / 4;
+      bottomPoint.position.set(0, -0.108, 0);
+      const starCross = new THREE.Mesh(new THREE.OctahedronGeometry(0.032, 0), rimMat);
+      starCross.position.set(0, 0.005, 0.02);
+      shield.add(outerBody, innerFace, bottomPoint, starCross);
+      shield.position.set(0, this.headSocket.position.y + 0.2, 0);
+      this.root.add(shield);
+      this.securityShieldGroup = shield;
+    }
+
     // Twinkling golden-blue awe star sprites when admiring Thor!
     const tex = getSparkleTexture();
     for (let i = 0; i < 3; i++) {
       const mat = new THREE.SpriteMaterial({
-        map: tex,
+        ...(tex ? { map: tex } : {}),
         color: i % 2 === 0 ? 0x7dd3fc : 0xfde047,
         transparent: true,
         opacity: 0,
@@ -2444,6 +2618,10 @@ export class CharacterRig {
 
   setInAwe(active: boolean): void {
     this.isInAwe = active;
+  }
+
+  setSecurityMode(active: boolean): void {
+    this.isSecurityMode = active;
   }
 
   setTuckedUnderBlanket(active: boolean): void {

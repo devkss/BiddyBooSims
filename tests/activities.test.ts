@@ -62,8 +62,19 @@ function createHouseholdHarness() {
     radius: 0.14,
     energyLevel: 'high',
   });
+  const ginger = new CharacterAgent({
+    id: 'ginger',
+    displayName: 'Ginger Intruder',
+    species: 'cat',
+    startTile: { floor: 0, x: 7, z: 9 },
+    maxSpeed: 1.75,
+    radius: 0.16,
+    energyLevel: 'high',
+  });
+  ginger.isOutdoors = true;
+  ginger.inScriptOverride = true;
 
-  const agents: ActivityAgents = { kandy, rani, raja, billie, milo };
+  const agents: ActivityAgents = { kandy, rani, raja, billie, milo, ginger };
   const allAgents = [kandy, rani, raja, billie, milo];
   const director = new HouseholdActivityDirector();
   director.syncHomePositions(world);
@@ -72,6 +83,8 @@ function createHouseholdHarness() {
   const sounds: SoundEffectId[] = [];
   const doorState: Record<'front' | 'back', boolean> = { front: false, back: false };
   const flapHistory: Array<-1 | 0 | 1> = [];
+  const flowers: Array<{ kind: 'yellow_flower' | 'red_rose'; x: number; z: number }> = [];
+  const birdState = { sawActive: false, active: false, maxY: -10 };
   const cabinetState = { mjolnirVisible: true };
   const callbacks: ActivityCallbacks = {
     showBubble: (speakerId, _label, _color, text) => {
@@ -83,6 +96,16 @@ function createHouseholdHarness() {
     setCatFlapOpen: (dir) => {
       flapHistory.push(dir);
     },
+    spawnGardenFlower: (kind, x, z) => {
+      flowers.push({ kind, x, z });
+    },
+    setGardenBirdState: (active, pos) => {
+      birdState.active = active;
+      if (active) {
+        birdState.sawActive = true;
+        if (pos && pos.y > birdState.maxY) birdState.maxY = pos.y;
+      }
+    },
     runTransientWorldMutation: (fn) => fn(),
     playSound: (id) => {
       sounds.push(id);
@@ -92,7 +115,22 @@ function createHouseholdHarness() {
     },
   };
 
-  return { grid, world, props, agents, allAgents, director, bubbles, sounds, doorState, flapHistory, cabinetState, callbacks };
+  return {
+    grid,
+    world,
+    props,
+    agents,
+    allAgents,
+    director,
+    bubbles,
+    sounds,
+    doorState,
+    flapHistory,
+    flowers,
+    birdState,
+    cabinetState,
+    callbacks,
+  };
 }
 
 describe('V1.60 Household Activities: Door Service, Cat Flap, Blanket Routine, Milo Guard, Smoking & Thor', () => {
@@ -466,5 +504,118 @@ describe('V1.60 Household Activities: Door Service, Cat Flap, Blanket Routine, M
     expect(played).toEqual(['meow_rani', 'bark_milo_angry', 'thor_thunder']);
     expect(sfx.toggleMute()).toBe(true);
     expect(sfx.isMuted).toBe(true);
+  });
+
+  it('Outdoor cats either chase a bird around on the grass or poo on the grass popping up a yellow flower (or a small red rose for Rani!)', () => {
+    // 1. Raja chases a garden bird around on the green grass until it flies away!
+    const hBird = createHouseholdHarness();
+    expect(
+      hBird.director.triggerCatFlapTrip(hBird.agents.raja, hBird.grid, hBird.agents, hBird.allAgents, hBird.callbacks, 'chase_bird')
+    ).toBe(true);
+    for (let tick = 0; tick < 700; tick++) {
+      hBird.director.update(0.05, hBird.grid, hBird.world, hBird.props, hBird.agents, hBird.allAgents, false, 'afternoon', 'clear', hBird.callbacks);
+      for (const a of hBird.allAgents) a.update(0.05, hBird.grid, hBird.world, hBird.allAgents, false, 'afternoon');
+      if (hBird.birdState.sawActive && !hBird.director.isCatUsingCatFlap('raja')) break;
+    }
+    expect(hBird.birdState.sawActive).toBe(true);
+    expect(hBird.birdState.maxY).toBeGreaterThan(2.0); // Bird flew up into the sky!
+    expect(hBird.birdState.active).toBe(false); // Hidden cleanly once gone
+    expect(hBird.sounds).toContain('bird_chirp');
+    expect(hBird.agents.raja.isOutdoors).toBe(false);
+
+    // 2. Billie poos on the grass -> small YELLOW FLOWER pops up!
+    const hYellow = createHouseholdHarness();
+    expect(
+      hYellow.director.triggerCatFlapTrip(hYellow.agents.billie, hYellow.grid, hYellow.agents, hYellow.allAgents, hYellow.callbacks, 'grass_poo')
+    ).toBe(true);
+    for (let tick = 0; tick < 600; tick++) {
+      hYellow.director.update(0.05, hYellow.grid, hYellow.world, hYellow.props, hYellow.agents, hYellow.allAgents, false, 'afternoon', 'clear', hYellow.callbacks);
+      for (const a of hYellow.allAgents) a.update(0.05, hYellow.grid, hYellow.world, hYellow.allAgents, false, 'afternoon');
+      if (hYellow.flowers.length > 0 && !hYellow.director.isCatUsingCatFlap('billie')) break;
+    }
+    expect(hYellow.flowers.length).toBe(1);
+    expect(hYellow.flowers[0].kind).toBe('yellow_flower');
+    expect(hYellow.sounds).toContain('flower_pop');
+    expect(hYellow.agents.billie.isOutdoors).toBe(false);
+
+    // 3. Queen Rani poos on the grass -> small RED ROSE pops up!
+    const hRose = createHouseholdHarness();
+    expect(
+      hRose.director.triggerRaniDoorService(hRose.grid, hRose.agents, hRose.allAgents, hRose.callbacks, 'back', 'grass_poo')
+    ).toBe(true);
+    for (let tick = 0; tick < 900; tick++) {
+      hRose.director.update(0.05, hRose.grid, hRose.world, hRose.props, hRose.agents, hRose.allAgents, true, 'afternoon', 'clear', hRose.callbacks);
+      for (const a of hRose.allAgents) a.update(0.05, hRose.grid, hRose.world, hRose.allAgents, false, 'afternoon');
+      if (hRose.flowers.length > 0 && !hRose.director.isDoorServiceActive) break;
+    }
+    expect(hRose.flowers.length).toBe(1);
+    expect(hRose.flowers[0].kind).toBe('red_rose');
+    expect(hRose.sounds).toContain('flower_pop');
+    expect(hRose.bubbles.some((b) => b.speakerId === 'rani' && b.text.toLowerCase().includes('red rose'))).toBe(true);
+    expect(hRose.agents.rani.isOutdoors).toBe(false);
+  });
+
+  it('Ginger Intruder Cat enters via cat flap to eat cat bowls; Billie in Kitchen enters Security Mode & escorts it out (and smells intruder from other rooms too!)', () => {
+    // Case A: Billie is ALREADY in the Kitchen -> immediate Security Mode & escort out cat flap!
+    const hKitchen = createHouseholdHarness();
+    expect(hKitchen.agents.billie.currentRoom).toBe('kitchen');
+    expect(
+      hKitchen.director.triggerGingerIntruder(hKitchen.grid, hKitchen.world, hKitchen.agents, hKitchen.allAgents, hKitchen.callbacks)
+    ).toBe(true);
+
+    let sawBillieSecurityKitchen = false;
+    let sawGingerEating = false;
+    let sawGingerStartled = false;
+    for (let tick = 0; tick < 700; tick++) {
+      hKitchen.director.update(0.05, hKitchen.grid, hKitchen.world, hKitchen.props, hKitchen.agents, hKitchen.allAgents, false, 'afternoon', 'clear', hKitchen.callbacks);
+      const peers = hKitchen.director.isGingerVisible ? [...hKitchen.allAgents, hKitchen.agents.ginger!] : hKitchen.allAgents;
+      for (const a of peers) a.update(0.05, hKitchen.grid, hKitchen.world, peers, false, 'afternoon');
+      if (hKitchen.agents.billie.isSecurityMode) sawBillieSecurityKitchen = true;
+      if (hKitchen.director.gingerPhase === 'eating_bowls') sawGingerEating = true;
+      if (hKitchen.agents.ginger!.isStartled) sawGingerStartled = true;
+      if (sawBillieSecurityKitchen && !hKitchen.director.isGingerIntruderActive) break;
+    }
+
+    expect(sawGingerEating).toBe(true);
+    expect(sawBillieSecurityKitchen).toBe(true);
+    expect(sawGingerStartled).toBe(true);
+    expect(hKitchen.director.didBillieSmellIntruderFromOtherRoom).toBe(false);
+    expect(hKitchen.director.isGingerIntruderActive).toBe(false);
+    expect(hKitchen.director.isGingerVisible).toBe(false);
+    expect(hKitchen.agents.billie.isSecurityMode).toBe(false);
+    expect(hKitchen.flapHistory).toContain(1); // Ginger pushed in
+    expect(hKitchen.flapHistory).toContain(-1); // Ginger escorted back out!
+    expect(hKitchen.sounds).toContain('security_alert');
+
+    // Case B: Billie starts UPSTAIRS in Bedroom 1 -> smells the ginger intruder, marches downstairs to Kitchen, tells it off & escorts it out!
+    const hUpstairs = createHouseholdHarness();
+    hUpstairs.agents.billie.floor = 1;
+    hUpstairs.agents.billie.position = { x: 9.75, y: 3, z: 2.25 };
+    expect(hUpstairs.agents.billie.currentRoom).toBe('bedroom_1');
+
+    expect(
+      hUpstairs.director.triggerGingerIntruder(hUpstairs.grid, hUpstairs.world, hUpstairs.agents, hUpstairs.allAgents, hUpstairs.callbacks)
+    ).toBe(true);
+
+    let sawBillieSniffing = false;
+    let sawBillieEscorting = false;
+    for (let tick = 0; tick < 1100; tick++) {
+      hUpstairs.director.update(0.05, hUpstairs.grid, hUpstairs.world, hUpstairs.props, hUpstairs.agents, hUpstairs.allAgents, false, 'afternoon', 'clear', hUpstairs.callbacks);
+      const peers = hUpstairs.director.isGingerVisible ? [...hUpstairs.allAgents, hUpstairs.agents.ginger!] : hUpstairs.allAgents;
+      for (const a of peers) a.update(0.05, hUpstairs.grid, hUpstairs.world, peers, false, 'afternoon');
+      if (hUpstairs.director.gingerPhase === 'billie_sniffing') sawBillieSniffing = true;
+      if (hUpstairs.director.gingerPhase === 'escorting_to_flap') sawBillieEscorting = true;
+      if (sawBillieEscorting && !hUpstairs.director.isGingerIntruderActive) break;
+    }
+
+    expect(sawBillieSniffing).toBe(true);
+    expect(hUpstairs.director.didBillieSmellIntruderFromOtherRoom).toBe(true);
+    expect(hUpstairs.bubbles.some((b) => b.speakerId === 'billie' && b.text.toLowerCase().includes('intruder smell'))).toBe(true);
+    expect(sawBillieEscorting).toBe(true);
+    expect(hUpstairs.agents.billie.floor).toBe(0);
+    expect(hUpstairs.agents.billie.currentRoom).toBe('kitchen');
+    expect(hUpstairs.director.isGingerIntruderActive).toBe(false);
+    expect(hUpstairs.director.isGingerVisible).toBe(false);
+    expect(hUpstairs.agents.billie.isSecurityMode).toBe(false);
   });
 });

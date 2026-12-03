@@ -15,10 +15,15 @@ export type SoundEffectId =
   | 'meow_rani'
   | 'meow_raja'
   | 'meow_billie'
+  | 'meow_ginger'
   | 'purr'
   | 'bark_milo'
   | 'bark_milo_angry'
   | 'startle_yelp'
+  | 'bird_chirp'
+  | 'grass_rustle'
+  | 'flower_pop'
+  | 'security_alert'
   | 'smoke_lighter'
   | 'smoke_exhale'
   | 'brew_kettle'
@@ -118,6 +123,9 @@ export class SoundEngine {
       case 'meow_billie':
         this.synthMeow(ctx, t, 300, 405, 250, 0.32, 0.18);
         break;
+      case 'meow_ginger':
+        this.synthMeow(ctx, t, 490, 740, 340, 0.3, 0.2);
+        break;
       case 'purr':
         this.synthPurr(ctx, t);
         break;
@@ -129,6 +137,18 @@ export class SoundEngine {
         break;
       case 'startle_yelp':
         this.synthStartleYelp(ctx, t);
+        break;
+      case 'bird_chirp':
+        this.synthBirdChirp(ctx, t);
+        break;
+      case 'grass_rustle':
+        this.synthGrassRustle(ctx, t);
+        break;
+      case 'flower_pop':
+        this.synthFlowerPop(ctx, t);
+        break;
+      case 'security_alert':
+        this.synthSecurityAlert(ctx, t);
         break;
       case 'smoke_lighter':
         this.synthLighter(ctx, t);
@@ -497,6 +517,96 @@ export class SoundEngine {
     this.synthPop(ctx, t, 1280, 920, 0.032, 0.14); // Microchip latch unlock click
     this.synthPop(ctx, t + 0.12, 420, 260, 0.055, 0.14); // Flap swing out
     this.synthPop(ctx, t + 0.24, 340, 190, 0.05, 0.11); // Flap clack shut
+  }
+
+  /** Cheerful spring garden robin tweet-tweet! */
+  private synthBirdChirp(ctx: AudioContext, t: number): void {
+    const notes = [
+      { dt: 0, f0: 2600, f1: 3700, dur: 0.085 },
+      { dt: 0.12, f0: 3400, f1: 2500, dur: 0.095 },
+      { dt: 0.25, f0: 2800, f1: 4100, dur: 0.085 },
+    ];
+    for (const n of notes) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(n.f0, t + n.dt);
+      osc.frequency.exponentialRampToValueAtTime(n.f1, t + n.dt + n.dur);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t + n.dt);
+      g.gain.linearRampToValueAtTime(0.14 * this.masterGain, t + n.dt + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + n.dt + n.dur);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(t + n.dt);
+      osc.stop(t + n.dt + n.dur + 0.02);
+    }
+  }
+
+  /** Soft earthy grass scratch/rustle on the lawn */
+  private synthGrassRustle(ctx: AudioContext, t: number): void {
+    if (!this.noiseBuffer) return;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1600, t);
+    bp.Q.value = 1.2;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.08 * this.masterGain, t + 0.06);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+    src.connect(bp).connect(g).connect(ctx.destination);
+    src.start(t);
+    src.stop(t + 0.3);
+  }
+
+  /** Playful bright upward pop-chime when a yellow flower or Rani's red rose blooms! */
+  private synthFlowerPop(ctx: AudioContext, t: number): void {
+    this.synthPop(ctx, t, 380, 920, 0.11, 0.2);
+    const sparkle = ctx.createOscillator();
+    sparkle.type = 'triangle';
+    sparkle.frequency.setValueAtTime(1046, t + 0.08);
+    sparkle.frequency.exponentialRampToValueAtTime(1568, t + 0.26);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t + 0.08);
+    g.gain.linearRampToValueAtTime(0.14 * this.masterGain, t + 0.1);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+    sparkle.connect(g).connect(ctx.destination);
+    sparkle.start(t + 0.08);
+    sparkle.stop(t + 0.32);
+  }
+
+  /** Crisp Billie Security Mode alert two-tone badge ping + warning hiss! */
+  private synthSecurityAlert(ctx: AudioContext, t: number): void {
+    const tones = [
+      { dt: 0, freq: 620 },
+      { dt: 0.1, freq: 880 },
+    ];
+    for (const p of tones) {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(p.freq, t + p.dt);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t + p.dt);
+      g.gain.linearRampToValueAtTime(0.16 * this.masterGain, t + p.dt + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + p.dt + 0.11);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(t + p.dt);
+      osc.stop(t + p.dt + 0.12);
+    }
+    if (this.noiseBuffer) {
+      const hiss = ctx.createBufferSource();
+      hiss.buffer = this.noiseBuffer;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 2600;
+      const hg = ctx.createGain();
+      hg.gain.setValueAtTime(0.0001, t + 0.14);
+      hg.gain.linearRampToValueAtTime(0.12 * this.masterGain, t + 0.19);
+      hg.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
+      hiss.connect(hp).connect(hg).connect(ctx.destination);
+      hiss.start(t + 0.14);
+      hiss.stop(t + 0.44);
+    }
   }
 
   private synthPop(

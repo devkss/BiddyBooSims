@@ -12,8 +12,15 @@ import {
   type RoomZone,
 } from '../config/houseLayout';
 import { WallCutawaySystem, type WallCutawayMode } from './WallCutaway';
+import {
+  buildGardenBirdMesh,
+  buildRedRoseFlowerMesh,
+  buildYellowGardenFlowerMesh,
+} from './models/gardenLife';
+import { disposeObject3D } from './resourceManager';
 
 export type FloorViewMode = 'downstairs' | 'upstairs' | 'both';
+export type GardenFlowerKind = 'yellow_flower' | 'red_rose';
 
 function seededRand(seed: number): () => number {
   let s = (seed >>> 0) || 1;
@@ -599,6 +606,15 @@ export class DollhouseScene {
   private thorBoltRefreshTimer = 0;
   private thorStormElapsed = 0;
 
+  // Outdoor Garden Life VFX: bouncing yellow flowers / Rani's red roses + chasing garden robin!
+  private gardenFlowersGroup = new THREE.Group();
+  private gardenFlowers: Array<{ mesh: THREE.Group; age: number; kind: GardenFlowerKind }> = [];
+  private gardenBird: THREE.Group;
+  private gardenBirdWingL: THREE.Object3D | null = null;
+  private gardenBirdWingR: THREE.Object3D | null = null;
+  private gardenBirdFlapping = false;
+  private gardenBirdElapsed = 0;
+
   constructor() {
     this.scene.background = new THREE.Color(0xcdeaff);
     this.scene.fog = new THREE.Fog(0xdaf0ff, 26, 52);
@@ -708,6 +724,16 @@ export class DollhouseScene {
       this.thorBolts.push({ outer, inner, outerPositions, innerPositions });
     }
     this.scene.add(this.thorLightningGroup);
+
+    // Outdoor garden flowers (pop-up yellow flowers & Rani's red roses!) + garden robin
+    this.gardenFlowersGroup.name = 'Outdoor_GardenFlowers';
+    this.scene.add(this.gardenFlowersGroup);
+
+    this.gardenBird = buildGardenBirdMesh();
+    this.gardenBird.visible = false;
+    this.gardenBirdWingL = this.gardenBird.getObjectByName('BirdWingL') ?? null;
+    this.gardenBirdWingR = this.gardenBird.getObjectByName('BirdWingR') ?? null;
+    this.scene.add(this.gardenBird);
   }
 
   private setupLighting(): void {
@@ -1211,6 +1237,52 @@ export class DollhouseScene {
   }
 
   /**
+   * Pops up a cute 3D yellow flower (Raja/Billie) or small red rose (Queen Rani!)
+   * right on the green grass lawn (`y = -0.11m`) with a bouncy spring-growth animation!
+   */
+  spawnGardenFlower(kind: GardenFlowerKind, x: number, z: number): void {
+    const mesh =
+      kind === 'red_rose' ? buildRedRoseFlowerMesh() : buildYellowGardenFlowerMesh();
+    mesh.position.set(x, -0.11, z);
+    mesh.rotation.y = Math.random() * Math.PI * 2;
+    mesh.scale.setScalar(0.01);
+    this.gardenFlowersGroup.add(mesh);
+    this.gardenFlowers.push({ mesh, age: 0, kind });
+
+    // Cap lawn souvenirs cleanly at 18 blooms so GPU memory stays completely flat
+    while (this.gardenFlowers.length > 18) {
+      const oldest = this.gardenFlowers.shift();
+      if (oldest) {
+        this.gardenFlowersGroup.remove(oldest.mesh);
+        disposeObject3D(oldest.mesh);
+      }
+    }
+  }
+
+  clearGardenFlowers(): void {
+    for (const f of this.gardenFlowers) {
+      this.gardenFlowersGroup.remove(f.mesh);
+      disposeObject3D(f.mesh);
+    }
+    this.gardenFlowers = [];
+  }
+
+  /** Updates the 3D outdoor garden robin chased by cats across the green grass! */
+  setGardenBirdState(
+    active: boolean,
+    pos?: { x: number; y: number; z: number },
+    yaw = 0,
+    flapping = false
+  ): void {
+    this.gardenBird.visible = active;
+    this.gardenBirdFlapping = flapping;
+    if (active && pos) {
+      this.gardenBird.position.set(pos.x, pos.y, pos.z);
+      this.gardenBird.rotation.y = yaw;
+    }
+  }
+
+  /**
    * Activates or stops the room-wide 3D electric lightning storm shooting from Mjölnir!
    */
   setThorLightning(active: boolean, origin?: { x: number; y: number; z: number }): void {
@@ -1363,6 +1435,32 @@ export class DollhouseScene {
       this.thorShockwaveRing.scale.setScalar(0.8 + wavePhase * 8.2);
       (this.thorShockwaveRing.material as THREE.MeshBasicMaterial).opacity =
         Math.sin(wavePhase * Math.PI) * 0.55;
+    }
+
+    // Animate bouncy pop-up growth & gentle breeze sway for lawn flowers & Rani's red roses!
+    for (const f of this.gardenFlowers) {
+      if (f.age < 0.55) {
+        f.age += dt;
+        const t = Math.min(1, f.age / 0.45);
+        // Overshoot spring pop: 0 -> 1.22 -> 1.0!
+        const pop =
+          t < 0.72
+            ? (t / 0.72) * 1.22
+            : 1.22 - ((t - 0.72) / 0.28) * 0.22;
+        f.mesh.scale.setScalar(Math.max(0.01, pop));
+      } else {
+        f.mesh.scale.setScalar(1);
+      }
+    }
+
+    // Flap garden robin wings rapidly while hopping/flying away!
+    if (this.gardenBird.visible) {
+      this.gardenBirdElapsed += dt;
+      const flapAngle = this.gardenBirdFlapping
+        ? Math.sin(this.gardenBirdElapsed * 38) * 0.95
+        : Math.sin(this.gardenBirdElapsed * 5) * 0.08;
+      if (this.gardenBirdWingL) this.gardenBirdWingL.rotation.z = flapAngle;
+      if (this.gardenBirdWingR) this.gardenBirdWingR.rotation.z = -flapAngle;
     }
   }
 }

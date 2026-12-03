@@ -79,10 +79,11 @@ export class CharacterAgent {
   /** Kandy's Thor transformation & handheld Mjölnir state */
   mjolnirMode: MjolnirMode = 'none';
   isThor = false;
-  /** Expressive script flags synced to CharacterRig (Angry Milo, Startled Thief Shake, Starry-Eyed Awe!) */
+  /** Expressive script flags synced to CharacterRig (Angry Milo, Startled Thief Shake, Starry-Eyed Awe, Billie Security Mode!) */
   isAngry = false;
   isStartled = false;
   isInAwe = false;
+  isSecurityMode = false;
 
   path: PathWaypoint[] = [];
   waypointIndex = 0;
@@ -149,6 +150,7 @@ export class CharacterAgent {
     this.isAngry = false;
     this.isStartled = false;
     this.isInAwe = false;
+    this.isSecurityMode = false;
   }
 
   /**

@@ -186,6 +186,23 @@ const agentById: Record<HouseholdCharacterId, CharacterAgent> = {
   billie: billieAgent,
   milo: miloAgent,
 };
+const gingerAgent = new CharacterAgent({
+  id: 'ginger',
+  displayName: 'Ginger Intruder',
+  species: 'cat',
+  startTile: { floor: 0, x: 7, z: 9 },
+  maxSpeed: 1.75,
+  radius: 0.16,
+  energyLevel: 'high',
+});
+gingerAgent.isOutdoors = true;
+gingerAgent.inScriptOverride = true;
+
+const activityAgents = {
+  ...agentById,
+  ginger: gingerAgent,
+};
+
 const agents: CharacterAgent[] = [
   kandyAgent,
   raniAgent,
@@ -205,6 +222,10 @@ const rigs = new Map<HouseholdCharacterId, CharacterRig>([
 for (const rig of rigs.values()) {
   dollhouse.scene.add(rig.root);
 }
+
+const gingerRig = new CharacterRig('ginger');
+gingerRig.root.visible = false;
+dollhouse.scene.add(gingerRig.root);
 
 // ---------- 4. Context-Aware Conversation Engine + Pet & Household Activity Directors ----------
 const bioRegistry = new BioRegistry();
@@ -249,6 +270,12 @@ const activityCallbacks: ActivityCallbacks = {
   },
   setCatFlapOpen: (dir) => {
     dollhouse.setCatFlapOpen(dir);
+  },
+  spawnGardenFlower: (kind, x, z) => {
+    dollhouse.spawnGardenFlower(kind, x, z);
+  },
+  setGardenBirdState: (active, pos, yaw, flapping) => {
+    dollhouse.setGardenBirdState(active, pos, yaw, flapping);
   },
   runTransientWorldMutation: (fn) => {
     isTransientScriptMutation = true;
@@ -516,7 +543,8 @@ const hud = new HudController({
   onResetLayout: () => {
     buildTool.cancelHold();
     clearSavedLayout();
-    activityDirector.cancelAll(agentById, worldRegistry, activityCallbacks);
+    activityDirector.cancelAll(activityAgents, worldRegistry, activityCallbacks);
+    dollhouse.clearGardenFlowers();
     isSyncingExternalLayout = true;
     worldRegistry.loadPlacements(INITIAL_PLACEMENTS, true);
     isSyncingExternalLayout = false;
@@ -1070,7 +1098,7 @@ function animate(): void {
     navGrid,
     worldRegistry,
     propManager,
-    agentById,
+    activityAgents,
     agents,
     autonomyEnabled,
     currentTime,
@@ -1080,8 +1108,9 @@ function animate(): void {
 
   propManager.update(dt, worldRegistry);
 
+  const activePeers = activityDirector.isGingerVisible ? [...agents, gingerAgent] : agents;
   for (const agent of agents) {
-    agent.update(dt, navGrid, worldRegistry, agents, autonomyEnabled, currentTime);
+    agent.update(dt, navGrid, worldRegistry, activePeers, autonomyEnabled, currentTime);
     const rig = rigs.get(agent.id as HouseholdCharacterId)!;
     const isRajaPlayingWithMilo = agent.id === 'raja' && petDirector.isPlayChaseActive;
     const isMiloUnderBlanket =
@@ -1095,6 +1124,7 @@ function animate(): void {
     rig.setAngry(agent.isAngry);
     rig.setStartled(agent.isStartled);
     rig.setInAwe(agent.isInAwe);
+    rig.setSecurityMode(agent.isSecurityMode);
     rig.setTuckedUnderBlanket(isMiloUnderBlanket);
     rig.syncAndUpdate(
       dt,
@@ -1108,6 +1138,23 @@ function animate(): void {
     // Hide upstairs characters cleanly when viewing Downstairs-only
     const floorMode = dollhouse.getFloorMode();
     rig.root.visible = floorMode !== 'downstairs' || agent.floor === 0 || agent.position.y < 1.8;
+  }
+
+  // Update & sync the occasional visiting Ginger Intruder Cat while active!
+  if (activityDirector.isGingerVisible) {
+    gingerAgent.update(dt, navGrid, worldRegistry, activePeers, false, currentTime);
+    gingerRig.setStartled(gingerAgent.isStartled);
+    gingerRig.syncAndUpdate(
+      dt,
+      gingerAgent.position,
+      gingerAgent.yaw,
+      gingerAgent.state,
+      gingerAgent.speed,
+      false
+    );
+    gingerRig.root.visible = true;
+  } else {
+    gingerRig.root.visible = false;
   }
 
   // Sync room-wide 3D Thor lightning bolts straight from Kandy's raised Mjölnir head!
@@ -1163,11 +1210,19 @@ function animate(): void {
 
   speechOverlay.update(dt, cameraRig.camera, host.clientWidth, host.clientHeight, {
     getHeadWorldPos: (speakerId) => {
+      if (speakerId === 'ginger') {
+        return gingerRig.root.visible ? gingerRig.getHeadWorldPosition() : null;
+      }
       const rig = rigs.get(speakerId as HouseholdCharacterId);
       if (!rig || !rig.root.visible) return null;
       return rig.getHeadWorldPosition();
     },
     onSpeakerTalk: (speakerId, durationSec) => {
+      if (speakerId === 'ginger') {
+        gingerAgent.setTalking(durationSec);
+        soundEngine.play('meow_ginger');
+        return;
+      }
       const target = agents.find((a) => a.id === speakerId);
       target?.setTalking(durationSec);
       if (speakerId === 'rani') soundEngine.play('meow_rani');

@@ -8,7 +8,11 @@ import type { RotationDeg } from '../config/objectCatalog';
 import type { TimeOfDay, WeatherKind } from '../dialogue/types';
 import type { CharacterAgent } from './CharacterAgent';
 import type { NavGrid } from './NavGrid';
-import { findNearestUnoccupiedWalkableTile, getSlotOccupant } from './Occupancy';
+import {
+  findNearestUnoccupiedOpenIdleTile,
+  findNearestUnoccupiedWalkableTile,
+  getSlotOccupant,
+} from './Occupancy';
 import type { PetBubbleCallback } from './PetBehaviorDirector';
 import type { SceneParticipantId } from './SetSceneDirector';
 import { THOR_INSCRIPTION_QUOTE } from './scenes/hammerScenes';
@@ -30,8 +34,9 @@ export interface ActivityAgents {
   ginger?: CharacterAgent;
 }
 
-export type GardenFlowerKind = 'yellow_flower' | 'red_rose';
-export type OutdoorCatActivity = 'chase_bird' | 'grass_poo';
+export type GardenFlowerKind = 'yellow_flower' | 'red_rose' | 'candy_stick';
+export type OutdoorCatActivity = 'chase_bird' | 'chase_squirrel' | 'grass_poo';
+type CatFlapPetId = 'raja' | 'billie' | 'milo';
 
 export interface ActivityCallbacks {
   showBubble: PetBubbleCallback;
@@ -46,6 +51,13 @@ export interface ActivityCallbacks {
     pos?: { x: number; y: number; z: number },
     yaw?: number,
     flapping?: boolean
+  ) => void;
+  /** Optional callback to move/bound/hide the 3D cheeky outdoor garden squirrel chased by cats */
+  setGardenSquirrelState?: (
+    active: boolean,
+    pos?: { x: number; y: number; z: number },
+    yaw?: number,
+    bounding?: boolean
   ) => void;
   /** Runs a temporary registry mutation (pick up / drop carried item) without overwriting saved localStorage */
   runTransientWorldMutation: (fn: () => void) => void;
@@ -132,48 +144,146 @@ const CAT_FLAP_INSIDE_POS = { x: 3.5, y: 0, z: 4.52 };
 const CAT_FLAP_OUTSIDE_POS = { x: 3.5, y: 0, z: 5.36 };
 const GRASS_Y = -0.11;
 
-// Open green grass lawn coordinates (clear of patio slab, bushes & house walls!)
+// Wide open green grass lawn chase routes (strictly clear of patio slab, bushes & house/fridge walls!)
 const LAWN_BIRD_ROUTES: Record<ExteriorDoorKind, Array<{ x: number; z: number }>> = {
   back: [
-    { x: 2.75, z: 7.65 },
-    { x: 4.55, z: 8.25 },
-    { x: 3.15, z: 8.85 },
-    { x: 4.65, z: 7.55 },
-    { x: 2.45, z: 8.55 },
+    { x: 2.45, z: 7.85 },
+    { x: 5.15, z: 8.15 },
+    { x: 7.85, z: 8.35 },
+    { x: 9.85, z: 8.1 },
+    { x: 6.45, z: 9.05 },
+    { x: 3.15, z: 8.95 },
   ],
   front: [
-    { x: 13.75, z: 2.25 },
-    { x: 15.25, z: 2.75 },
-    { x: 14.35, z: 0.05 },
-    { x: 15.35, z: 2.05 },
-    { x: 13.65, z: 2.85 },
+    { x: 13.75, z: 2.35 },
+    { x: 15.65, z: 3.15 },
+    { x: 14.95, z: 6.25 },
+    { x: 14.35, z: -0.55 },
+    { x: 15.75, z: 1.45 },
+    { x: 13.85, z: -1.15 },
   ],
 };
 
-const LAWN_POO_SPOTS: Record<ExteriorDoorKind, Array<{ x: number; z: number }>> = {
+const LAWN_SQUIRREL_ROUTES: Record<ExteriorDoorKind, Array<{ x: number; z: number }>> = {
   back: [
-    { x: 2.85, z: 7.75 },
-    { x: 3.85, z: 8.15 },
-    { x: 4.55, z: 7.85 },
-    { x: 3.2, z: 8.65 },
-    { x: 4.25, z: 8.75 },
+    { x: 2.55, z: 7.85 },
+    { x: 5.55, z: 8.15 },
+    { x: 8.35, z: 8.25 },
+    { x: 10.1, z: 8.85 },
+    { x: 6.75, z: 9.05 },
+    { x: 3.25, z: 8.9 },
   ],
   front: [
-    { x: 13.9, z: 2.35 },
-    { x: 14.85, z: 2.65 },
-    { x: 14.2, z: -0.35 },
-    { x: 15.15, z: 2.15 },
-    { x: 13.65, z: 2.75 },
+    { x: 13.85, z: 2.25 },
+    { x: 15.65, z: 2.95 },
+    { x: 15.1, z: 5.85 },
+    { x: 14.35, z: -0.65 },
+    { x: 15.75, z: 1.55 },
+    { x: 13.9, z: -1.1 },
   ],
 };
+
+const LAWN_SQUIRREL_ESCAPE: Record<ExteriorDoorKind, { x: number; z: number }> = {
+  back: { x: 1.15, z: 8.05 }, // Darts straight into the SW garden hedge bush!
+  front: { x: 13.7, z: 3.85 }, // Darts straight into the East garden hedge bush!
+};
+
+// Wide spread of open green lawn spots (strictly clear of L-shaped house, fridge, patio,
+// stepping stones & remaining bushes) so yellow blooms, Queen Rani's red roses & Milo's
+// striped candy sticks visibly build up into a cheerful meadow across the garden!
+const LAWN_POO_SPOTS: Record<ExteriorDoorKind, Array<{ x: number; z: number }>> = {
+  back: [
+    { x: 2.65, z: 7.65 },
+    { x: 3.75, z: 7.75 },
+    { x: 4.95, z: 7.95 },
+    { x: 6.05, z: 8.05 },
+    { x: 7.15, z: 8.2 },
+    { x: 8.25, z: 7.95 },
+    { x: 9.35, z: 8.25 },
+    { x: 10.45, z: 8.0 },
+    { x: 2.45, z: 8.75 },
+    { x: 3.65, z: 8.85 },
+    { x: 4.95, z: 8.85 },
+    { x: 6.55, z: 9.0 },
+    { x: 8.65, z: 8.95 },
+    { x: 0.25, z: 7.55 },
+    { x: -0.65, z: 8.0 },
+    { x: -0.85, z: 6.45 },
+  ],
+  front: [
+    { x: 13.85, z: 2.25 },
+    { x: 14.95, z: 2.45 },
+    { x: 15.8, z: 3.1 },
+    { x: 15.1, z: 4.45 },
+    { x: 14.8, z: 5.55 },
+    { x: 15.75, z: 5.2 },
+    { x: 14.9, z: 6.85 },
+    { x: 13.45, z: 7.85 },
+    { x: 13.6, z: -0.35 },
+    { x: 14.6, z: -0.65 },
+    { x: 15.5, z: -0.15 },
+    { x: 13.35, z: -1.25 },
+    { x: 14.9, z: -1.4 },
+    { x: 15.8, z: 1.55 },
+  ],
+};
+
+// Padded L-shaped house obstacle rectangles for outdoor lawn navigation so NO pet ever
+// walks through the transparent Living Room wall, Photo Fridge-Freezer, or Kitchen walls!
+const OUTDOOR_KITCHEN_OBSTACLE = { minX: -0.42, maxX: 5.42, minZ: -0.42, maxZ: 5.2 };
+const OUTDOOR_LIVING_OBSTACLE = { minX: 4.62, maxX: 12.7, minZ: -0.42, maxZ: 7.38 };
+const SW_LIVING_CORNER_GATE = { x: 4.32, y: GRASS_Y, z: 7.56 };
+const SE_LIVING_CORNER_GATE = { x: 13.08, y: GRASS_Y, z: 7.56 };
+const NE_LIVING_CORNER_GATE = { x: 13.08, y: GRASS_Y, z: -0.58 };
+const SW_KITCHEN_CORNER_GATE = { x: -0.58, y: GRASS_Y, z: 5.45 };
+
+/** Exact Liang-Barsky 2D line-segment vs AABB intersection test. */
+function segmentIntersectsRect2D(
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  rect: { minX: number; maxX: number; minZ: number; maxZ: number }
+): boolean {
+  const dx = bx - ax;
+  const dz = bz - az;
+  let t0 = 0;
+  let t1 = 1;
+  const clip = (p: number, q: number): boolean => {
+    if (Math.abs(p) < 1e-8) return q >= 0;
+    const r = q / p;
+    if (p < 0) {
+      if (r > t1) return false;
+      if (r > t0) t0 = r;
+    } else {
+      if (r < t0) return false;
+      if (r < t1) t1 = r;
+    }
+    return true;
+  };
+  return (
+    clip(-dx, ax - rect.minX) &&
+    clip(dx, rect.maxX - ax) &&
+    clip(-dz, az - rect.minZ) &&
+    clip(dz, rect.maxZ - az)
+  );
+}
 
 const GINGER_SPAWN_POS = { x: -0.85, y: GRASS_Y, z: 6.45 };
 const GINGER_FLEE_POS = { x: -1.85, y: GRASS_Y, z: 6.85 };
+const MIN_OUTDOOR_CHASE_SEC = 5.5;
+const MIN_OUTDOOR_CHASE_GAP_M = 1.55; // Keeps cats/Milo >= 1.5m behind chased birds/squirrels until finale catch!
 
 type OutdoorSubPhase =
   | 'to_grass'
   | 'bird_chasing'
+  | 'bird_pouncing'
+  | 'bird_caught'
   | 'bird_fly_away'
+  | 'squirrel_chasing'
+  | 'squirrel_pouncing'
+  | 'squirrel_caught'
+  | 'squirrel_escape'
   | 'poo_squatting'
   | 'poo_admiring';
 
@@ -184,7 +294,8 @@ interface OutdoorActivityRun {
   targetSpot: { x: number; y: number; z: number };
   stepAsideSpot: { x: number; y: number; z: number };
   timer: number;
-  // Bird chase state
+  chaseElapsed: number;
+  // Bird / Squirrel chase state
   birdPos: { x: number; y: number; z: number };
   birdTarget: { x: number; y: number; z: number };
   birdYaw: number;
@@ -200,7 +311,7 @@ type CatFlapPhase =
   | 'pushing_in';
 
 interface CatFlapTrip {
-  catId: 'raja' | 'billie';
+  catId: CatFlapPetId;
   phase: CatFlapPhase;
   preferredActivity?: OutdoorCatActivity;
   outdoorRun: OutdoorActivityRun | null;
@@ -254,11 +365,13 @@ export class HouseholdActivityDirector {
   private doorCooldown = 26;
   private kandySummonedForReturn = false;
 
-  // 1b. Independent Cat Flap Trips for Raja & Billie (NEVER Queen Rani!) + shared garden bird lock
-  private catFlapTrips = new Map<'raja' | 'billie', CatFlapTrip>();
+  // 1b. Independent Cat Flap Trips for Raja, Billie & Milo (NEVER Queen Rani!) + shared garden critter locks
+  private catFlapTrips = new Map<CatFlapPetId, CatFlapTrip>();
   private catFlapAutoCooldown = 28;
   private catFlapCloseTimer = 0;
   private birdOwnerCatId: string | null = null;
+  private squirrelOwnerCatId: string | null = null;
+  private spawnedFlowerSpots: Array<{ x: number; z: number }> = [];
   private lawnSpotSeq = 0;
 
   // 1c. Visiting Ginger Intruder Cat & Billie Security Escort!
@@ -273,6 +386,7 @@ export class HouseholdActivityDirector {
   private blanketPhase: BlanketRoutinePhase = 'idle';
   private blanketHardTimeout = 0;
   private carriedBlanketMeta: StoredItemHome | null = null;
+  private upstairsBlanketDropTile: TileCoord | null = null;
 
   // 3. Milo Toy/Blanket Guard (Pickup -> Bark -> Drop -> Return Home)
   private guardPhase: MiloGuardPhase = 'idle';
@@ -309,8 +423,8 @@ export class HouseholdActivityDirector {
     return this.doorPhase === 'rani_waiting_return' || this.doorPhase === 'rani_outside';
   }
 
-  isCatUsingCatFlap(catId: string): boolean {
-    return this.catFlapTrips.has(catId as 'raja' | 'billie');
+  isCatUsingCatFlap(petId: string): boolean {
+    return this.catFlapTrips.has(petId as CatFlapPetId);
   }
 
   get isGingerIntruderActive(): boolean {
@@ -428,6 +542,9 @@ export class HouseholdActivityDirector {
     if (involved.has('billie') && this.catFlapTrips.has('billie')) {
       this.finishCatFlapTrip(agents.billie, callbacks);
     }
+    if (involved.has('milo') && this.catFlapTrips.has('milo')) {
+      this.finishCatFlapTrip(agents.milo, callbacks);
+    }
 
     // Never leave the Ginger Intruder sneaking around during a Set Scene involving Billie or full cast
     if (involved.has('billie') || participants.length >= 4) {
@@ -541,10 +658,7 @@ export class HouseholdActivityDirector {
 
     // If Rani was still wandering outside, bring her immediately to the outside threshold
     if (this.doorPhase === 'rani_outside') {
-      if (this.birdOwnerCatId === 'rani') {
-        this.birdOwnerCatId = null;
-        callbacks.setGardenBirdState?.(false);
-      }
+      this.releaseOutdoorCrittersFor('rani', callbacks);
       this.raniOutdoorRun = null;
       this.doorPhase = 'rani_waiting_return';
       this.doorReminderTimer = 8.0;
@@ -578,72 +692,82 @@ export class HouseholdActivityDirector {
   }
 
   /**
-   * Allows Raja or Billie (all cats EXCEPT Queen Rani!) to freely push through the Kitchen
-   * Back Door microchip cat flap onto the Back Patio and push back in whenever they like!
+   * Allows Raja, Billie, OR Milo (all small pets EXCEPT Queen Rani!) to freely push through
+   * the Kitchen Back Door microchip cat flap onto the Back Patio and push back in whenever they like!
    * Strictly refuses Queen Rani (she is too proud for a cat flap and demands Kandy open the Back Door).
    */
   triggerCatFlapTrip(
-    cat: CharacterAgent,
+    pet: CharacterAgent,
     grid: NavGrid,
     _agents: ActivityAgents,
     allAgents: readonly CharacterAgent[],
     callbacks: ActivityCallbacks,
     preferredActivity?: OutdoorCatActivity
   ): boolean {
-    if (cat.species !== 'cat') return false;
-    // Queen Rani is strictly too proud to ever use a cat flap!
-    if (cat.id === 'rani') {
+    if (pet.id !== 'raja' && pet.id !== 'billie' && pet.id !== 'milo') {
       return false;
     }
-    const catId = cat.id as 'raja' | 'billie';
-    const existing = this.catFlapTrips.get(catId);
+    const petId = pet.id as CatFlapPetId;
+    const isMilo = petId === 'milo';
+    const existing = this.catFlapTrips.get(petId);
     if (existing) {
-      // If cat is already outside on the grass and user clicks Back Door, call them back in through flap!
+      // If pet is already outside on the grass and user clicks Back Door, call them back in through flap!
       if (existing.phase === 'outside_activity') {
-        if (this.birdOwnerCatId === cat.id) {
-          this.birdOwnerCatId = null;
-          callbacks.setGardenBirdState?.(false);
-        }
+        this.releaseOutdoorCrittersFor(pet.id, callbacks);
         existing.outdoorRun = null;
         existing.phase = 'to_flap_out';
         existing.timer = 0;
-        cat.state = 'walking';
-        cat.statusLabel = 'Heading back through cat flap! 👼';
+        pet.state = 'walking';
+        pet.statusLabel = isMilo
+          ? 'Scampering back through cat flap! 🎀'
+          : 'Heading back through cat flap! 👼';
         return true;
       }
       return false;
     }
 
-    if (cat.onStairs || cat.inScriptOverride || cat.isOutdoors) return false;
-    if (cat.getActiveSlot()) cat.vacateActiveSlot(grid, allAgents);
+    if (pet.onStairs || pet.inScriptOverride || pet.isOutdoors) return false;
+    if (pet.getActiveSlot()) pet.vacateActiveSlot(grid, allAgents);
 
     const approach =
-      findNearestUnoccupiedWalkableTile(grid, CAT_FLAP_IN_TILE, allAgents, cat.id, 2) ??
+      findNearestUnoccupiedWalkableTile(grid, CAT_FLAP_IN_TILE, allAgents, pet.id, 2) ??
       CAT_FLAP_IN_TILE;
-    if (!cat.walkToTile(grid, approach, 'Heading for the cat flap! 👼', allAgents)) {
+    if (
+      !pet.walkToTile(
+        grid,
+        approach,
+        isMilo ? 'Scampering for the cat flap! 🎀' : 'Heading for the cat flap! 👼',
+        allAgents
+      )
+    ) {
       return false;
     }
 
-    cat.inScriptOverride = true;
-    this.catFlapTrips.set(catId, {
-      catId,
+    pet.inScriptOverride = true;
+    this.catFlapTrips.set(petId, {
+      catId: petId,
       phase: 'to_flap_in',
       preferredActivity,
       outdoorRun: null,
       timer: 0,
-      hardTimeout: 28,
+      hardTimeout: 32,
     });
-    const color = catId === 'raja' ? '#ca8a04' : '#334155';
+    const color = petId === 'raja' ? '#ca8a04' : petId === 'milo' ? '#0d9488' : '#334155';
+    const icon = isMilo ? '🎀' : '👼';
     callbacks.showBubble(
-      catId,
-      `👼 ${cat.displayName}`,
+      petId,
+      `${icon} ${pet.displayName}`,
       color,
-      catId === 'raja'
+      petId === 'raja'
         ? 'Zooming out through the cat flap! 👼'
-        : 'Popping out through the cat flap for fresh air. 👼',
+        : isMilo
+          ? 'YIP!! Squeezing out through the cat flap to the grass!! 🎀'
+          : 'Popping out through the cat flap for fresh air. 👼',
       2.6
     );
-    callbacks.playSound?.(catId === 'raja' ? 'meow_raja' : 'meow_billie');
+    callbacks.playSound?.(
+      petId === 'raja' ? 'meow_raja' : isMilo ? 'bark_milo' : 'meow_billie'
+    );
     return true;
   }
 
@@ -813,7 +937,8 @@ export class HouseholdActivityDirector {
   }
 
   /**
-   * Triggers Raja leaping up onto the Coffee Table (or Monitor Desk / Kitchen Counter) to BAP a mug!
+   * Triggers Raja leaping up onto the Coffee Table, Monitor Desk, Kitchen Counter,
+   * or batting VR/gaming gear off the Baker's Rack!
    */
   triggerRajaJumpAndBap(
     grid: NavGrid,
@@ -828,9 +953,10 @@ export class HouseholdActivityDirector {
       'rustic_iron_coffee_table',
       'pc_pedestal_desk',
       'kitchen_right_return',
+      'marvel_bakers_rack',
     ];
     for (const defId of targetSurfaces) {
-      if (props.getOnSurface(defId).length === 0) continue;
+      if (props.getKnockableOnSurface(defId, 'raja').length === 0) continue;
       const obj = registry.getAll().find((o) => o.def.defId === defId);
       if (!obj) continue;
       const jumpSlot = registry
@@ -839,13 +965,52 @@ export class HouseholdActivityDirector {
           (s) =>
             (s.slotId === 'cat_jump_coffee_table' ||
               s.slotId === 'cat_jump_pc_desk' ||
-              s.slotId === 'cat_jump_kitchen_counter') &&
+              s.slotId === 'cat_jump_kitchen_counter' ||
+              s.slotId === 'cat_bat_bakers_rack') &&
             !getSlotOccupant(s, allAgents, raja.id, true)
         );
       if (jumpSlot && raja.goToSlot(grid, jumpSlot, allAgents)) {
-        raja.statusLabel = `Leaping onto ${obj.def.name}! 👼`;
+        raja.statusLabel =
+          defId === 'marvel_bakers_rack'
+            ? "Eyeing the VR gear on the Baker's Rack! 👼"
+            : `Leaping onto ${obj.def.name}! 👼`;
         return true;
       }
+    }
+    return false;
+  }
+
+  /**
+   * Sends Raja or Billie over to the Baker's Rack to bat the Meta Quest VR headset,
+   * VR controllers, or console game controllers off the shelves!
+   */
+  triggerCatBatBakersRack(
+    catId: 'raja' | 'billie',
+    grid: NavGrid,
+    registry: WorldRegistry,
+    props: TabletopPropManager,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[]
+  ): boolean {
+    const cat = agents[catId];
+    if (cat.onStairs || cat.inScriptOverride || cat.isOutdoors) return false;
+    if (props.getKnockableOnSurface('marvel_bakers_rack', catId).length === 0) return false;
+    const rack = registry.getAll().find((o) => o.def.defId === 'marvel_bakers_rack');
+    if (!rack) return false;
+    const batSlot = registry
+      .resolveSlots(rack, 'cat')
+      .find(
+        (s) =>
+          (s.slotId === 'cat_bat_bakers_rack' || s.slotId === 'cat_inspect_marvel_rack') &&
+          !getSlotOccupant(s, allAgents, cat.id, true)
+      );
+    if (!batSlot) return false;
+    if (cat.goToSlot(grid, batSlot, allAgents)) {
+      cat.statusLabel =
+        catId === 'raja'
+          ? "Sneaking over to bat Kandy's VR & controllers! 👼"
+          : "Inspecting the Baker's Rack controllers... 👼";
+      return true;
     }
     return false;
   }
@@ -1147,7 +1312,7 @@ export class HouseholdActivityDirector {
         );
         this.doorPhase = 'rani_outside';
         this.doorTimer = 0;
-        this.doorHardTimeout = 36;
+        this.doorHardTimeout = 54;
       }
       return;
     }
@@ -1165,6 +1330,7 @@ export class HouseholdActivityDirector {
       if (activityFinished) {
         this.raniOutdoorRun = null;
         this.doorPhase = 'rani_waiting_return';
+        this.doorHardTimeout = 42;
         this.doorReminderTimer = 8.5;
         rani.state = 'walking';
         rani.statusLabel = `Waiting for Kandy to open ${spec.label}! 👑`;
@@ -1190,7 +1356,7 @@ export class HouseholdActivityDirector {
     }
 
     if (this.doorPhase === 'rani_waiting_return') {
-      const raniAtDoor = this.glideAgentToward(rani, spec.thresholdOut, 1.25, dt);
+      const raniAtDoor = this.glideOutdoorAroundHouse(rani, spec.thresholdOut, 1.35, dt);
       if (raniAtDoor) {
         rani.state = 'idle';
         rani.yaw = spec.waitFaceYaw;
@@ -1289,10 +1455,7 @@ export class HouseholdActivityDirector {
 
   private teardownDoorService(agents: ActivityAgents, callbacks: ActivityCallbacks): void {
     const spec = DOOR_SPECS[this.activeDoor];
-    if (this.birdOwnerCatId === 'rani') {
-      this.birdOwnerCatId = null;
-      callbacks.setGardenBirdState?.(false);
-    }
+    this.releaseOutdoorCrittersFor('rani', callbacks);
     this.raniOutdoorRun = null;
     this.raniPreferredOutdoorActivity = undefined;
     if (agents.rani.isOutdoors) {
@@ -1314,29 +1477,99 @@ export class HouseholdActivityDirector {
     this.kandySummonedForReturn = false;
   }
 
-  // ==================== 1a. OUTDOOR LAWN ACTIVITIES (BIRD CHASE & GRASS POO -> FLOWER/ROSE!) ====================
+  private releaseOutdoorCrittersFor(catId: string, callbacks: ActivityCallbacks): void {
+    if (this.birdOwnerCatId === catId) {
+      this.birdOwnerCatId = null;
+      callbacks.setGardenBirdState?.(false);
+    }
+    if (this.squirrelOwnerCatId === catId) {
+      this.squirrelOwnerCatId = null;
+      callbacks.setGardenSquirrelState?.(false);
+    }
+  }
+
+  /**
+   * Picks a fresh lawn spot well separated from previous flowers so yellow blooms &
+   * Queen Rani's red roses visibly build up across the grass instead of piling on one spot!
+   */
+  private pickFreshFlowerSpot(door: ExteriorDoorKind): { x: number; y: number; z: number } {
+    const spots = LAWN_POO_SPOTS[door];
+    const startIdx = this.lawnSpotSeq++;
+    const minDistSteps = [0.62, 0.44, 0.28, 0];
+
+    for (const minDist of minDistSteps) {
+      for (let attempt = 0; attempt < spots.length; attempt++) {
+        const idx = (startIdx + attempt * 5 + Math.floor(Math.random() * spots.length)) % spots.length;
+        const base = spots[idx];
+        const jx = (Math.random() - 0.5) * 0.4;
+        const jz = (Math.random() - 0.5) * 0.34;
+        const candX = base.x + jx;
+        let candZ = base.z + jz;
+        // Keep every spot strictly outside the padded house walls & fridge perimeter!
+        if (candX >= 4.55 && candX <= 12.85 && candZ < 7.72) {
+          candZ = 7.72;
+        }
+        if (candX >= -0.45 && candX <= 5.45 && candZ < 5.55) {
+          candZ = 5.55;
+        }
+        const tooClose =
+          minDist > 0 &&
+          this.spawnedFlowerSpots.some((f) => Math.hypot(f.x - candX, f.z - candZ) < minDist);
+        if (!tooClose) {
+          return { x: candX, y: GRASS_Y, z: candZ };
+        }
+      }
+    }
+
+    const fallback = spots[startIdx % spots.length];
+    return { x: fallback.x, y: GRASS_Y, z: fallback.z };
+  }
+
+  // ==================== 1a. OUTDOOR LAWN ACTIVITIES (BIRD CHASE, SQUIRREL CHASE & GRASS POO -> FLOWER/ROSE/CANDY STICK!) ====================
   private createOutdoorActivityRun(
-    cat: CharacterAgent,
+    pet: CharacterAgent,
     door: ExteriorDoorKind,
     preferredActivity: OutdoorCatActivity | undefined,
     callbacks: ActivityCallbacks
   ): OutdoorActivityRun {
-    // Only one cat chases the garden robin at a time; otherwise choose 50/50 or preferred!
-    let kind: OutdoorCatActivity =
-      preferredActivity ?? (Math.random() < 0.5 ? 'chase_bird' : 'grass_poo');
-    if (kind === 'chase_bird' && this.birdOwnerCatId !== null && this.birdOwnerCatId !== cat.id) {
-      kind = 'grass_poo';
+    const isMilo = pet.id === 'milo';
+    // Milo chooses 50/50 Squirrel Chase vs Grass Poo (Candy Stick!); cats split 1/3 Bird, 1/3 Squirrel, 1/3 Poo!
+    let kind: OutdoorCatActivity;
+    if (preferredActivity) {
+      kind = isMilo && preferredActivity === 'chase_bird' ? 'chase_squirrel' : preferredActivity;
+    } else if (isMilo) {
+      kind = Math.random() < 0.5 ? 'chase_squirrel' : 'grass_poo';
+    } else {
+      const r = Math.random();
+      kind = r < 0.33 ? 'chase_bird' : r < 0.66 ? 'chase_squirrel' : 'grass_poo';
+    }
+    if (kind === 'chase_bird' && this.birdOwnerCatId !== null && this.birdOwnerCatId !== pet.id) {
+      kind = this.squirrelOwnerCatId === null ? 'chase_squirrel' : 'grass_poo';
+    }
+    if (
+      kind === 'chase_squirrel' &&
+      this.squirrelOwnerCatId !== null &&
+      this.squirrelOwnerCatId !== pet.id
+    ) {
+      kind = !isMilo && this.birdOwnerCatId === null ? 'chase_bird' : 'grass_poo';
     }
 
     const seq = this.lawnSpotSeq++;
-    const jitterX = ((seq * 37) % 5 - 2) * 0.14;
-    const jitterZ = ((seq * 53) % 5 - 2) * 0.12;
+    const accent =
+      pet.id === 'rani'
+        ? '#9d174d'
+        : pet.id === 'raja'
+          ? '#ca8a04'
+          : isMilo
+            ? '#0d9488'
+            : '#334155';
+    const icon = pet.id === 'rani' ? '👑' : isMilo ? '🎀' : '👼';
 
     if (kind === 'chase_bird') {
-      this.birdOwnerCatId = cat.id;
+      this.birdOwnerCatId = pet.id;
       const route = LAWN_BIRD_ROUTES[door];
-      const startPt = route[seq % route.length];
-      const nextPt = route[(seq + 1) % route.length];
+      const startPt = this.pickEvadingRoutePoint(route, pet.position, pet.position, seq);
+      const nextPt = this.pickEvadingRoutePoint(route, pet.position, startPt, seq + 1);
       const birdPos = { x: startPt.x, y: GRASS_Y, z: startPt.z };
       const birdTarget = { x: nextPt.x, y: GRASS_Y, z: nextPt.z };
       const birdYaw = Math.atan2(birdTarget.x - birdPos.x, birdTarget.z - birdPos.z);
@@ -1344,23 +1577,20 @@ export class HouseholdActivityDirector {
       callbacks.setGardenBirdState?.(true, birdPos, birdYaw, true);
       callbacks.playSound?.('bird_chirp');
 
-      const accent =
-        cat.id === 'rani' ? '#9d174d' : cat.id === 'raja' ? '#ca8a04' : '#334155';
-      const icon = cat.id === 'rani' ? '👑' : '👼';
       callbacks.showBubble(
-        cat.id,
-        `${icon} ${cat.displayName}`,
+        pet.id,
+        `${icon} ${pet.displayName}`,
         accent,
-        cat.id === 'rani'
+        pet.id === 'rani'
           ? 'Ooh, a cheeky garden bird on my lawn! Royal chase! 👑🐦'
-          : cat.id === 'raja'
-            ? 'BIRD ON THE GRASS!! Chase time!! 🐦👼'
+          : pet.id === 'raja'
+            ? 'BIRD ON THE GRASS!! Watch me catch it gently!! 🐦👼'
             : 'Mrow — cheeky robin on the grass. Coming for you. 🐦👼',
         3.0
       );
 
-      cat.state = 'walking';
-      cat.statusLabel = 'Chasing a bird on the grass! 🐦';
+      pet.state = 'walking';
+      pet.statusLabel = 'Chasing a bird on the grass! 🐦';
       return {
         kind: 'chase_bird',
         door,
@@ -1368,22 +1598,70 @@ export class HouseholdActivityDirector {
         targetSpot: { ...birdPos },
         stepAsideSpot: { ...birdPos },
         timer: 0,
+        chaseElapsed: 0,
         birdPos,
         birdTarget,
         birdYaw,
-        birdHopsLeft: 4,
+        birdHopsLeft: 2,
         birdHopProgress: 0,
       };
     }
 
-    // Grass Poo -> Yellow Flower (Raja/Billie) or Small Red Rose (Queen Rani)!
-    const spots = LAWN_POO_SPOTS[door];
-    const base = spots[seq % spots.length];
-    const spot = { x: base.x + jitterX, y: GRASS_Y, z: base.z + jitterZ };
-    const stepAsideSpot = { x: spot.x + (door === 'front' ? -0.45 : 0.45), y: GRASS_Y, z: spot.z - 0.28 };
+    if (kind === 'chase_squirrel') {
+      this.squirrelOwnerCatId = pet.id;
+      const route = LAWN_SQUIRREL_ROUTES[door];
+      const startPt = this.pickEvadingRoutePoint(route, pet.position, pet.position, seq);
+      const nextPt = this.pickEvadingRoutePoint(route, pet.position, startPt, seq + 1);
+      const sqPos = { x: startPt.x, y: GRASS_Y, z: startPt.z };
+      const sqTarget = { x: nextPt.x, y: GRASS_Y, z: nextPt.z };
+      const sqYaw = Math.atan2(sqTarget.x - sqPos.x, sqTarget.z - sqPos.z);
 
-    cat.state = 'walking';
-    cat.statusLabel = 'Finding a quiet patch of grass...';
+      callbacks.setGardenSquirrelState?.(true, sqPos, sqYaw, true);
+      callbacks.playSound?.('squirrel_chatter');
+
+      callbacks.showBubble(
+        pet.id,
+        `${icon} ${pet.displayName}`,
+        accent,
+        pet.id === 'rani'
+          ? 'A cheeky squirrel on MY royal lawn?! Royal pursuit! 👑🐿️'
+          : pet.id === 'raja'
+            ? 'SQUIRREL!! FLUFFY TAIL ALERT!! FULL ZOOMIES!! 🐿️👼'
+            : isMilo
+              ? 'YIP!! SQUIRREL!! TURBO PUPPY PURSUIT!! 🐿️🎀'
+              : 'HMPH. Unauthorised squirrel on perimeter grass. Pursuing. 🐿️👼',
+        3.0
+      );
+
+      pet.state = 'walking';
+      pet.statusLabel = 'Chasing a squirrel across the grass! 🐿️';
+      return {
+        kind: 'chase_squirrel',
+        door,
+        subPhase: 'squirrel_chasing',
+        targetSpot: { ...sqPos },
+        stepAsideSpot: { ...sqPos },
+        timer: 0,
+        chaseElapsed: 0,
+        birdPos: sqPos,
+        birdTarget: sqTarget,
+        birdYaw: sqYaw,
+        birdHopsLeft: 2,
+        birdHopProgress: 0,
+      };
+    }
+
+    // Grass Poo -> Yellow Flower (Raja/Billie), Red Rose (Rani), or Candy Stick (Milo!) in a fresh meadow spot!
+    const spot = this.pickFreshFlowerSpot(door);
+    // Always step safely outward onto open grass (NEVER north toward the house wall!)
+    const stepAsideSpot = {
+      x: spot.x + (door === 'front' ? 0.45 : -0.45),
+      y: GRASS_Y,
+      z: spot.z + 0.35,
+    };
+
+    pet.state = 'walking';
+    pet.statusLabel = 'Finding a fresh patch of grass...';
     return {
       kind: 'grass_poo',
       door,
@@ -1391,6 +1669,7 @@ export class HouseholdActivityDirector {
       targetSpot: spot,
       stepAsideSpot,
       timer: 0,
+      chaseElapsed: 0,
       birdPos: { ...spot },
       birdTarget: { ...spot },
       birdYaw: 0,
@@ -1400,7 +1679,7 @@ export class HouseholdActivityDirector {
   }
 
   /**
-   * Advances a cat's outdoor grass activity. Returns `true` when finished and ready to return indoors!
+   * Advances a pet's outdoor grass activity. Returns `true` when finished and ready to return indoors!
    */
   private stepOutdoorActivityRun(
     dt: number,
@@ -1408,24 +1687,48 @@ export class HouseholdActivityDirector {
     run: OutdoorActivityRun,
     callbacks: ActivityCallbacks
   ): boolean {
+    const isMilo = cat.id === 'milo';
     const accent =
-      cat.id === 'rani' ? '#9d174d' : cat.id === 'raja' ? '#ca8a04' : '#334155';
-    const icon = cat.id === 'rani' ? '👑' : '👼';
+      cat.id === 'rani'
+        ? '#9d174d'
+        : cat.id === 'raja'
+          ? '#ca8a04'
+          : isMilo
+            ? '#0d9488'
+            : '#334155';
+    const icon = cat.id === 'rani' ? '👑' : isMilo ? '🎀' : '👼';
 
     if (run.kind === 'chase_bird') {
       if (run.subPhase === 'bird_chasing') {
-        // Bird hops briskly in playful parabolic flutter arcs across the green grass!
-        const hopSpeed = 1.65;
+        run.chaseElapsed += dt;
+        const route = LAWN_BIRD_ROUTES[run.door];
+        // If cat approaches within 2.0m while the bird's target is close to the cat, evade immediately!
+        const curGap = Math.hypot(run.birdPos.x - cat.position.x, run.birdPos.z - cat.position.z);
+        const targetGap = Math.hypot(run.birdTarget.x - cat.position.x, run.birdTarget.z - cat.position.z);
+        if (curGap < 2.1 && targetGap < 2.2) {
+          const evade = this.pickEvadingRoutePoint(route, cat.position, run.birdPos, this.lawnSpotSeq++);
+          run.birdTarget = { x: evade.x, y: GRASS_Y, z: evade.z };
+        }
+
+        // Bird hops briskly in playful parabolic flutter arcs across the green grass (>= 5.5s chase!)
+        const hopSpeed = curGap < 2.2 ? 2.25 : 1.75;
         const dxB = run.birdTarget.x - run.birdPos.x;
         const dzB = run.birdTarget.z - run.birdPos.z;
         const distB = Math.hypot(dxB, dzB);
         run.birdHopProgress = (run.birdHopProgress + dt * 2.8) % 1;
 
-        if (distB <= 0.14) {
-          run.birdPos.x = run.birdTarget.x;
-          run.birdPos.z = run.birdTarget.z;
-          run.birdHopsLeft--;
-          if (run.birdHopsLeft <= 0) {
+        const birdChaseReady =
+          (distB <= 0.14 && run.chaseElapsed >= MIN_OUTDOOR_CHASE_SEC && run.birdHopsLeft <= 1) ||
+          run.chaseElapsed >= 7.2;
+
+        if (birdChaseReady) {
+          if (cat.id === 'raja') {
+            // Now Raja is allowed to sprint in close from >= 1.5m away to gently catch the robin!
+            run.subPhase = 'bird_pouncing';
+            run.timer = 2.0;
+            cat.state = 'walking';
+            cat.statusLabel = 'Pouncing in to catch the robin! 🐦👼';
+          } else {
             run.subPhase = 'bird_fly_away';
             run.timer = 1.5;
             callbacks.playSound?.('bird_chirp');
@@ -1441,12 +1744,17 @@ export class HouseholdActivityDirector {
                 : 'Whoa — it flew right off! Great chase! 🐦👼',
               2.6
             );
-          } else {
-            const route = LAWN_BIRD_ROUTES[run.door];
-            const nextPt = route[(this.lawnSpotSeq++ + run.birdHopsLeft) % route.length];
-            run.birdTarget = { x: nextPt.x, y: GRASS_Y, z: nextPt.z };
-            callbacks.playSound?.('bird_chirp');
           }
+          return false;
+        }
+
+        if (distB <= 0.14) {
+          run.birdPos.x = run.birdTarget.x;
+          run.birdPos.z = run.birdTarget.z;
+          run.birdHopsLeft = Math.max(0, run.birdHopsLeft - 1);
+          const nextPt = this.pickEvadingRoutePoint(route, cat.position, run.birdPos, this.lawnSpotSeq++);
+          run.birdTarget = { x: nextPt.x, y: GRASS_Y, z: nextPt.z };
+          callbacks.playSound?.('bird_chirp');
         } else {
           const stepB = Math.min(distB, hopSpeed * dt);
           run.birdPos.x += (dxB / distB) * stepB;
@@ -1454,13 +1762,69 @@ export class HouseholdActivityDirector {
           run.birdYaw = Math.atan2(dxB, dzB);
         }
 
-        const hopArcY = GRASS_Y + Math.sin(run.birdHopProgress * Math.PI) * 0.24;
-        run.birdPos.y = hopArcY;
+        // Cat chases briskly while keeping >= 1.55m trailing distance & routing cleanly around house!
+        this.pursueOutdoorAtSafeGap(cat, run.birdPos, 1.9, MIN_OUTDOOR_CHASE_GAP_M, dt);
+        // Enforce strict >= 1.55m separation AFTER both move so reported positions never drop under 1.5m!
+        this.enforcePreySafeGap(run.birdPos, cat.position, MIN_OUTDOOR_CHASE_GAP_M);
+        run.birdPos.y = GRASS_Y + Math.sin(run.birdHopProgress * Math.PI) * 0.24;
+        callbacks.setGardenBirdState?.(true, run.birdPos, run.birdYaw, true);
+        return false;
+      }
+
+      if (run.subPhase === 'bird_pouncing') {
+        run.timer -= dt;
+        run.birdHopProgress = (run.birdHopProgress + dt * 3.5) % 1;
+        run.birdPos.y = GRASS_Y + Math.sin(run.birdHopProgress * Math.PI) * 0.08;
         callbacks.setGardenBirdState?.(true, run.birdPos, run.birdYaw, true);
 
-        // Cat enthusiastically chases after the bird across the grass!
+        // Raja zooms cleanly right up to the robin to catch it!
         cat.state = 'walking';
-        this.glideAgentToward(cat, { x: run.birdPos.x, y: GRASS_Y, z: run.birdPos.z }, 1.85, dt);
+        this.glideOutdoorAroundHouse(cat, { x: run.birdPos.x, y: GRASS_Y, z: run.birdPos.z }, 2.95, dt);
+        const catchDist = Math.hypot(run.birdPos.x - cat.position.x, run.birdPos.z - cat.position.z);
+        if (catchDist <= 0.45 || run.timer <= 0) {
+          run.subPhase = 'bird_caught';
+          run.timer = 2.1;
+          callbacks.playSound?.('bird_chirp');
+          callbacks.playSound?.('meow_raja');
+          cat.state = 'idle';
+          cat.speed = 0;
+          cat.statusLabel = 'Caught the robin — letting it go gently! 🐦💛';
+          callbacks.showBubble(
+            'raja',
+            '👼 Raja',
+            '#ca8a04',
+            'GOTCHA!! Caught the robin!! Do not worry, little birdie — just playing! Go on, fly free! 🐦💛👼',
+            3.0
+          );
+        }
+        return false;
+      }
+
+      if (run.subPhase === 'bird_caught') {
+        run.timer -= dt;
+        // Robin flutters harmlessly right in front of Raja's paws until he lets it go!
+        run.birdPos.x = cat.position.x + Math.sin(cat.yaw) * 0.34;
+        run.birdPos.z = cat.position.z + Math.cos(cat.yaw) * 0.34;
+        run.birdPos.y = GRASS_Y + 0.04 + Math.abs(Math.sin(run.timer * 10)) * 0.05;
+        run.birdYaw = cat.yaw + Math.PI;
+        callbacks.setGardenBirdState?.(true, run.birdPos, run.birdYaw, true);
+
+        if (run.timer <= 0) {
+          run.subPhase = 'bird_fly_away';
+          run.timer = 1.6;
+          run.birdYaw = cat.yaw;
+          callbacks.playSound?.('bird_chirp');
+          cat.state = 'idle';
+          cat.speed = 0;
+          cat.statusLabel = 'Watching birdie fly free! 🐦👼';
+          callbacks.showBubble(
+            'raja',
+            '👼 Raja',
+            '#ca8a04',
+            'Bye-bye, birdie!! Best game of tag ever!! 🐦👼',
+            2.6
+          );
+        }
         return false;
       }
 
@@ -1474,20 +1838,174 @@ export class HouseholdActivityDirector {
         cat.faceToward({ x: run.birdPos.x, y: GRASS_Y, z: run.birdPos.z });
 
         if (run.timer <= 0) {
-          if (this.birdOwnerCatId === cat.id) {
-            this.birdOwnerCatId = null;
-          }
-          callbacks.setGardenBirdState?.(false);
+          this.releaseOutdoorCrittersFor(cat.id, callbacks);
           return true;
         }
         return false;
       }
     }
 
-    // Grass Poo -> Yellow Flower (Raja/Billie) or Small Red Rose (Queen Rani!)
+    // Cheeky British Garden Squirrel zig-zag chase (>= 5.5s, >= 1.5m gap!) -> Milo pounces in to catch & release!
+    if (run.kind === 'chase_squirrel') {
+      if (run.subPhase === 'squirrel_chasing') {
+        run.chaseElapsed += dt;
+        const route = LAWN_SQUIRREL_ROUTES[run.door];
+        const curGap = Math.hypot(run.birdPos.x - cat.position.x, run.birdPos.z - cat.position.z);
+        const targetGap = Math.hypot(run.birdTarget.x - cat.position.x, run.birdTarget.z - cat.position.z);
+        if (curGap < 2.15 && targetGap < 2.3) {
+          const evade = this.pickEvadingRoutePoint(route, cat.position, run.birdPos, this.lawnSpotSeq++);
+          run.birdTarget = { x: evade.x, y: GRASS_Y, z: evade.z };
+        }
+
+        const boundSpeed = curGap < 2.2 ? 2.55 : 2.15;
+        const dxS = run.birdTarget.x - run.birdPos.x;
+        const dzS = run.birdTarget.z - run.birdPos.z;
+        const distS = Math.hypot(dxS, dzS);
+        run.birdHopProgress = (run.birdHopProgress + dt * 4.4) % 1;
+
+        const sqChaseReady =
+          (distS <= 0.16 && run.chaseElapsed >= MIN_OUTDOOR_CHASE_SEC && run.birdHopsLeft <= 1) ||
+          run.chaseElapsed >= 7.2;
+
+        if (sqChaseReady) {
+          if (isMilo) {
+            // Now Milo is allowed to burst in close from >= 1.5m away to gently catch the squirrel!
+            run.subPhase = 'squirrel_pouncing';
+            run.timer = 2.0;
+            cat.state = 'walking';
+            cat.statusLabel = 'Pouncing in to catch the squirrel! 🐿️🎀';
+          } else {
+            const esc = LAWN_SQUIRREL_ESCAPE[run.door];
+            run.birdTarget = { x: esc.x, y: GRASS_Y, z: esc.z };
+            run.subPhase = 'squirrel_escape';
+            run.timer = 1.65;
+            callbacks.playSound?.('squirrel_chatter');
+            cat.state = 'idle';
+            cat.speed = 0;
+            cat.statusLabel = 'Watching squirrel dart into the bushes! 🐿️';
+            callbacks.showBubble(
+              cat.id,
+              `${icon} ${cat.displayName}`,
+              accent,
+              cat.id === 'rani'
+                ? 'Hmph! Into the hedge it bolted — my lawn remains sovereign! 👑🐿️'
+                : cat.id === 'raja'
+                  ? 'Whoa — that squirrel is FAST! Straight into the bushes! 🐿️👼'
+                  : 'Mrow. Intruder squirrel retreated into the hedge. Lawn secured. 🐿️👼',
+              2.8
+            );
+          }
+          return false;
+        }
+
+        if (distS <= 0.16) {
+          run.birdPos.x = run.birdTarget.x;
+          run.birdPos.z = run.birdTarget.z;
+          run.birdHopsLeft = Math.max(0, run.birdHopsLeft - 1);
+          const nextPt = this.pickEvadingRoutePoint(route, cat.position, run.birdPos, this.lawnSpotSeq++);
+          run.birdTarget = { x: nextPt.x, y: GRASS_Y, z: nextPt.z };
+          callbacks.playSound?.('squirrel_chatter');
+        } else {
+          const stepS = Math.min(distS, boundSpeed * dt);
+          run.birdPos.x += (dxS / distS) * stepS;
+          run.birdPos.z += (dzS / distS) * stepS;
+          run.birdYaw = Math.atan2(dxS, dzS);
+        }
+
+        // Pet sprints after the squirrel while keeping >= 1.55m trailing gap & staying clear of house/fridge!
+        this.pursueOutdoorAtSafeGap(cat, run.birdPos, 2.2, MIN_OUTDOOR_CHASE_GAP_M, dt);
+        // Enforce strict >= 1.55m separation AFTER both move so reported positions never drop under 1.5m!
+        this.enforcePreySafeGap(run.birdPos, cat.position, MIN_OUTDOOR_CHASE_GAP_M);
+        run.birdPos.y = GRASS_Y + Math.sin(run.birdHopProgress * Math.PI) * 0.18;
+        callbacks.setGardenSquirrelState?.(true, run.birdPos, run.birdYaw, true);
+        return false;
+      }
+
+      if (run.subPhase === 'squirrel_pouncing') {
+        run.timer -= dt;
+        run.birdHopProgress = (run.birdHopProgress + dt * 4.0) % 1;
+        run.birdPos.y = GRASS_Y + Math.sin(run.birdHopProgress * Math.PI) * 0.06;
+        callbacks.setGardenSquirrelState?.(true, run.birdPos, run.birdYaw, false);
+
+        // Milo bursts cleanly right up to catch the squirrel!
+        cat.state = 'walking';
+        this.glideOutdoorAroundHouse(cat, { x: run.birdPos.x, y: GRASS_Y, z: run.birdPos.z }, 3.15, dt);
+        const catchDist = Math.hypot(run.birdPos.x - cat.position.x, run.birdPos.z - cat.position.z);
+        if (catchDist <= 0.45 || run.timer <= 0) {
+          run.subPhase = 'squirrel_caught';
+          run.timer = 2.1;
+          callbacks.playSound?.('squirrel_chatter');
+          callbacks.playSound?.('bark_milo');
+          cat.state = 'idle';
+          cat.speed = 0;
+          cat.statusLabel = 'Caught the squirrel — letting it go! 🐿️🎀';
+          callbacks.showBubble(
+            'milo',
+            '🎀 Milo',
+            '#0d9488',
+            'YIP!! CAUGHT THE SQUIRREL!! Haha, got your fluffy tail — okay, you can go now, little buddy! 🐿️🎀',
+            3.0
+          );
+        }
+        return false;
+      }
+
+      if (run.subPhase === 'squirrel_caught') {
+        run.timer -= dt;
+        run.birdPos.x = cat.position.x + Math.sin(cat.yaw) * 0.34;
+        run.birdPos.z = cat.position.z + Math.cos(cat.yaw) * 0.34;
+        run.birdPos.y = GRASS_Y + Math.abs(Math.sin(run.timer * 12)) * 0.06;
+        run.birdYaw = cat.yaw + Math.PI;
+        callbacks.setGardenSquirrelState?.(true, run.birdPos, run.birdYaw, false);
+
+        if (run.timer <= 0) {
+          const esc = LAWN_SQUIRREL_ESCAPE[run.door];
+          run.birdTarget = { x: esc.x, y: GRASS_Y, z: esc.z };
+          run.subPhase = 'squirrel_escape';
+          run.timer = 1.8;
+          callbacks.playSound?.('squirrel_chatter');
+          cat.state = 'idle';
+          cat.speed = 0;
+          cat.statusLabel = 'Watching squirrel pal scamper free! 🐿️🎀';
+          callbacks.showBubble(
+            'milo',
+            '🎀 Milo',
+            '#0d9488',
+            'Run free, squirrel pal!! Same time tomorrow!! 🐿️🎀',
+            2.6
+          );
+        }
+        return false;
+      }
+
+      if (run.subPhase === 'squirrel_escape') {
+        run.timer -= dt;
+        const dxE = run.birdTarget.x - run.birdPos.x;
+        const dzE = run.birdTarget.z - run.birdPos.z;
+        const distE = Math.hypot(dxE, dzE);
+        run.birdHopProgress = (run.birdHopProgress + dt * 5.2) % 1;
+        if (distE > 0.08) {
+          const stepE = Math.min(distE, 3.1 * dt);
+          run.birdPos.x += (dxE / distE) * stepE;
+          run.birdPos.z += (dzE / distE) * stepE;
+          run.birdYaw = Math.atan2(dxE, dzE);
+        }
+        run.birdPos.y = GRASS_Y + Math.sin(run.birdHopProgress * Math.PI) * 0.22;
+        callbacks.setGardenSquirrelState?.(distE > 0.14, run.birdPos, run.birdYaw, true);
+        cat.faceToward({ x: run.birdTarget.x, y: GRASS_Y, z: run.birdTarget.z });
+
+        if (run.timer <= 0 || distE <= 0.14) {
+          this.releaseOutdoorCrittersFor(cat.id, callbacks);
+          return true;
+        }
+        return false;
+      }
+    }
+
+    // Grass Poo -> Yellow Flower (Raja/Billie), Red Rose (Rani), or Candy Stick (Milo!)
     if (run.subPhase === 'to_grass') {
       cat.state = 'walking';
-      const arrived = this.glideAgentToward(cat, run.targetSpot, 1.35, dt);
+      const arrived = this.glideOutdoorAroundHouse(cat, run.targetSpot, 1.45, dt);
       if (arrived) {
         cat.state = 'sitting';
         cat.speed = 0;
@@ -1499,7 +2017,9 @@ export class HouseholdActivityDirector {
           accent,
           cat.id === 'rani'
             ? 'Ahem — royal privacy on the lawn, please! 👑'
-            : 'Quick private visit on the grass...',
+            : isMilo
+              ? 'Quick puppy visit on the grass! 🎀'
+              : 'Quick private visit on the grass...',
           2.6
         );
         run.subPhase = 'poo_squatting';
@@ -1511,8 +2031,13 @@ export class HouseholdActivityDirector {
     if (run.subPhase === 'poo_squatting') {
       run.timer -= dt;
       if (run.timer <= 0) {
-        // Finished! Pop up a Small Red Rose for Queen Rani, or a Small Yellow Flower for Raja & Billie!
-        const flowerKind: GardenFlowerKind = cat.id === 'rani' ? 'red_rose' : 'yellow_flower';
+        // Pop up Red Rose (Rani), Striped Candy Stick (Milo!), or Yellow Flower (Raja & Billie)!
+        const flowerKind: GardenFlowerKind =
+          cat.id === 'rani' ? 'red_rose' : isMilo ? 'candy_stick' : 'yellow_flower';
+        this.spawnedFlowerSpots.push({ x: run.targetSpot.x, z: run.targetSpot.z });
+        if (this.spawnedFlowerSpots.length > 64) {
+          this.spawnedFlowerSpots.shift();
+        }
         callbacks.spawnGardenFlower?.(flowerKind, run.targetSpot.x, run.targetSpot.z);
         callbacks.playSound?.('flower_pop');
         callbacks.showBubble(
@@ -1521,14 +2046,20 @@ export class HouseholdActivityDirector {
           accent,
           cat.id === 'rani'
             ? 'Naturally, Royalty leaves a small red rose behind! 🌹👑'
-            : cat.id === 'raja'
-              ? 'Ta-da! A little yellow flower popped right up! 🌼👼'
-              : 'Mrow. Neat little yellow flower on the grass. 🌼👼',
+            : isMilo
+              ? 'TA-DA!! My special striped candy stick popped right up!! 🍬🎀'
+              : cat.id === 'raja'
+                ? 'Ta-da! A little yellow flower popped right up! 🌼👼'
+                : 'Mrow. Neat little yellow flower on the grass. 🌼👼',
           3.0
         );
         cat.state = 'walking';
         cat.statusLabel =
-          cat.id === 'rani' ? 'Admiring her red rose! 🌹' : 'Admiring yellow flower! 🌼';
+          cat.id === 'rani'
+            ? 'Admiring her red rose! 🌹'
+            : isMilo
+              ? 'Admiring his striped candy stick! 🍬'
+              : 'Admiring yellow flower! 🌼';
         run.subPhase = 'poo_admiring';
         run.timer = 1.4;
       }
@@ -1536,7 +2067,7 @@ export class HouseholdActivityDirector {
     }
 
     if (run.subPhase === 'poo_admiring') {
-      const stepped = this.glideAgentToward(cat, run.stepAsideSpot, 1.2, dt);
+      const stepped = this.glideOutdoorAroundHouse(cat, run.stepAsideSpot, 1.25, dt);
       if (stepped) {
         cat.state = 'idle';
         cat.faceToward(run.targetSpot);
@@ -1548,7 +2079,7 @@ export class HouseholdActivityDirector {
     return true;
   }
 
-  // ==================== 1b. INDEPENDENT BACK DOOR CAT FLAP TRIPS (RAJA & BILLIE ONLY!) ====================
+  // ==================== 1b. INDEPENDENT BACK DOOR CAT FLAP TRIPS (RAJA, BILLIE & MILO!) ====================
   private updateCatFlapTrips(
     dt: number,
     grid: NavGrid,
@@ -1559,7 +2090,7 @@ export class HouseholdActivityDirector {
     weather: WeatherKind,
     callbacks: ActivityCallbacks
   ): void {
-    // Autonomous clear-day cat-flap grass trips for Raja & Billie (NEVER Queen Rani!)
+    // Autonomous clear-day cat-flap grass trips for Raja, Billie & Milo (NEVER Queen Rani!)
     if (
       autonomyEnabled &&
       weather === 'clear' &&
@@ -1568,7 +2099,11 @@ export class HouseholdActivityDirector {
       this.catFlapTrips.size === 0 &&
       this.gingerIntruderPhase === 'idle'
     ) {
-      const eligible = [agents.raja, agents.billie].filter(
+      const candidates: CharacterAgent[] = [agents.raja, agents.billie];
+      if (this.blanketPhase === 'idle' && this.guardPhase === 'idle') {
+        candidates.push(agents.milo);
+      }
+      const eligible = candidates.filter(
         (c) => !c.onStairs && !c.inScriptOverride && !c.isOutdoors && c.floor === 0
       );
       if (eligible.length > 0) {
@@ -1585,6 +2120,7 @@ export class HouseholdActivityDirector {
 
     for (const [catId, trip] of [...this.catFlapTrips.entries()]) {
       const cat = agents[catId];
+      const icon = catId === 'milo' ? '🎀' : '👼';
 
       trip.hardTimeout -= dt;
       if (trip.hardTimeout <= 0) {
@@ -1601,7 +2137,7 @@ export class HouseholdActivityDirector {
           cat.speed = 0;
           cat.isOutdoors = true;
           cat.state = 'walking';
-          cat.statusLabel = 'Pushing out through cat flap! 👼';
+          cat.statusLabel = `Pushing out through cat flap! ${icon}`;
           callbacks.setCatFlapOpen?.(-1);
           callbacks.playSound?.('cat_flap');
           this.catFlapCloseTimer = 0.75;
@@ -1621,7 +2157,7 @@ export class HouseholdActivityDirector {
             callbacks
           );
           trip.phase = 'outside_activity';
-          trip.hardTimeout = 36;
+          trip.hardTimeout = 48;
         }
         continue;
       }
@@ -1632,27 +2168,24 @@ export class HouseholdActivityDirector {
           done = this.stepOutdoorActivityRun(dt, cat, trip.outdoorRun, callbacks);
         }
         if (done || weather !== 'clear' || timeOfDay === 'night') {
-          if (this.birdOwnerCatId === cat.id) {
-            this.birdOwnerCatId = null;
-            callbacks.setGardenBirdState?.(false);
-          }
+          this.releaseOutdoorCrittersFor(cat.id, callbacks);
           trip.outdoorRun = null;
           trip.phase = 'to_flap_out';
           cat.state = 'walking';
-          cat.statusLabel = 'Trotting back to the cat flap! 👼';
-          trip.hardTimeout = 22;
+          cat.statusLabel = `Trotting back to the cat flap! ${icon}`;
+          trip.hardTimeout = 28;
         }
         continue;
       }
 
       if (trip.phase === 'to_flap_out') {
-        const atOuterFlap = this.glideAgentToward(cat, CAT_FLAP_OUTSIDE_POS, 1.35, dt);
+        const atOuterFlap = this.glideOutdoorAroundHouse(cat, CAT_FLAP_OUTSIDE_POS, 1.45, dt);
         if (atOuterFlap) {
           callbacks.setCatFlapOpen?.(1);
           callbacks.playSound?.('cat_flap');
           this.catFlapCloseTimer = 0.75;
           trip.phase = 'pushing_in';
-          cat.statusLabel = 'Pushing back in through cat flap! 👼';
+          cat.statusLabel = `Pushing back in through cat flap! ${icon}`;
         }
         continue;
       }
@@ -1661,17 +2194,14 @@ export class HouseholdActivityDirector {
         const backInside = this.glideAgentToward(cat, CAT_FLAP_INSIDE_POS, 1.45, dt);
         if (backInside) {
           this.finishCatFlapTrip(cat, callbacks);
-          cat.statusLabel = 'Back in Kitchen via cat flap 👼';
+          cat.statusLabel = `Back in Kitchen via cat flap ${icon}`;
         }
       }
     }
   }
 
   private finishCatFlapTrip(cat: CharacterAgent, callbacks: ActivityCallbacks): void {
-    if (this.birdOwnerCatId === cat.id) {
-      this.birdOwnerCatId = null;
-      callbacks.setGardenBirdState?.(false);
-    }
+    this.releaseOutdoorCrittersFor(cat.id, callbacks);
     if (cat.isOutdoors) {
       cat.isOutdoors = false;
       cat.floor = 0;
@@ -1681,7 +2211,7 @@ export class HouseholdActivityDirector {
     cat.speed = 0;
     cat.clearScriptOverride();
     callbacks.setCatFlapOpen?.(0);
-    this.catFlapTrips.delete(cat.id as 'raja' | 'billie');
+    this.catFlapTrips.delete(cat.id as CatFlapPetId);
   }
 
   private teardownCatFlapTrips(agents: ActivityAgents, callbacks: ActivityCallbacks): void {
@@ -2029,13 +2559,15 @@ export class HouseholdActivityDirector {
       }
 
       if (timeOfDay === 'night' && blanket.floor === 0) {
-        const approach = findNearestUnoccupiedWalkableTile(
-          grid,
-          { floor: blanket.floor, x: blanket.x, z: blanket.z },
-          allAgents,
-          milo.id,
-          2
-        );
+        const approach =
+          registry.resolveSlots(blanket, 'dog')[0]?.approachTile ??
+          findNearestUnoccupiedWalkableTile(
+            grid,
+            { floor: blanket.floor, x: blanket.x, z: blanket.z },
+            allAgents,
+            milo.id,
+            2
+          );
         if (approach && milo.walkToTile(grid, approach, 'Fetching blanket for bedtime! 🎀', allAgents)) {
           this.blanketPhase = 'to_blanket_down';
           this.blanketHardTimeout = 35;
@@ -2060,13 +2592,15 @@ export class HouseholdActivityDirector {
       } else if (timeOfDay !== 'night' && blanket.floor === 1) {
         // Morning / daytime: bring blanket back downstairs to original Living Room starting spot!
         if (milo.getActiveSlot()) milo.vacateActiveSlot(grid, allAgents);
-        const approach = findNearestUnoccupiedWalkableTile(
-          grid,
-          { floor: blanket.floor, x: blanket.x, z: blanket.z },
-          allAgents,
-          milo.id,
-          2
-        );
+        const approach =
+          registry.resolveSlots(blanket, 'dog')[0]?.approachTile ??
+          findNearestUnoccupiedWalkableTile(
+            grid,
+            { floor: blanket.floor, x: blanket.x, z: blanket.z },
+            allAgents,
+            milo.id,
+            2
+          );
         if (approach && milo.walkToTile(grid, approach, 'Bringing blanket back downstairs! 🎀', allAgents)) {
           this.blanketPhase = 'to_blanket_up';
           this.blanketHardTimeout = 35;
@@ -2075,8 +2609,8 @@ export class HouseholdActivityDirector {
             defId: 'milo_blanket',
             floor: 0,
             x: 13,
-            z: 13,
-            rotation: 180,
+            z: 0,
+            rotation: 0,
           };
           milo.inScriptOverride = true;
           callbacks.showBubble(
@@ -2109,11 +2643,11 @@ export class HouseholdActivityDirector {
       });
       callbacks.playSound?.('item_pickup');
       milo.carriedItem = 'milo_blanket';
-      // Carry up to Bedroom 1 beside Kandy's plum double bed (18, 8)
-      const bedSpot =
-        findNearestUnoccupiedWalkableTile(grid, { floor: 1, x: 18, z: 8 }, allAgents, milo.id, 3) ??
-        { floor: 1 as const, x: 18, z: 9 };
-      if (!milo.walkToTile(grid, bedSpot, 'Carrying blanket up to Bedroom 1 🎀', allAgents)) {
+      // Carry up to the wide-open center floor of Bedroom 1 (20, 4) — well clear of the bed & walls!
+      // Walk Milo to the adjacent approach tile (dropTile.x, dropTile.z + 1) so he NEVER drops it under his own paws!
+      const { dropTile, approachTile } = this.pickUpstairsBlanketSpots(grid, allAgents, milo.id);
+      this.upstairsBlanketDropTile = dropTile;
+      if (!milo.walkToTile(grid, approachTile, 'Carrying blanket up to Bedroom 1 🎀', allAgents)) {
         this.teardownBlanketRoutine(agents, registry, callbacks);
         return;
       }
@@ -2125,9 +2659,17 @@ export class HouseholdActivityDirector {
     if (this.blanketPhase === 'carrying_up' && milo.path.length === 0 && milo.floor === 1) {
       const meta = this.carriedBlanketMeta;
       if (meta) {
-        const dropTile =
-          findNearestUnoccupiedWalkableTile(grid, { floor: 1, x: 18, z: 8 }, allAgents, milo.id, 3) ??
-          milo.getCurrentTile();
+        const preferredDrop = this.upstairsBlanketDropTile ?? { floor: 1 as const, x: 20, z: 4 };
+        const miloTile = milo.getCurrentTile();
+        let dropTile: TileCoord = preferredDrop;
+        // Never drop the blanket onto the exact tile Milo is standing on if an open spot is available!
+        if (
+          !grid.isWalkable(dropTile.floor, dropTile.x, dropTile.z) ||
+          (dropTile.x === miloTile.x && dropTile.z === miloTile.z)
+        ) {
+          dropTile =
+            this.pickUpstairsBlanketSpots(grid, allAgents, milo.id, miloTile).dropTile;
+        }
         milo.carriedItem = 'none';
         callbacks.runTransientWorldMutation(() => {
           registry.placeNew(meta.instanceId, 'milo_blanket', 1, dropTile.x, dropTile.z, 0);
@@ -2135,10 +2677,16 @@ export class HouseholdActivityDirector {
         const placed = registry.get(meta.instanceId);
         this.blanketPhase = 'idle';
         this.carriedBlanketMeta = null;
+        this.upstairsBlanketDropTile = null;
         milo.clearScriptOverride();
         if (placed) {
+          // If Milo somehow landed on the placed tile, step him cleanly onto its open approach tile first
           const slot = registry.resolveSlots(placed, 'dog')[0];
           if (slot) {
+            const cur = milo.getCurrentTile();
+            if (cur.floor === placed.floor && cur.x === placed.x && cur.z === placed.z) {
+              milo.position = tileToWorld(slot.approachTile.x, slot.approachTile.z, slot.approachTile.floor);
+            }
             milo.goToSlot(grid, slot, allAgents);
             milo.statusLabel = 'Sleeping under plaid blanket 🎀';
           }
@@ -2160,10 +2708,25 @@ export class HouseholdActivityDirector {
       });
       callbacks.playSound?.('item_pickup');
       milo.carriedItem = 'milo_blanket';
-      const homeTile: TileCoord = { floor: 0, x: meta.x, z: meta.z };
+      // Walk to the open approach tile IN FRONT of Milo's downstairs home spot so he never drops it under his paws!
+      const frontOffset =
+        meta.rotation === 0
+          ? { dx: 0, dz: 1 }
+          : meta.rotation === 180
+            ? { dx: 0, dz: -1 }
+            : meta.rotation === 90
+              ? { dx: -1, dz: 0 }
+              : { dx: 1, dz: 0 };
+      const idealApproach: TileCoord = {
+        floor: 0,
+        x: meta.x + frontOffset.dx,
+        z: meta.z + frontOffset.dz,
+      };
       const approachHome =
-        findNearestUnoccupiedWalkableTile(grid, homeTile, allAgents, milo.id, 3) ??
-        { floor: 0 as const, x: 13, z: 12 };
+        (grid.isWalkable(idealApproach.floor, idealApproach.x, idealApproach.z)
+          ? idealApproach
+          : findNearestUnoccupiedWalkableTile(grid, idealApproach, allAgents, milo.id, 3)) ??
+        { floor: 0 as const, x: 13, z: 1 };
       if (!milo.walkToTile(grid, approachHome, 'Carrying blanket back to Living Room 🎀', allAgents)) {
         this.teardownBlanketRoutine(agents, registry, callbacks);
         return;
@@ -2178,12 +2741,66 @@ export class HouseholdActivityDirector {
       if (meta) {
         milo.carriedItem = 'none';
         this.placeItemNearHome(grid, registry, meta, allAgents, milo.id, callbacks);
+        const placed = registry.get(meta.instanceId);
+        if (placed) {
+          const cur = milo.getCurrentTile();
+          if (cur.floor === placed.floor && cur.x === placed.x && cur.z === placed.z) {
+            const safeOut =
+              registry.resolveSlots(placed, 'dog')[0]?.approachTile ??
+              findNearestUnoccupiedWalkableTile(grid, cur, allAgents, milo.id, 2);
+            if (safeOut) {
+              milo.position = tileToWorld(safeOut.x, safeOut.z, safeOut.floor);
+            }
+          }
+        }
       }
       this.blanketPhase = 'idle';
       this.carriedBlanketMeta = null;
+      this.upstairsBlanketDropTile = null;
       milo.clearScriptOverride();
       milo.statusLabel = 'Blanket back in Living Room! 🎀';
     }
+  }
+
+  /**
+   * Selects a wide-open Bedroom 1 carpet tile (with clear floor on all sides & a clear South
+   * approach tile) so Milo's nighttime blanket never traps him between the bed and wall!
+   */
+  private pickUpstairsBlanketSpots(
+    grid: NavGrid,
+    allAgents: readonly CharacterAgent[],
+    miloId: string,
+    avoidTile?: TileCoord
+  ): { dropTile: TileCoord; approachTile: TileCoord } {
+    const preferredCandidates: TileCoord[] = [
+      { floor: 1, x: 20, z: 4 }, // Wide-open center of Bedroom 1 in front of bed!
+      { floor: 1, x: 21, z: 4 },
+      { floor: 1, x: 19, z: 4 },
+      { floor: 1, x: 20, z: 3 },
+      { floor: 1, x: 21, z: 3 },
+      { floor: 1, x: 20, z: 5 },
+      { floor: 1, x: 22, z: 4 },
+    ];
+    for (const c of preferredCandidates) {
+      if (avoidTile && c.x === avoidTile.x && c.z === avoidTile.z) continue;
+      const app: TileCoord = { floor: 1, x: c.x, z: c.z + 1 };
+      if (
+        grid.isOpenIdleTile(c.floor, c.x, c.z) &&
+        grid.isWalkable(app.floor, app.x, app.z)
+      ) {
+        return { dropTile: c, approachTile: app };
+      }
+    }
+    const openFallback =
+      findNearestUnoccupiedOpenIdleTile(grid, { floor: 1, x: 20, z: 4 }, allAgents, miloId, 5) ??
+      findNearestUnoccupiedWalkableTile(grid, { floor: 1, x: 20, z: 4 }, allAgents, miloId, 5) ??
+      { floor: 1 as const, x: 20, z: 4 };
+    const appFallback =
+      (grid.isWalkable(1, openFallback.x, openFallback.z + 1)
+        ? { floor: 1 as const, x: openFallback.x, z: openFallback.z + 1 }
+        : findNearestUnoccupiedWalkableTile(grid, openFallback, allAgents, miloId, 2)) ??
+      openFallback;
+    return { dropTile: openFallback, approachTile: appFallback };
   }
 
   private teardownBlanketRoutine(
@@ -2202,6 +2819,7 @@ export class HouseholdActivityDirector {
     if (this.blanketPhase !== 'idle') milo.clearScriptOverride();
     this.blanketPhase = 'idle';
     this.carriedBlanketMeta = null;
+    this.upstairsBlanketDropTile = null;
     this.blanketHardTimeout = 0;
   }
 
@@ -2413,9 +3031,25 @@ export class HouseholdActivityDirector {
         });
         callbacks.playSound?.('item_pickup');
         milo.carriedItem = item.defId;
-        const homeTarget: TileCoord = { floor: item.floor, x: item.x, z: item.z };
+        // Walk to the open approach tile IN FRONT of the item's home spot so Milo never drops it under his own paws!
+        const frontOffset =
+          item.rotation === 0
+            ? { dx: 0, dz: 1 }
+            : item.rotation === 180
+              ? { dx: 0, dz: -1 }
+              : item.rotation === 90
+                ? { dx: -1, dz: 0 }
+                : { dx: 1, dz: 0 };
+        const idealApproach: TileCoord = {
+          floor: item.floor,
+          x: item.x + frontOffset.dx,
+          z: item.z + frontOffset.dz,
+        };
         const approachHome =
-          findNearestUnoccupiedWalkableTile(grid, homeTarget, allAgents, milo.id, 3) ?? homeTarget;
+          (grid.isWalkable(idealApproach.floor, idealApproach.x, idealApproach.z)
+            ? idealApproach
+            : findNearestUnoccupiedWalkableTile(grid, idealApproach, allAgents, milo.id, 3)) ??
+          { floor: item.floor, x: item.x, z: item.z };
         milo.walkToTile(grid, approachHome, `Returning ${shortName} to its spot! 🎀`, allAgents);
         this.guardPhase = 'milo_returning';
         this.guardHardTimeout = 24;
@@ -2426,6 +3060,18 @@ export class HouseholdActivityDirector {
     if (this.guardPhase === 'milo_returning' && milo.path.length === 0) {
       milo.carriedItem = 'none';
       this.placeItemNearHome(grid, registry, item, allAgents, milo.id, callbacks);
+      const placed = registry.get(item.instanceId);
+      if (placed) {
+        const cur = milo.getCurrentTile();
+        if (cur.floor === placed.floor && cur.x === placed.x && cur.z === placed.z) {
+          const safeOut =
+            registry.resolveSlots(placed, 'dog')[0]?.approachTile ??
+            findNearestUnoccupiedWalkableTile(grid, cur, allAgents, milo.id, 2);
+          if (safeOut) {
+            milo.position = tileToWorld(safeOut.x, safeOut.z, safeOut.floor);
+          }
+        }
+      }
       callbacks.playSound?.('item_drop');
       callbacks.playSound?.('bark_milo');
       callbacks.showBubble(
@@ -2484,6 +3130,8 @@ export class HouseholdActivityDirector {
       cat_jump_coffee_table: 'rustic_iron_coffee_table',
       cat_jump_kitchen_counter: 'kitchen_right_return',
       cat_jump_pc_desk: 'pc_pedestal_desk',
+      cat_bat_bakers_rack: 'marvel_bakers_rack',
+      cat_inspect_marvel_rack: 'marvel_bakers_rack',
     };
 
     for (const cat of cats) {
@@ -2494,15 +3142,20 @@ export class HouseholdActivityDirector {
         continue;
       }
 
-      const intact = props.getOnSurface(surfaceDefId);
+      const intact = props.getKnockableOnSurface(surfaceDefId, cat.id);
       if (intact.length === 0) continue;
 
       const prev = this.catPerchTimers.get(cat.id) ?? 0;
       const next = prev + dt;
       this.catPerchTimers.set(cat.id, next);
 
-      // Raja loves bapping things quickly (1.5s); Rani & Billie occasionally nudge things (3.2s)
-      const threshold = cat.id === 'raja' ? 1.5 : 3.4;
+      // Raja loves bapping things quickly (1.5s); Billie bats rack gear eagerly (2.2s) & tables at 3.4s; Rani at 3.4s
+      const threshold =
+        cat.id === 'raja'
+          ? 1.5
+          : cat.id === 'billie' && surfaceDefId === 'marvel_bakers_rack'
+            ? 2.2
+            : 3.4;
       if (next >= threshold) {
         this.catPerchTimers.set(cat.id, -8.0); // Don't spam multiple knocks in one perch
         const chosen = intact[Math.floor(Math.random() * intact.length)];
@@ -2519,32 +3172,62 @@ export class HouseholdActivityDirector {
               ? `Watch this ${chosen.label} slide off... BAP! ${catIcon}`
               : chosen.kind === 'ashtray'
                 ? `Oops — gravity got the ashtray! BAP! ${catIcon}`
-                : `BAP! Off goes the packet of cigarettes! ${catIcon}`;
+                : chosen.kind === 'vr_headset'
+                  ? cat.id === 'billie'
+                    ? `HMPH. Testing gravity on the Meta Quest VR headset... BAP! ${catIcon}`
+                    : `Ooh, shiny VR headset — watch it tumble! BAP! ${catIcon}`
+                  : chosen.kind === 'vr_controller'
+                    ? cat.id === 'billie'
+                      ? `Security drop-test on the ${chosen.label}. BAP! ${catIcon}`
+                      : `BAP! Off goes the ${chosen.label}!! ${catIcon}`
+                    : chosen.kind === 'game_controller'
+                      ? cat.id === 'billie'
+                        ? `HMPH. Player 2 controller knocked off the shelf. BAP! ${catIcon}`
+                        : `My turn on the ${chosen.label} — BAP!! ${catIcon}`
+                      : `BAP! Off goes the packet of cigarettes! ${catIcon}`;
           callbacks.showBubble(cat.id, `${catIcon} ${cat.displayName}`, catAccent, line, 3.0);
 
           // If Kandy is in the SAME ROOM, he reacts right away!
           if (agents.kandy.currentRoom === cat.currentRoom && !agents.kandy.onStairs) {
-            callbacks.showBubble(
-              'kandy',
-              '👓 Kandy',
-              '#d97706',
+            const kandyLine =
               chosen.kind === 'cigarettes'
                 ? `Oi ${cat.displayName}! Leave my cigarettes alone!`
-                : `${cat.displayName}! Leave my ${chosen.label} alone!`,
-              3.0
-            );
+                : chosen.kind === 'vr_headset'
+                  ? `OI ${cat.displayName.toUpperCase()}!! Watch the VR headset — that wasn't cheap!!`
+                  : chosen.kind === 'vr_controller' || chosen.kind === 'game_controller'
+                    ? `Oi ${cat.displayName}! Stop swatting the ${chosen.label} off the Baker's Rack!`
+                    : `${cat.displayName}! Leave my ${chosen.label} alone!`;
+            callbacks.showBubble('kandy', '👓 Kandy', '#d97706', kandyLine, 3.0);
           }
         }
       }
     }
 
-    // Kandy tidies knocked props back onto their table/counter!
+    // Kandy tidies knocked props back onto their table/counter/shelf!
     const { kandy } = agents;
     if (this.kandyTidyingPropId) {
       this.kandyTidyTimeout -= dt;
       if (this.kandyTidyTimeout <= 0 || kandy.path.length === 0) {
-        props.resetProp(this.kandyTidyingPropId);
-        callbacks.showBubble('kandy', '👓 Kandy', '#d97706', 'Back up on the table you go.', 2.4);
+        const tidied = props.getById(this.kandyTidyingPropId);
+        if (tidied) {
+          // Pick up all knocked props from this same shelf/table in one neat tidy-up!
+          for (const knocked of props.getKnocked()) {
+            if (knocked.surfaceDefId === tidied.surfaceDefId) {
+              props.resetProp(knocked.id);
+            }
+          }
+        } else {
+          props.resetProp(this.kandyTidyingPropId);
+        }
+        callbacks.showBubble(
+          'kandy',
+          '👓 Kandy',
+          '#d97706',
+          tidied?.surfaceDefId === 'marvel_bakers_rack'
+            ? "Back neatly on the Baker's Rack shelf you go."
+            : 'Back up on the table you go.',
+          2.4
+        );
         this.kandyTidyingPropId = null;
         this.tidyCooldown = 12;
       }
@@ -2565,15 +3248,13 @@ export class HouseholdActivityDirector {
         const parent = props.getParentObject(registry, target.surfaceDefId);
         if (parent) {
           const slots = registry.resolveSlots(parent, 'human');
+          const ideal = slots[0]?.approachTile ?? {
+            floor: parent.floor,
+            x: parent.x,
+            z: parent.z,
+          };
           const approach =
-            slots[0]?.approachTile ??
-            findNearestUnoccupiedWalkableTile(
-              grid,
-              { floor: parent.floor, x: parent.x, z: parent.z },
-              allAgents,
-              kandy.id,
-              3
-            );
+            findNearestUnoccupiedWalkableTile(grid, ideal, allAgents, kandy.id, 3) ?? ideal;
           if (approach && kandy.walkToTile(grid, approach, `Tidying ${target.label}`, allAgents)) {
             this.kandyTidyingPropId = target.id;
             this.kandyTidyTimeout = 14;
@@ -2678,6 +3359,122 @@ export class HouseholdActivityDirector {
   }
 
   // ==================== HELPERS ====================
+  /** Picks a lawn waypoint well away from the chasing pet (and current prey position) for natural zig-zag evasion. */
+  private pickEvadingRoutePoint(
+    route: ReadonlyArray<{ x: number; z: number }>,
+    petPos: { x: number; z: number },
+    preyPos: { x: number; z: number },
+    seq: number
+  ): { x: number; z: number } {
+    const candidates = route.filter(
+      (pt) =>
+        Math.hypot(pt.x - petPos.x, pt.z - petPos.z) >= 2.5 &&
+        Math.hypot(pt.x - preyPos.x, pt.z - preyPos.z) >= 1.5
+    );
+    if (candidates.length > 0) {
+      return candidates[seq % candidates.length];
+    }
+    // Fallback: pick whichever lawn point is farthest from the chasing pet!
+    let best = route[0];
+    let bestD = -1;
+    for (const pt of route) {
+      const d = Math.hypot(pt.x - petPos.x, pt.z - petPos.z);
+      if (d > bestD) {
+        bestD = d;
+        best = pt;
+      }
+    }
+    return best;
+  }
+
+  /** Keeps chased bird/squirrel strictly at least `minGap` meters ahead of the pursuing pet on open lawn. */
+  private enforcePreySafeGap(
+    preyPos: { x: number; y: number; z: number },
+    petPos: { x: number; z: number },
+    minGap: number
+  ): void {
+    const dx = preyPos.x - petPos.x;
+    const dz = preyPos.z - petPos.z;
+    const d = Math.hypot(dx, dz);
+    if (d < minGap) {
+      let nx = d > 0.001 ? dx / d : 1;
+      let nz = d > 0.001 ? dz / d : 0;
+      let candX = petPos.x + nx * minGap;
+      let candZ = petPos.z + nz * minGap;
+      // If pushing North would hit the house wall, deflect South/outward while preserving full `minGap`!
+      if (
+        candX >= OUTDOOR_LIVING_OBSTACLE.minX &&
+        candX <= OUTDOOR_LIVING_OBSTACLE.maxX &&
+        candZ < OUTDOOR_LIVING_OBSTACLE.maxZ + 0.3
+      ) {
+        nz = Math.max(0.25, Math.abs(nz));
+        const len = Math.hypot(nx, nz) || 1;
+        nx /= len;
+        nz /= len;
+        candX = petPos.x + nx * minGap;
+        candZ = petPos.z + nz * minGap;
+      }
+      preyPos.x = candX;
+      preyPos.z = candZ;
+    }
+  }
+
+  /**
+   * Pursues a fleeing bird/squirrel around the house corners while strictly preserving at least
+   * `minGap` meters of distance during the active chase (Raja & Milo close in during pounce/catch!).
+   */
+  private pursueOutdoorAtSafeGap(
+    pet: CharacterAgent,
+    preyPos: { x: number; y: number; z: number },
+    speed: number,
+    minGap: number,
+    dt: number
+  ): void {
+    const dist = Math.hypot(preyPos.x - pet.position.x, preyPos.z - pet.position.z);
+    if (dist <= minGap + 0.03) {
+      pet.state = 'walking';
+      pet.speed = speed * 0.45;
+      pet.faceToward({ x: preyPos.x, y: GRASS_Y, z: preyPos.z });
+      return;
+    }
+    const maxStepSpeed = Math.min(speed, (dist - minGap) / Math.max(0.001, dt));
+    pet.state = 'walking';
+    this.glideOutdoorAroundHouse(pet, { x: preyPos.x, y: GRASS_Y, z: preyPos.z }, maxStepSpeed, dt);
+  }
+
+  /**
+   * Moves an outdoor pet smoothly toward `target` while automatically steering around the
+   * L-shaped house corners (Living Room wall + Photo Fridge-Freezer & Kitchen walls) so NO
+   * outdoor cat or dog ever cuts through a wall or furniture on the way out or back!
+   */
+  private glideOutdoorAroundHouse(
+    agent: CharacterAgent,
+    target: { x: number; y: number; z: number },
+    speed: number,
+    dt: number
+  ): boolean {
+    const ax = agent.position.x;
+    const az = agent.position.z;
+    const bx = target.x;
+    const bz = target.z;
+
+    let steerTarget = target;
+    if (segmentIntersectsRect2D(ax, az, bx, bz, OUTDOOR_LIVING_OBSTACLE)) {
+      if (ax < OUTDOOR_LIVING_OBSTACLE.minX || bx < OUTDOOR_LIVING_OBSTACLE.minX) {
+        steerTarget = SW_LIVING_CORNER_GATE;
+      } else if (az > 3.5 || bz > 3.5) {
+        steerTarget = SE_LIVING_CORNER_GATE;
+      } else {
+        steerTarget = NE_LIVING_CORNER_GATE;
+      }
+    } else if (segmentIntersectsRect2D(ax, az, bx, bz, OUTDOOR_KITCHEN_OBSTACLE)) {
+      steerTarget = SW_KITCHEN_CORNER_GATE;
+    }
+
+    const reachedSteer = this.glideAgentToward(agent, steerTarget, speed, dt);
+    return steerTarget === target && reachedSteer;
+  }
+
   private glideAgentToward(
     agent: CharacterAgent,
     target: { x: number; y: number; z: number },

@@ -55,10 +55,11 @@ body,
   max-width: 245px;
   padding: 8px 13px;
   border-radius: 16px;
-  background: rgba(255, 253, 247, 0.96);
-  color: #1e293b;
-  border: 2.5px solid #f5b942;
-  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.22);
+  background: rgba(15, 23, 42, 0.52);
+  color: #f8fafc;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.92);
+  border: 2px solid #f5b942;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.24);
   font-size: 13px;
   font-weight: 600;
   line-height: 1.28;
@@ -87,8 +88,110 @@ body,
   letter-spacing: 0.03em;
   text-transform: uppercase;
   font-weight: 800;
-  color: var(--bubble-accent, #b45309);
+  color: var(--bubble-accent, #fbbf24);
   margin-bottom: 2px;
+}
+
+/* Luminous high-contrast speaker headers for Cinema Translucent Dark bubbles everywhere */
+.speech-bubble[data-speaker='kandy'] .speech-speaker {
+  color: #fbbf24;
+}
+
+.speech-bubble[data-speaker='rani'] .speech-speaker {
+  color: #f9a8d4;
+}
+
+.speech-bubble[data-speaker='raja'] .speech-speaker {
+  color: #fde047;
+}
+
+.speech-bubble[data-speaker='billie'] .speech-speaker {
+  color: #7dd3fc;
+}
+
+.speech-bubble[data-speaker='milo'] .speech-speaker {
+  color: #5eead4;
+}
+
+.speech-bubble[data-speaker='ginger'] .speech-speaker {
+  color: #fdba74;
+}
+
+/* Slightly more compact cinema sizing during Set Scene cutscenes (zero backdrop-filter cost!) */
+#speech-layer.scene-translucent .speech-bubble {
+  max-width: 222px;
+  padding: 6px 11px;
+  font-size: 12.2px;
+  line-height: 1.24;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.18);
+}
+
+/* Gentle floating sleeping/snoring badges & dreamy personality thought-bubbles */
+@keyframes sleepFloatBob {
+  0%,
+  100% {
+    transform: translate(-50%, -100%) translateY(0px);
+  }
+  50% {
+    transform: translate(-50%, -100%) translateY(-5px);
+  }
+}
+
+.sleep-bubble {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.44);
+  border: 1.5px solid rgba(148, 163, 184, 0.45);
+  color: #f8fafc;
+  font-size: 15px;
+  line-height: 1.15;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.78);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.22);
+  opacity: 0;
+  transition: opacity 0.28s ease;
+  animation: sleepFloatBob 2.8s ease-in-out infinite;
+}
+
+.sleep-bubble.visible {
+  opacity: 1;
+}
+
+.sleep-bubble.is-dream {
+  padding: 5px 12px;
+  background: rgba(30, 27, 75, 0.54);
+  border-color: rgba(196, 181, 253, 0.62);
+  font-size: 16px;
+  box-shadow: 0 6px 16px rgba(30, 27, 75, 0.28);
+  animation-duration: 3.4s;
+}
+
+/* Cute trailing cloud dots under nighttime dream thought-bubbles */
+.sleep-bubble.is-dream::before,
+.sleep-bubble.is-dream::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  border-radius: 50%;
+  background: rgba(196, 181, 253, 0.65);
+  border: 1px solid rgba(30, 27, 75, 0.45);
+}
+
+.sleep-bubble.is-dream::before {
+  width: 7px;
+  height: 7px;
+  bottom: -9px;
+  transform: translateX(-50%);
+}
+
+.sleep-bubble.is-dream::after {
+  width: 4.5px;
+  height: 4.5px;
+  bottom: -15px;
+  transform: translateX(-30%);
 }
 
 /* Top HUD Bar */

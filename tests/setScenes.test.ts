@@ -65,8 +65,18 @@ function createSetSceneHarness(overrides?: {
     maxSpeed: 2.15,
     radius: 0.14,
   });
+  const ginger = new CharacterAgent({
+    id: 'ginger',
+    displayName: 'Ginger Intruder',
+    species: 'cat',
+    startTile: { floor: 0, x: 7, z: 9 },
+    maxSpeed: 1.75,
+    radius: 0.16,
+  });
+  ginger.isOutdoors = true;
+  ginger.inScriptOverride = true;
 
-  const agents: SceneAgentMap = { kandy, rani, raja, billie, milo };
+  const agents: SceneAgentMap = { kandy, rani, raja, billie, milo, ginger };
   const allAgents: CharacterAgent[] = [kandy, rani, raja, billie, milo];
   const director = new SetSceneDirector();
   for (const s of HAMMER_SCENES) {
@@ -76,6 +86,11 @@ function createSetSceneHarness(overrides?: {
   const bubbles: Array<{ speakerId: string; text: string }> = [];
   const sounds: SoundEffectId[] = [];
   const stageShots: StageCameraShot[] = [];
+  const knockedSurfaces: string[] = [];
+  const restoredSurfaceBatches: Array<readonly string[] | 'all'> = [];
+  let restorePropsCount = 0;
+  let thorSlamCount = 0;
+  let pawKissCount = 0;
   let stageShotEndedCount = 0;
   let cameraUnlockedCount = 0;
   let switchedFloorMode: FloorViewMode | null = null;
@@ -117,6 +132,19 @@ function createSetSceneHarness(overrides?: {
     setCabinetMjolnirVisible: (visible) => {
       cabinetMjolnirVisible = visible;
     },
+    knockSceneProps: (surfaces) => {
+      knockedSurfaces.push(...surfaces);
+    },
+    restoreSceneProps: (surfaces) => {
+      restorePropsCount++;
+      restoredSurfaceBatches.push(surfaces && surfaces.length > 0 ? [...surfaces] : 'all');
+    },
+    triggerThorSlamShockwave: () => {
+      thorSlamCount++;
+    },
+    triggerPawKissHeart: () => {
+      pawKissCount++;
+    },
   };
 
   return {
@@ -138,6 +166,11 @@ function createSetSceneHarness(overrides?: {
       bannerActive,
       bannerCameraLocked,
       preparedParticipants,
+      knockedSurfaces,
+      restoredSurfaceBatches,
+      restorePropsCount,
+      thorSlamCount,
+      pawKissCount,
     }),
   };
 }
@@ -171,8 +204,10 @@ describe('Phase 2 • V2.0 SetSceneDirector, Upgraded Gather & Hammer Set Scenes
     let sawThorCostume = false;
     let sawLightning = false;
     let sawAllFourPetsInAwe = false;
+    let maxThorJumpHeight = 0;
+    let sawSuperheroKneePose = false;
 
-    for (let tick = 0; tick < 1100; tick++) {
+    for (let tick = 0; tick < 1600; tick++) {
       h.director.update(0.05, h.grid, h.world, h.agents, h.allAgents, false, 'afternoon', h.callbacks);
       for (const a of h.allAgents) {
         a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
@@ -203,7 +238,15 @@ describe('Phase 2 • V2.0 SetSceneDirector, Upgraded Gather & Hammer Set Scenes
 
       if (!h.getState().cabinetMjolnirVisible) sawHammerHidden = true;
       if (h.agents.kandy.mjolnirMode === 'raise') sawRaisedMjolnir = true;
-      if (h.agents.kandy.costume === 'thor' && h.agents.kandy.isThor) sawThorCostume = true;
+      if (h.agents.kandy.costume === 'thor' && h.agents.kandy.isThor) {
+        sawThorCostume = true;
+        if (h.agents.kandy.position.y > maxThorJumpHeight) {
+          maxThorJumpHeight = h.agents.kandy.position.y;
+        }
+        if (h.agents.kandy.scenePose === 'superhero_knee') {
+          sawSuperheroKneePose = true;
+        }
+      }
       if (h.director.isThorLightningActive) sawLightning = true;
       if (
         h.agents.rani.isInAwe &&
@@ -224,6 +267,10 @@ describe('Phase 2 • V2.0 SetSceneDirector, Upgraded Gather & Hammer Set Scenes
     expect(sawThorCostume).toBe(true);
     expect(sawLightning).toBe(true);
     expect(sawAllFourPetsInAwe).toBe(true);
+    expect(maxThorJumpHeight).toBeGreaterThan(1.65); // Thor sky-leap!
+    expect(sawSuperheroKneePose).toBe(true); // Superhero one-knee landing!
+    expect(h.getState().thorSlamCount).toBe(1);
+    expect(h.sounds).toContain('thor_slam');
 
     // Stage camera & downstairs cutaway were used and cleanly restored!
     expect(h.stageShots.length).toBe(1);
@@ -286,9 +333,12 @@ describe('Phase 2 • V2.0 SetSceneDirector, Upgraded Gather & Hammer Set Scenes
     let sawDoubleSizeGoddess = false;
     let sawOlympusVFX = false;
     let sawAllFourDevoteesBowingAndTossing = false;
+    let sawRaniExtendingPaw = false;
+    const pawKissers = new Set<string>();
+    let sawReluctantMilo = false;
     let hammerWasEverRemoved = false;
 
-    for (let tick = 0; tick < 1100; tick++) {
+    for (let tick = 0; tick < 1800; tick++) {
       h.director.update(0.05, h.grid, h.world, h.agents, h.allAgents, false, 'afternoon', h.callbacks);
       for (const a of h.allAgents) {
         a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
@@ -296,6 +346,7 @@ describe('Phase 2 • V2.0 SetSceneDirector, Upgraded Gather & Hammer Set Scenes
 
       if (!h.getState().cabinetMjolnirVisible) hammerWasEverRemoved = true;
       if (h.agents.rani.scenePose === 'bipedal_touch') sawBipedalTap = true;
+      if (h.agents.rani.scenePose === 'extend_paw') sawRaniExtendingPaw = true;
       if (h.agents.rani.costume === 'greek_goddess' && h.agents.rani.targetScale === 2.0) {
         sawDoubleSizeGoddess = true;
       }
@@ -311,6 +362,10 @@ describe('Phase 2 • V2.0 SetSceneDirector, Upgraded Gather & Hammer Set Scenes
       ) {
         sawAllFourDevoteesBowingAndTossing = true;
       }
+      for (const id of ['kandy', 'raja', 'billie', 'milo'] as const) {
+        if (h.agents[id].scenePose === 'kiss_paw') pawKissers.add(id);
+      }
+      if (h.agents.milo.isStartled) sawReluctantMilo = true;
 
       if (sawDoubleSizeGoddess && !h.director.isSceneActive) break;
     }
@@ -320,6 +375,11 @@ describe('Phase 2 • V2.0 SetSceneDirector, Upgraded Gather & Hammer Set Scenes
     expect(sawDoubleSizeGoddess).toBe(true);
     expect(sawOlympusVFX).toBe(true);
     expect(sawAllFourDevoteesBowingAndTossing).toBe(true);
+    expect(sawRaniExtendingPaw).toBe(true);
+    expect([...pawKissers].sort()).toEqual(['billie', 'kandy', 'milo', 'raja']); // ALL 4 subjects kissed her paw!
+    expect(sawReluctantMilo).toBe(true); // Milo was hilariously reluctant first!
+    expect(h.getState().pawKissCount).toBe(4);
+    expect(h.sounds).toContain('kiss_pop');
 
     // Olympus SFX & beauty praise from all 4 devotees + Rani!
     expect(h.sounds).toContain('olympus_chime');
@@ -521,10 +581,25 @@ describe('Phase 2 • V2.0 SetSceneDirector, Upgraded Gather & Hammer Set Scenes
     miloRig.setCostume('superdog');
     miloRig.setScenePose('super_fly');
     miloRig.setSceneAttitude(-0.2, -0.38);
+    miloRig.setLaserEyes(true);
     miloRig.syncAndUpdate(0.05, { x: 8.75, y: 2.0, z: 2.75 }, 0, 'idle', 3.8);
     expect(miloRig.root.getObjectByName('Milo_SuperdogBody')!.visible).toBe(true);
     expect(miloRig.root.getObjectByName('Milo_SuperdogHead')!.visible).toBe(true);
+    expect(miloRig.root.getObjectByName('Milo_LaserEyeGlow')!.visible).toBe(true);
     expect(miloRig.getHeadWorldPosition().y).toBeGreaterThan(2.3);
+
+    // 7. Verify Rani Toasted Crisp charcoal costume & Kandy Superhero One-Knee Slam pose!
+    raniRig.setCostume('toasted_crisp');
+    raniRig.syncAndUpdate(0.05, { x: 7.25, y: 0, z: 4.25 }, 0, 'idle', 0);
+    expect(raniRig.root.getObjectByName('Rani_ToastedCrispBody')!.visible).toBe(true);
+    expect(raniRig.root.getObjectByName('Rani_ToastedCrispHead')!.visible).toBe(true);
+    raniRig.setCostume('normal');
+    expect(raniRig.root.getObjectByName('Rani_ToastedCrispBody')!.visible).toBe(false);
+
+    kandyRig.setScenePose('superhero_knee');
+    kandyRig.syncAndUpdate(0.05, { x: 8.75, y: 0, z: 2.75 }, 0, 'idle', 0);
+    expect(kandyRig.root.getObjectByName('k_hips')!.position.y).toBeCloseTo(0.5, 2);
+    kandyRig.setScenePose('none');
   });
 
   it('keeps spectators generously spaced (>= 1.8m from center & >= 1.8m apart) across all 5 Hammer scenes', () => {
@@ -563,7 +638,7 @@ describe('Phase 2 • V2.0 SetSceneDirector, Upgraded Gather & Hammer Set Scenes
     }
   });
 
-  it('raja_speedster: Raja taps Mjölnir, suits up as Speedster, runs figure-of-8s onto furniture & vertical walls (y > 1.4m, sideways wall roll), and lands cleanly', () => {
+  it('raja_speedster: Raja ignites pictures & trading card displays across stages 1->2->3 in the first half, then runs the exact reverse path restoring props & extinguishing flames 3->2->1->0', () => {
     const h = createSetSceneHarness({
       kandyStart: { floor: 0, x: 13, z: 4 },
       billieStart: { floor: 0, x: 19, z: 7 },
@@ -586,14 +661,20 @@ describe('Phase 2 • V2.0 SetSceneDirector, Upgraded Gather & Hammer Set Scenes
     let maxAbsWallRoll = 0;
     let sawFurnitureCross = false;
     let sawSpeedsterVFX = false;
+    let sawReverseMotion = false;
+    const flameTransitions: number[] = [0];
     let hammerRemoved = false;
 
-    for (let tick = 0; tick < 1200; tick++) {
+    for (let tick = 0; tick < 1600; tick++) {
       h.director.update(0.05, h.grid, h.world, h.agents, h.allAgents, false, 'afternoon', h.callbacks);
       for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
 
       if (!h.getState().cabinetMjolnirVisible) hammerRemoved = true;
       if (h.director.isRajaSpeedVFXActive) sawSpeedsterVFX = true;
+      if (h.director.isRajaReversingMotion) sawReverseMotion = true;
+      if (h.director.rajaFlamesStage !== flameTransitions[flameTransitions.length - 1]) {
+        flameTransitions.push(h.director.rajaFlamesStage);
+      }
       if (h.agents.raja.costume === 'speedster') {
         if (h.agents.raja.position.y > maxWallHeight) maxWallHeight = h.agents.raja.position.y;
         if (Math.abs(h.agents.raja.sceneRoll) > maxAbsWallRoll) {
@@ -609,9 +690,20 @@ describe('Phase 2 • V2.0 SetSceneDirector, Upgraded Gather & Hammer Set Scenes
 
     expect(hammerRemoved).toBe(false);
     expect(sawSpeedsterVFX).toBe(true);
+    expect(sawReverseMotion).toBe(true); // Second half genuinely ran in reverse along the exact path!
+    // Pictures & trading card displays ignite 1 -> 2 -> 3 in first half, then extinguish 3 -> 2 -> 1 -> 0 in reverse half!
+    expect(flameTransitions).toEqual([0, 1, 2, 3, 2, 1, 0]);
+    expect(h.director.rajaFlamesStage).toBe(0);
     expect(maxWallHeight).toBeGreaterThan(1.45); // Climbed high up onto the Living Room walls!
     expect(maxAbsWallRoll).toBeGreaterThan(1.2); // Banked sideways onto vertical walls!
     expect(sawFurnitureCross).toBe(true); // Vaulted across sofa/furniture!
+    // Forward knocks Coffee Table then PC Desk; reverse restores PC Desk FIRST then Coffee Table LAST!
+    expect(h.getState().knockedSurfaces).toEqual(['rustic_iron_coffee_table', 'pc_pedestal_desk']);
+    expect(h.getState().restoredSurfaceBatches[0]).toEqual(['pc_pedestal_desk']);
+    expect(h.getState().restoredSurfaceBatches[1]).toEqual(['rustic_iron_coffee_table']);
+    expect(h.sounds).toContain('prop_knock');
+    expect(h.sounds).toContain('fire_ignite');
+    expect(h.sounds.filter((s) => s === 'fire_extinguish').length).toBeGreaterThanOrEqual(3);
     expect(h.sounds).toContain('speedster_zap');
     expect(h.sounds).toContain('speed_whoosh');
     expect(h.sounds).toContain('speed_stop');
@@ -621,7 +713,7 @@ describe('Phase 2 • V2.0 SetSceneDirector, Upgraded Gather & Hammer Set Scenes
     expect(h.agents.raja.costume).toBe('normal');
   });
 
-  it('billie_guardian: Billie taps Mjölnir, deploys Supreme Security Commander armour + holographic shield dome while everyone salutes, then stands down', () => {
+  it('billie_guardian: Commander Billie triggers Red Alert, traps breaching Ginger Intruder 1.15m up in a Tractor-Beam Containment Cage, and tactically ejects him', () => {
     const h = createSetSceneHarness({
       kandyStart: { floor: 0, x: 13, z: 4 },
       billieStart: { floor: 0, x: 20, z: 2 },
@@ -642,9 +734,11 @@ describe('Phase 2 • V2.0 SetSceneDirector, Upgraded Gather & Hammer Set Scenes
 
     let sawCommanderCostume = false;
     let sawShieldDome = false;
+    let sawRedAlert = false;
+    let sawGingerCapturedAloft = false;
     let sawEveryoneSaluting = false;
 
-    for (let tick = 0; tick < 1200; tick++) {
+    for (let tick = 0; tick < 1600; tick++) {
       h.director.update(0.05, h.grid, h.world, h.agents, h.allAgents, false, 'afternoon', h.callbacks);
       for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
 
@@ -652,6 +746,15 @@ describe('Phase 2 • V2.0 SetSceneDirector, Upgraded Gather & Hammer Set Scenes
         sawCommanderCostume = true;
       }
       if (h.director.isBillieShieldVFXActive) sawShieldDome = true;
+      if (h.director.isBillieRedAlertActive) sawRedAlert = true;
+      if (
+        h.director.isBillieCaptureActive &&
+        h.director.isGingerSceneVisible &&
+        h.agents.ginger!.position.y >= 1.0 &&
+        h.agents.ginger!.isStartled
+      ) {
+        sawGingerCapturedAloft = true;
+      }
       if (
         h.agents.kandy.scenePose === 'salute' &&
         h.agents.rani.scenePose === 'salute' &&
@@ -665,17 +768,22 @@ describe('Phase 2 • V2.0 SetSceneDirector, Upgraded Gather & Hammer Set Scenes
 
     expect(sawCommanderCostume).toBe(true);
     expect(sawShieldDome).toBe(true);
+    expect(sawRedAlert).toBe(true);
+    expect(sawGingerCapturedAloft).toBe(true);
     expect(sawEveryoneSaluting).toBe(true);
     expect(h.sounds).toContain('shield_activate');
-    expect(h.sounds).toContain('radar_ping');
+    expect(h.sounds).toContain('red_alert');
+    expect(h.sounds).toContain('tractor_beam');
+    expect(h.sounds).toContain('tractor_yeet');
     expect(h.sounds).toContain('shield_deactivate');
     expect(h.director.isSceneActive).toBe(false);
     expect(h.director.isBillieShieldVFXActive).toBe(false);
+    expect(h.director.isGingerSceneVisible).toBe(false);
     expect(h.agents.billie.costume).toBe('normal');
     expect(h.agents.billie.isSecurityMode).toBe(false);
   });
 
-  it('milo_superdog: Super Milo taps Mjölnir, suits up in cape, flies 2.0m high above the Living Room while everyone looks up, and touches down cleanly', () => {
+  it('milo_superdog: Super Milo flies 2.0m high, hovers at center firing twin eye lasers roasting Queen Rani to a crisp, and restores Rani back to normal with choice words', () => {
     const h = createSetSceneHarness({
       kandyStart: { floor: 0, x: 13, z: 4 },
       billieStart: { floor: 0, x: 20, z: 7 },
@@ -698,8 +806,10 @@ describe('Phase 2 • V2.0 SetSceneDirector, Upgraded Gather & Hammer Set Scenes
     let sawSuperCostume = false;
     let sawFlightVFX = false;
     let sawAudienceLookingUp = false;
+    let sawLaserFiring = false;
+    let sawRaniToastedCrisp = false;
 
-    for (let tick = 0; tick < 1200; tick++) {
+    for (let tick = 0; tick < 1600; tick++) {
       h.director.update(0.05, h.grid, h.world, h.agents, h.allAgents, false, 'afternoon', h.callbacks);
       for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
 
@@ -708,6 +818,8 @@ describe('Phase 2 • V2.0 SetSceneDirector, Upgraded Gather & Hammer Set Scenes
         if (h.agents.milo.position.y > maxAltitude) maxAltitude = h.agents.milo.position.y;
       }
       if (h.director.isMiloFlightVFXActive) sawFlightVFX = true;
+      if (h.director.isMiloLaserVFXActive) sawLaserFiring = true;
+      if (h.agents.rani.costume === 'toasted_crisp') sawRaniToastedCrisp = true;
       if (
         h.agents.kandy.scenePose === 'look_up' &&
         h.agents.rani.scenePose === 'look_up' &&
@@ -723,12 +835,18 @@ describe('Phase 2 • V2.0 SetSceneDirector, Upgraded Gather & Hammer Set Scenes
     expect(sawFlightVFX).toBe(true);
     expect(sawAudienceLookingUp).toBe(true);
     expect(maxAltitude).toBeGreaterThanOrEqual(2.0); // Literally soars 2.0m+ high in the air!
+    expect(sawLaserFiring).toBe(true); // Fired twin heat-vision lasers!
+    expect(sawRaniToastedCrisp).toBe(true); // Burned Rani into a smoking cartoon crisp!
     expect(h.sounds).toContain('super_takeoff');
+    expect(h.sounds).toContain('laser_fire');
+    expect(h.sounds).toContain('crisp_poof');
     expect(h.sounds).toContain('super_land');
     expect(h.director.isSceneActive).toBe(false);
     expect(h.director.isMiloFlightVFXActive).toBe(false);
-    expect(h.agents.milo.position.y).toBeCloseTo(0, 1); // Touched cleanly back down on the floor!
+    expect(h.director.isMiloLaserVFXActive).toBe(false);
+    expect(h.agents.milo.position.y).toBeCloseTo(0, 1);
     expect(h.agents.milo.inFreeformMotion).toBe(false);
     expect(h.agents.milo.costume).toBe('normal');
+    expect(h.agents.rani.costume).toBe('normal'); // Rani back to normal spotless coat at end!
   });
 });

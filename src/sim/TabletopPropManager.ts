@@ -1,16 +1,32 @@
 import * as THREE from 'three';
 import {
+  buildGameControllerMesh,
+  buildGamingPcTowerMesh,
+  buildHomePrinterMesh,
+  buildMetaQuestControllerMesh,
+  buildMetaQuestHeadsetMesh,
+} from '../render/models/gamingTechProps';
+import {
   buildAshtrayMesh,
   buildCigarettePackMesh,
   buildCoffeeMugMesh,
 } from '../render/models/householdProps';
 import type { PlacedObject, WorldRegistry } from './WorldRegistry';
 
-export type KnockablePropKind = 'coffee_mug' | 'ashtray' | 'cigarettes';
+export type KnockablePropKind =
+  | 'coffee_mug'
+  | 'ashtray'
+  | 'cigarettes'
+  | 'vr_headset'
+  | 'vr_controller'
+  | 'game_controller'
+  | 'gaming_pc'
+  | 'home_printer';
 export type KnockableSurfaceDefId =
   | 'kitchen_right_return'
   | 'rustic_iron_coffee_table'
-  | 'pc_pedestal_desk';
+  | 'pc_pedestal_desk'
+  | 'marvel_bakers_rack';
 
 export interface KnockablePropState {
   id: string;
@@ -21,6 +37,14 @@ export interface KnockablePropState {
   restLocal: { x: number; y: number; z: number };
   /** Local floor landing spot relative to parent furniture center when knocked off */
   knockedLocal: { x: number; y: number; z: number };
+  /** Optional local resting yaw offset (radians) relative to parent furniture facing */
+  restYawOffset?: number;
+  /** True when cats can swat this individual object off the shelf/surface */
+  knockable: boolean;
+  /** Optional whitelist of character IDs permitted to knock this prop off (e.g. Raja & Billie) */
+  allowedKnockers?: readonly string[];
+  /** Marks interactive tech/gaming items reserved for upcoming Guest activities */
+  guestUsable?: boolean;
   status: 'on_surface' | 'falling' | 'knocked';
   fallProgress: number;
   knockedBy?: string;
@@ -28,15 +52,22 @@ export interface KnockablePropState {
   colorHex?: number;
 }
 
-const DEFAULT_PROP_SPECS: ReadonlyArray<{
+interface PropSpec {
   id: string;
   label: string;
   kind: KnockablePropKind;
   surfaceDefId: KnockableSurfaceDefId;
   restLocal: { x: number; y: number; z: number };
   knockedLocal: { x: number; y: number; z: number };
+  restYawOffset?: number;
+  knockable?: boolean;
+  allowedKnockers?: readonly string[];
+  guestUsable?: boolean;
   colorHex?: number;
-}> = [
+  variant?: 'left' | 'right' | 'white' | 'midnight';
+}
+
+const DEFAULT_PROP_SPECS: ReadonlyArray<PropSpec> = [
   {
     id: 'kitchen_mug_1',
     label: 'kitchen coffee mug',
@@ -89,7 +120,111 @@ const DEFAULT_PROP_SPECS: ReadonlyArray<{
     knockedLocal: { x: 0.34, y: 0.042, z: 0.76 },
     colorHex: 0x334155,
   },
+
+  // ---- Baker's Rack Shelf 2 (2nd from bottom, y = 0.532m): Meta Quest VR Headset + 2 Touch Controllers ----
+  {
+    id: 'bakers_rack_vr_headset',
+    label: 'Meta Quest VR headset',
+    kind: 'vr_headset',
+    surfaceDefId: 'marvel_bakers_rack',
+    restLocal: { x: 0.0, y: 0.532, z: 0.04 },
+    knockedLocal: { x: -0.02, y: 0.022, z: 0.64 },
+    knockable: true,
+    allowedKnockers: ['raja', 'billie'],
+    guestUsable: true,
+  },
+  {
+    id: 'bakers_rack_vr_ctrl_left',
+    label: 'left VR controller',
+    kind: 'vr_controller',
+    surfaceDefId: 'marvel_bakers_rack',
+    restLocal: { x: -0.25, y: 0.532, z: 0.07 },
+    knockedLocal: { x: -0.34, y: 0.02, z: 0.58 },
+    knockable: true,
+    allowedKnockers: ['raja', 'billie'],
+    guestUsable: true,
+    variant: 'left',
+  },
+  {
+    id: 'bakers_rack_vr_ctrl_right',
+    label: 'right VR controller',
+    kind: 'vr_controller',
+    surfaceDefId: 'marvel_bakers_rack',
+    restLocal: { x: 0.25, y: 0.532, z: 0.07 },
+    knockedLocal: { x: 0.34, y: 0.02, z: 0.58 },
+    knockable: true,
+    allowedKnockers: ['raja', 'billie'],
+    guestUsable: true,
+    variant: 'right',
+  },
+
+  // ---- Baker's Rack Bottom Shelf (y = 0.172m): Gaming PC Tower, Home Printer & 2 Game Controllers ----
+  {
+    id: 'bakers_rack_pc',
+    label: 'gaming PC tower',
+    kind: 'gaming_pc',
+    surfaceDefId: 'marvel_bakers_rack',
+    restLocal: { x: -0.31, y: 0.172, z: 0.03 },
+    knockedLocal: { x: -0.31, y: 0.172, z: 0.03 },
+    knockable: false,
+  },
+  {
+    id: 'bakers_rack_printer',
+    label: 'home printer',
+    kind: 'home_printer',
+    surfaceDefId: 'marvel_bakers_rack',
+    restLocal: { x: -0.04, y: 0.172, z: 0.02 },
+    knockedLocal: { x: -0.04, y: 0.172, z: 0.02 },
+    knockable: false,
+  },
+  {
+    id: 'bakers_rack_gamepad_1',
+    label: 'white game controller',
+    kind: 'game_controller',
+    surfaceDefId: 'marvel_bakers_rack',
+    restLocal: { x: 0.22, y: 0.172, z: 0.11 },
+    restYawOffset: -0.18,
+    knockedLocal: { x: 0.16, y: 0.018, z: 0.56 },
+    knockable: true,
+    allowedKnockers: ['raja', 'billie'],
+    guestUsable: true,
+    variant: 'white',
+  },
+  {
+    id: 'bakers_rack_gamepad_2',
+    label: 'midnight game controller',
+    kind: 'game_controller',
+    surfaceDefId: 'marvel_bakers_rack',
+    restLocal: { x: 0.3, y: 0.172, z: -0.02 },
+    restYawOffset: 0.26,
+    knockedLocal: { x: 0.42, y: 0.018, z: 0.64 },
+    knockable: true,
+    allowedKnockers: ['raja', 'billie'],
+    guestUsable: true,
+    variant: 'midnight',
+  },
 ];
+
+function buildPropMeshForSpec(spec: PropSpec): THREE.Group {
+  switch (spec.kind) {
+    case 'coffee_mug':
+      return buildCoffeeMugMesh(spec.colorHex);
+    case 'ashtray':
+      return buildAshtrayMesh();
+    case 'cigarettes':
+      return buildCigarettePackMesh();
+    case 'vr_headset':
+      return buildMetaQuestHeadsetMesh();
+    case 'vr_controller':
+      return buildMetaQuestControllerMesh(spec.variant === 'right' ? 'right' : 'left');
+    case 'game_controller':
+      return buildGameControllerMesh(spec.variant === 'midnight' ? 'midnight' : 'white');
+    case 'gaming_pc':
+      return buildGamingPcTowerMesh();
+    case 'home_printer':
+      return buildHomePrinterMesh();
+  }
+}
 
 function rotateLocalXZ(
   local: { x: number; y: number; z: number },
@@ -120,18 +255,27 @@ export class TabletopPropManager {
     this.rootGroup.name = 'TabletopKnockableProps_3D';
 
     for (const spec of DEFAULT_PROP_SPECS) {
-      const mesh = buildMeshes
-        ? spec.kind === 'coffee_mug'
-          ? buildCoffeeMugMesh(spec.colorHex)
-          : spec.kind === 'ashtray'
-            ? buildAshtrayMesh()
-            : buildCigarettePackMesh()
-        : new THREE.Group();
+      const mesh = buildMeshes ? buildPropMeshForSpec(spec) : new THREE.Group();
       mesh.name = `KnockableProp_${spec.id}`;
+      mesh.traverse((child) => {
+        child.userData.propId = spec.id;
+        child.userData.propKind = spec.kind;
+        child.userData.surfaceDefId = spec.surfaceDefId;
+      });
       this.rootGroup.add(mesh);
 
       this.props.set(spec.id, {
-        ...spec,
+        id: spec.id,
+        label: spec.label,
+        kind: spec.kind,
+        surfaceDefId: spec.surfaceDefId,
+        restLocal: spec.restLocal,
+        knockedLocal: spec.knockedLocal,
+        restYawOffset: spec.restYawOffset,
+        knockable: spec.knockable ?? true,
+        allowedKnockers: spec.allowedKnockers,
+        guestUsable: spec.guestUsable,
+        colorHex: spec.colorHex,
         status: 'on_surface',
         fallProgress: 0,
         mesh,
@@ -147,9 +291,35 @@ export class TabletopPropManager {
     return this.props.get(id);
   }
 
+  getByKind(kind: KnockablePropKind): KnockablePropState[] {
+    return this.getAll().filter((p) => p.kind === kind);
+  }
+
+  /** Individual VR headsets & game controllers ready for upcoming Guest interactions */
+  getGuestUsableProps(): KnockablePropState[] {
+    return this.getAll().filter((p) => p.guestUsable);
+  }
+
   getOnSurface(surfaceDefId: KnockableSurfaceDefId): KnockablePropState[] {
     return this.getAll().filter(
       (p) => p.surfaceDefId === surfaceDefId && p.status === 'on_surface'
+    );
+  }
+
+  /**
+   * Returns intact props on a surface that are knockable (and optionally permitted
+   * for a specific cat `knockerId`, e.g. Raja or Billie on the Baker's Rack!).
+   */
+  getKnockableOnSurface(
+    surfaceDefId: KnockableSurfaceDefId,
+    knockerId?: string
+  ): KnockablePropState[] {
+    return this.getAll().filter(
+      (p) =>
+        p.surfaceDefId === surfaceDefId &&
+        p.status === 'on_surface' &&
+        p.knockable &&
+        (!knockerId || !p.allowedKnockers || p.allowedKnockers.includes(knockerId))
     );
   }
 
@@ -168,7 +338,10 @@ export class TabletopPropManager {
 
   knockProp(propId: string, knockedBy?: string): boolean {
     const p = this.props.get(propId);
-    if (!p || p.status !== 'on_surface') return false;
+    if (!p || p.status !== 'on_surface' || !p.knockable) return false;
+    if (knockedBy && p.allowedKnockers && !p.allowedKnockers.includes(knockedBy)) {
+      return false;
+    }
     p.status = 'falling';
     p.fallProgress = 0;
     p.knockedBy = knockedBy;
@@ -216,7 +389,19 @@ export class TabletopPropManager {
       const kx = center.x + knockOff.x;
       const ky = center.y + knockOff.y;
       const kz = center.z + knockOff.z;
-      const baseYaw = (-parent.rotation * Math.PI) / 180;
+      const baseYaw = (-parent.rotation * Math.PI) / 180 + (p.restYawOffset ?? 0);
+
+      const tiltTarget =
+        p.kind === 'coffee_mug'
+          ? Math.PI * 0.48
+          : p.kind === 'vr_controller'
+            ? Math.PI * 0.44
+            : p.kind === 'vr_headset'
+              ? Math.PI * 0.22
+              : p.kind === 'game_controller'
+                ? Math.PI * 0.16
+                : Math.PI * 0.12;
+      const rollTarget = p.kind === 'vr_headset' ? 0.32 : p.kind === 'game_controller' ? 0.24 : 0.53;
 
       if (p.status === 'on_surface') {
         p.mesh.position.set(rx, ry, rz);
@@ -224,7 +409,7 @@ export class TabletopPropManager {
       } else if (p.status === 'falling') {
         p.fallProgress = Math.min(1, p.fallProgress + dt / 0.52);
         const t = p.fallProgress;
-        // Phase 1 (0..0.38): slide across tabletop; Phase 2 (0.38..1.0): tumble down onto floor!
+        // Phase 1 (0..0.38): slide across shelf/tabletop; Phase 2 (0.38..1.0): tumble down onto floor!
         if (t < 0.38) {
           const s = t / 0.38;
           p.mesh.position.set(rx + (kx - rx) * 0.45 * s, ry, rz + (kz - rz) * 0.45 * s);
@@ -237,16 +422,18 @@ export class TabletopPropManager {
             ry + (ky - ry) * easeY,
             rz + (kz - rz) * (0.45 + 0.55 * f)
           );
-          const tiltTarget = p.kind === 'coffee_mug' ? Math.PI * 0.48 : Math.PI * 0.12;
-          p.mesh.rotation.set(tiltTarget * f, baseYaw + 0.4 + f * 1.1, 0.18 + f * 0.35);
+          p.mesh.rotation.set(
+            tiltTarget * f,
+            baseYaw + 0.4 + f * 1.1,
+            0.18 + f * (rollTarget - 0.18)
+          );
         }
         if (p.fallProgress >= 1) {
           p.status = 'knocked';
         }
       } else {
-        const tiltTarget = p.kind === 'coffee_mug' ? Math.PI * 0.48 : Math.PI * 0.12;
         p.mesh.position.set(kx, ky, kz);
-        p.mesh.rotation.set(tiltTarget, baseYaw + 1.5, 0.53);
+        p.mesh.rotation.set(tiltTarget, baseYaw + 1.5, rollTarget);
       }
     }
   }

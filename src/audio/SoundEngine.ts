@@ -21,6 +21,7 @@ export type SoundEffectId =
   | 'bark_milo_angry'
   | 'startle_yelp'
   | 'bird_chirp'
+  | 'squirrel_chatter'
   | 'grass_rustle'
   | 'flower_pop'
   | 'security_alert'
@@ -47,7 +48,16 @@ export type SoundEffectId =
   | 'radar_ping'
   | 'shield_deactivate'
   | 'super_takeoff'
-  | 'super_land';
+  | 'super_land'
+  | 'thor_slam'
+  | 'kiss_pop'
+  | 'red_alert'
+  | 'tractor_beam'
+  | 'tractor_yeet'
+  | 'laser_fire'
+  | 'crisp_poof'
+  | 'fire_ignite'
+  | 'fire_extinguish';
 
 const MIN_INTERVAL_MS: Partial<Record<SoundEffectId, number>> = {
   meow_rani: 650,
@@ -153,6 +163,9 @@ export class SoundEngine {
       case 'bird_chirp':
         this.synthBirdChirp(ctx, t);
         break;
+      case 'squirrel_chatter':
+        this.synthSquirrelChatter(ctx, t);
+        break;
       case 'grass_rustle':
         this.synthGrassRustle(ctx, t);
         break;
@@ -233,6 +246,33 @@ export class SoundEngine {
         break;
       case 'super_land':
         this.synthSuperLand(ctx, t);
+        break;
+      case 'thor_slam':
+        this.synthThorSlam(ctx, t);
+        break;
+      case 'kiss_pop':
+        this.synthKissPop(ctx, t);
+        break;
+      case 'red_alert':
+        this.synthRedAlert(ctx, t);
+        break;
+      case 'tractor_beam':
+        this.synthTractorBeam(ctx, t);
+        break;
+      case 'tractor_yeet':
+        this.synthTractorYeet(ctx, t);
+        break;
+      case 'laser_fire':
+        this.synthLaserFire(ctx, t);
+        break;
+      case 'crisp_poof':
+        this.synthCrispPoof(ctx, t);
+        break;
+      case 'fire_ignite':
+        this.synthFireIgnite(ctx, t);
+        break;
+      case 'fire_extinguish':
+        this.synthFireExtinguish(ctx, t);
         break;
     }
   }
@@ -586,6 +626,33 @@ export class SoundEngine {
       osc.connect(g).connect(ctx.destination);
       osc.start(t + n.dt);
       osc.stop(t + n.dt + n.dur + 0.02);
+    }
+  }
+
+  /** Playful rapid woody squirrel scolding chatter ("kuk-kuk-kuk-chrr!") */
+  private synthSquirrelChatter(ctx: AudioContext, t: number): void {
+    const bursts = [
+      { dt: 0.0, f0: 980, f1: 1480, dur: 0.048 },
+      { dt: 0.065, f0: 1120, f1: 1640, dur: 0.048 },
+      { dt: 0.13, f0: 1050, f1: 1760, dur: 0.055 },
+      { dt: 0.21, f0: 1580, f1: 920, dur: 0.075 },
+    ];
+    for (const b of bursts) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(b.f0, t + b.dt);
+      osc.frequency.exponentialRampToValueAtTime(b.f1, t + b.dt + b.dur);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1450, t + b.dt);
+      bp.Q.value = 3.2;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t + b.dt);
+      g.gain.linearRampToValueAtTime(0.15 * this.masterGain, t + b.dt + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + b.dt + b.dur);
+      osc.connect(bp).connect(g).connect(ctx.destination);
+      osc.start(t + b.dt);
+      osc.stop(t + b.dt + b.dur + 0.02);
     }
   }
 
@@ -1044,5 +1111,201 @@ export class SoundEngine {
       osc.start(s);
       osc.stop(s + 0.38);
     });
+  }
+
+  /** Earth-shattering superhero one-knee landing boom + metallic Uru ring! */
+  private synthThorSlam(ctx: AudioContext, t: number): void {
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(155, t);
+    sub.frequency.exponentialRampToValueAtTime(30, t + 0.55);
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(0.0001, t);
+    sg.gain.linearRampToValueAtTime(0.55 * this.masterGain, t + 0.012);
+    sg.gain.exponentialRampToValueAtTime(0.0001, t + 0.65);
+    sub.connect(sg).connect(ctx.destination);
+    sub.start(t);
+    sub.stop(t + 0.7);
+
+    if (this.noiseBuffer) {
+      const blast = ctx.createBufferSource();
+      blast.buffer = this.noiseBuffer;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(1400, t);
+      lp.frequency.exponentialRampToValueAtTime(180, t + 0.5);
+      const bg = ctx.createGain();
+      bg.gain.setValueAtTime(0.0001, t);
+      bg.gain.linearRampToValueAtTime(0.42 * this.masterGain, t + 0.015);
+      bg.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
+      blast.connect(lp).connect(bg).connect(ctx.destination);
+      blast.start(t);
+      blast.stop(t + 0.58);
+    }
+    this.synthMjolnirPickup(ctx, t + 0.04);
+  }
+
+  /** Sweet cartoon mwah! pop + sparkle when kissing Goddess Rani's royal paw */
+  private synthKissPop(ctx: AudioContext, t: number): void {
+    this.synthPop(ctx, t, 460, 1280, 0.085, 0.22);
+    const ding = ctx.createOscillator();
+    ding.type = 'sine';
+    ding.frequency.setValueAtTime(1568, t + 0.07);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t + 0.07);
+    g.gain.linearRampToValueAtTime(0.11 * this.masterGain, t + 0.085);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+    ding.connect(g).connect(ctx.destination);
+    ding.start(t + 0.07);
+    ding.stop(t + 0.3);
+  }
+
+  /** Dramatic sci-fi two-tone RED ALERT security klaxon when Ginger breaches the Living Room! */
+  private synthRedAlert(ctx: AudioContext, t: number): void {
+    for (let i = 0; i < 2; i++) {
+      const s = t + i * 0.34;
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(440, s);
+      osc.frequency.linearRampToValueAtTime(760, s + 0.16);
+      osc.frequency.linearRampToValueAtTime(480, s + 0.28);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 1800;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, s);
+      g.gain.linearRampToValueAtTime(0.18 * this.masterGain, s + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, s + 0.3);
+      osc.connect(lp).connect(g).connect(ctx.destination);
+      osc.start(s);
+      osc.stop(s + 0.32);
+    }
+  }
+
+  /** Pulsing sci-fi tractor-beam warble lifting Ginger inside Billie's containment bubble! */
+  private synthTractorBeam(ctx: AudioContext, t: number): void {
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(240, t);
+    osc.frequency.exponentialRampToValueAtTime(520, t + 0.65);
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 16;
+    const lfoG = ctx.createGain();
+    lfoG.gain.value = 45;
+    lfo.connect(lfoG).connect(osc.frequency);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.2 * this.masterGain, t + 0.08);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.85);
+    osc.connect(g).connect(ctx.destination);
+    lfo.start(t);
+    osc.start(t);
+    lfo.stop(t + 0.88);
+    osc.stop(t + 0.88);
+  }
+
+  /** Comical rising sci-fi ejection whoosh as Commander Billie boots the Ginger Intruder out! */
+  private synthTractorYeet(ctx: AudioContext, t: number): void {
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(260, t);
+    osc.frequency.exponentialRampToValueAtTime(1650, t + 0.45);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.22 * this.masterGain, t + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.52);
+    this.synthSpeedWhoosh(ctx, t + 0.05);
+  }
+
+  /** Blazing twin red heat-vision eye-laser beam sizzle from Super Milo! */
+  private synthLaserFire(ctx: AudioContext, t: number): void {
+    const osc1 = ctx.createOscillator();
+    osc1.type = 'sawtooth';
+    osc1.frequency.setValueAtTime(980, t);
+    osc1.frequency.exponentialRampToValueAtTime(340, t + 0.72);
+    const osc2 = ctx.createOscillator();
+    osc2.type = 'square';
+    osc2.frequency.setValueAtTime(1480, t);
+    osc2.frequency.exponentialRampToValueAtTime(510, t + 0.72);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1400, t);
+    bp.Q.value = 1.6;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.22 * this.masterGain, t + 0.02);
+    g.gain.linearRampToValueAtTime(0.16 * this.masterGain, t + 0.55);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.78);
+    osc1.connect(bp);
+    osc2.connect(bp);
+    bp.connect(g).connect(ctx.destination);
+    osc1.start(t);
+    osc2.start(t);
+    osc1.stop(t + 0.8);
+    osc2.stop(t + 0.8);
+  }
+
+  /** Comedic cartoon POOF + soot sizzle when Queen Rani gets toasted crisp! */
+  private synthCrispPoof(ctx: AudioContext, t: number): void {
+    this.synthPop(ctx, t, 260, 78, 0.14, 0.28);
+    if (this.noiseBuffer) {
+      const sizzle = ctx.createBufferSource();
+      sizzle.buffer = this.noiseBuffer;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(2200, t);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t + 0.04);
+      g.gain.linearRampToValueAtTime(0.2 * this.masterGain, t + 0.09);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
+      sizzle.connect(hp).connect(g).connect(ctx.destination);
+      sizzle.start(t + 0.04);
+      sizzle.stop(t + 0.58);
+    }
+  }
+
+  /** Playful cartoon flame-ignite fwoosh + crackle as Raja scorches furniture & wall art! */
+  private synthFireIgnite(ctx: AudioContext, t: number): void {
+    if (this.noiseBuffer) {
+      const fwoosh = ctx.createBufferSource();
+      fwoosh.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(320, t);
+      bp.frequency.exponentialRampToValueAtTime(1150, t + 0.16);
+      bp.frequency.exponentialRampToValueAtTime(480, t + 0.42);
+      bp.Q.value = 1.4;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.24 * this.masterGain, t + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.45);
+      fwoosh.connect(bp).connect(g).connect(ctx.destination);
+      fwoosh.start(t);
+      fwoosh.stop(t + 0.48);
+    }
+    this.synthPop(ctx, t + 0.02, 240, 620, 0.12, 0.14);
+  }
+
+  /** Crisp steam-puff PSSSSHHH! as Raja's speed-force rewind extinguishes all furniture & wall-art flames! */
+  private synthFireExtinguish(ctx: AudioContext, t: number): void {
+    if (this.noiseBuffer) {
+      const steam = ctx.createBufferSource();
+      steam.buffer = this.noiseBuffer;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(2400, t);
+      hp.frequency.exponentialRampToValueAtTime(1200, t + 0.52);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.22 * this.masterGain, t + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.56);
+      steam.connect(hp).connect(g).connect(ctx.destination);
+      steam.start(t);
+      steam.stop(t + 0.6);
+    }
+    this.synthOlympusChime(ctx, t + 0.12);
   }
 }

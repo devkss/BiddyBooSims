@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  FLOOR_HEIGHT,
   GRID_DEPTH,
   GRID_WIDTH,
   LIVING_CHIMNEY_BREAST,
@@ -148,9 +149,9 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(world.resolveSlots(world.get('rustic_iron_coffee_table_1')!, 'cat').length).toBe(2);
     expect(world.get('pet_bowls_1')).toMatchObject({ floor: 0, x: 3, z: 9, rotation: 0 });
     expect(world.get('milo_corner_1')).toMatchObject({ floor: 0, x: 8, z: 5, rotation: 0 });
-    expect(world.get('milo_blanket_1')).toMatchObject({ floor: 0, x: 13, z: 13, rotation: 180 });
-    expect(world.get('milo_teddy_1')).toMatchObject({ floor: 0, x: 12, z: 13, rotation: 180 });
-    expect(world.get('milo_ball_1')).toMatchObject({ floor: 0, x: 14, z: 11, rotation: 180 });
+    expect(world.get('milo_blanket_1')).toMatchObject({ floor: 0, x: 13, z: 0, rotation: 0 });
+    expect(world.get('milo_teddy_1')).toMatchObject({ floor: 0, x: 12, z: 0, rotation: 0 });
+    expect(world.get('milo_ball_1')).toMatchObject({ floor: 0, x: 14, z: 0, rotation: 0 });
     expect(world.get('raja_cat_bed_1')).toMatchObject({ floor: 1, x: 19, z: 0, rotation: 0 });
     expect(world.get('billie_cat_bed_1')).toMatchObject({ floor: 1, x: 21, z: 0, rotation: 0 });
     expect(world.get('bathroom_sink_1')).toBeDefined();
@@ -1414,5 +1415,87 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
         testWorld.removeObject('audit_item');
       }
     }
+  });
+
+  it('V2.10 keeps nighttime top-of-stairs & Bedroom 1 doorway traffic smooth with safe flat-floor cat hop-overs & Kandy step-overs (never leaping near open stair drop)', () => {
+    const grid = new NavGrid();
+    const world = new WorldRegistry(grid, true);
+
+    // 1. Direct flat-floor Bedroom 1 doorway pass-over test:
+    //    Kandy stepping over Milo in Bedroom 1 doorway (x=8.5, z=0.55) AND Raja hopping over Billie!
+    const kandy = new CharacterAgent({
+      id: 'kandy',
+      displayName: 'Kandy',
+      species: 'human',
+      startTile: { floor: 1, x: 16, z: 1 },
+      maxSpeed: 1.75,
+      radius: 0.24,
+    });
+    const rani = new CharacterAgent({
+      id: 'rani',
+      displayName: 'Queen Rani',
+      species: 'cat',
+      startTile: { floor: 0, x: 12, z: 3 },
+      maxSpeed: 1.32,
+      radius: 0.16,
+    });
+    const raja = new CharacterAgent({
+      id: 'raja',
+      displayName: 'Raja',
+      species: 'cat',
+      startTile: { floor: 1, x: 17, z: 1 },
+      maxSpeed: 2.05,
+      radius: 0.16,
+    });
+    const billie = new CharacterAgent({
+      id: 'billie',
+      displayName: 'Billie',
+      species: 'cat',
+      startTile: { floor: 1, x: 18, z: 1 },
+      maxSpeed: 1.15,
+      radius: 0.18,
+    });
+    const milo = new CharacterAgent({
+      id: 'milo',
+      displayName: 'Milo',
+      species: 'dog',
+      startTile: { floor: 1, x: 17, z: 1 },
+      maxSpeed: 2.15,
+      radius: 0.14,
+    });
+    kandy.position = { x: 8.15, y: FLOOR_HEIGHT, z: 0.65 };
+    milo.position = { x: 8.55, y: FLOOR_HEIGHT, z: 0.65 };
+    raja.position = { x: 8.85, y: FLOOR_HEIGHT, z: 0.65 };
+    billie.position = { x: 9.25, y: FLOOR_HEIGHT, z: 0.65 };
+
+    const cast = [kandy, rani, raja, billie, milo];
+    // Kandy heads East into Bedroom 1 past Milo; Raja heads East past Billie; Billie heads West to Landing; Rani climbs UP from downstairs!
+    expect(kandy.walkToTile(grid, { floor: 1, x: 20, z: 4 }, 'Bedtime', cast)).toBe(true);
+    expect(raja.walkToTile(grid, { floor: 1, x: 21, z: 2 }, 'Bedtime', cast)).toBe(true);
+    expect(billie.walkToTile(grid, { floor: 1, x: 14, z: 3 }, 'Patrol', cast)).toBe(true);
+    expect(rani.walkToTile(grid, { floor: 1, x: 20, z: 5 }, 'Bedtime', cast)).toBe(true);
+
+    let sawKandyStepOver = false;
+    let sawCatHopOver = false;
+    for (let tick = 0; tick < 360; tick++) {
+      for (const a of cast) {
+        a.update(0.05, grid, world, cast, false, 'night');
+        // Safety guarantee: NO agent may EVER leap inside the open stair-top danger box!
+        if (a.floor === 1 && a.position.x < 7.85 && a.position.z < 1.35) {
+          expect(a.leapProgress, `${a.id} leaped inside stair-top exclusion zone!`).toBe(-1);
+        }
+        if (a.id === 'kandy' && a.stepOverProgress >= 0) sawKandyStepOver = true;
+        if (a.species === 'cat' && a.leapProgress >= 0) sawCatHopOver = true;
+      }
+      expect(cast.filter((a) => a.onStairs).length).toBeLessThanOrEqual(1);
+    }
+
+    expect(sawKandyStepOver).toBe(true);
+    expect(sawCatHopOver).toBe(true);
+    // Everyone cleared the bottleneck cleanly & reached their destinations!
+    expect(kandy.currentRoom).toBe('bedroom_1');
+    expect(raja.currentRoom).toBe('bedroom_1');
+    expect(rani.currentRoom).toBe('bedroom_1');
+    expect(billie.currentRoom).toBe('landing');
   });
 });

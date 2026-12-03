@@ -169,7 +169,8 @@ function getSpideyBustTexture(): THREE.CanvasTexture | null {
 /**
  * Recreates Kandy's signature Marvel Collector's Baker's Rack (`marvel_bakers_rack`, `2 x 1` tiles)
  * built directly on top of the classic empty wrought-iron 5-tier Baker's Rack:
- * - Bottom 2 rustic pine shelves remain empty (matching request)
+ * - Bottom shelf (`y = 0.172m`): Individual Gaming PC Tower, Home Printer, & 2 Game Controllers (TabletopPropManager)
+ * - Shelf 2 (`y = 0.532m`): Individual Meta Quest VR Headset & 2 Touch Controllers (TabletopPropManager, knockable by Raja/Billie)
  * - Shelf 3 (3rd from top): 6 stacked clear acrylic Marvel figurine display cases (3 wide x 2 high)
  *   featuring the actual rectified Marvel figurine showcase + 3D miniature painted hero silhouettes!
  * - Shelf 4 (2nd from top): LEGO red/white "MARVEL" brick sign topped with 9 LEGO Marvel minifigures,

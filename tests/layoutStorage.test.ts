@@ -136,6 +136,9 @@ describe('LayoutStorage persistence and declarative migrations', () => {
           { instanceId: 'dyson_fan_1', defId: 'dyson_fan', floor: 0, x: 16, z: 0, rotation: 0 },
           { instanceId: 'terracotta_pot_1', defId: 'terracotta_pot', floor: 0, x: 17, z: 0, rotation: 0 },
           { instanceId: 'photo_fridge_freezer_1', defId: 'photo_fridge_freezer', floor: 0, x: 10, z: 12, rotation: 270 },
+          { instanceId: 'milo_blanket_1', defId: 'milo_blanket', floor: 0, x: 13, z: 13, rotation: 180 },
+          { instanceId: 'milo_teddy_1', defId: 'milo_teddy', floor: 0, x: 12, z: 13, rotation: 180 },
+          { instanceId: 'milo_ball_1', defId: 'milo_ball', floor: 0, x: 14, z: 11, rotation: 180 },
         ],
       })
     );
@@ -202,6 +205,24 @@ describe('LayoutStorage persistence and declarative migrations', () => {
       x: 21,
       z: 8,
       rotation: 270,
+    });
+    expect(healed.find((p) => p.instanceId === 'milo_teddy_1')).toMatchObject({
+      floor: 0,
+      x: 12,
+      z: 0,
+      rotation: 0,
+    });
+    expect(healed.find((p) => p.instanceId === 'milo_blanket_1')).toMatchObject({
+      floor: 0,
+      x: 13,
+      z: 0,
+      rotation: 0,
+    });
+    expect(healed.find((p) => p.instanceId === 'milo_ball_1')).toMatchObject({
+      floor: 0,
+      x: 14,
+      z: 0,
+      rotation: 0,
     });
 
     // Verify saveLayoutPlacements writes every single registered migration ID automatically

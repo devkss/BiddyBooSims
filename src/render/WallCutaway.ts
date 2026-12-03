@@ -552,14 +552,14 @@ export class WallCutawaySystem {
           }
           fullGroup.add(doorAssembly);
 
-          // Crisp white low threshold curb in cutaway mode so door openings stay unmistakable & clickable!
+          // Crisp white minimal threshold curb in cutaway mode so door openings stay clickable without a high ledge!
           const prevCutawayCount = cutawayGroup.children.length;
           addBox(
             cutawayGroup,
             op.start + 0.08,
             op.end - 0.08,
             0,
-            0.08,
+            WALL_CUTAWAY_HEIGHT,
             frameMat,
             WALL_THICKNESS + 0.06
           );

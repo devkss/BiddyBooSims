@@ -1,6 +1,19 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { SoundEngine, type SoundEffectId } from '../src/audio/SoundEngine';
+import {
+  PERSONALITY_DREAM_EMOJIS,
+  SLEEP_SNORE_EMOJIS,
+  isEligibleForNightDream,
+  pickSleepBubbleChoice,
+  type SleepCharacterId,
+} from '../src/dialogue/sleepDreams';
 import { CharacterRig } from '../src/render/CharacterRig';
+import {
+  FurnitureCutawayController,
+  getFurnitureCutawayStyle,
+  getFurnitureWorldBackNormal,
+} from '../src/render/FurnitureCutaway';
 import { CharacterAgent } from '../src/sim/CharacterAgent';
 import {
   HouseholdActivityDirector,
@@ -8,6 +21,7 @@ import {
   type ActivityCallbacks,
 } from '../src/sim/HouseholdActivityDirector';
 import { NavGrid } from '../src/sim/NavGrid';
+import { PetBehaviorDirector } from '../src/sim/PetBehaviorDirector';
 import { TabletopPropManager } from '../src/sim/TabletopPropManager';
 import { WorldRegistry } from '../src/sim/WorldRegistry';
 
@@ -82,8 +96,9 @@ function createHouseholdHarness() {
   const sounds: SoundEffectId[] = [];
   const doorState: Record<'front' | 'back', boolean> = { front: false, back: false };
   const flapHistory: Array<-1 | 0 | 1> = [];
-  const flowers: Array<{ kind: 'yellow_flower' | 'red_rose'; x: number; z: number }> = [];
-  const birdState = { sawActive: false, active: false, maxY: -10 };
+  const flowers: Array<{ kind: 'yellow_flower' | 'red_rose' | 'candy_stick'; x: number; z: number }> = [];
+  const birdState = { sawActive: false, active: false, maxY: -10, pos: { x: 0, y: 0, z: 0 } };
+  const squirrelState = { sawActive: false, active: false, sawBounding: false, pos: { x: 0, y: 0, z: 0 } };
   const cabinetState = { mjolnirVisible: true };
   const callbacks: ActivityCallbacks = {
     showBubble: (speakerId, _label, _color, text) => {
@@ -102,7 +117,18 @@ function createHouseholdHarness() {
       birdState.active = active;
       if (active) {
         birdState.sawActive = true;
-        if (pos && pos.y > birdState.maxY) birdState.maxY = pos.y;
+        if (pos) {
+          birdState.pos = { ...pos };
+          if (pos.y > birdState.maxY) birdState.maxY = pos.y;
+        }
+      }
+    },
+    setGardenSquirrelState: (active, pos, _yaw, bounding) => {
+      squirrelState.active = active;
+      if (active) {
+        squirrelState.sawActive = true;
+        if (pos) squirrelState.pos = { ...pos };
+        if (bounding) squirrelState.sawBounding = true;
       }
     },
     runTransientWorldMutation: (fn) => fn(),
@@ -127,6 +153,7 @@ function createHouseholdHarness() {
     flapHistory,
     flowers,
     birdState,
+    squirrelState,
     cabinetState,
     callbacks,
   };
@@ -248,7 +275,7 @@ describe('V1.60 Household Activities: Door Service, Cat Flap, Blanket Routine, M
 
   it('Milo carries his plaid blanket upstairs to Bedroom 1 at night to sleep under it, and brings it back downstairs in the morning', () => {
     const h = createHouseholdHarness();
-    expect(h.world.get('milo_blanket_1')).toMatchObject({ floor: 0, x: 13, z: 13 });
+    expect(h.world.get('milo_blanket_1')).toMatchObject({ floor: 0, x: 13, z: 0 });
 
     // Night falls -> Milo picks up blanket, carries it up stairs to Bedroom 1, drops & sleeps under it!
     let sawMiloCarryingUp = false;
@@ -260,25 +287,34 @@ describe('V1.60 Household Activities: Door Service, Cat Flap, Blanket Routine, M
     }
 
     expect(sawMiloCarryingUp).toBe(true);
-    expect(h.world.get('milo_blanket_1')?.floor).toBe(1);
+    const upBlanket = h.world.get('milo_blanket_1')!;
+    expect(upBlanket).toMatchObject({ floor: 1, x: 20, z: 4 });
+    // Verify all 4 cardinal neighbors around Milo's upstairs blanket stay wide-open walkable carpet!
+    expect(h.grid.isWalkable(1, upBlanket.x - 1, upBlanket.z)).toBe(true);
+    expect(h.grid.isWalkable(1, upBlanket.x + 1, upBlanket.z)).toBe(true);
+    expect(h.grid.isWalkable(1, upBlanket.x, upBlanket.z - 1)).toBe(true);
+    expect(h.grid.isWalkable(1, upBlanket.x, upBlanket.z + 1)).toBe(true);
     expect(h.agents.milo.floor).toBe(1);
     expect(h.agents.milo.state).toBe('napping');
     expect(h.agents.milo.getActiveSlot()?.defId).toBe('milo_blanket');
 
-    // Morning arrives -> Milo picks up blanket and carries it back down to Living Room starting spot (13, 13)!
+    // Morning arrives -> Milo picks up blanket and carries it back down to under-stair alcove (13, 0)!
     for (let tick = 0; tick < 600; tick++) {
       h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'morning', 'clear', h.callbacks);
       for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'morning');
       if (h.world.get('milo_blanket_1')?.floor === 0 && !h.director.isMiloBlanketRoutineActive) break;
     }
 
-    expect(h.world.get('milo_blanket_1')).toMatchObject({ floor: 0, x: 13, z: 13 });
+    expect(h.world.get('milo_blanket_1')).toMatchObject({ floor: 0, x: 13, z: 0 });
     expect(h.agents.milo.carriedItem).toBe('none');
+    // Milo stands cleanly on an open walkable tile after dropping his blanket (never trapped inside it!)
+    const finalMiloTile = h.agents.milo.getCurrentTile();
+    expect(h.grid.isWalkable(finalMiloTile.floor, finalMiloTile.x, finalMiloTile.z)).toBe(true);
   });
 
   it('Milo acts furiously angry & barks extra loud, startling the thief into shaking before dropping his ball, then carries it back home', () => {
     const h = createHouseholdHarness();
-    expect(h.world.get('milo_ball_1')).toMatchObject({ floor: 0, x: 14, z: 11 });
+    expect(h.world.get('milo_ball_1')).toMatchObject({ floor: 0, x: 14, z: 0 });
 
     // Raja pinches Milo's lime ball!
     expect(
@@ -312,7 +348,7 @@ describe('V1.60 Household Activities: Door Service, Cat Flap, Blanket Routine, M
     expect(h.agents.milo.isAngry).toBe(false);
     expect(h.agents.raja.carriedItem).toBe('none');
     expect(h.agents.milo.carriedItem).toBe('none');
-    expect(h.world.get('milo_ball_1')).toMatchObject({ floor: 0, x: 14, z: 11 });
+    expect(h.world.get('milo_ball_1')).toMatchObject({ floor: 0, x: 14, z: 0 });
   });
 
   it('Raja jumps onto the coffee table, BAPs a knockable prop off onto the floor, and Kandy tidies it back up', () => {
@@ -457,18 +493,37 @@ describe('V1.60 Household Activities: Door Service, Cat Flap, Blanket Routine, M
   });
 
   it('Outdoor cats either chase a bird around on the grass or poo on the grass popping up a yellow flower (or a small red rose for Rani!)', () => {
-    // 1. Raja chases a garden bird around on the green grass until it flies away!
+    // 1. Raja chases a garden bird (>= 5s while keeping >= 1.5m distance!), then pounces close to catch & release it!
     const hBird = createHouseholdHarness();
     expect(
       hBird.director.triggerCatFlapTrip(hBird.agents.raja, hBird.grid, hBird.agents, hBird.allAgents, hBird.callbacks, 'chase_bird')
     ).toBe(true);
-    for (let tick = 0; tick < 700; tick++) {
+    let rajaBirdActiveTicks = 0;
+    let minRajaChaseGap = Infinity;
+    let minRajaCatchGap = Infinity;
+    for (let tick = 0; tick < 1000; tick++) {
       hBird.director.update(0.05, hBird.grid, hBird.world, hBird.props, hBird.agents, hBird.allAgents, false, 'afternoon', 'clear', hBird.callbacks);
       for (const a of hBird.allAgents) a.update(0.05, hBird.grid, hBird.world, hBird.allAgents, false, 'afternoon');
+      if (hBird.birdState.active) {
+        rajaBirdActiveTicks++;
+        const d = Math.hypot(
+          hBird.birdState.pos.x - hBird.agents.raja.position.x,
+          hBird.birdState.pos.z - hBird.agents.raja.position.z
+        );
+        if (hBird.agents.raja.statusLabel.includes('Chasing a bird')) {
+          if (d < minRajaChaseGap) minRajaChaseGap = d;
+        } else if (hBird.agents.raja.statusLabel.includes('Caught the robin')) {
+          if (d < minRajaCatchGap) minRajaCatchGap = d;
+        }
+      }
       if (hBird.birdState.sawActive && !hBird.director.isCatUsingCatFlap('raja')) break;
     }
     expect(hBird.birdState.sawActive).toBe(true);
-    expect(hBird.birdState.maxY).toBeGreaterThan(2.0); // Bird flew up into the sky!
+    expect(rajaBirdActiveTicks * 0.05).toBeGreaterThanOrEqual(5.5);
+    expect(minRajaChaseGap).toBeGreaterThanOrEqual(1.5); // Strictly >= 1.5m while actively chasing!
+    expect(minRajaCatchGap).toBeLessThan(0.55); // Raja closes in at the end to catch & release!
+    expect(hBird.bubbles.some((b) => b.speakerId === 'raja' && b.text.toLowerCase().includes('caught the robin'))).toBe(true);
+    expect(hBird.birdState.maxY).toBeGreaterThan(2.0); // Bird flew up into the sky after Raja let it go!
     expect(hBird.birdState.active).toBe(false); // Hidden cleanly once gone
     expect(hBird.sounds).toContain('bird_chirp');
     expect(hBird.agents.raja.isOutdoors).toBe(false);
@@ -478,7 +533,7 @@ describe('V1.60 Household Activities: Door Service, Cat Flap, Blanket Routine, M
     expect(
       hYellow.director.triggerCatFlapTrip(hYellow.agents.billie, hYellow.grid, hYellow.agents, hYellow.allAgents, hYellow.callbacks, 'grass_poo')
     ).toBe(true);
-    for (let tick = 0; tick < 600; tick++) {
+    for (let tick = 0; tick < 900; tick++) {
       hYellow.director.update(0.05, hYellow.grid, hYellow.world, hYellow.props, hYellow.agents, hYellow.allAgents, false, 'afternoon', 'clear', hYellow.callbacks);
       for (const a of hYellow.allAgents) a.update(0.05, hYellow.grid, hYellow.world, hYellow.allAgents, false, 'afternoon');
       if (hYellow.flowers.length > 0 && !hYellow.director.isCatUsingCatFlap('billie')) break;
@@ -567,5 +622,413 @@ describe('V1.60 Household Activities: Door Service, Cat Flap, Blanket Routine, M
     expect(hUpstairs.director.isGingerIntruderActive).toBe(false);
     expect(hUpstairs.director.isGingerVisible).toBe(false);
     expect(hUpstairs.agents.billie.isSecurityMode).toBe(false);
+  });
+
+  it('Outdoor pets stay strictly outside house walls/fridge, chase squirrels >= 5s, Milo grows candy sticks & catches/releases squirrels, and flowers spread out', () => {
+    const assertOutsideHouseAndFridge = (x: number, z: number) => {
+      // Strictly never enter the Living Room + Fridge rectangle (x: 4.8..12.4, z: 0..7.1)
+      const insideLivingOrFridge = x > 4.82 && x < 12.42 && z > -0.1 && z < 7.12;
+      expect(insideLivingOrFridge).toBe(false);
+    };
+
+    // 1. Raja pushes through the cat flap to chase the cheeky garden squirrel for >= 5s!
+    const hSq = createHouseholdHarness();
+    expect(
+      hSq.director.triggerCatFlapTrip(
+        hSq.agents.raja,
+        hSq.grid,
+        hSq.agents,
+        hSq.allAgents,
+        hSq.callbacks,
+        'chase_squirrel'
+      )
+    ).toBe(true);
+    let sqActiveTicks = 0;
+    let minRajaSqGap = Infinity;
+    for (let tick = 0; tick < 1000; tick++) {
+      hSq.director.update(0.05, hSq.grid, hSq.world, hSq.props, hSq.agents, hSq.allAgents, false, 'afternoon', 'clear', hSq.callbacks);
+      for (const a of hSq.allAgents) a.update(0.05, hSq.grid, hSq.world, hSq.allAgents, false, 'afternoon');
+      if (hSq.agents.raja.isOutdoors) {
+        assertOutsideHouseAndFridge(hSq.agents.raja.position.x, hSq.agents.raja.position.z);
+      }
+      if (hSq.squirrelState.active) {
+        sqActiveTicks++;
+        if (hSq.agents.raja.statusLabel.includes('Chasing a squirrel')) {
+          const d = Math.hypot(
+            hSq.squirrelState.pos.x - hSq.agents.raja.position.x,
+            hSq.squirrelState.pos.z - hSq.agents.raja.position.z
+          );
+          if (d < minRajaSqGap) minRajaSqGap = d;
+        }
+      }
+      if (hSq.squirrelState.sawActive && !hSq.director.isCatUsingCatFlap('raja')) break;
+    }
+    expect(hSq.squirrelState.sawActive).toBe(true);
+    expect(hSq.squirrelState.sawBounding).toBe(true);
+    expect(sqActiveTicks * 0.05).toBeGreaterThanOrEqual(5.5);
+    expect(minRajaSqGap).toBeGreaterThanOrEqual(1.5); // Strictly >= 1.5m while chasing squirrel!
+    expect(hSq.squirrelState.active).toBe(false); // Escaped into bushes & hidden cleanly!
+    expect(hSq.sounds).toContain('squirrel_chatter');
+    expect(hSq.bubbles.some((b) => b.speakerId === 'raja' && b.text.toLowerCase().includes('squirrel'))).toBe(true);
+    expect(hSq.agents.raja.isOutdoors).toBe(false);
+
+    // 2. Milo uses the Back Door cat flap to poo on the grass -> grows a STRIPED CANDY STICK!
+    const hMiloCandy = createHouseholdHarness();
+    expect(
+      hMiloCandy.director.triggerCatFlapTrip(
+        hMiloCandy.agents.milo,
+        hMiloCandy.grid,
+        hMiloCandy.agents,
+        hMiloCandy.allAgents,
+        hMiloCandy.callbacks,
+        'grass_poo'
+      )
+    ).toBe(true);
+    for (let tick = 0; tick < 900; tick++) {
+      hMiloCandy.director.update(0.05, hMiloCandy.grid, hMiloCandy.world, hMiloCandy.props, hMiloCandy.agents, hMiloCandy.allAgents, false, 'afternoon', 'clear', hMiloCandy.callbacks);
+      for (const a of hMiloCandy.allAgents) a.update(0.05, hMiloCandy.grid, hMiloCandy.world, hMiloCandy.allAgents, false, 'afternoon');
+      if (hMiloCandy.agents.milo.isOutdoors) {
+        assertOutsideHouseAndFridge(hMiloCandy.agents.milo.position.x, hMiloCandy.agents.milo.position.z);
+      }
+      if (hMiloCandy.flowers.length > 0 && !hMiloCandy.director.isCatUsingCatFlap('milo')) break;
+    }
+    expect(hMiloCandy.flowers.length).toBe(1);
+    expect(hMiloCandy.flowers[0].kind).toBe('candy_stick');
+    expect(hMiloCandy.bubbles.some((b) => b.speakerId === 'milo' && b.text.toLowerCase().includes('candy stick'))).toBe(true);
+    expect(hMiloCandy.agents.milo.isOutdoors).toBe(false);
+
+    // 3. Milo uses the cat flap to chase a squirrel (>= 5s), CATCHES it, and lets it go!
+    const hMiloSq = createHouseholdHarness();
+    expect(
+      hMiloSq.director.triggerCatFlapTrip(
+        hMiloSq.agents.milo,
+        hMiloSq.grid,
+        hMiloSq.agents,
+        hMiloSq.allAgents,
+        hMiloSq.callbacks,
+        'chase_squirrel'
+      )
+    ).toBe(true);
+    let miloSqTicks = 0;
+    let minMiloChaseGap = Infinity;
+    let minMiloCatchGap = Infinity;
+    for (let tick = 0; tick < 1050; tick++) {
+      hMiloSq.director.update(0.05, hMiloSq.grid, hMiloSq.world, hMiloSq.props, hMiloSq.agents, hMiloSq.allAgents, false, 'afternoon', 'clear', hMiloSq.callbacks);
+      for (const a of hMiloSq.allAgents) a.update(0.05, hMiloSq.grid, hMiloSq.world, hMiloSq.allAgents, false, 'afternoon');
+      if (hMiloSq.agents.milo.isOutdoors) {
+        assertOutsideHouseAndFridge(hMiloSq.agents.milo.position.x, hMiloSq.agents.milo.position.z);
+      }
+      if (hMiloSq.squirrelState.active) {
+        miloSqTicks++;
+        const d = Math.hypot(
+          hMiloSq.squirrelState.pos.x - hMiloSq.agents.milo.position.x,
+          hMiloSq.squirrelState.pos.z - hMiloSq.agents.milo.position.z
+        );
+        if (hMiloSq.agents.milo.statusLabel.includes('Chasing a squirrel')) {
+          if (d < minMiloChaseGap) minMiloChaseGap = d;
+        } else if (hMiloSq.agents.milo.statusLabel.includes('Caught the squirrel')) {
+          if (d < minMiloCatchGap) minMiloCatchGap = d;
+        }
+      }
+      if (hMiloSq.squirrelState.sawActive && !hMiloSq.director.isCatUsingCatFlap('milo')) break;
+    }
+    expect(miloSqTicks * 0.05).toBeGreaterThanOrEqual(5.5);
+    expect(minMiloChaseGap).toBeGreaterThanOrEqual(1.5); // Strictly >= 1.5m while actively chasing!
+    expect(minMiloCatchGap).toBeLessThan(0.55); // Milo closes in at the end to catch & release!
+    expect(hMiloSq.bubbles.some((b) => b.speakerId === 'milo' && b.text.toLowerCase().includes('caught the squirrel'))).toBe(true);
+    expect(hMiloSq.squirrelState.active).toBe(false);
+    expect(hMiloSq.agents.milo.isOutdoors).toBe(false);
+
+    // 4. Multiple Billie/Raja grass visits plant spread-out flowers AND never walk through transparent Living Room wall or Fridge!
+    const hMeadow = createHouseholdHarness();
+    for (let visit = 0; visit < 6; visit++) {
+      const pet = visit % 2 === 0 ? hMeadow.agents.billie : hMeadow.agents.raja;
+      expect(
+        hMeadow.director.triggerCatFlapTrip(pet, hMeadow.grid, hMeadow.agents, hMeadow.allAgents, hMeadow.callbacks, 'grass_poo')
+      ).toBe(true);
+      for (let tick = 0; tick < 950; tick++) {
+        hMeadow.director.update(0.05, hMeadow.grid, hMeadow.world, hMeadow.props, hMeadow.agents, hMeadow.allAgents, false, 'afternoon', 'clear', hMeadow.callbacks);
+        for (const a of hMeadow.allAgents) a.update(0.05, hMeadow.grid, hMeadow.world, hMeadow.allAgents, false, 'afternoon');
+        if (pet.isOutdoors) {
+          assertOutsideHouseAndFridge(pet.position.x, pet.position.z);
+        }
+        if (!hMeadow.director.isCatUsingCatFlap(pet.id)) break;
+      }
+    }
+    expect(hMeadow.flowers.length).toBe(6);
+    for (let i = 0; i < hMeadow.flowers.length; i++) {
+      for (let j = i + 1; j < hMeadow.flowers.length; j++) {
+        const d = Math.hypot(
+          hMeadow.flowers[i].x - hMeadow.flowers[j].x,
+          hMeadow.flowers[i].z - hMeadow.flowers[j].z
+        );
+        expect(d).toBeGreaterThanOrEqual(0.42);
+      }
+    }
+  });
+
+  it('Raja & Milo competitive zoomies race boosts speed, triggers energetic mid-run leaps, and restores normal speed cleanly', () => {
+    const h = createHouseholdHarness();
+    const petDirector = new PetBehaviorDirector();
+    const bubbles: Array<{ speakerId: string; text: string }> = [];
+    const sounds: SoundEffectId[] = [];
+
+    expect(
+      petDirector.triggerPlayChase(
+        h.grid,
+        h.agents.raja,
+        h.agents.milo,
+        (speakerId, _label, _color, text) => bubbles.push({ speakerId, text }),
+        h.allAgents,
+        (id) => sounds.push(id)
+      )
+    ).toBe(true);
+
+    let maxRajaSpeedMult = 1;
+    let maxMiloSpeedMult = 1;
+    let maxRajaLeap = 0;
+    let maxMiloLeap = 0;
+
+    for (let tick = 0; tick < 280; tick++) {
+      petDirector.update(
+        0.05,
+        h.grid,
+        h.world,
+        h.agents.billie,
+        h.agents.milo,
+        h.agents.raja,
+        true,
+        (speakerId, _label, _color, text) => bubbles.push({ speakerId, text }),
+        h.allAgents,
+        (id) => sounds.push(id)
+      );
+      for (const a of h.allAgents) {
+        a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
+      }
+      if (h.agents.raja.speedMultiplier > maxRajaSpeedMult) maxRajaSpeedMult = h.agents.raja.speedMultiplier;
+      if (h.agents.milo.speedMultiplier > maxMiloSpeedMult) maxMiloSpeedMult = h.agents.milo.speedMultiplier;
+      if (h.agents.raja.leapHeight > maxRajaLeap) maxRajaLeap = h.agents.raja.leapHeight;
+      if (h.agents.milo.leapHeight > maxMiloLeap) maxMiloLeap = h.agents.milo.leapHeight;
+      if (!petDirector.isPlayChaseActive) break;
+    }
+
+    expect(petDirector.isPlayChaseActive).toBe(false);
+    expect(maxRajaSpeedMult).toBeGreaterThanOrEqual(1.7);
+    expect(maxMiloSpeedMult).toBeGreaterThanOrEqual(1.7);
+    expect(maxRajaLeap).toBeGreaterThan(0.2);
+    expect(maxMiloLeap).toBeGreaterThan(0.2);
+    expect(h.agents.raja.speedMultiplier).toBe(1.0);
+    expect(h.agents.milo.speedMultiplier).toBe(1.0);
+    expect(sounds).toContain('meow_raja');
+    expect(sounds).toContain('bark_milo');
+    expect(bubbles.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('Back-view solid furniture cutaway uses Crystal X-Ray Blueprint on ALL sides, skips open Baker’s Rack, and respects Walls: Up', () => {
+    // North & South solid pieces ALL use Crystal X-Ray Blueprint ('xray_blueprint')!
+    for (const defId of ['kitchen_cooker_run', 'bathtub', 'bathroom_sink']) {
+      const n = getFurnitureWorldBackNormal(defId, 0);
+      expect(n).not.toBeNull();
+      expect(n!.z).toBeCloseTo(-1, 5);
+      expect(getFurnitureCutawayStyle(n!)).toBe('xray_blueprint');
+    }
+
+    expect(getFurnitureCutawayStyle(getFurnitureWorldBackNormal('navy_sofa', 0)!)).toBe('xray_blueprint');
+    expect(getFurnitureCutawayStyle(getFurnitureWorldBackNormal('photo_fridge_freezer', 180)!)).toBe('xray_blueprint');
+    expect(getFurnitureCutawayStyle(getFurnitureWorldBackNormal('rainbow_wicker_drawer', 180)!)).toBe('xray_blueprint');
+    expect(getFurnitureCutawayStyle(getFurnitureWorldBackNormal('white_closed_wardrobe', 180)!)).toBe('xray_blueprint');
+
+    // Open see-through items must NEVER be faded
+    expect(getFurnitureWorldBackNormal('marvel_bakers_rack', 0)).toBeNull();
+    expect(getFurnitureWorldBackNormal('bakers_rack', 0)).toBeNull();
+    expect(getFurnitureWorldBackNormal('bathroom_radiator', 180)).toBeNull();
+
+    // Live controller fades North cooker from behind & South sofa from front using Crystal X-Ray, and restores solid on Walls: Up!
+    const grid = new NavGrid();
+    const world = new WorldRegistry(grid, true);
+    const cooker = world.get('kitchen_cooker_1')!;
+    const sofa = world.get('navy_sofa_1')!;
+
+    const cookerMat = new THREE.MeshStandardMaterial({ color: 0xb47843 });
+    const cookerGroup = new THREE.Group();
+    cookerGroup.add(new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.9, 0.6), cookerMat));
+
+    const sofaMat = new THREE.MeshStandardMaterial({ color: 0x3b4f6e });
+    const sofaGroup = new THREE.Group();
+    sofaGroup.add(new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.9, 0.9), sofaMat));
+
+    const meshes = new Map<string, THREE.Group>([
+      [cooker.instanceId, cookerGroup],
+      [sofa.instanceId, sofaGroup],
+    ]);
+    const cutaway = new FurnitureCutawayController();
+    const cam = new THREE.PerspectiveCamera();
+
+    // Camera starts on South side first (simulating Frame 1 opaque shader compile on North cooker!)
+    const initialCookerVersion = cookerMat.version;
+    cam.position.set(6.25, 4.5, 14.0);
+    for (let i = 0; i < 40; i++) {
+      cutaway.update(cam, 'auto', [cooker, sofa], meshes, null, 0.05);
+    }
+    expect(cutaway.isFaded(sofa.instanceId)).toBe(true);
+    expect(sofaMat.opacity).toBeCloseTo(0.08, 1);
+    expect(sofaGroup.getObjectByName('FurnitureCutaway_BlueprintOutline')?.visible).toBe(true);
+    expect(cutaway.isFaded(cooker.instanceId)).toBe(false);
+    expect(cookerMat.opacity).toBe(1);
+
+    // Orbit to North side -> North cooker fades AND increments mat.version (needsUpdate=true) to strip Three.js OPAQUE shader define!
+    cam.position.set(6.25, 4.5, -8.0);
+    for (let i = 0; i < 40; i++) {
+      cutaway.update(cam, 'auto', [cooker, sofa], meshes, null, 0.05);
+    }
+    expect(cutaway.isFaded(cooker.instanceId)).toBe(true);
+    expect(cookerMat.opacity).toBeCloseTo(0.08, 1);
+    expect(cookerMat.transparent).toBe(true);
+    expect(cookerMat.version).toBeGreaterThan(initialCookerVersion);
+    expect(cookerGroup.getObjectByName('FurnitureCutaway_BlueprintOutline')?.visible).toBe(true);
+    expect(cutaway.isFaded(sofa.instanceId)).toBe(false);
+    expect(sofaMat.opacity).toBe(1);
+
+    // Walls: Up -> everything restores 100% solid & recompiles back to opaque cleanly!
+    const versionBeforeUp = cookerMat.version;
+    for (let i = 0; i < 40; i++) {
+      cutaway.update(cam, 'up', [cooker, sofa], meshes, null, 0.05);
+    }
+    expect(cutaway.isFaded(cooker.instanceId)).toBe(false);
+    expect(cookerMat.opacity).toBe(1);
+    expect(cookerMat.transparent).toBe(false);
+    expect(cookerMat.version).toBeGreaterThan(versionBeforeUp);
+  });
+
+  it("V2.9 Baker's Rack VR headset & controllers can be knocked off by BOTH Raja and Billie (while PC & printer stay put) and Kandy tidies them back onto the shelf", () => {
+    const h = createHouseholdHarness();
+    h.agents.kandy.position = { x: 8.75, y: 0, z: 2.25 };
+    h.agents.billie.position = { x: 9.25, y: 0, z: 1.75 };
+    h.agents.raja.position = { x: 8.25, y: 0, z: 1.75 };
+
+    const stepAll = (autonomy: boolean) => {
+      h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, autonomy, 'afternoon', 'clear', h.callbacks);
+      h.props.update(0.05, h.world);
+      for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
+    };
+
+    // 1. Billie bats one of the Baker's Rack VR / game controller items!
+    expect(
+      h.director.triggerCatBatBakersRack('billie', h.grid, h.world, h.props, h.agents, h.allAgents)
+    ).toBe(true);
+    for (let tick = 0; tick < 220; tick++) {
+      stepAll(false);
+      if (h.props.getKnocked().length > 0) break;
+    }
+    const billieKnocked = h.props.getKnocked();
+    expect(billieKnocked.length).toBeGreaterThanOrEqual(1);
+    expect(billieKnocked[0].surfaceDefId).toBe('marvel_bakers_rack');
+    expect(billieKnocked[0].knockedBy).toBe('billie');
+    expect(['vr_headset', 'vr_controller', 'game_controller']).toContain(billieKnocked[0].kind);
+    expect(h.props.getById('bakers_rack_pc')?.status).toBe('on_surface');
+    expect(h.props.getById('bakers_rack_printer')?.status).toBe('on_surface');
+
+    // Move Billie aside so Raja can also bat a second item off the Baker's Rack!
+    h.agents.billie.vacateActiveSlot(h.grid, h.allAgents);
+    h.agents.billie.position = { x: 7.25, y: 0, z: 3.25 };
+
+    expect(
+      h.director.triggerCatBatBakersRack('raja', h.grid, h.world, h.props, h.agents, h.allAgents)
+    ).toBe(true);
+    for (let tick = 0; tick < 220; tick++) {
+      stepAll(false);
+      if (h.props.getKnocked().some((p) => p.knockedBy === 'raja')) break;
+    }
+    expect(h.props.getKnocked().some((p) => p.knockedBy === 'raja')).toBe(true);
+
+    // Move Raja aside after his swipe so Kandy tidies both knocked Baker's Rack items cleanly back onto the shelf!
+    h.agents.raja.vacateActiveSlot(h.grid, h.allAgents);
+    h.agents.raja.position = { x: 6.75, y: 0, z: 3.25 };
+
+    for (let tick = 0; tick < 600; tick++) {
+      stepAll(true);
+      if (h.props.getKnocked().length === 0) break;
+    }
+    expect(h.props.getKnocked().length).toBe(0);
+    expect(h.props.getOnSurface('marvel_bakers_rack').length).toBe(7);
+  });
+
+  it('V2.10 lets cats jump up to snooze on Kitchen Counters, Fridge Top (1.82m), Armchair Back & Sofa Back, and generates personality sleep/dream bubbles', () => {
+    const h = createHouseholdHarness();
+
+    // 1. Verify ALL new elevated cat snooze perches resolve cleanly on default placements!
+    const expectedCatNapSlots: Array<{ instanceId: string; slotId: string; minY: number }> = [
+      { instanceId: 'kitchen_cooker_1', slotId: 'cat_nap_cooker_left', minY: 0.9 },
+      { instanceId: 'kitchen_cooker_1', slotId: 'cat_nap_cooker_right', minY: 0.9 },
+      { instanceId: 'kitchen_sink_washer_1', slotId: 'cat_nap_washer_counter', minY: 0.9 },
+      { instanceId: 'kitchen_right_return_1', slotId: 'cat_nap_kitchen_return', minY: 0.9 },
+      { instanceId: 'photo_fridge_freezer_1', slotId: 'cat_nap_photo_fridge', minY: 1.8 },
+      { instanceId: 'navy_armchair_1', slotId: 'cat_nap_armchair_back', minY: 0.94 },
+      { instanceId: 'navy_sofa_1', slotId: 'cat_nap_sofa_back_left', minY: 0.94 },
+      { instanceId: 'navy_sofa_1', slotId: 'cat_nap_sofa_back_right', minY: 0.94 },
+    ];
+
+    for (const spec of expectedCatNapSlots) {
+      const obj = h.world.get(spec.instanceId)!;
+      expect(obj, `Missing ${spec.instanceId}`).toBeDefined();
+      const catSlots = h.world.resolveSlots(obj, 'cat');
+      const found = catSlots.find((s) => s.slotId === spec.slotId);
+      expect(found, `Missing cat nap slot ${spec.slotId} on ${spec.instanceId}`).toBeDefined();
+      expect(found!.posture).toBe('nap');
+      expect(found!.anchorPos.y).toBeGreaterThanOrEqual(spec.minY);
+    }
+
+    // 2. Send Raja up to snooze on top of the tall 1.82m Photo Fridge-Freezer & Rani onto the Sofa Back!
+    const fridgeSlot = h.world
+      .resolveSlots(h.world.get('photo_fridge_freezer_1')!, 'cat')
+      .find((s) => s.slotId === 'cat_nap_photo_fridge')!;
+    const sofaBackSlot = h.world
+      .resolveSlots(h.world.get('navy_sofa_1')!, 'cat')
+      .find((s) => s.slotId === 'cat_nap_sofa_back_left')!;
+
+    expect(h.agents.raja.goToSlot(h.grid, fridgeSlot, h.allAgents)).toBe(true);
+    expect(h.agents.rani.goToSlot(h.grid, sofaBackSlot, h.allAgents)).toBe(true);
+
+    let sawFridgeLeap = false;
+    for (let tick = 0; tick < 240; tick++) {
+      for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
+      if (h.agents.raja.isJumping && h.agents.raja.position.y > 0.5) sawFridgeLeap = true;
+      if (
+        h.agents.raja.state === 'napping' &&
+        !h.agents.raja.isJumping &&
+        h.agents.rani.state === 'napping' &&
+        !h.agents.rani.isJumping
+      ) {
+        break;
+      }
+    }
+    expect(sawFridgeLeap).toBe(true);
+    expect(h.agents.raja.state).toBe('napping');
+    expect(h.agents.raja.position.y).toBeCloseTo(1.82, 2);
+    expect(h.agents.rani.state).toBe('napping');
+    expect(h.agents.rani.position.y).toBeCloseTo(0.945, 2);
+
+    // 3. Verify Sleep/Snore Emojis & Upstairs Nighttime Personality Dream Bubbles!
+    expect(isEligibleForNightDream(0, 'afternoon', 'navy_sofa')).toBe(false);
+    expect(isEligibleForNightDream(0, 'night', 'photo_fridge_freezer')).toBe(false);
+    expect(isEligibleForNightDream(1, 'afternoon', 'double_bed')).toBe(false);
+    expect(isEligibleForNightDream(1, 'night', 'double_bed')).toBe(true);
+    expect(isEligibleForNightDream(1, 'night', 'raja_cat_bed')).toBe(true);
+    expect(isEligibleForNightDream(1, 'night', 'billie_cat_bed')).toBe(true);
+    expect(isEligibleForNightDream(1, 'night', 'milo_blanket')).toBe(true);
+
+    const castIds: SleepCharacterId[] = ['kandy', 'rani', 'raja', 'billie', 'milo'];
+    for (const id of castIds) {
+      expect(SLEEP_SNORE_EMOJIS[id].length).toBeGreaterThanOrEqual(3);
+      expect(PERSONALITY_DREAM_EMOJIS[id].length).toBeGreaterThanOrEqual(4);
+      const sleepChoice = pickSleepBubbleChoice(id, false);
+      expect(sleepChoice.kind).toBe('sleep');
+      expect(sleepChoice.text).toMatch(/💤|😴/);
+      const dream1 = pickSleepBubbleChoice(id, true);
+      expect(dream1.kind).toBe('dream');
+      expect(dream1.text.startsWith('💭')).toBe(true);
+      const dream2 = pickSleepBubbleChoice(id, true, dream1.text);
+      expect(dream2.text).not.toBe(dream1.text);
+    }
   });
 });

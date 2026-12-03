@@ -42,6 +42,13 @@ import {
   buildPhotoFridgeFreezerMesh,
 } from '../src/render/models/marvelCollectorFurniture';
 import {
+  buildGameControllerMesh,
+  buildGamingPcTowerMesh,
+  buildHomePrinterMesh,
+  buildMetaQuestControllerMesh,
+  buildMetaQuestHeadsetMesh,
+} from '../src/render/models/gamingTechProps';
+import {
   buildAshtrayMesh,
   buildCatBedMesh,
   buildCatBowlsStationMesh,
@@ -448,15 +455,47 @@ describe('3D Mesh Bounds, Skirting Clearance, GPU Disposal & Low-FPS Monitor', (
       expect(b.max.y).toBeLessThan(0.25);
     }
 
-    // TabletopPropManager manages all 6 knockable props cleanly across fall & reset lifecycle!
+    // V2.9 Individual Baker's Rack tech & gaming shelf objects fit cleanly inside the 0.328m shelf clearance!
+    for (const techMesh of [
+      buildMetaQuestHeadsetMesh(),
+      buildMetaQuestControllerMesh('left'),
+      buildMetaQuestControllerMesh('right'),
+      buildGamingPcTowerMesh(),
+      buildHomePrinterMesh(),
+      buildGameControllerMesh('white'),
+      buildGameControllerMesh('midnight'),
+    ]) {
+      const b = new THREE.Box3().setFromObject(techMesh);
+      expect(b.min.y).toBeGreaterThanOrEqual(-0.005);
+      expect(b.max.y).toBeLessThan(0.31);
+    }
+
+    // TabletopPropManager manages all 13 individual props (6 tabletop + 7 Baker's Rack tech/gaming shelf items)!
     const grid = new NavGrid();
     const world = new WorldRegistry(grid, true);
     const props = new TabletopPropManager(true);
     props.update(0, world);
-    expect(props.getAll().length).toBe(6);
+    expect(props.getAll().length).toBe(13);
     expect(props.getOnSurface('kitchen_right_return').length).toBe(2);
     expect(props.getOnSurface('rustic_iron_coffee_table').length).toBe(3);
     expect(props.getOnSurface('pc_pedestal_desk').length).toBe(1);
+    expect(props.getOnSurface('marvel_bakers_rack').length).toBe(7);
+
+    // Baker's Rack: PC & Printer stay firmly on bottom shelf (not knockable); VR headset + 2 VR controllers + 2 gamepads are knockable ONLY by Raja or Billie!
+    expect(props.getKnockableOnSurface('marvel_bakers_rack', 'raja').length).toBe(5);
+    expect(props.getKnockableOnSurface('marvel_bakers_rack', 'billie').length).toBe(5);
+    expect(props.getKnockableOnSurface('marvel_bakers_rack', 'rani').length).toBe(0);
+    expect(props.getGuestUsableProps().length).toBe(5);
+    expect(props.knockProp('bakers_rack_pc', 'raja')).toBe(false);
+    expect(props.knockProp('bakers_rack_printer', 'billie')).toBe(false);
+    expect(props.knockProp('bakers_rack_vr_headset', 'rani')).toBe(false);
+    expect(props.knockProp('bakers_rack_vr_headset', 'billie')).toBe(true);
+    expect(props.knockProp('bakers_rack_gamepad_1', 'raja')).toBe(true);
+    for (let i = 0; i < 20; i++) props.update(0.05, world);
+    expect(props.getById('bakers_rack_vr_headset')?.status).toBe('knocked');
+    expect(props.getById('bakers_rack_gamepad_1')?.status).toBe('knocked');
+    expect(props.resetProp('bakers_rack_vr_headset')).toBe(true);
+    expect(props.resetProp('bakers_rack_gamepad_1')).toBe(true);
 
     expect(props.knockProp('coffee_table_ashtray', 'raja')).toBe(true);
     for (let i = 0; i < 20; i++) props.update(0.05, world);

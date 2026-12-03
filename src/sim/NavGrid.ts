@@ -154,14 +154,17 @@ export class NavGrid {
   }
 
   private applyArchitecture(): void {
-    // 1. Mark staircase footprint as non-walkable flat floor on BOTH floors
-    // (floor 0 = stair structure; floor 1 = stairwell opening cutout).
+    // 1. Mark staircase footprint as non-walkable flat floor:
+    //    - Floor 1: entire 5x2 stairwell opening cutout (X: 10..14, Z: 0..1) is non-walkable.
+    //    - Floor 0: only the solid carpeted bottom winder steps & newel base (X: 10..11, Z: 0..1)
+    //      are non-walkable; the open-underneath rising stair alcove (X: 12..14, Z: 0..1) stays
+    //      walkable floor space for Milo's cozy nook left of the TV on the North wall!
     const st = STAIRCASE.footprint;
     for (let z = st.z; z < st.z + st.h; z++) {
       for (let x = st.x; x < st.x + st.w; x++) {
         const c0 = this.getRawCell(0, x, z);
         const c1 = this.getRawCell(1, x, z);
-        if (c0) c0.baseWalkable = false;
+        if (c0 && x < st.x + 2) c0.baseWalkable = false;
         if (c1) c1.baseWalkable = false;
       }
     }

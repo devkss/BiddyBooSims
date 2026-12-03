@@ -21,6 +21,7 @@ export type CostumeKind =
   | 'normal'
   | 'thor'
   | 'greek_goddess'
+  | 'toasted_crisp'
   | 'speedster'
   | 'security_commander'
   | 'superdog';
@@ -32,7 +33,10 @@ export type ScenePose =
   | 'salute'
   | 'speed_run'
   | 'super_fly'
-  | 'look_up';
+  | 'look_up'
+  | 'superhero_knee'
+  | 'extend_paw'
+  | 'kiss_paw';
 
 const gltfLoader = new GLTFLoader();
 
@@ -171,12 +175,17 @@ export class CharacterRig {
   private tuckedUnderBlanket = false;
 
   // Kandy articulated bone refs for animated smoking arm, Thor costume & Mjölnir poses!
+  private kandyHips: THREE.Group | null = null;
   private kandyTorso: THREE.Group | null = null;
   private kandyHead: THREE.Group | null = null;
   private kandyArmLUpper: THREE.Group | null = null;
   private kandyArmLFore: THREE.Group | null = null;
   private kandyArmRUpper: THREE.Group | null = null;
   private kandyArmRFore: THREE.Group | null = null;
+  private kandyLegLThigh: THREE.Group | null = null;
+  private kandyLegLShin: THREE.Group | null = null;
+  private kandyLegRThigh: THREE.Group | null = null;
+  private kandyLegRShin: THREE.Group | null = null;
   private kandyRightHand: THREE.Group | null = null;
   private kandyMouthSocket: THREE.Object3D | null = null;
   private kandyCasualParts: THREE.Object3D[] = [];
@@ -200,6 +209,10 @@ export class CharacterRig {
   private goddessShawlPivot: THREE.Group | null = null;
   private goddessHaloRing: THREE.Mesh | null = null;
   private isGreekGoddess = false;
+  private raniTiaraGroup: THREE.Group | null = null;
+  private toastedCrispParts: THREE.Object3D[] = [];
+  private crispSmokePuffs: THREE.Mesh[] = [];
+  private isToastedCrisp = false;
   private speedsterCostumeParts: THREE.Object3D[] = [];
   private isSpeedster = false;
   private commanderCostumeParts: THREE.Object3D[] = [];
@@ -208,7 +221,11 @@ export class CharacterRig {
   private isCommander = false;
   private superdogCostumeParts: THREE.Object3D[] = [];
   private miloCapePivot: THREE.Group | null = null;
+  private miloEyeSocketL: THREE.Object3D | null = null;
+  private miloEyeSocketR: THREE.Object3D | null = null;
+  private miloLaserEyeGlow: THREE.Group | null = null;
   private isSuperdog = false;
+  private isLaserEyes = false;
   private scenePose: ScenePose = 'none';
   private scenePitch = 0;
   private sceneRoll = 0;
@@ -249,9 +266,14 @@ export class CharacterRig {
     this.baseHeadY = characterId === 'kandy' ? 1.88 : characterId === 'milo' ? 0.62 : 0.76;
     this.headSocket.position.set(0, this.baseHeadY, 0);
 
-    // Cache universal bone refs for procedural Set Scene poses (bowing, flower-tossing, bipedal paw-tap!)
+    // Cache universal bone refs for procedural Set Scene poses (bowing, knee slam, paw kiss, bipedal tap!)
     if (characterId === 'kandy') {
+      this.kandyHips = (built.mesh.getObjectByName('k_hips') as THREE.Group) ?? null;
       this.kandyTorso = (built.mesh.getObjectByName('k_torso') as THREE.Group) ?? null;
+      this.kandyLegLThigh = (built.mesh.getObjectByName('k_legL_thigh') as THREE.Group) ?? null;
+      this.kandyLegLShin = (built.mesh.getObjectByName('k_legL_shin') as THREE.Group) ?? null;
+      this.kandyLegRThigh = (built.mesh.getObjectByName('k_legR_thigh') as THREE.Group) ?? null;
+      this.kandyLegRShin = (built.mesh.getObjectByName('k_legR_shin') as THREE.Group) ?? null;
     } else {
       const p =
         characterId === 'rani'
@@ -1185,6 +1207,61 @@ export class CharacterRig {
       this.tiaraSparkles.push({ sprite, anchor });
     }
     head.add(tiara);
+    this.raniTiaraGroup = tiara;
+
+    // ---- CARTOON TOASTED-CRISP CHARCOAL SOOT COSTUME FOR QUEEN RANI (when Super Milo lasers her!) ----
+    const sootMat = new THREE.MeshStandardMaterial({
+      color: 0x1a1817,
+      roughness: 0.98,
+      metalness: 0.02,
+    });
+    const sootAshMat = new THREE.MeshStandardMaterial({
+      color: 0x2d2926,
+      roughness: 0.95,
+    });
+    const crispBody = new THREE.Group();
+    crispBody.name = 'Rani_ToastedCrispBody';
+    crispBody.visible = false;
+    const sootTorso = new THREE.Mesh(new THREE.BoxGeometry(0.244, 0.222, 0.464), sootMat);
+    const sootChest = new THREE.Mesh(new THREE.SphereGeometry(0.125, 10, 10), sootAshMat);
+    sootChest.position.set(0, -0.01, 0.185);
+    crispBody.add(sootTorso, sootChest);
+
+    // 5 rising wispy cartoon soot smoke puffs drifting off crisp Rani's back & crown!
+    const crispSmokeGeo = new THREE.SphereGeometry(0.055, 8, 8);
+    for (let i = 0; i < 5; i++) {
+      const puffMat = new THREE.MeshBasicMaterial({
+        color: i % 2 === 0 ? 0x334155 : 0x64748b,
+        transparent: true,
+        opacity: 0.52,
+        depthWrite: false,
+      });
+      const puff = new THREE.Mesh(crispSmokeGeo, puffMat);
+      puff.name = `Rani_CrispSmoke_${i}`;
+      crispBody.add(puff);
+      this.crispSmokePuffs.push(puff);
+    }
+    body.add(crispBody);
+    this.toastedCrispParts.push(crispBody);
+
+    const crispHead = new THREE.Group();
+    crispHead.name = 'Rani_ToastedCrispHead';
+    crispHead.visible = false;
+    // Slightly enlarged matte charcoal head shell leaving ONLY her wide shocked pale green eyes gleaming!
+    const sootCranium = new THREE.Mesh(new THREE.BoxGeometry(0.228, 0.206, 0.194), sootMat);
+    sootCranium.position.set(0, 0.07, 0.044);
+    const sootSnout = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.068, 0.056), sootAshMat);
+    sootSnout.position.set(0, 0.028, 0.156);
+    const sootEarGeo = new THREE.ConeGeometry(0.054, 0.112, 4);
+    const sootEarL = new THREE.Mesh(sootEarGeo, sootMat);
+    sootEarL.position.set(0.072, 0.2, 0.04);
+    sootEarL.rotation.z = -0.18;
+    const sootEarR = new THREE.Mesh(sootEarGeo, sootMat);
+    sootEarR.position.set(-0.072, 0.2, 0.04);
+    sootEarR.rotation.z = 0.18;
+    crispHead.add(sootCranium, sootSnout, sootEarL, sootEarR);
+    head.add(crispHead);
+    this.toastedCrispParts.push(crispHead);
 
     // ---- GOLDEN OLIVE-LEAF LAUREL WREATH CROWN & RADIANT OLYMPUS HALO (hidden until Goddess scene!) ----
     const goddessCrownGroup = new THREE.Group();
@@ -2270,6 +2347,30 @@ export class CharacterRig {
     head.add(superHeadGroup);
     this.superdogCostumeParts.push(superHeadGroup);
 
+    // Milo laser-eye sockets + blazing crimson glow lenses for Super Milo heat-vision finale!
+    const eyeSocketL = new THREE.Object3D();
+    eyeSocketL.position.set(0.046, 0.082, 0.138);
+    const eyeSocketR = new THREE.Object3D();
+    eyeSocketR.position.set(-0.046, 0.082, 0.138);
+    head.add(eyeSocketL, eyeSocketR);
+    this.miloEyeSocketL = eyeSocketL;
+    this.miloEyeSocketR = eyeSocketR;
+
+    const laserGlowGroup = new THREE.Group();
+    laserGlowGroup.name = 'Milo_LaserEyeGlow';
+    laserGlowGroup.visible = false;
+    const laserMat = new THREE.MeshBasicMaterial({ color: 0xff1e42 });
+    const laserCoreMat = new THREE.MeshBasicMaterial({ color: 0xfff1f2 });
+    for (const sx of [-1, 1]) {
+      const glow = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 10), laserMat);
+      glow.position.set(sx * 0.046, 0.082, 0.128);
+      const core = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 8), laserCoreMat);
+      core.position.set(sx * 0.046, 0.082, 0.145);
+      laserGlowGroup.add(glow, core);
+    }
+    head.add(laserGlowGroup);
+    this.miloLaserEyeGlow = laserGlowGroup;
+
     const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 12), merleMat);
     cranium.position.set(0, 0.07, 0.03);
     cranium.castShadow = true;
@@ -2396,9 +2497,12 @@ export class CharacterRig {
     yaw: number,
     state: AgentActivityState,
     speed: number,
-    playBoost = false
+    playBoost = false,
+    leapHeight = 0,
+    leapProgress = -1,
+    stepOverProgress = -1
   ): void {
-    this.root.position.set(position.x, position.y, position.z);
+    this.root.position.set(position.x, position.y + leapHeight, position.z);
     this.root.rotation.y = yaw;
 
     const desiredClip = this.mapActivityToClip(state);
@@ -2406,13 +2510,34 @@ export class CharacterRig {
 
     const activeAction = this.actions.get(this.currentClip);
     if (activeAction && (desiredClip === 'walk' || desiredClip === 'climb')) {
-      activeAction.timeScale = THREE.MathUtils.clamp(speed * 0.78, 0.6, 1.5);
+      activeAction.timeScale = THREE.MathUtils.clamp(speed * 0.82, 0.6, 2.45);
     } else if (activeAction) {
       activeAction.timeScale = 1;
     }
 
     this.mixer.update(dt);
     this.elapsed += dt;
+
+    // Energetic airborne bounding arc pose during zoomie leaps & safe flat-floor cat hop-overs!
+    if (leapProgress >= 0 && this.scenePose === 'none' && this.quadBody) {
+      const pitch = -Math.cos(leapProgress * Math.PI) * 0.34;
+      const spread = Math.sin(leapProgress * Math.PI);
+      this.quadBody.rotation.x += pitch;
+      if (this.quadLegFL) this.quadLegFL.rotation.x = -0.78 * spread;
+      if (this.quadLegFR) this.quadLegFR.rotation.x = -0.66 * spread;
+      if (this.quadLegBL) this.quadLegBL.rotation.x = 0.72 * spread;
+      if (this.quadLegBR) this.quadLegBR.rotation.x = 0.62 * spread;
+    }
+
+    // Kandy graceful raised-knee high stride when stepping cleanly over a cat or Milo!
+    if (stepOverProgress >= 0 && this.scenePose === 'none' && this.kandyLegRThigh && this.kandyLegRShin) {
+      const stepLift = Math.sin(stepOverProgress * Math.PI);
+      this.kandyLegRThigh.rotation.x = -0.82 * stepLift;
+      this.kandyLegRShin.rotation.x = 0.72 * stepLift;
+      if (this.kandyLegLThigh) this.kandyLegLThigh.rotation.x = 0.28 * stepLift;
+      if (this.kandyTorso) this.kandyTorso.rotation.x += 0.14 * stepLift;
+      if (this.kandyHips) this.kandyHips.position.y += 0.04 * stepLift;
+    }
 
     const isMoving =
       (state === 'walking' || state === 'climbing_up' || state === 'climbing_down') &&
@@ -2710,9 +2835,64 @@ export class CharacterRig {
         : 0.12 + Math.sin(this.elapsed * 5.0) * 0.06;
       this.miloCapePivot.rotation.z = Math.cos(this.elapsed * (flying ? 14.0 : 3.2)) * (flying ? 0.1 : 0.04);
     }
+    if (this.isToastedCrisp && this.crispSmokePuffs.length > 0) {
+      for (let i = 0; i < this.crispSmokePuffs.length; i++) {
+        const puff = this.crispSmokePuffs[i];
+        const phase = (this.elapsed * 0.72 + i * 0.2) % 1;
+        puff.position.set(
+          Math.sin(this.elapsed * 2.5 + i * 1.4) * 0.075,
+          0.14 + phase * 0.48,
+          (i % 2 === 0 ? 0.12 : -0.05) + Math.cos(this.elapsed * 2.1 + i) * 0.04
+        );
+        const s = 0.45 + phase * 1.15;
+        puff.scale.setScalar(s);
+        (puff.material as THREE.MeshBasicMaterial).opacity = (1 - phase) * 0.56;
+      }
+    }
+    if (this.raniTiaraGroup) {
+      this.raniTiaraGroup.rotation.z = this.isToastedCrisp ? 0.36 : 0;
+    }
 
-    // 4c. Procedural Set Scene Choreography Poses (bipedal paw-tap, bows, salute, speed_run, super_fly, look_up!)
-    if (this.scenePose === 'bipedal_touch' && this.quadBody && this.quadHead) {
+    // 4c. Procedural Set Scene Choreography Poses (bipedal paw-tap, bows, knee slam, paw kiss, salute, speed_run, super_fly, look_up!)
+    if (this.scenePose === 'superhero_knee' && this.characterId === 'kandy' && this.kandyHips && this.kandyTorso) {
+      // Classic iconic Thor / Iron Man Three-Point Superhero One-Knee Slam Landing!
+      this.kandyHips.position.set(0, 0.5, 0);
+      this.kandyTorso.rotation.set(0.46, -0.22, 0.05);
+      if (this.kandyHead) this.kandyHead.rotation.set(-0.42, 0.22, 0);
+      if (this.kandyLegLThigh) this.kandyLegLThigh.rotation.set(-1.38, 0, 0.15);
+      if (this.kandyLegLShin) this.kandyLegLShin.rotation.set(1.42, 0, 0);
+      if (this.kandyLegRThigh) this.kandyLegRThigh.rotation.set(0.36, 0, -0.14);
+      if (this.kandyLegRShin) this.kandyLegRShin.rotation.set(1.38, 0, 0);
+      if (this.kandyArmLUpper) this.kandyArmLUpper.rotation.set(-1.02, 0, 0.16);
+      if (this.kandyArmLFore) this.kandyArmLFore.rotation.set(-0.14, 0, 0);
+      if (this.kandyArmRUpper) this.kandyArmRUpper.rotation.set(0.62, 0, -0.62);
+      if (this.kandyArmRFore) this.kandyArmRFore.rotation.set(-0.34, 0, 0);
+    } else if (this.scenePose === 'extend_paw' && this.quadBody && this.quadHead) {
+      // Goddess Rani holds her head high and extends her royal creamy front-left paw to be kissed!
+      this.quadBody.rotation.set(-0.14, 0, 0);
+      this.quadHead.rotation.set(0.08, 0, Math.sin(this.elapsed * 2.2) * 0.04);
+      if (this.quadLegFL) {
+        this.quadLegFL.rotation.set(-1.12 + Math.sin(this.elapsed * 3.8) * 0.06, 0, 0.06);
+      }
+    } else if (this.scenePose === 'kiss_paw') {
+      const dip = 0.5 + 0.5 * Math.sin(this.elapsed * 5.2);
+      if (this.characterId === 'kandy' && this.kandyHips && this.kandyTorso) {
+        // Kandy drops respectfully to one knee and leans forward to kiss Goddess Rani's royal paw!
+        this.kandyHips.position.set(0, 0.62, 0);
+        this.kandyTorso.rotation.set(0.58 + dip * 0.12, 0, 0);
+        if (this.kandyHead) this.kandyHead.rotation.set(0.28 + dip * 0.1, 0, 0);
+        if (this.kandyLegLThigh) this.kandyLegLThigh.rotation.set(-1.18, 0, 0.1);
+        if (this.kandyLegLShin) this.kandyLegLShin.rotation.set(1.22, 0, 0);
+        if (this.kandyLegRThigh) this.kandyLegRThigh.rotation.set(0.32, 0, -0.1);
+        if (this.kandyLegRShin) this.kandyLegRShin.rotation.set(1.22, 0, 0);
+        if (this.kandyArmRUpper) this.kandyArmRUpper.rotation.set(-0.85, 0.12, -0.16);
+        if (this.kandyArmRFore) this.kandyArmRFore.rotation.set(-0.62, 0, 0);
+      } else if (this.quadBody && this.quadHead) {
+        // Pets bow forward & dip their snout affectionately onto Goddess Rani's extended paw!
+        this.quadBody.rotation.set(0.22 + dip * 0.12, 0, 0);
+        this.quadHead.rotation.set(0.32 + dip * 0.14, 0, 0);
+      }
+    } else if (this.scenePose === 'bipedal_touch' && this.quadBody && this.quadHead) {
       // Stands gracefully onto two hind legs and taps Mjölnir with front-left paw!
       this.quadBody.position.y = this.characterId === 'milo' ? 0.35 : 0.43;
       this.quadBody.rotation.set(-1.12, 0, 0);
@@ -3117,6 +3297,43 @@ export class CharacterRig {
     }
   }
 
+  setToastedCrispCostume(active: boolean): void {
+    if (this.isToastedCrisp === active) return;
+    this.isToastedCrisp = active;
+    for (const part of this.toastedCrispParts) {
+      part.visible = active;
+    }
+    if (!active && this.raniTiaraGroup) {
+      this.raniTiaraGroup.rotation.z = 0;
+    }
+  }
+
+  setLaserEyes(active: boolean): void {
+    this.isLaserEyes = active;
+    if (this.miloLaserEyeGlow) {
+      this.miloLaserEyeGlow.visible = active;
+    }
+  }
+
+  get isLaserEyesActive(): boolean {
+    return this.isLaserEyes;
+  }
+
+  getLaserEyeWorldPositions(): [THREE.Vector3, THREE.Vector3] {
+    this.root.updateMatrixWorld(true);
+    if (this.miloEyeSocketL && this.miloEyeSocketR) {
+      return [
+        this.miloEyeSocketL.getWorldPosition(new THREE.Vector3()),
+        this.miloEyeSocketR.getWorldPosition(new THREE.Vector3()),
+      ];
+    }
+    const base = this.getHeadWorldPosition();
+    return [
+      base.clone().add(new THREE.Vector3(-0.04, -0.05, 0)),
+      base.clone().add(new THREE.Vector3(0.04, -0.05, 0)),
+    ];
+  }
+
   setSpeedsterCostume(active: boolean): void {
     if (this.isSpeedster === active) return;
     this.isSpeedster = active;
@@ -3146,6 +3363,7 @@ export class CharacterRig {
       this.setThorCostume(costume === 'thor');
     } else if (this.characterId === 'rani') {
       this.setGreekGoddessCostume(costume === 'greek_goddess');
+      this.setToastedCrispCostume(costume === 'toasted_crisp');
     } else if (this.characterId === 'raja') {
       this.setSpeedsterCostume(costume === 'speedster');
     } else if (this.characterId === 'billie') {
@@ -3163,8 +3381,13 @@ export class CharacterRig {
   setScenePose(pose: ScenePose): void {
     if (this.scenePose !== 'none' && pose === 'none') {
       // Cleanly reset any procedural bone overrides back to neutral!
+      if (this.kandyHips) this.kandyHips.position.set(0, 0.88, 0);
       if (this.kandyTorso) this.kandyTorso.rotation.set(0, 0, 0);
       if (this.kandyHead) this.kandyHead.rotation.set(0, 0, 0);
+      if (this.kandyLegLThigh) this.kandyLegLThigh.rotation.set(0, 0, 0);
+      if (this.kandyLegLShin) this.kandyLegLShin.rotation.set(0, 0, 0);
+      if (this.kandyLegRThigh) this.kandyLegRThigh.rotation.set(0, 0, 0);
+      if (this.kandyLegRShin) this.kandyLegRShin.rotation.set(0, 0, 0);
       if (this.quadBody) this.quadBody.rotation.set(0, 0, 0);
       if (this.quadHead) this.quadHead.rotation.set(0, 0, 0);
     }

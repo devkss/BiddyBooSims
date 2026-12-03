@@ -38,10 +38,10 @@ export const INITIAL_PLACEMENTS: InitialPlacement[] = [
   // Wall-mounted 3-Tier Maker Shelves above SE alcove printer/spools + SKÅDIS Pegboard on adjacent East wall!
   { instanceId: 'alcove_maker_shelves_1', defId: 'alcove_maker_shelves', floor: 0, x: 22, z: 13, rotation: 180 },
   { instanceId: 'maker_pegboard_1', defId: 'maker_pegboard', floor: 0, x: 24, z: 11, rotation: 90 },
-  // Milo's Standalone Movable & Pickupable Blanket, Brown Teddy & Lime Ball (Living Room starting spots!)
-  { instanceId: 'milo_blanket_1', defId: 'milo_blanket', floor: 0, x: 13, z: 13, rotation: 180 },
-  { instanceId: 'milo_teddy_1', defId: 'milo_teddy', floor: 0, x: 12, z: 13, rotation: 180 },
-  { instanceId: 'milo_ball_1', defId: 'milo_ball', floor: 0, x: 14, z: 11, rotation: 180 },
+  // Milo's Standalone Movable & Pickupable Teddy, Blanket & Lime Ball (Under-Stair North Alcove left of TV!)
+  { instanceId: 'milo_teddy_1', defId: 'milo_teddy', floor: 0, x: 12, z: 0, rotation: 0 },
+  { instanceId: 'milo_blanket_1', defId: 'milo_blanket', floor: 0, x: 13, z: 0, rotation: 0 },
+  { instanceId: 'milo_ball_1', defId: 'milo_ball', floor: 0, x: 14, z: 0, rotation: 0 },
 
   // Upstairs — Bathroom (Default starting suite matching user's layout screenshot!)
   { instanceId: 'bathroom_sink_1', defId: 'bathroom_sink', floor: 1, x: 0, z: 0, rotation: 0 },

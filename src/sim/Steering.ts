@@ -17,6 +17,21 @@ export interface SteeringBody {
   inSlot?: boolean;
 }
 
+/**
+ * True when an agent is inside a narrow upstairs doorway pinch (Bedroom 1, Bathroom, or Bedroom 2)
+ * where strong lateral separation could otherwise shove a character into doorframe jambs.
+ */
+function isInNarrowDoorway(floor: 0 | 1, x: number, z: number): boolean {
+  if (floor !== 1) return false;
+  // Bedroom 1 doorway (X: 16..17, Z: 0..1)
+  if (x >= 7.8 && x <= 9.15 && z >= 0.0 && z <= 1.2) return true;
+  // Bathroom doorway (X: 9..10, Z: 2..3)
+  if (x >= 4.5 && x <= 5.6 && z >= 0.9 && z <= 2.15) return true;
+  // Bedroom 2 doorway (X: 15..16, Z: 5..6)
+  if (x >= 7.35 && x <= 8.65 && z >= 2.4 && z <= 3.6) return true;
+  return false;
+}
+
 export function normalizeAngle(a: number): number {
   while (a > Math.PI) a -= Math.PI * 2;
   while (a < -Math.PI) a += Math.PI * 2;
@@ -104,6 +119,7 @@ export function computeSteeringStep(
 
   // Smooth tangential pass-around separation on flat floors (never overpowers goal direction -> zero shuddering!)
   if (!isStairStep && !body.onStairs && !relaxPeerSeparation) {
+    const inDoorway = isInNarrowDoorway(body.floor, body.position.x, body.position.z);
     let sepX = 0;
     let sepZ = 0;
     for (const peer of peers) {
@@ -112,21 +128,22 @@ export function computeSteeringStep(
       const ox = body.position.x - peer.position.x;
       const oz = body.position.z - peer.position.z;
       const d = Math.hypot(ox, oz);
-      const minSep = body.radius + peer.radius + 0.16;
+      const minSep = body.radius + peer.radius + (inDoorway ? 0.06 : 0.16);
       if (d < minSep) {
         const proximity = (minSep - d) / minSep;
         const nx = d > 0.002 ? ox / d : body.id < peer.id ? 1 : -1;
         const nz = d > 0.002 ? oz / d : 0;
 
-        // Gentle radial cushion (capped strictly below 1.0 so two peers never bounce back-and-forth!)
-        const radialWeight = (isFinalWaypoint ? 0.45 : 0.32) * proximity;
+        // Gentle radial cushion (scaled way down inside narrow doorways so peers never shove into wall jambs!)
+        const radialBase = inDoorway ? 0.14 : isFinalWaypoint ? 0.45 : 0.32;
+        const radialWeight = radialBase * proximity;
         sepX += nx * radialWeight;
         sepZ += nz * radialWeight;
 
         // Deterministic right-hand tangential sidestep so approaching agents glide smoothly around each other!
         const approaching = -(goalDirX * nx + goalDirZ * nz);
         if (approaching > 0.15) {
-          const tangentWeight = 0.48 * proximity;
+          const tangentWeight = (inDoorway ? 0.16 : 0.48) * proximity;
           sepX += -nz * tangentWeight;
           sepZ += nx * tangentWeight;
         }

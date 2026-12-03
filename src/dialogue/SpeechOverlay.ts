@@ -7,6 +7,13 @@ interface ActiveBubble {
   remainingSec: number;
 }
 
+interface ActiveSleepBubble {
+  speakerId: string;
+  kind: 'sleep' | 'dream';
+  text: string;
+  el: HTMLDivElement;
+}
+
 export interface HeadPositionProvider {
   getHeadWorldPos(speakerId: string): THREE.Vector3 | null;
   onSpeakerTalk?(speakerId: string, durationSec: number): void;
@@ -19,11 +26,17 @@ export interface HeadPositionProvider {
 export class SpeechOverlay {
   private host: HTMLElement;
   private activeBubbles = new Map<string, ActiveBubble>();
+  private sleepBubbles = new Map<string, ActiveSleepBubble>();
   private queue: DialogueBeat[] = [];
   private nextBeatTimer = 0;
 
   constructor(host: HTMLElement) {
     this.host = host;
+  }
+
+  /** Toggles compact cinema bubble sizing during Set Scenes */
+  setCutsceneTranslucent(active: boolean): void {
+    this.host.classList.toggle('scene-translucent', active);
   }
 
   playConversation(conv: GeneratedConversation): void {
@@ -46,6 +59,7 @@ export class SpeechOverlay {
 
     const el = document.createElement('div');
     el.className = 'speech-bubble';
+    el.dataset.speaker = speakerId;
     el.style.borderColor = accentColor;
     el.style.setProperty('--bubble-accent', accentColor);
 
@@ -65,6 +79,52 @@ export class SpeechOverlay {
       speakerId,
       el,
       remainingSec: durationSec,
+    });
+  }
+
+  /**
+   * Shows, updates, or clears a lightweight floating sleeping/snoring emoji or
+   * upstairs nighttime personality dream bubble without interfering with dialogue bubbles!
+   */
+  setSleepBubble(
+    speakerId: string,
+    kind: 'sleep' | 'dream' | null,
+    text = ''
+  ): void {
+    const existing = this.sleepBubbles.get(speakerId);
+    if (!kind || !text) {
+      if (existing) {
+        existing.el.classList.remove('visible');
+        setTimeout(() => existing.el.remove(), 220);
+        this.sleepBubbles.delete(speakerId);
+      }
+      return;
+    }
+
+    if (existing && existing.kind === kind && existing.text === text) {
+      return;
+    }
+
+    if (existing) {
+      existing.kind = kind;
+      existing.text = text;
+      existing.el.classList.toggle('is-dream', kind === 'dream');
+      existing.el.textContent = text;
+      return;
+    }
+
+    const el = document.createElement('div');
+    el.className = kind === 'dream' ? 'sleep-bubble is-dream' : 'sleep-bubble';
+    el.dataset.speaker = speakerId;
+    el.textContent = text;
+    this.host.appendChild(el);
+    requestAnimationFrame(() => el.classList.add('visible'));
+
+    this.sleepBubbles.set(speakerId, {
+      speakerId,
+      kind,
+      text,
+      el,
     });
   }
 
@@ -140,6 +200,48 @@ export class SpeechOverlay {
       placedRects.push({ x: sx, y: sy, w: bw, h: bh });
       bubble.el.style.left = `${sx.toFixed(1)}px`;
       bubble.el.style.top = `${sy.toFixed(1)}px`;
+    }
+
+    // 3. Project lightweight floating sleeping/snoring emojis & nighttime personality dream bubbles
+    for (const [id, sb] of this.sleepBubbles.entries()) {
+      // Dialogue speech bubble takes priority if the character just spoke
+      if (this.activeBubbles.has(id)) {
+        sb.el.style.display = 'none';
+        continue;
+      }
+
+      const worldPos = provider.getHeadWorldPos(id);
+      if (!worldPos) {
+        sb.el.style.display = 'none';
+        continue;
+      }
+
+      proj.copy(worldPos).project(camera);
+      if (proj.z > 1) {
+        sb.el.style.display = 'none';
+        continue;
+      }
+
+      sb.el.style.display = 'block';
+      let sx = (proj.x * 0.5 + 0.5) * viewportWidth;
+      let sy = (-proj.y * 0.5 + 0.5) * viewportHeight - 12;
+      const bw = sb.el.offsetWidth || (sb.kind === 'dream' ? 112 : 64);
+      const bh = sb.el.offsetHeight || 32;
+
+      sx = Math.max(bw / 2 + 10, Math.min(viewportWidth - bw / 2 - 10, sx));
+      sy = Math.max(bh + 72, Math.min(viewportHeight - 86, sy));
+
+      for (const rect of placedRects) {
+        const overlapX = Math.abs(sx - rect.x) < (bw + rect.w) * 0.5 + 6;
+        const overlapY = Math.abs(sy - rect.y) < (bh + rect.h) * 0.5 + 6;
+        if (overlapX && overlapY) {
+          sy = Math.max(bh + 72, rect.y - rect.h - 8);
+        }
+      }
+
+      placedRects.push({ x: sx, y: sy, w: bw, h: bh });
+      sb.el.style.left = `${sx.toFixed(1)}px`;
+      sb.el.style.top = `${sy.toFixed(1)}px`;
     }
   }
 }

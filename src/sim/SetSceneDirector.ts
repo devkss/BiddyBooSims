@@ -1,6 +1,7 @@
 import type { SoundEffectId } from '../audio/SoundEngine';
 import {
   tileToWorld,
+  worldToTile,
   type TileCoord,
   type Vec3,
 } from '../config/houseLayout';
@@ -14,17 +15,33 @@ import type { PetBubbleCallback } from './PetBehaviorDirector';
 import type { PlacedObject, WorldRegistry } from './WorldRegistry';
 
 export type SceneParticipantId = 'kandy' | 'rani' | 'raja' | 'billie' | 'milo';
+export type SceneGuestId = SceneParticipantId | 'ginger';
 
-export type SceneActorTarget = SceneParticipantId | 'lead' | 'audience' | 'all';
+export type SceneActorTarget = SceneGuestId | 'lead' | 'audience' | 'all';
 
 export type SetScenePhase = 'idle' | 'gathering' | 'performing';
-export type SceneMotionKind = 'raja_wall_figure8' | 'milo_flight_2m';
+export type SceneMotionKind =
+  | 'raja_wall_figure8'
+  | 'raja_wall_figure8_reverse'
+  | 'milo_flight_2m'
+  | 'kandy_thor_leap'
+  | 'milo_hover_aim'
+  | 'ginger_intrude'
+  | 'ginger_captured_spin'
+  | 'ginger_eject';
 export type SceneVfxKind =
   | 'thor_lightning'
   | 'olympus_gold'
   | 'raja_speed'
+  | 'raja_flames_1'
+  | 'raja_flames_2'
+  | 'raja_flames_3'
   | 'billie_shield'
-  | 'milo_flight';
+  | 'billie_red_alert'
+  | 'billie_capture'
+  | 'milo_flight'
+  | 'milo_laser'
+  | 'ginger_visible';
 
 export interface StageMarkSpec {
   actorId: SceneParticipantId;
@@ -54,9 +71,17 @@ export type SceneBeat =
       timeoutSec?: number;
     }
   | {
+      type: 'move_to_actor';
+      actor: SceneParticipantId | 'lead';
+      targetActor: SceneParticipantId;
+      statusLabel: string;
+      standoffMeters?: number;
+      timeoutSec?: number;
+    }
+  | {
       type: 'face';
       actor: SceneActorTarget;
-      target: 'camera' | 'trigger_prop' | 'lead' | 'center' | Vec3;
+      target: 'camera' | 'trigger_prop' | 'lead' | 'center' | SceneGuestId | Vec3;
     }
   | { type: 'set_pose'; actor: SceneActorTarget; pose: ScenePose }
   | { type: 'set_costume'; actor: SceneActorTarget; costume: CostumeKind }
@@ -64,29 +89,38 @@ export type SceneBeat =
   | { type: 'set_mjolnir'; actor: SceneParticipantId | 'lead'; mode: MjolnirMode }
   | { type: 'set_cabinet_mjolnir'; visible: boolean }
   | { type: 'set_awe'; actor: SceneActorTarget; active: boolean }
+  | { type: 'set_startled'; actor: SceneActorTarget; active: boolean }
   | { type: 'set_security'; actor: SceneActorTarget; active: boolean }
   | { type: 'set_status'; actor: SceneActorTarget; label: string }
   | { type: 'set_vfx'; vfx: SceneVfxKind; active: boolean }
   | {
+      type: 'trigger_burst';
+      burst: 'thor_slam' | 'paw_kiss_heart';
+      actor?: SceneGuestId | 'lead';
+    }
+  | { type: 'knock_scene_props'; surfaceDefIds: readonly string[] }
+  | { type: 'restore_scene_props'; surfaceDefIds?: readonly string[] }
+  | {
       type: 'start_motion';
-      actor: SceneParticipantId | 'lead';
+      actor: SceneGuestId | 'lead';
       kind: SceneMotionKind;
+      aimTargetActor?: SceneParticipantId;
     }
   | {
       type: 'land_motion';
-      actor: SceneParticipantId | 'lead';
+      actor: SceneGuestId | 'lead';
       durationSec?: number;
       statusLabel?: string;
     }
   | { type: 'play_sfx'; sfx: SoundEffectId }
   | {
       type: 'say_pool';
-      actor: SceneParticipantId | 'lead';
+      actor: SceneGuestId | 'lead';
       lines: readonly string[];
       durationSec?: number;
       sfx?: SoundEffectId;
       accentOverride?: string;
-      faceTarget?: 'camera' | 'lead' | 'center';
+      faceTarget?: 'camera' | 'lead' | 'center' | SceneGuestId;
     }
   | { type: 'wait'; durationSec: number };
 
@@ -160,9 +194,19 @@ export interface SetSceneCallbacks {
   ) => void;
   /** Shows/hides the display Mjölnir prop on the filing cabinet */
   setCabinetMjolnirVisible?: (visible: boolean) => void;
+  /** Knocks intact tabletop props on the specified surfaces (e.g. Raja's speedster slipstream!) */
+  knockSceneProps?: (surfaceDefIds: readonly string[]) => void;
+  /** Restores scene-knocked tabletop props cleanly back onto their surfaces (all or specific surfaces in reverse order!) */
+  restoreSceneProps?: (surfaceDefIds?: readonly string[]) => void;
+  /** Fires one-shot expanding impact shockwave ring when Thor Kandy lands on one knee */
+  triggerThorSlamShockwave?: (pos: Vec3) => void;
+  /** Fires floating pink-gold hearts burst when a subject kisses Goddess Rani's extended paw */
+  triggerPawKissHeart?: (pos: Vec3) => void;
 }
 
-export type SceneAgentMap = Record<SceneParticipantId, CharacterAgent>;
+export type SceneAgentMap = Record<SceneParticipantId, CharacterAgent> & {
+  ginger?: CharacterAgent;
+};
 
 interface GatherTrack {
   actorId: SceneParticipantId;
@@ -188,9 +232,11 @@ interface ActiveMoveBeat {
 }
 
 interface ActiveStuntMotion {
-  actorId: SceneParticipantId;
+  actorId: SceneGuestId;
   kind: SceneMotionKind;
   elapsed: number;
+  startPos: Vec3;
+  aimTargetActor?: SceneParticipantId;
   landing: boolean;
   landElapsed: number;
   landDuration: number;
@@ -216,11 +262,11 @@ const RAJA_FIGURE8_WAYPOINTS: readonly StuntWaypoint[] = [
   { x: 8.75, y: 0.02, z: 2.75, roll: 0.0 },    // Center crossover
   { x: 8.2, y: 0.48, z: 4.92, roll: 0.14 },    // Rustic Iron Coffee Table top!
   { x: 5.95, y: 0.5, z: 4.95, roll: -0.32 },   // Navy Leather Armchair!
-  { x: 5.18, y: 1.48, z: 3.85, roll: -1.42 },  // Sideways wall-run on WEST WALL!
-  { x: 5.2, y: 1.66, z: 1.85, roll: -1.42 },   // High WEST WALL!
-  { x: 7.55, y: 1.64, z: 0.24, roll: -1.38 },  // High NORTH WALL above stairs & fan!
+  { x: 5.18, y: 1.48, z: 3.45, roll: -1.42 },  // Sideways wall-run on WEST WALL!
+  { x: 5.2, y: 1.56, z: 1.25, roll: -1.42 },   // West Wall Kraven Pictures & 3 Trading Card Displays!
+  { x: 5.75, y: 1.66, z: 0.24, roll: -1.38 },  // North Stair Corner Trading Card Displays!
   { x: 8.75, y: 0.04, z: 2.75, roll: 0.0 },    // Center crossover (X of the Figure-of-8!)
-  { x: 10.65, y: 1.56, z: 0.24, roll: 1.38 },  // High NE WALL above Marvel Hero Dresser!
+  { x: 10.95, y: 1.72, z: 0.24, roll: 1.38 },  // NE Pet Portrait Gallery Pictures!
   { x: 12.24, y: 1.52, z: 2.35, roll: 1.42 },  // Sideways wall-run on EAST WALL!
   { x: 11.42, y: 0.78, z: 4.15, roll: 0.24 },  // PC Pedestal Monitor Desk top!
   { x: 9.35, y: 0.52, z: 6.26, roll: 0.22 },   // Navy 3-Seater Leather Sofa right!
@@ -257,12 +303,13 @@ function sampleClosedFigure8(phase01: number): StuntWaypoint {
   };
 }
 
-const SPEAKER_META: Record<SceneParticipantId, { label: string; color: string }> = {
+const SPEAKER_META: Record<SceneGuestId, { label: string; color: string }> = {
   kandy: { label: '👓 Kandy', color: '#d97706' },
   rani: { label: '👑 Queen Rani', color: '#9d174d' },
   raja: { label: '👼 Raja', color: '#ca8a04' },
   billie: { label: '👼 Billie', color: '#334155' },
   milo: { label: '🎀 Milo', color: '#0d9488' },
+  ginger: { label: '🐱 Ginger Intruder', color: '#ea580c' },
 };
 
 /**
@@ -308,8 +355,15 @@ export class SetSceneDirector {
   private thorLightningActive = false;
   private olympusVFXActive = false;
   private rajaSpeedVFXActive = false;
+  private rajaFlamesLevel: 0 | 1 | 2 | 3 = 0;
+  private rajaFigure8Phase = 0;
   private billieShieldVFXActive = false;
+  private billieRedAlertActive = false;
+  private billieCaptureActive = false;
   private miloFlightVFXActive = false;
+  private miloLaserVFXActive = false;
+  private gingerSceneVisible = false;
+  private propsKnockedByScene = false;
 
   private lastPickedPoolIndex = new Map<string, number>();
   private firedBystanders = new Set<SceneParticipantId>();
@@ -375,12 +429,40 @@ export class SetSceneDirector {
     return this.rajaSpeedVFXActive;
   }
 
+  get rajaFlamesStage(): 0 | 1 | 2 | 3 {
+    return this.rajaFlamesLevel;
+  }
+
+  get isRajaReversingMotion(): boolean {
+    return (
+      this.activeMotion !== null &&
+      !this.activeMotion.landing &&
+      this.activeMotion.kind === 'raja_wall_figure8_reverse'
+    );
+  }
+
   get isBillieShieldVFXActive(): boolean {
     return this.billieShieldVFXActive;
   }
 
+  get isBillieRedAlertActive(): boolean {
+    return this.billieRedAlertActive;
+  }
+
+  get isBillieCaptureActive(): boolean {
+    return this.billieCaptureActive;
+  }
+
   get isMiloFlightVFXActive(): boolean {
     return this.miloFlightVFXActive;
+  }
+
+  get isMiloLaserVFXActive(): boolean {
+    return this.miloLaserVFXActive;
+  }
+
+  get isGingerSceneVisible(): boolean {
+    return this.gingerSceneVisible;
   }
 
   getParticipants(): readonly SceneParticipantId[] {
@@ -556,8 +638,15 @@ export class SetSceneDirector {
     this.thorLightningActive = false;
     this.olympusVFXActive = false;
     this.rajaSpeedVFXActive = false;
+    this.rajaFlamesLevel = 0;
+    this.rajaFigure8Phase = 0;
     this.billieShieldVFXActive = false;
+    this.billieRedAlertActive = false;
+    this.billieCaptureActive = false;
     this.miloFlightVFXActive = false;
+    this.miloLaserVFXActive = false;
+    this.gingerSceneVisible = false;
+    this.propsKnockedByScene = false;
     this.firedBystanders.clear();
     this.bystanderCheckTimer = 1.5;
     this.phase = 'gathering';
@@ -845,17 +934,19 @@ export class SetSceneDirector {
       }
     }
 
-    // Drive concurrent 3D stunt motion (Raja's wall/furniture figure-of-8 run or Super Milo's 2m aerial flight!)
+    // Drive concurrent 3D stunt motion (Raja wall-run, Super Milo flight/hover, Thor leap, Ginger capture!)
     if (this.activeMotion) {
       const finishedLanding = this.updateActiveMotion(dt, agents);
       if (this.activeMotion.landing) {
         if (finishedLanding) {
-          const actor = agents[this.activeMotion.actorId];
-          actor.inFreeformMotion = false;
-          actor.scenePitch = 0;
-          actor.sceneRoll = 0;
-          actor.speed = 0;
-          actor.state = 'idle';
+          const actor = this.getGuestAgent(this.activeMotion.actorId, agents);
+          if (actor) {
+            actor.inFreeformMotion = false;
+            actor.scenePitch = 0;
+            actor.sceneRoll = 0;
+            actor.speed = 0;
+            actor.state = 'idle';
+          }
           this.activeMotion = null;
           this.advanceBeats(grid, agents, allAgents, callbacks, def);
         }
@@ -1010,6 +1101,40 @@ export class SetSceneDirector {
         return true;
       }
 
+      case 'move_to_actor': {
+        const actorId = beat.actor === 'lead' ? def.leadId : beat.actor;
+        const actor = agents[actorId];
+        const target = agents[beat.targetActor];
+        const standoff = beat.standoffMeters ?? 1.05;
+        const dx = this.centerStageWorld.x - target.position.x;
+        const dz = this.centerStageWorld.z - target.position.z;
+        const len = Math.max(0.01, Math.hypot(dx, dz));
+        const desiredX = target.position.x + (dx / len) * standoff;
+        const desiredZ = target.position.z + (dz / len) * standoff;
+        const rawTile = worldToTile(desiredX, desiredZ, target.floor);
+        const targetTile = this.findUniqueWalkableTile(grid, rawTile, [], 3) ?? rawTile;
+        const targetWorld = tileToWorld(targetTile.x, targetTile.z, targetTile.floor);
+        const alreadyClose =
+          actor.floor === targetTile.floor &&
+          Math.hypot(actor.position.x - targetWorld.x, actor.position.z - targetWorld.z) <= 0.45;
+        if (alreadyClose) {
+          actor.statusLabel = beat.statusLabel;
+          actor.faceToward(target.position);
+          return false;
+        }
+        actor.walkToTile(grid, targetTile, beat.statusLabel, allAgents);
+        this.activeMove = {
+          actorId,
+          targetTile,
+          targetWorld,
+          targetFloor: targetTile.floor,
+          timeout: beat.timeoutSec ?? 9.0,
+          retryTimer: 0,
+          statusLabel: beat.statusLabel,
+        };
+        return true;
+      }
+
       case 'face': {
         const list = this.resolveTargetActors(beat.actor, agents, def);
         for (const a of list) {
@@ -1022,6 +1147,9 @@ export class SetSceneDirector {
             a.faceToward(agents[def.leadId].position);
           } else if (beat.target === 'center') {
             a.faceToward(this.centerStageWorld);
+          } else if (typeof beat.target === 'string') {
+            const other = this.getGuestAgent(beat.target, agents);
+            if (other) a.faceToward(other.position);
           } else {
             a.faceToward(beat.target);
           }
@@ -1076,6 +1204,14 @@ export class SetSceneDirector {
         return false;
       }
 
+      case 'set_startled': {
+        const list = this.resolveTargetActors(beat.actor, agents, def);
+        for (const a of list) {
+          a.isStartled = beat.active;
+        }
+        return false;
+      }
+
       case 'set_security': {
         const list = this.resolveTargetActors(beat.actor, agents, def);
         for (const a of list) {
@@ -1099,23 +1235,89 @@ export class SetSceneDirector {
           this.olympusVFXActive = beat.active;
         } else if (beat.vfx === 'raja_speed') {
           this.rajaSpeedVFXActive = beat.active;
+        } else if (beat.vfx === 'raja_flames_1') {
+          this.rajaFlamesLevel = beat.active ? (Math.max(this.rajaFlamesLevel, 1) as 0 | 1 | 2 | 3) : 0;
+        } else if (beat.vfx === 'raja_flames_2') {
+          this.rajaFlamesLevel = beat.active
+            ? (Math.max(this.rajaFlamesLevel, 2) as 0 | 1 | 2 | 3)
+            : (Math.min(this.rajaFlamesLevel, 1) as 0 | 1 | 2 | 3);
+        } else if (beat.vfx === 'raja_flames_3') {
+          this.rajaFlamesLevel = beat.active
+            ? 3
+            : (Math.min(this.rajaFlamesLevel, 2) as 0 | 1 | 2 | 3);
         } else if (beat.vfx === 'billie_shield') {
           this.billieShieldVFXActive = beat.active;
+        } else if (beat.vfx === 'billie_red_alert') {
+          this.billieRedAlertActive = beat.active;
+        } else if (beat.vfx === 'billie_capture') {
+          this.billieCaptureActive = beat.active;
         } else if (beat.vfx === 'milo_flight') {
           this.miloFlightVFXActive = beat.active;
+        } else if (beat.vfx === 'milo_laser') {
+          this.miloLaserVFXActive = beat.active;
+        } else if (beat.vfx === 'ginger_visible') {
+          this.gingerSceneVisible = beat.active;
+          if (!beat.active && agents.ginger) {
+            agents.ginger.inFreeformMotion = false;
+            agents.ginger.isStartled = false;
+            agents.ginger.scenePitch = 0;
+            agents.ginger.sceneRoll = 0;
+          }
         }
         return false;
       }
 
+      case 'trigger_burst': {
+        const refId: SceneGuestId =
+          !beat.actor || beat.actor === 'lead' ? def.leadId : beat.actor;
+        const pos = this.getGuestAgent(refId, agents)?.position ?? this.centerStageWorld;
+        if (beat.burst === 'thor_slam') {
+          callbacks.triggerThorSlamShockwave?.({ ...pos });
+        } else if (beat.burst === 'paw_kiss_heart') {
+          callbacks.triggerPawKissHeart?.({ ...pos });
+        }
+        return false;
+      }
+
+      case 'knock_scene_props': {
+        this.propsKnockedByScene = true;
+        callbacks.knockSceneProps?.(beat.surfaceDefIds);
+        return false;
+      }
+
+      case 'restore_scene_props': {
+        if (!beat.surfaceDefIds || beat.surfaceDefIds.length === 0) {
+          this.propsKnockedByScene = false;
+        }
+        callbacks.restoreSceneProps?.(beat.surfaceDefIds);
+        return false;
+      }
+
       case 'start_motion': {
-        const actorId = beat.actor === 'lead' ? def.leadId : beat.actor;
-        const actor = agents[actorId];
+        const actorId: SceneGuestId = beat.actor === 'lead' ? def.leadId : beat.actor;
+        const actor = this.getGuestAgent(actorId, agents);
+        if (!actor) return false;
         actor.path = [];
         actor.inFreeformMotion = true;
+        if (beat.kind === 'raja_wall_figure8') {
+          this.rajaFigure8Phase = 0;
+        }
+        if (actorId === 'ginger') {
+          this.gingerSceneVisible = true;
+          actor.floor = 0;
+          actor.isOutdoors = false;
+          actor.inScriptOverride = true;
+          if (beat.kind === 'ginger_intrude') {
+            actor.position = { x: 4.85, y: 0, z: 2.75 };
+            actor.state = 'walking';
+          }
+        }
         this.activeMotion = {
           actorId,
           kind: beat.kind,
           elapsed: 0,
+          startPos: { ...actor.position },
+          aimTargetActor: beat.aimTargetActor,
           landing: false,
           landElapsed: 0,
           landDuration: 0.85,
@@ -1127,8 +1329,9 @@ export class SetSceneDirector {
       }
 
       case 'land_motion': {
-        const actorId = beat.actor === 'lead' ? def.leadId : beat.actor;
-        const actor = agents[actorId];
+        const actorId: SceneGuestId = beat.actor === 'lead' ? def.leadId : beat.actor;
+        const actor = this.getGuestAgent(actorId, agents);
+        if (!actor) return false;
         if (!this.activeMotion || this.activeMotion.actorId !== actorId) {
           actor.position = { ...this.centerStageWorld };
           actor.floor = this.centerStageTile.floor;
@@ -1155,8 +1358,9 @@ export class SetSceneDirector {
       }
 
       case 'say_pool': {
-        const actorId = beat.actor === 'lead' ? def.leadId : beat.actor;
-        const actor = agents[actorId];
+        const actorId: SceneGuestId = beat.actor === 'lead' ? def.leadId : beat.actor;
+        const actor = this.getGuestAgent(actorId, agents);
+        if (!actor) return false;
         const line = this.pickFromPool(`${def.id}:beat:${beatIdx}:${actorId}`, beat.lines);
         const meta = SPEAKER_META[actorId];
         if (beat.faceTarget === 'camera') {
@@ -1165,6 +1369,9 @@ export class SetSceneDirector {
           actor.faceToward(agents[def.leadId].position);
         } else if (beat.faceTarget === 'center') {
           actor.faceToward(this.centerStageWorld);
+        } else if (beat.faceTarget) {
+          const other = this.getGuestAgent(beat.faceTarget, agents);
+          if (other) actor.faceToward(other.position);
         }
         actor.setTalking(Math.min(2.6, beat.durationSec ?? 3.2));
         callbacks.showBubble(
@@ -1190,7 +1397,8 @@ export class SetSceneDirector {
   private updateActiveMotion(dt: number, agents: SceneAgentMap): boolean {
     const m = this.activeMotion;
     if (!m) return true;
-    const actor = agents[m.actorId];
+    const actor = this.getGuestAgent(m.actorId, agents);
+    if (!actor) return true;
     actor.floor = 0;
 
     if (m.landing) {
@@ -1219,12 +1427,44 @@ export class SetSceneDirector {
 
     m.elapsed += dt;
 
-    if (m.kind === 'raja_wall_figure8') {
-      // High-speed 3D Figure-of-8 across Coffee Table, Armchair, West Wall, North Wall, East Wall, PC Desk & Navy Sofa!
+    if (m.kind === 'kandy_thor_leap') {
+      // Kandy launches dramatically 1.75m up into the Living Room sky, hovering amid crackling thunderbolts!
+      const LIFT_SEC = 0.72;
+      const PEAK_Y = 1.75;
+      const cx = this.centerStageWorld.x;
+      const cz = this.centerStageWorld.z;
+      if (m.elapsed < LIFT_SEC) {
+        const t = m.elapsed / LIFT_SEC;
+        const ease = 1 - Math.pow(1 - t, 3);
+        actor.position = { x: cx, y: PEAK_Y * ease, z: cz };
+        actor.scenePitch = -0.14 * (1 - ease * 0.5);
+      } else {
+        const hoverT = m.elapsed - LIFT_SEC;
+        actor.position = { x: cx, y: PEAK_Y + Math.sin(hoverT * 4.5) * 0.08, z: cz };
+        actor.scenePitch = -0.06;
+      }
+      actor.yaw = 0;
+      actor.sceneRoll = 0;
+      actor.speed = 0;
+      return false;
+    }
+
+    if (m.kind === 'raja_wall_figure8' || m.kind === 'raja_wall_figure8_reverse') {
+      // High-speed 3D Figure-of-8 across Coffee Table, Armchair, West Pictures/Cards, North Cards,
+      // NE Pet Portraits, East Wall, PC Desk & Navy Sofa!
+      // In the second half (`raja_wall_figure8_reverse`), Raja retraces the EXACT path in reverse order!
       const LAP_SEC = 3.15;
-      const phase = (m.elapsed / LAP_SEC) % 1;
+      const isReverse = m.kind === 'raja_wall_figure8_reverse';
+      const deltaPhase = dt / LAP_SEC;
+      this.rajaFigure8Phase = isReverse
+        ? (((this.rajaFigure8Phase - deltaPhase) % 1) + 1) % 1
+        : (this.rajaFigure8Phase + deltaPhase) % 1;
+      const phase = this.rajaFigure8Phase;
+      const lookAhead = isReverse
+        ? (((phase - 0.015) % 1) + 1) % 1
+        : (phase + 0.015) % 1;
       const cur = sampleClosedFigure8(phase);
-      const next = sampleClosedFigure8((phase + 0.015) % 1);
+      const next = sampleClosedFigure8(lookAhead);
       const dx = next.x - cur.x;
       const dy = next.y - cur.y;
       const dz = next.z - cur.z;
@@ -1232,7 +1472,8 @@ export class SetSceneDirector {
       actor.position = { x: cur.x, y: cur.y, z: cur.z };
       actor.yaw = Math.atan2(dx, dz);
       actor.scenePitch = Math.max(-0.72, Math.min(0.72, -Math.atan2(dy, horiz)));
-      actor.sceneRoll = cur.roll;
+      // When reversing direction along a wall (yaw flips 180°), negate roll so paws stay planted flat on the wall!
+      actor.sceneRoll = isReverse ? -cur.roll : cur.roll;
       actor.speed = 6.5;
       return false;
     }
@@ -1285,6 +1526,98 @@ export class SetSceneDirector {
       return false;
     }
 
+    if (m.kind === 'milo_hover_aim') {
+      // Super Milo swoops smoothly into Living Room center at y = 1.65m and hovers aimed squarely at Queen Rani!
+      const cx = this.centerStageWorld.x;
+      const cz = this.centerStageWorld.z;
+      const HOVER_Y = 1.65;
+      const SWOOP_SEC = 0.72;
+      const t = Math.min(1, m.elapsed / SWOOP_SEC);
+      const ease = t * t * (3 - 2 * t);
+      const x = m.startPos.x + (cx - m.startPos.x) * ease;
+      const z = m.startPos.z + (cz - m.startPos.z) * ease;
+      const bob = t >= 1 ? Math.sin((m.elapsed - SWOOP_SEC) * 5.0) * 0.05 : 0;
+      const y = m.startPos.y + (HOVER_Y - m.startPos.y) * ease + bob;
+      actor.position = { x, y, z };
+      const tgt = m.aimTargetActor ? agents[m.aimTargetActor] : agents.rani;
+      const dx = tgt.position.x - x;
+      const dz = tgt.position.z - z;
+      actor.yaw = Math.atan2(dx, dz);
+      actor.scenePitch = 0.22; // Slight downward aim toward Rani!
+      actor.sceneRoll = 0;
+      actor.speed = t < 1 ? 2.6 : 0.4;
+      return false;
+    }
+
+    if (m.kind === 'ginger_intrude') {
+      // Cheeky Ginger Intruder sneaks right through the Kitchen archway into Commander Billie's Living Room!
+      const WALK_SEC = 1.45;
+      const t = Math.min(1, m.elapsed / WALK_SEC);
+      const ease = t * t * (3 - 2 * t);
+      const sx = 4.95;
+      const sz = 2.75;
+      const ex = 7.45;
+      const ez = 2.55;
+      actor.position = {
+        x: sx + (ex - sx) * ease,
+        y: 0,
+        z: sz + (ez - sz) * ease,
+      };
+      actor.yaw = Math.atan2(ex - sx, ez - sz);
+      actor.state = t < 1 ? 'walking' : 'idle';
+      actor.speed = t < 1 ? 1.85 : 0;
+      actor.scenePitch = 0;
+      actor.sceneRoll = 0;
+      return false;
+    }
+
+    if (m.kind === 'ginger_captured_spin') {
+      // Commander Billie's Tractor-Beam Containment Cage hoists Ginger 1.15m off the floor spinning helplessly!
+      const LIFT_SEC = 0.65;
+      const t = Math.min(1, m.elapsed / LIFT_SEC);
+      const ease = t * t * (3 - 2 * t);
+      const cx = this.centerStageWorld.x;
+      const cz = this.centerStageWorld.z;
+      const orbitAng = Math.max(0, m.elapsed - LIFT_SEC) * 1.45 + Math.PI * 0.88;
+      const orbitR = 1.05;
+      const targetX = cx + Math.cos(orbitAng) * orbitR;
+      const targetZ = cz + Math.sin(orbitAng) * orbitR;
+      const targetY = 1.15 + Math.sin(m.elapsed * 4.5) * 0.09;
+      actor.position = {
+        x: m.startPos.x + (targetX - m.startPos.x) * ease,
+        y: m.startPos.y + (targetY - m.startPos.y) * ease,
+        z: m.startPos.z + (targetZ - m.startPos.z) * ease,
+      };
+      actor.yaw = m.elapsed * 4.2;
+      actor.scenePitch = Math.sin(m.elapsed * 6.5) * 0.42;
+      actor.sceneRoll = Math.cos(m.elapsed * 5.2) * 0.55;
+      actor.state = 'walking';
+      actor.speed = 3.2;
+      return false;
+    }
+
+    if (m.kind === 'ginger_eject') {
+      // Tactical ejection: whooshes Ginger straight back West out through the Kitchen archway!
+      const EJECT_SEC = 0.85;
+      const t = Math.min(1, m.elapsed / EJECT_SEC);
+      const ease = t * t;
+      const ex = 2.6;
+      const ey = 1.45;
+      const ez = 2.75;
+      actor.position = {
+        x: m.startPos.x + (ex - m.startPos.x) * ease,
+        y: m.startPos.y + (ey - m.startPos.y) * ease,
+        z: m.startPos.z + (ez - m.startPos.z) * ease,
+      };
+      actor.yaw = m.elapsed * 9.0;
+      actor.sceneRoll = m.elapsed * 7.5;
+      actor.speed = 6.0;
+      if (t >= 1) {
+        this.gingerSceneVisible = false;
+      }
+      return false;
+    }
+
     return false;
   }
 
@@ -1297,9 +1630,20 @@ export class SetSceneDirector {
     this.thorLightningActive = false;
     this.olympusVFXActive = false;
     this.rajaSpeedVFXActive = false;
+    this.rajaFlamesLevel = 0;
+    this.rajaFigure8Phase = 0;
     this.billieShieldVFXActive = false;
+    this.billieRedAlertActive = false;
+    this.billieCaptureActive = false;
     this.miloFlightVFXActive = false;
+    this.miloLaserVFXActive = false;
+    this.gingerSceneVisible = false;
     callbacks.setCabinetMjolnirVisible?.(true);
+
+    if (this.propsKnockedByScene) {
+      this.propsKnockedByScene = false;
+      callbacks.restoreSceneProps?.();
+    }
 
     if (this.stageShotStarted) {
       callbacks.endStageShot?.();
@@ -1312,7 +1656,7 @@ export class SetSceneDirector {
     for (const id of this.participants) {
       const a = agents[id];
       // If cancelled mid-wall-run or mid-2m-flight, safely return the stunt actor to ground level at center stage!
-      if (a.inFreeformMotion || a.position.y > 0.2 && a.floor === 0) {
+      if (a.inFreeformMotion || (a.position.y > 0.2 && a.floor === 0)) {
         a.floor = this.centerStageTile.floor;
         a.position = { ...this.centerStageWorld };
       }
@@ -1321,6 +1665,13 @@ export class SetSceneDirector {
       a.statusLabel = cancelled
         ? 'Relaxing'
         : def?.postSceneStatus?.[id] ?? 'Relaxing';
+    }
+
+    if (agents.ginger) {
+      agents.ginger.clearScriptOverride();
+      agents.ginger.isOutdoors = true;
+      agents.ginger.state = 'idle';
+      agents.ginger.speed = 0;
     }
 
     this.phase = 'idle';
@@ -1374,6 +1725,11 @@ export class SetSceneDirector {
   }
 
   // ==================== HELPERS ====================
+  private getGuestAgent(id: SceneGuestId, agents: SceneAgentMap): CharacterAgent | undefined {
+    if (id === 'ginger') return agents.ginger;
+    return agents[id];
+  }
+
   private resolveTargetActors(
     target: SceneActorTarget,
     agents: SceneAgentMap,
@@ -1382,7 +1738,8 @@ export class SetSceneDirector {
     if (target === 'lead') return [agents[def.leadId]];
     if (target === 'audience') return this.audienceIds.map((id) => agents[id]);
     if (target === 'all') return this.participants.map((id) => agents[id]);
-    return [agents[target]];
+    const single = this.getGuestAgent(target, agents);
+    return single ? [single] : [];
   }
 
   private pickFromPool(key: string, lines: readonly string[]): string {

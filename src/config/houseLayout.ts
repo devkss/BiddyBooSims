@@ -4,7 +4,7 @@ export const GRID_DEPTH = 14; // 7.0m (5.0m left wing + 2.0m back patio recess +
 export const FLOOR_HEIGHT = 3.0; // 3.0m per storey
 export const SLAB_THICKNESS = 0.18;
 export const WALL_HEIGHT = 2.75;
-export const WALL_CUTAWAY_HEIGHT = 0.28;
+export const WALL_CUTAWAY_HEIGHT = 0.03;
 export const WALL_THICKNESS = 0.14;
 
 export type FloorIndex = 0 | 1;

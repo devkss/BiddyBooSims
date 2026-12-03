@@ -128,6 +128,93 @@ export function buildRedRoseFlowerMesh(): THREE.Group {
 }
 
 /**
+ * Glossy stylized 3D Red-and-White Spiral-Striped Candy Stick that pops up on the green lawn
+ * exclusively after Milo uses the cat flap for his outdoor grass visit!
+ * Root origin (0, 0, 0) sits flush on the grass surface.
+ */
+export function buildGardenCandyStickMesh(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'GardenFlower_CandyStick';
+
+  let stripeTex: THREE.CanvasTexture | null = null;
+  if (typeof document !== 'undefined') {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#fffdf9';
+      ctx.fillRect(0, 0, 128, 256);
+      // Bold diagonal peppermint cherry-red & candy-pink spiral stripes
+      ctx.save();
+      ctx.translate(64, 128);
+      ctx.rotate(-Math.PI / 5);
+      for (let y = -260; y <= 260; y += 36) {
+        ctx.fillStyle = '#e11d48';
+        ctx.fillRect(-160, y, 320, 14);
+        ctx.fillStyle = '#fb7185';
+        ctx.fillRect(-160, y + 17, 320, 5);
+      }
+      ctx.restore();
+      stripeTex = new THREE.CanvasTexture(canvas);
+      stripeTex.wrapS = THREE.RepeatWrapping;
+      stripeTex.wrapT = THREE.RepeatWrapping;
+      stripeTex.colorSpace = THREE.SRGBColorSpace;
+    }
+  }
+
+  const candyMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    ...(stripeTex ? { map: stripeTex } : { color: 0xf43f5e }),
+    roughness: 0.18,
+    metalness: 0.06,
+  });
+  const endCapMat = stdMat(0xe11d48, 0.22, 0.05);
+  const tuftMat = stdMat(0x2e8b3c, 0.78);
+
+  // Cute tiny grass sprout blades around the base
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + 0.35;
+    const blade = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.042, 5), tuftMat);
+    blade.position.set(Math.cos(a) * 0.022, 0.018, Math.sin(a) * 0.022);
+    blade.rotation.z = -Math.cos(a) * 0.42;
+    blade.rotation.x = Math.sin(a) * 0.42;
+    g.add(blade);
+  }
+
+  // Glossy upright candy stick shaft + classic curved candy-cane hook top!
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.019, 0.195, 14), candyMat);
+  shaft.position.set(0, 0.098, 0);
+  shaft.castShadow = true;
+  shaft.receiveShadow = true;
+  g.add(shaft);
+
+  const hook = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.0175, 10, 18, Math.PI), candyMat);
+  hook.position.set(0.036, 0.195, 0);
+  hook.castShadow = true;
+  g.add(hook);
+
+  const hookTip = new THREE.Mesh(new THREE.SphereGeometry(0.0175, 10, 8), endCapMat);
+  hookTip.position.set(0.072, 0.195, 0);
+  g.add(hookTip);
+
+  // Cheerful tiny teal-turquoise bow ribbon tied near the middle (Milo's signature colour!)
+  const bowMat = stdMat(0x14b8a6, 0.45, 0.05);
+  const knot = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 6), bowMat);
+  knot.position.set(0, 0.115, 0.018);
+  g.add(knot);
+  for (const sx of [-1, 1]) {
+    const loop = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), bowMat);
+    loop.scale.set(1.25, 0.72, 0.55);
+    loop.position.set(sx * 0.022, 0.117, 0.02);
+    loop.rotation.z = sx * 0.25;
+    g.add(loop);
+  }
+
+  return g;
+}
+
+/**
  * Adorable stylized 3D British Garden Robin with articulated flapping wings
  * (`BirdWingL` / `BirdWingR`) that cats love chasing across the lawn!
  */
@@ -202,6 +289,128 @@ export function buildGardenBirdMesh(): THREE.Group {
     leg.position.set(sx, 0.022, 0.005);
     g.add(leg);
   }
+
+  return g;
+}
+
+/**
+ * Cheeky stylized 3D British Garden Squirrel with a big articulated S-curved fluffy tail
+ * (`SquirrelTail`) and bounding paws (`SquirrelLegsFront` / `SquirrelLegsBack`) that cats
+ * love chasing in rapid zig-zags across the garden lawn!
+ */
+export function buildGardenSquirrelMesh(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'GardenSquirrel';
+
+  const furMat = stdMat(0xb45309, 0.82); // Warm russet-chestnut squirrel coat
+  const furLightMat = stdMat(0xd97706, 0.8); // Bright rufous tail highlight
+  const bellyMat = stdMat(0xfef3c7, 0.88); // Soft creamy chest/tummy
+  const darkMat = stdMat(0x1f2937, 0.2); // Shiny eyes & nose
+  const acornMat = stdMat(0x78350f, 0.65);
+  const acornCapMat = stdMat(0x451a03, 0.85);
+
+  // Plump agile bounding body
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.072, 12, 10), furMat);
+  body.scale.set(0.84, 0.88, 1.38);
+  body.position.set(0, 0.092, -0.01);
+  body.castShadow = true;
+  g.add(body);
+
+  const belly = new THREE.Mesh(new THREE.SphereGeometry(0.052, 10, 8), bellyMat);
+  belly.scale.set(0.76, 0.72, 1.15);
+  belly.position.set(0, 0.074, 0.018);
+  g.add(belly);
+
+  // Cute alert head + pointed tufted ears + twitchy dark nose + bright eyes
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 10), furMat);
+  head.scale.set(0.95, 0.92, 1.12);
+  head.position.set(0, 0.148, 0.088);
+  head.castShadow = true;
+  g.add(head);
+
+  const snout = new THREE.Mesh(new THREE.SphereGeometry(0.024, 8, 8), bellyMat);
+  snout.scale.set(0.95, 0.78, 1.15);
+  snout.position.set(0, 0.138, 0.132);
+  g.add(snout);
+
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.009, 6, 6), darkMat);
+  nose.position.set(0, 0.144, 0.155);
+  g.add(nose);
+
+  for (const sx of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.015, 0.036, 7), furMat);
+    ear.position.set(sx * 0.028, 0.195, 0.076);
+    ear.rotation.z = -sx * 0.16;
+    ear.castShadow = true;
+    const tuft = new THREE.Mesh(new THREE.ConeGeometry(0.008, 0.02, 6), furLightMat);
+    tuft.position.set(sx * 0.031, 0.214, 0.075);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.0085, 8, 8), darkMat);
+    eye.position.set(sx * 0.032, 0.158, 0.118);
+    g.add(ear, tuft, eye);
+  }
+
+  // Front bounding paws + cheeky tiny acorn clutched close!
+  const frontLegs = new THREE.Group();
+  frontLegs.name = 'SquirrelLegsFront';
+  frontLegs.position.set(0, 0.068, 0.065);
+  for (const sx of [-0.028, 0.028]) {
+    const paw = new THREE.Mesh(new THREE.CapsuleGeometry(0.012, 0.036, 4, 6), furMat);
+    paw.position.set(sx, -0.028, 0.008);
+    paw.rotation.x = 0.25;
+    paw.castShadow = true;
+    frontLegs.add(paw);
+  }
+  const acorn = new THREE.Mesh(new THREE.SphereGeometry(0.015, 8, 6), acornMat);
+  acorn.scale.set(0.88, 1.1, 0.88);
+  acorn.position.set(0, -0.008, 0.036);
+  const acornCap = new THREE.Mesh(new THREE.SphereGeometry(0.016, 8, 6), acornCapMat);
+  acornCap.scale.set(1.0, 0.55, 1.0);
+  acornCap.position.set(0, 0.004, 0.036);
+  frontLegs.add(acorn, acornCap);
+  g.add(frontLegs);
+
+  // Springy hind legs for brisk squirrel bounds
+  const backLegs = new THREE.Group();
+  backLegs.name = 'SquirrelLegsBack';
+  backLegs.position.set(0, 0.072, -0.068);
+  for (const sx of [-0.038, 0.038]) {
+    const haunch = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 8), furMat);
+    haunch.scale.set(0.8, 1.15, 1.15);
+    haunch.position.set(sx, -0.015, 0);
+    haunch.castShadow = true;
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.014, 0.056), furMat);
+    foot.position.set(sx, -0.058, 0.018);
+    backLegs.add(haunch, foot);
+  }
+  g.add(backLegs);
+
+  // Signature giant articulated fluffy S-curved bushy tail!
+  const tailPivot = new THREE.Group();
+  tailPivot.name = 'SquirrelTail';
+  tailPivot.position.set(0, 0.105, -0.098);
+
+  const tailPuffs: Array<{ y: number; z: number; rx: number; ry: number; rz: number; light?: boolean }> = [
+    { y: 0.035, z: -0.042, rx: 0.042, ry: 0.046, rz: 0.046 },
+    { y: 0.105, z: -0.075, rx: 0.054, ry: 0.062, rz: 0.058 },
+    { y: 0.185, z: -0.068, rx: 0.062, ry: 0.072, rz: 0.064, light: true },
+    { y: 0.252, z: -0.022, rx: 0.056, ry: 0.058, rz: 0.062, light: true },
+    { y: 0.275, z: 0.032, rx: 0.042, ry: 0.042, rz: 0.048, light: true },
+  ];
+  for (const p of tailPuffs) {
+    const puff = new THREE.Mesh(
+      new THREE.SphereGeometry(1, 10, 8),
+      p.light ? furLightMat : furMat
+    );
+    puff.scale.set(p.rx, p.ry, p.rz);
+    puff.position.set(0, p.y, p.z);
+    puff.castShadow = true;
+    tailPivot.add(puff);
+  }
+  // Fluffy cream-white tail tip accent
+  const tip = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 8), bellyMat);
+  tip.position.set(0, 0.278, 0.056);
+  tailPivot.add(tip);
+  g.add(tailPivot);
 
   return g;
 }

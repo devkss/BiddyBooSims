@@ -14,13 +14,15 @@ import {
 import { WallCutawaySystem, type WallCutawayMode } from './WallCutaway';
 import {
   buildGardenBirdMesh,
+  buildGardenCandyStickMesh,
+  buildGardenSquirrelMesh,
   buildRedRoseFlowerMesh,
   buildYellowGardenFlowerMesh,
 } from './models/gardenLife';
 import { disposeObject3D } from './resourceManager';
 
 export type FloorViewMode = 'downstairs' | 'upstairs' | 'both';
-export type GardenFlowerKind = 'yellow_flower' | 'red_rose';
+export type GardenFlowerKind = 'yellow_flower' | 'red_rose' | 'candy_stick';
 
 function seededRand(seed: number): () => number {
   let s = (seed >>> 0) || 1;
@@ -606,7 +608,7 @@ export class DollhouseScene {
   private thorBoltRefreshTimer = 0;
   private thorStormElapsed = 0;
 
-  // Outdoor Garden Life VFX: bouncing yellow flowers / Rani's red roses + chasing garden robin!
+  // Outdoor Garden Life VFX: bouncing yellow flowers / Rani's red roses + chasing garden robin & squirrel!
   private gardenFlowersGroup = new THREE.Group();
   private gardenFlowers: Array<{ mesh: THREE.Group; age: number; kind: GardenFlowerKind }> = [];
   private gardenBird: THREE.Group;
@@ -614,6 +616,12 @@ export class DollhouseScene {
   private gardenBirdWingR: THREE.Object3D | null = null;
   private gardenBirdFlapping = false;
   private gardenBirdElapsed = 0;
+  private gardenSquirrel: THREE.Group;
+  private gardenSquirrelTail: THREE.Object3D | null = null;
+  private gardenSquirrelLegsF: THREE.Object3D | null = null;
+  private gardenSquirrelLegsB: THREE.Object3D | null = null;
+  private gardenSquirrelBounding = false;
+  private gardenSquirrelElapsed = 0;
 
   // Goddess Rani Olympus VFX: warm golden sunbeam pillar, glowing floor ring & tossed 3D flower petals!
   private olympusGroup = new THREE.Group();
@@ -657,7 +665,12 @@ export class DollhouseScene {
   private billieRadarSweep: THREE.Mesh;
   private billieRadarRing: THREE.Mesh;
   private billieShieldActive = false;
+  private billieRedAlert = false;
+  private billieCaptureActive = false;
   private billieShieldCenter = new THREE.Vector3(8.75, 0, 2.75);
+  private billieCapturePos = new THREE.Vector3(8.75, 1.15, 2.75);
+  private billieCaptureCage: THREE.Group;
+  private billieTractorBeam: THREE.Mesh;
   private billieShieldElapsed = 0;
 
   // Super Milo 2m Aerial Flight VFX: sky-blue & gold stardust comet ribbon + ground launch halo!
@@ -672,6 +685,49 @@ export class DollhouseScene {
   private miloFlightPos = new THREE.Vector3(8.75, 2.0, 2.75);
   private miloFlightCenter = new THREE.Vector3(8.75, 0, 2.75);
   private miloFlightElapsed = 0;
+
+  // Super Milo Twin Heat-Vision Red Eye Lasers + Impact Flare!
+  private miloLaserGroup = new THREE.Group();
+  private miloLaserBeamL: THREE.Mesh;
+  private miloLaserBeamR: THREE.Mesh;
+  private miloLaserCoreL: THREE.Mesh;
+  private miloLaserCoreR: THREE.Mesh;
+  private miloLaserImpactFlare: THREE.Mesh;
+  private miloLaserLight: THREE.PointLight;
+  private miloLaserActive = false;
+  private miloLaserElapsed = 0;
+
+  // Kandy Superhero One-Knee Slam Shockwave Blast!
+  private thorSlamGroup = new THREE.Group();
+  private thorSlamRing: THREE.Mesh;
+  private thorSlamShards: THREE.Mesh[] = [];
+  private thorSlamTimer = 0;
+  private thorSlamCenter = new THREE.Vector3(8.75, 0, 2.75);
+
+  // Goddess Rani Royal Paw-Kiss Floating Hearts Burst!
+  private pawKissGroup = new THREE.Group();
+  private pawKissHearts: THREE.Mesh[] = [];
+  private pawKissTimer = 0;
+  private pawKissOrigin = new THREE.Vector3(8.75, 0.7, 2.75);
+
+  // Raja Speedster Friction Flames STRICTLY on Living Room Pictures & Trading Card Displays (+ per-zone steam puffs on Reverse Run!)
+  private rajaFlamesGroup = new THREE.Group();
+  private rajaFlameLight: THREE.PointLight;
+  private rajaFlameClusters: Array<{
+    group: THREE.Group;
+    outer: THREE.Mesh;
+    mid: THREE.Mesh;
+    core: THREE.Mesh;
+    ember: THREE.Mesh;
+    steam: THREE.Mesh;
+    stage: 1 | 2 | 3;
+    lit: boolean;
+    steamTimer: number;
+    phase: number;
+    basePos: THREE.Vector3;
+  }> = [];
+  private rajaFlamesLevel: 0 | 1 | 2 | 3 = 0;
+  private rajaFlamesElapsed = 0;
 
   constructor() {
     this.scene.background = new THREE.Color(0xcdeaff);
@@ -792,6 +848,13 @@ export class DollhouseScene {
     this.gardenBirdWingL = this.gardenBird.getObjectByName('BirdWingL') ?? null;
     this.gardenBirdWingR = this.gardenBird.getObjectByName('BirdWingR') ?? null;
     this.scene.add(this.gardenBird);
+
+    this.gardenSquirrel = buildGardenSquirrelMesh();
+    this.gardenSquirrel.visible = false;
+    this.gardenSquirrelTail = this.gardenSquirrel.getObjectByName('SquirrelTail') ?? null;
+    this.gardenSquirrelLegsF = this.gardenSquirrel.getObjectByName('SquirrelLegsFront') ?? null;
+    this.gardenSquirrelLegsB = this.gardenSquirrel.getObjectByName('SquirrelLegsBack') ?? null;
+    this.scene.add(this.gardenSquirrel);
 
     // Pre-allocate Goddess Rani's Olympus Golden Sunbeam + 28 Tossed 3D Rose & Flower Petals!
     this.olympusGroup.name = 'Olympus_GoldenVFX';
@@ -967,6 +1030,62 @@ export class DollhouseScene {
       this.billieRadarSweep,
       this.billieRadarRing
     );
+
+    // Commander Billie Holographic Containment Cage Sphere + Tractor Beam Ray for capturing Ginger Intruder!
+    this.billieCaptureCage = new THREE.Group();
+    this.billieCaptureCage.name = 'Billie_ContainmentCage';
+    this.billieCaptureCage.visible = false;
+    const cageShell = new THREE.Mesh(
+      new THREE.SphereGeometry(0.48, 16, 12),
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.24,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    const cageWire = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(0.51, 1),
+      new THREE.MeshBasicMaterial({
+        color: 0x7dd3fc,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    const cageRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.53, 0.018, 8, 28),
+      new THREE.MeshBasicMaterial({
+        color: 0xfacc15,
+        transparent: true,
+        opacity: 0.85,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    cageRing.rotation.x = Math.PI / 2;
+    this.billieCaptureCage.add(cageShell, cageWire, cageRing);
+    this.billieShieldGroup.add(this.billieCaptureCage);
+
+    const beamCyl = new THREE.CylinderGeometry(0.14, 0.04, 1.0, 12, 1, true);
+    this.billieTractorBeam = new THREE.Mesh(
+      beamCyl,
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.36,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    this.billieTractorBeam.visible = false;
+    this.billieShieldGroup.add(this.billieTractorBeam);
+
     this.scene.add(this.billieShieldGroup);
 
     // Pre-allocate Super Milo 2m Aerial Flight Stardust Comet Ribbon & Launch Halo!
@@ -1019,6 +1138,201 @@ export class DollhouseScene {
     );
     this.miloFlightGroup.add(this.miloLaunchRing);
     this.scene.add(this.miloFlightGroup);
+
+    // Pre-allocate Super Milo Twin Crimson Heat-Vision Eye Lasers + Impact Flare!
+    this.miloLaserGroup.name = 'Milo_LaserEyesVFX';
+    this.miloLaserGroup.visible = false;
+    const laserOuterGeo = new THREE.CylinderGeometry(0.036, 0.052, 1.0, 10, 1, true);
+    const laserCoreGeo = new THREE.CylinderGeometry(0.014, 0.02, 1.0, 8, 1, true);
+    const laserOuterMat = new THREE.MeshBasicMaterial({
+      color: 0xff1e42,
+      transparent: true,
+      opacity: 0.88,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const laserCoreMat = new THREE.MeshBasicMaterial({
+      color: 0xfff1f2,
+      transparent: true,
+      opacity: 0.98,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.miloLaserBeamL = new THREE.Mesh(laserOuterGeo, laserOuterMat);
+    this.miloLaserBeamR = new THREE.Mesh(laserOuterGeo, laserOuterMat);
+    this.miloLaserCoreL = new THREE.Mesh(laserCoreGeo, laserCoreMat);
+    this.miloLaserCoreR = new THREE.Mesh(laserCoreGeo, laserCoreMat);
+    this.miloLaserImpactFlare = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.28, 1),
+      new THREE.MeshBasicMaterial({
+        color: 0xf97316,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    this.miloLaserLight = new THREE.PointLight(0xff2a44, 0, 8, 1.4);
+    this.miloLaserGroup.add(
+      this.miloLaserBeamL,
+      this.miloLaserBeamR,
+      this.miloLaserCoreL,
+      this.miloLaserCoreR,
+      this.miloLaserImpactFlare,
+      this.miloLaserLight
+    );
+    this.scene.add(this.miloLaserGroup);
+
+    // Pre-allocate Kandy Superhero One-Knee Slam Shockwave Blast!
+    this.thorSlamGroup.name = 'Thor_SlamBlastVFX';
+    this.thorSlamGroup.visible = false;
+    const slamRingGeo = new THREE.RingGeometry(0.28, 0.62, 36);
+    slamRingGeo.rotateX(-Math.PI / 2);
+    this.thorSlamRing = new THREE.Mesh(
+      slamRingGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0x7dd3fc,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    this.thorSlamGroup.add(this.thorSlamRing);
+    const shardGeo = new THREE.OctahedronGeometry(0.075, 0);
+    for (let i = 0; i < 10; i++) {
+      const sh = new THREE.Mesh(
+        shardGeo,
+        new THREE.MeshBasicMaterial({
+          color: i % 2 === 0 ? 0xe0f2fe : 0xfacc15,
+          transparent: true,
+          opacity: 0.92,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      this.thorSlamGroup.add(sh);
+      this.thorSlamShards.push(sh);
+    }
+    this.scene.add(this.thorSlamGroup);
+
+    // Pre-allocate Goddess Rani Royal Paw-Kiss Floating Pink/Gold Hearts Burst!
+    this.pawKissGroup.name = 'PawKiss_HeartVFX';
+    this.pawKissGroup.visible = false;
+    const heartGeo = new THREE.OctahedronGeometry(0.062, 0);
+    heartGeo.scale(1.1, 1.0, 0.55);
+    const heartColors = [0xf43f8e, 0xfb7185, 0xfacc15, 0xf472b6, 0xfff1f2, 0xe11d48];
+    for (let i = 0; i < 6; i++) {
+      const hm = new THREE.Mesh(
+        heartGeo,
+        new THREE.MeshBasicMaterial({
+          color: heartColors[i % heartColors.length],
+          transparent: true,
+          opacity: 0.95,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      this.pawKissGroup.add(hm);
+      this.pawKissHearts.push(hm);
+    }
+    this.scene.add(this.pawKissGroup);
+
+    // Pre-allocate Raja's 9 Small Stylized 3D Friction Flames STRICTLY on Living Room Pictures & Trading Card Displays!
+    // (No blank walls or furniture — ordered cleanly along Raja's forward path so reverse run extinguishes 3 -> 2 -> 1 -> 0!)
+    this.rajaFlamesGroup.name = 'Raja_FrictionFlamesVFX';
+    this.rajaFlamesGroup.visible = false;
+    this.rajaFlameLight = new THREE.PointLight(0xff7a18, 0, 12, 1.35);
+    this.rajaFlameLight.position.set(8.35, 1.65, 1.4);
+    this.rajaFlamesGroup.add(this.rajaFlameLight);
+
+    const flameSpecs: Array<{ pos: [number, number, number]; stage: 1 | 2 | 3 }> = [
+      // Stage 1: West Wall Kraven Comic Pictures & 3 Marvel Trading Card Display Cases
+      { pos: [5.16, 1.56, 1.76], stage: 1 },  // West Wall — Kraven's Last Hunt Framed Comic Pictures
+      { pos: [5.18, 0.88, 1.37], stage: 1 },  // West Wall — Moon Girl 5-Shelf Trading Card Display
+      { pos: [5.18, 1.92, 1.08], stage: 1 },  // West Wall — Upper 39-Card Marvel Trading Card Display
+      { pos: [5.18, 0.88, 0.55], stage: 1 },  // West Wall — Devil Dinosaur 5-Shelf Trading Card Display
+      // Stage 2: North Stair Corner 2 Trading Card Display Cases
+      { pos: [5.5, 1.24, 0.16], stage: 2 },   // North Stair Corner — Lower Autographed Trading Card Display
+      { pos: [5.49, 2.08, 0.16], stage: 2 },  // North Stair Corner — Upper Parallel & ICONS Trading Card Display
+      // Stage 3: North-East Living Room Pet Portrait Gallery Pictures
+      { pos: [10.49, 2.12, 0.14], stage: 3 }, // NE Gallery — Raja Close-Up Portrait Picture
+      { pos: [10.97, 1.54, 0.14], stage: 3 }, // NE Gallery — Multi-Cat Photo Collage Picture
+      { pos: [11.52, 2.08, 0.14], stage: 3 }, // NE Gallery — Queen Rani in Grass Portrait Picture
+    ];
+
+    const outerFlameGeo = new THREE.ConeGeometry(0.115, 0.34, 7);
+    const midFlameGeo = new THREE.ConeGeometry(0.075, 0.24, 6);
+    const coreFlameGeo = new THREE.ConeGeometry(0.042, 0.14, 5);
+    const emberGeo = new THREE.OctahedronGeometry(0.028, 0);
+    const steamGeo = new THREE.SphereGeometry(0.085, 8, 8);
+
+    const outerFlameMat = new THREE.MeshBasicMaterial({
+      color: 0xff5a1f,
+      transparent: true,
+      opacity: 0.88,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const midFlameMat = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      transparent: true,
+      opacity: 0.94,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const coreFlameMat = new THREE.MeshBasicMaterial({
+      color: 0xfffbeb,
+      transparent: true,
+      opacity: 0.96,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+
+    flameSpecs.forEach((spec, idx) => {
+      const grp = new THREE.Group();
+      grp.position.set(spec.pos[0], spec.pos[1], spec.pos[2]);
+
+      const outer = new THREE.Mesh(outerFlameGeo, outerFlameMat);
+      outer.position.y = 0.16;
+      const mid = new THREE.Mesh(midFlameGeo, midFlameMat);
+      mid.position.set(0.015, 0.12, 0.01);
+      const core = new THREE.Mesh(coreFlameGeo, coreFlameMat);
+      core.position.y = 0.075;
+      const ember = new THREE.Mesh(emberGeo, midFlameMat);
+      ember.position.y = 0.32;
+      const steam = new THREE.Mesh(
+        steamGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xe2e8f0,
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+        })
+      );
+      steam.visible = false;
+
+      grp.add(outer, mid, core, ember, steam);
+      grp.visible = false;
+      this.rajaFlamesGroup.add(grp);
+      this.rajaFlameClusters.push({
+        group: grp,
+        outer,
+        mid,
+        core,
+        ember,
+        steam,
+        stage: spec.stage,
+        lit: false,
+        steamTimer: 0,
+        phase: idx * 0.93,
+        basePos: new THREE.Vector3(spec.pos[0], spec.pos[1], spec.pos[2]),
+      });
+    });
+    this.scene.add(this.rajaFlamesGroup);
   }
 
   private setupLighting(): void {
@@ -1099,7 +1413,6 @@ export class DollhouseScene {
       [worldW + 1.2, 0.42, 3.8],
       [worldW + 1.1, 0.36, 6.2],
       [1.2, 0.38, worldD + 1.05],
-      [6.8, 0.42, worldD + 1.15],
     ];
     for (const [bx, by, bz] of bushSpots) {
       const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55, 1), bushMat);
@@ -1513,6 +1826,10 @@ export class DollhouseScene {
     this.walls.mode = mode;
   }
 
+  getWallMode(): WallCutawayMode {
+    return this.walls.mode;
+  }
+
   setDoorOpen(which: 'front' | 'back', open: boolean): void {
     this.walls.setDoorOpen(which, open);
   }
@@ -1522,20 +1839,24 @@ export class DollhouseScene {
   }
 
   /**
-   * Pops up a cute 3D yellow flower (Raja/Billie) or small red rose (Queen Rani!)
-   * right on the green grass lawn (`y = -0.11m`) with a bouncy spring-growth animation!
+   * Pops up a cute 3D yellow flower (Raja/Billie), small red rose (Queen Rani), or
+   * red-and-white striped candy stick (Milo!) right on the green grass lawn (`y = -0.11m`)!
    */
   spawnGardenFlower(kind: GardenFlowerKind, x: number, z: number): void {
     const mesh =
-      kind === 'red_rose' ? buildRedRoseFlowerMesh() : buildYellowGardenFlowerMesh();
+      kind === 'red_rose'
+        ? buildRedRoseFlowerMesh()
+        : kind === 'candy_stick'
+          ? buildGardenCandyStickMesh()
+          : buildYellowGardenFlowerMesh();
     mesh.position.set(x, -0.11, z);
     mesh.rotation.y = Math.random() * Math.PI * 2;
     mesh.scale.setScalar(0.01);
     this.gardenFlowersGroup.add(mesh);
     this.gardenFlowers.push({ mesh, age: 0, kind });
 
-    // Cap lawn souvenirs cleanly at 18 blooms so GPU memory stays completely flat
-    while (this.gardenFlowers.length > 18) {
+    // Generous meadow cap of 64 lawn flowers & roses so blooms noticeably accumulate over time!
+    while (this.gardenFlowers.length > 64) {
       const oldest = this.gardenFlowers.shift();
       if (oldest) {
         this.gardenFlowersGroup.remove(oldest.mesh);
@@ -1564,6 +1885,21 @@ export class DollhouseScene {
     if (active && pos) {
       this.gardenBird.position.set(pos.x, pos.y, pos.z);
       this.gardenBird.rotation.y = yaw;
+    }
+  }
+
+  /** Updates the 3D cheeky outdoor garden squirrel chased by cats across the green grass! */
+  setGardenSquirrelState(
+    active: boolean,
+    pos?: { x: number; y: number; z: number },
+    yaw = 0,
+    bounding = false
+  ): void {
+    this.gardenSquirrel.visible = active;
+    this.gardenSquirrelBounding = bounding;
+    if (active && pos) {
+      this.gardenSquirrel.position.set(pos.x, pos.y, pos.z);
+      this.gardenSquirrel.rotation.y = yaw;
     }
   }
 
@@ -1630,8 +1966,17 @@ export class DollhouseScene {
     }
   }
 
-  /** Toggles Billie's holographic cobalt-cyan Security Commander Shield Dome & 360° Radar Sweep! */
-  setBillieShieldVFX(active: boolean, center?: { x: number; y: number; z: number }): void {
+  /**
+   * Toggles Billie's holographic Security Commander Shield Dome & 360° Radar Sweep!
+   * Supports flashing RED ALERT mode and a glowing cyan Tractor-Beam Containment Cage
+   * lifting the Ginger Intruder Cat right into mid-air!
+   */
+  setBillieShieldVFX(
+    active: boolean,
+    center?: { x: number; y: number; z: number },
+    redAlert = false,
+    capturePos?: { x: number; y: number; z: number }
+  ): void {
     if (center) {
       this.billieShieldCenter.set(center.x, center.y, center.z);
     }
@@ -1639,10 +1984,117 @@ export class DollhouseScene {
       this.billieShieldElapsed = 0;
     }
     this.billieShieldActive = active;
+    this.billieRedAlert = active && redAlert;
+    this.billieCaptureActive = active && Boolean(capturePos);
+    if (capturePos) {
+      this.billieCapturePos.set(capturePos.x, capturePos.y + 0.25, capturePos.z);
+    }
     this.billieShieldGroup.visible = active;
+    this.billieCaptureCage.visible = this.billieCaptureActive;
+    this.billieTractorBeam.visible = this.billieCaptureActive;
     if (!active) {
       this.billieShieldLight.intensity = 0;
     }
+  }
+
+  /** Fires Super Milo's blazing twin crimson heat-vision laser beams straight from his two eyes onto Queen Rani! */
+  setMiloLaserVFX(
+    active: boolean,
+    eyeL?: { x: number; y: number; z: number },
+    eyeR?: { x: number; y: number; z: number },
+    target?: { x: number; y: number; z: number }
+  ): void {
+    this.miloLaserActive = active;
+    this.miloLaserGroup.visible = active;
+    if (!active) {
+      this.miloLaserLight.intensity = 0;
+      return;
+    }
+    if (eyeL && eyeR && target) {
+      const pL = new THREE.Vector3(eyeL.x, eyeL.y, eyeL.z);
+      const pR = new THREE.Vector3(eyeR.x, eyeR.y, eyeR.z);
+      const tgt = new THREE.Vector3(target.x, target.y, target.z);
+      this.orientBeamMesh(this.miloLaserBeamL, pL, tgt);
+      this.orientBeamMesh(this.miloLaserCoreL, pL, tgt);
+      this.orientBeamMesh(this.miloLaserBeamR, pR, tgt);
+      this.orientBeamMesh(this.miloLaserCoreR, pR, tgt);
+      this.miloLaserImpactFlare.position.copy(tgt);
+      this.miloLaserLight.position.copy(tgt).add(new THREE.Vector3(0, 0.35, 0));
+    }
+  }
+
+  private orientBeamMesh(mesh: THREE.Mesh, from: THREE.Vector3, to: THREE.Vector3): void {
+    const dir = new THREE.Vector3().subVectors(to, from);
+    const len = Math.max(0.05, dir.length());
+    mesh.position.copy(from).addScaledVector(dir, 0.5);
+    mesh.scale.set(1, len, 1);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+  }
+
+  /** Triggers an expanding superhero one-knee impact shockwave blast along the Living Room floor! */
+  triggerThorSlamShockwave(pos: { x: number; y: number; z: number }): void {
+    this.thorSlamCenter.set(pos.x, 0.05, pos.z);
+    this.thorSlamTimer = 1.1;
+    this.thorSlamGroup.visible = true;
+  }
+
+  /** Triggers a cute floating pink-gold 3D hearts burst when a subject kisses Goddess Rani's extended paw! */
+  triggerPawKissHeart(pos: { x: number; y: number; z: number }): void {
+    this.pawKissOrigin.set(pos.x, Math.max(0.55, pos.y + 0.55), pos.z);
+    this.pawKissTimer = 1.15;
+    this.pawKissGroup.visible = true;
+  }
+
+  /**
+   * Controls Raja's small cartoon friction flames STRICTLY on Living Room Pictures & Trading Card Displays:
+   * - `0`: all extinguished (triggers rising white steam puffs on any just-extinguished stage!)
+   * - `1`: Stage 1 — West Wall Kraven Comic Pictures & 3 Trading Card Displays
+   * - `2`: Stages 1..2 — adds North Stair Corner 2 Trading Card Displays
+   * - `3`: Stages 1..3 — adds NE Living Room Pet Portrait Gallery Pictures (all 9!)
+   * Stepping down (`3 -> 2 -> 1 -> 0`) during Raja's reverse run extinguishes each zone in reverse order with steam!
+   */
+  setRajaFlamesLevel(level: 0 | 1 | 2 | 3): void {
+    if (level === this.rajaFlamesLevel) return;
+    this.rajaFlamesLevel = level;
+    let anyVisible = false;
+
+    for (const c of this.rajaFlameClusters) {
+      const shouldBeLit = c.stage <= level;
+      if (shouldBeLit) {
+        c.lit = true;
+        c.steamTimer = 0;
+        c.group.visible = true;
+        c.outer.visible = true;
+        c.mid.visible = true;
+        c.core.visible = true;
+        c.ember.visible = true;
+        c.steam.visible = false;
+        anyVisible = true;
+      } else if (c.lit) {
+        // Just extinguished by Raja's reverse speed-force pass — puff white steam right off this picture/display!
+        c.lit = false;
+        c.steamTimer = 1.1;
+        c.outer.visible = false;
+        c.mid.visible = false;
+        c.core.visible = false;
+        c.ember.visible = false;
+        c.steam.visible = true;
+        c.steam.position.set(0, 0.1, 0);
+        c.steam.scale.setScalar(0.55);
+        (c.steam.material as THREE.MeshBasicMaterial).opacity = 0.52;
+        c.group.visible = true;
+        anyVisible = true;
+      } else if (c.steamTimer > 0) {
+        anyVisible = true;
+      } else {
+        c.group.visible = false;
+      }
+    }
+
+    if (level === 0) {
+      this.rajaFlameLight.intensity = 0;
+    }
+    this.rajaFlamesGroup.visible = anyVisible;
   }
 
   /** Toggles Super Milo's sky-blue & gold 2m Aerial Flight Stardust Comet Trail & Launch Halo! */
@@ -1833,6 +2285,23 @@ export class DollhouseScene {
       if (this.gardenBirdWingR) this.gardenBirdWingR.rotation.z = -flapAngle;
     }
 
+    // Animate garden squirrel's fluffy tail flicking & brisk bounding stride across the lawn!
+    if (this.gardenSquirrel.visible) {
+      this.gardenSquirrelElapsed += dt;
+      const t = this.gardenSquirrelElapsed;
+      if (this.gardenSquirrelTail) {
+        this.gardenSquirrelTail.rotation.x = this.gardenSquirrelBounding
+          ? Math.sin(t * 22) * 0.28 - 0.14
+          : Math.sin(t * 14) * 0.22;
+        this.gardenSquirrelTail.rotation.z = Math.cos(t * 16) * 0.16;
+      }
+      if (this.gardenSquirrelLegsF && this.gardenSquirrelLegsB) {
+        const stride = this.gardenSquirrelBounding ? Math.sin(t * 26) * 0.65 : 0;
+        this.gardenSquirrelLegsF.rotation.x = stride;
+        this.gardenSquirrelLegsB.rotation.x = -stride;
+      }
+    }
+
     // Animate Goddess Rani's Olympus golden sunbeam, shimmering floor halo & tossed flower petals!
     if (this.olympusActive) {
       this.olympusElapsed += dt;
@@ -1919,7 +2388,7 @@ export class DollhouseScene {
       }
     }
 
-    // Animate Billie's Holographic Security Commander Dome & 360° Radar Sweep!
+    // Animate Billie's Holographic Security Commander Dome, Red Alert Flash & Tractor-Beam Capture Cage!
     if (this.billieShieldActive) {
       this.billieShieldElapsed += dt;
       const cx = this.billieShieldCenter.x;
@@ -1927,23 +2396,106 @@ export class DollhouseScene {
       const openScale = Math.min(1, this.billieShieldElapsed / 0.45);
       const pulse = openScale * (1 + Math.sin(this.billieShieldElapsed * 4.0) * 0.025);
 
+      const alertPulse = Math.sin(this.billieShieldElapsed * 14.0) > 0;
+      const domeColor = this.billieRedAlert ? (alertPulse ? 0xef4444 : 0xf97316) : 0x0ea5e9;
+      const wireColor = this.billieRedAlert ? (alertPulse ? 0xfca5a5 : 0xfb923c) : 0x38bdf8;
+      (this.billieShieldDome.material as THREE.MeshBasicMaterial).color.setHex(domeColor);
+      (this.billieShieldWire.material as THREE.MeshBasicMaterial).color.setHex(wireColor);
+      (this.billieRadarSweep.material as THREE.MeshBasicMaterial).color.setHex(
+        this.billieRedAlert ? 0xf97316 : 0x22d3ee
+      );
+      (this.billieRadarRing.material as THREE.MeshBasicMaterial).color.setHex(wireColor);
+      this.billieShieldLight.color.setHex(domeColor);
+
       this.billieShieldDome.position.set(cx, 0.02, cz);
       this.billieShieldDome.scale.setScalar(pulse);
       this.billieShieldWire.position.set(cx, 0.18, cz);
       this.billieShieldWire.scale.set(pulse, pulse * 0.62, pulse);
-      this.billieShieldWire.rotation.y = this.billieShieldElapsed * 0.42;
+      this.billieShieldWire.rotation.y = this.billieShieldElapsed * (this.billieRedAlert ? 1.2 : 0.42);
 
       this.billieRadarSweep.position.set(cx, 0.055, cz);
-      this.billieRadarSweep.rotation.y = -this.billieShieldElapsed * 2.15;
+      this.billieRadarSweep.rotation.y = -this.billieShieldElapsed * (this.billieRedAlert ? 4.4 : 2.15);
 
-      const wave = (this.billieShieldElapsed * 0.72) % 1;
+      const wave = (this.billieShieldElapsed * (this.billieRedAlert ? 1.35 : 0.72)) % 1;
       this.billieRadarRing.position.set(cx, 0.045, cz);
       this.billieRadarRing.scale.setScalar(0.6 + wave * 4.8);
       (this.billieRadarRing.material as THREE.MeshBasicMaterial).opacity =
         Math.sin(wave * Math.PI) * 0.62;
 
       this.billieShieldLight.position.set(cx, 1.55, cz);
-      this.billieShieldLight.intensity = 4.6 + Math.sin(this.billieShieldElapsed * 5.2) * 1.2;
+      this.billieShieldLight.intensity =
+        (this.billieRedAlert ? 6.5 : 4.6) + Math.sin(this.billieShieldElapsed * 5.2) * 1.4;
+
+      if (this.billieCaptureActive) {
+        this.billieCaptureCage.position.copy(this.billieCapturePos);
+        this.billieCaptureCage.rotation.set(
+          this.billieShieldElapsed * 1.4,
+          this.billieShieldElapsed * 2.6,
+          Math.sin(this.billieShieldElapsed * 3.0) * 0.35
+        );
+        const cScale = 1 + Math.sin(this.billieShieldElapsed * 8) * 0.05;
+        this.billieCaptureCage.scale.setScalar(cScale);
+        const beamOrigin = new THREE.Vector3(cx, 0.48, cz);
+        this.orientBeamMesh(this.billieTractorBeam, beamOrigin, this.billieCapturePos);
+      }
+    }
+
+    // Animate Super Milo's blazing twin crimson heat-vision laser flare!
+    if (this.miloLaserActive) {
+      this.miloLaserElapsed += dt;
+      const flareScale = 0.85 + Math.random() * 0.65;
+      this.miloLaserImpactFlare.scale.setScalar(flareScale);
+      this.miloLaserImpactFlare.rotation.set(
+        this.miloLaserElapsed * 12,
+        this.miloLaserElapsed * 15,
+        0
+      );
+      this.miloLaserLight.intensity = 9.0 + Math.random() * 5.0;
+    }
+
+    // Animate Kandy's Superhero One-Knee Slam expanding shockwave & sparks!
+    if (this.thorSlamTimer > 0) {
+      this.thorSlamTimer -= dt;
+      const p = 1 - Math.max(0, this.thorSlamTimer / 1.1);
+      this.thorSlamRing.position.copy(this.thorSlamCenter);
+      this.thorSlamRing.scale.setScalar(0.8 + p * 6.8);
+      (this.thorSlamRing.material as THREE.MeshBasicMaterial).opacity = Math.max(0, (1 - p) * 0.9);
+      for (let i = 0; i < this.thorSlamShards.length; i++) {
+        const ang = (i / this.thorSlamShards.length) * Math.PI * 2;
+        const rad = 0.35 + p * 2.8;
+        const y = 0.1 + Math.sin(p * Math.PI) * (0.65 + (i % 3) * 0.25);
+        this.thorSlamShards[i].position.set(
+          this.thorSlamCenter.x + Math.cos(ang) * rad,
+          y,
+          this.thorSlamCenter.z + Math.sin(ang) * rad
+        );
+        this.thorSlamShards[i].rotation.set(p * 8 + i, p * 10, 0);
+        this.thorSlamShards[i].scale.setScalar(Math.max(0.05, 1 - p));
+      }
+      if (this.thorSlamTimer <= 0) {
+        this.thorSlamGroup.visible = false;
+      }
+    }
+
+    // Animate Goddess Rani's floating Paw-Kiss Hearts!
+    if (this.pawKissTimer > 0) {
+      this.pawKissTimer -= dt;
+      const p = 1 - Math.max(0, this.pawKissTimer / 1.15);
+      for (let i = 0; i < this.pawKissHearts.length; i++) {
+        const ang = (i / this.pawKissHearts.length) * Math.PI * 2 + p * 2.0;
+        const rad = 0.12 + p * 0.42;
+        this.pawKissHearts[i].position.set(
+          this.pawKissOrigin.x + Math.cos(ang) * rad,
+          this.pawKissOrigin.y + p * (0.75 + (i % 3) * 0.18),
+          this.pawKissOrigin.z + Math.sin(ang) * rad
+        );
+        this.pawKissHearts[i].rotation.y = p * 5 + i;
+        const s = p < 0.25 ? p * 4 : Math.max(0.05, (1 - p) / 0.75);
+        this.pawKissHearts[i].scale.setScalar(s);
+      }
+      if (this.pawKissTimer <= 0) {
+        this.pawKissGroup.visible = false;
+      }
     }
 
     // Animate Super Milo's 2m Aerial Flight Stardust Comet Ribbon & Launch Halo!
@@ -1981,6 +2533,58 @@ export class DollhouseScene {
         st.rotation.set(ang, ang * 1.2, ang * 0.7);
         const twinkle = 0.45 + Math.abs(Math.sin(this.miloFlightElapsed * 8 + i)) * 0.65;
         st.scale.setScalar(twinkle * Math.max(0.25, 1.0 - i * 0.04));
+      }
+    }
+
+    // Animate Raja's flickering small picture & trading-card flames + per-zone steam puffs on Reverse Run!
+    if (this.rajaFlamesGroup.visible) {
+      this.rajaFlamesElapsed += dt;
+      if (this.rajaFlamesLevel > 0) {
+        const baseGlow = this.rajaFlamesLevel === 3 ? 4.4 : this.rajaFlamesLevel === 2 ? 3.2 : 2.2;
+        this.rajaFlameLight.intensity = baseGlow + Math.sin(this.rajaFlamesElapsed * 19.0) * 0.75;
+      } else {
+        this.rajaFlameLight.intensity = 0;
+      }
+
+      let anyActive = false;
+      for (const c of this.rajaFlameClusters) {
+        if (c.lit) {
+          anyActive = true;
+          const t = this.rajaFlamesElapsed * 11.5 + c.phase;
+          const swayX = Math.sin(t) * 0.16;
+          const swayZ = Math.cos(t * 1.25) * 0.14;
+          const flickerY = 0.82 + Math.sin(t * 1.8) * 0.28;
+          c.outer.scale.set(0.92 + Math.cos(t * 1.4) * 0.12, flickerY, 0.92 + Math.sin(t * 1.3) * 0.12);
+          c.outer.rotation.set(swayX, t * 0.7, swayZ);
+          c.mid.scale.set(0.9 + Math.sin(t * 1.6) * 0.14, 0.85 + Math.cos(t * 2.1) * 0.3, 0.9);
+          c.mid.rotation.set(-swayX * 0.8, -t * 0.9, swayZ * 0.9);
+          c.core.scale.setScalar(0.85 + Math.abs(Math.sin(t * 2.4)) * 0.3);
+
+          const emberPhase = (this.rajaFlamesElapsed * 1.45 + c.phase * 0.37) % 1;
+          c.ember.position.set(
+            Math.sin(t * 0.6) * 0.09,
+            0.16 + emberPhase * 0.48,
+            Math.cos(t * 0.5) * 0.09
+          );
+          c.ember.scale.setScalar(Math.max(0.15, (1 - emberPhase) * 1.1));
+        } else if (c.steamTimer > 0) {
+          c.steamTimer -= dt;
+          if (c.steamTimer <= 0) {
+            c.steamTimer = 0;
+            c.steam.visible = false;
+            c.group.visible = false;
+          } else {
+            anyActive = true;
+            const p = 1 - Math.max(0, c.steamTimer / 1.1);
+            c.steam.position.set(Math.sin(p * 4 + c.phase) * 0.05, 0.1 + p * 0.55, 0);
+            c.steam.scale.setScalar(0.55 + p * 1.45);
+            (c.steam.material as THREE.MeshBasicMaterial).opacity = Math.max(0, (1 - p) * 0.52);
+          }
+        }
+      }
+
+      if (!anyActive) {
+        this.rajaFlamesGroup.visible = false;
       }
     }
   }

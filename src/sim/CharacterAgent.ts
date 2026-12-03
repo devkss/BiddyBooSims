@@ -92,6 +92,8 @@ export class CharacterAgent {
   /** Optional 3D attitude tilt during acrobatic Set Scene stunts (Raja wall-run roll, Super Milo flight bank!) */
   scenePitch = 0;
   sceneRoll = 0;
+  /** Temporary locomotion speed boost (e.g., high-energy Raja & Milo zoomies & competitive tag races!) */
+  speedMultiplier = 1.0;
   /** Expressive script flags synced to CharacterRig (Angry Milo, Startled Thief Shake, Starry-Eyed Awe, Billie Security Mode!) */
   isAngry = false;
   isStartled = false;
@@ -111,6 +113,17 @@ export class CharacterAgent {
     peakAdd: number;
     targetYaw: number;
   } | null = null;
+  private playLeap: {
+    elapsed: number;
+    duration: number;
+    peak: number;
+  } | null = null;
+  private stepOver: {
+    elapsed: number;
+    duration: number;
+  } | null = null;
+  private passOverCooldown = 0;
+  private soloZoomieHopTimer = 0.8;
   private desiredIdleYaw: number | null = null;
   private activityTimer = 0;
   private autonomyTimer = 2.5;
@@ -171,7 +184,49 @@ export class CharacterAgent {
     this.targetScale = 1.0;
     this.scenePitch = 0;
     this.sceneRoll = 0;
+    this.speedMultiplier = 1.0;
+    this.playLeap = null;
+    this.stepOver = null;
     this.inFreeformMotion = false;
+  }
+
+  /** Current parabolic vertical offset (meters) during an energetic zoomie/tag or pass-over leap */
+  get leapHeight(): number {
+    if (!this.playLeap) return 0;
+    const t = Math.min(1, Math.max(0, this.playLeap.elapsed / this.playLeap.duration));
+    return Math.sin(t * Math.PI) * this.playLeap.peak;
+  }
+
+  /** Normalized progress `0..1` of an active play/pass-over leap, or `-1` when grounded */
+  get leapProgress(): number {
+    if (!this.playLeap) return -1;
+    return Math.min(1, Math.max(0, this.playLeap.elapsed / this.playLeap.duration));
+  }
+
+  /** Normalized progress `0..1` when Kandy is taking a high stride to step cleanly over a pet, or `-1` */
+  get stepOverProgress(): number {
+    if (!this.stepOver) return -1;
+    return Math.min(1, Math.max(0, this.stepOver.elapsed / this.stepOver.duration));
+  }
+
+  /**
+   * Safety zone guard for flat-floor cat hop-overs & Kandy step-overs:
+   * strictly excludes the open staircase drop at the top of the stairs (`floor 1, x < 7.85, z < 1.35`)
+   * and the bottom stair winder (`floor 0, x < 5.75, z < 1.55`) so nobody ever leaps near stairs!
+   */
+  private isSafeFlatFloorForPassOver(floor: FloorIndex, pos: Vec3): boolean {
+    if (floor === 1 && pos.x < 7.85 && pos.z < 1.35) return false;
+    if (floor === 0 && pos.x < 5.75 && pos.z < 1.55) return false;
+    return true;
+  }
+
+  /** Triggers an energetic springy mid-sprint play leap without disturbing floor navigation or collision! */
+  triggerPlayLeap(peak = 0.34, duration = 0.42): boolean {
+    if (this.onStairs || this.isOutdoors || this.inFreeformMotion || this.jumpArc || this.playLeap) {
+      return false;
+    }
+    this.playLeap = { elapsed: 0, duration: Math.max(0.2, duration), peak };
+    return true;
   }
 
   /**
@@ -271,7 +326,7 @@ export class CharacterAgent {
       floor: this.floor,
       yaw: this.yaw,
       speed: this.speed,
-      maxSpeed: this.maxSpeed,
+      maxSpeed: this.maxSpeed * this.speedMultiplier,
       radius: this.radius,
       onStairs: this.onStairs,
       stationary: this.path.length === 0 && !this.onStairs,
@@ -344,12 +399,13 @@ export class CharacterAgent {
       env
     );
     if (wasElevatedCat) {
+      const dropH = Math.abs(prevPos.y - landPos.y);
       this.jumpArc = {
         from: prevPos,
         to: { ...landPos },
         progress: 0,
-        duration: 0.34,
-        peakAdd: 0.2,
+        duration: dropH > 1.05 ? 0.48 : 0.34,
+        peakAdd: dropH > 1.05 ? 0.32 : 0.2,
         targetYaw: this.yaw,
       };
     }
@@ -393,6 +449,9 @@ export class CharacterAgent {
     this.waypointIndex = route.length > 1 ? 1 : 0;
     this.state = 'walking';
     this.statusLabel = label;
+    if (!this.inScriptOverride) {
+      this.speedMultiplier = 1.0;
+    }
     this.activityTimer = 0;
     this.stuckTimer = 0;
     this.rerouteAttempts = 0;
@@ -543,6 +602,21 @@ export class CharacterAgent {
     if (this.relaxSeparationTimer > 0) {
       this.relaxSeparationTimer = Math.max(0, this.relaxSeparationTimer - dt);
     }
+    if (this.playLeap) {
+      this.playLeap.elapsed += dt;
+      if (this.playLeap.elapsed >= this.playLeap.duration) {
+        this.playLeap = null;
+      }
+    }
+    if (this.stepOver) {
+      this.stepOver.elapsed += dt;
+      if (this.stepOver.elapsed >= this.stepOver.duration) {
+        this.stepOver = null;
+      }
+    }
+    if (this.passOverCooldown > 0) {
+      this.passOverCooldown = Math.max(0, this.passOverCooldown - dt);
+    }
 
     // Outdoor excursion or 3D Set Scene stunt (Raja wall-run / Super Milo 2m flight):
     // movement is driven directly by the director so indoor wall/ground clamps don't pull them back!
@@ -610,8 +684,12 @@ export class CharacterAgent {
         );
 
         const wpDistToExit = Math.hypot(wp.pos.x - exitPt.x, wp.pos.z - exitPt.z);
+        // Smart stair-exit flow: if this agent is ALREADY actively walking AWAY from the top/bottom stair
+        // (e.g., stepping straight East out of the landing into Bedroom 1!), let them finish clearing cleanly
+        // instead of yanking them backwards into the hallway or freezing them in the doorway!
+        const clearingStairExit = !wp.isStairStep && wpDistToExit > distToExit + 0.16;
 
-        if (stairComingToOurFloor && distToExit < 0.78) {
+        if (stairComingToOurFloor && distToExit < 0.78 && !clearingStairExit) {
           // Step back onto the approach waypoint before stepping aside so we re-enter cleanly through the winder!
           if (wp.isStairStep && this.waypointIndex > 0) {
             this.waypointIndex--;
@@ -635,12 +713,18 @@ export class CharacterAgent {
           this.stuckTimer = 0;
           return;
         }
+        if (stairComingToOurFloor && distToExit < 0.85 && clearingStairExit) {
+          this.relaxSeparationTimer = Math.max(this.relaxSeparationTimer, 0.45);
+        }
 
-        // Hysteresis guard: if we just stepped out of the stair exit (0.78..1.18m) while someone
-        // is still arriving onto our floor AND our next waypoint heads back through that exit zone,
-        // wait calmly in place instead of oscillating back and forth at the 0.78m threshold!
+        // Hysteresis guard: ONLY pause if we are heading BACK INTO an active stair exit from outside —
+        // never freeze someone who is already walking out of the landing into Bedroom 1!
         const crossingActiveExit =
-          stairComingToOurFloor && distToExit < 1.18 && wpDistToExit < 0.88;
+          stairComingToOurFloor &&
+          !clearingStairExit &&
+          distToExit < 1.18 &&
+          wpDistToExit < 0.88 &&
+          wpDistToExit <= distToExit + 0.1;
 
         if (
           enteringStairs ||
@@ -665,6 +749,62 @@ export class CharacterAgent {
             );
           }
           return;
+        }
+      }
+
+      // Safe Flat-Floor Pass-Over (strictly away from open staircase edges!):
+      // - Cats agilely hop right over another cat or Milo blocking a tight hallway/doorway!
+      // - Kandy smoothly steps over a cat or Milo with a raised-knee stride!
+      // - Milo relaxes separation & gives a tiny terrier hop past another pet!
+      if (
+        !wp.isStairStep &&
+        !this.onStairs &&
+        !this.isEnteringStairsNext() &&
+        this.passOverCooldown <= 0 &&
+        this.isSafeFlatFloorForPassOver(this.floor, this.position)
+      ) {
+        const gdx = wp.pos.x - this.position.x;
+        const gdz = wp.pos.z - this.position.z;
+        const glen = Math.hypot(gdx, gdz);
+        if (glen > 0.14) {
+          const dirX = gdx / glen;
+          const dirZ = gdz / glen;
+          for (const peer of peers) {
+            if (peer.id === this.id || peer.floor !== this.floor || peer.onStairs || peer.isOutdoors) {
+              continue;
+            }
+            if (Math.abs(peer.position.y - this.position.y) > 0.25) continue;
+            if (!this.isSafeFlatFloorForPassOver(peer.floor, peer.position)) continue;
+            const px = peer.position.x - this.position.x;
+            const pz = peer.position.z - this.position.z;
+            const pd = Math.hypot(px, pz);
+            const triggerDist = this.radius + peer.radius + 0.24;
+            if (pd > 0.01 && pd < triggerDist) {
+              const aheadDot = (px * dirX + pz * dirZ) / pd;
+              if (aheadDot > 0.42) {
+                if (this.species === 'cat' && (peer.species === 'cat' || peer.species === 'dog')) {
+                  this.triggerPlayLeap(0.36, 0.42);
+                  this.relaxSeparationTimer = Math.max(this.relaxSeparationTimer, 0.72);
+                  this.passOverCooldown = 1.15;
+                  break;
+                }
+                if (this.species === 'human' && (peer.species === 'cat' || peer.species === 'dog')) {
+                  this.stepOver = { elapsed: 0, duration: 0.52 };
+                  this.relaxSeparationTimer = Math.max(this.relaxSeparationTimer, 0.75);
+                  this.passOverCooldown = 1.15;
+                  break;
+                }
+                if (this.species === 'dog') {
+                  if (peer.species === 'cat') {
+                    this.triggerPlayLeap(0.2, 0.34);
+                  }
+                  this.relaxSeparationTimer = Math.max(this.relaxSeparationTimer, 0.72);
+                  this.passOverCooldown = 1.15;
+                  break;
+                }
+              }
+            }
+          }
         }
       }
 
@@ -697,6 +837,18 @@ export class CharacterAgent {
         this.lastProgressPos = { ...this.position };
       } else {
         this.state = 'walking';
+        if (
+          !this.inScriptOverride &&
+          (this.id === 'raja' || this.id === 'milo') &&
+          this.speedMultiplier > 1.2 &&
+          this.speed > 1.45
+        ) {
+          this.soloZoomieHopTimer -= dt;
+          if (this.soloZoomieHopTimer <= 0) {
+            this.triggerPlayLeap(this.id === 'raja' ? 0.3 : 0.25, 0.38);
+            this.soloZoomieHopTimer = 1.35 + Math.random() * 1.1;
+          }
+        }
         const currTile = this.getCurrentTile();
         if (grid.isWalkable(currTile.floor, currTile.x, currTile.z)) {
           this.lastKnownWalkableTile = currTile;
@@ -1087,12 +1239,13 @@ export class CharacterAgent {
         : this.nextActivityDuration();
 
       if (isCatElevatedJump) {
+        const riseH = Math.abs(slot.anchorPos.y - prevPos.y);
         this.jumpArc = {
           from: prevPos,
           to: { ...slot.anchorPos },
           progress: 0,
-          duration: 0.36,
-          peakAdd: 0.24,
+          duration: riseH > 1.05 ? 0.5 : 0.36,
+          peakAdd: riseH > 1.05 ? 0.34 : 0.24,
           targetYaw: slot.facingYaw,
         };
       } else {
@@ -1138,6 +1291,8 @@ export class CharacterAgent {
         // Cats don't steal another cat's named bed if their own bed is free; Rani uses Kandy's plum double bed at night!
         if (this.id === 'raja' && slot.defId === 'billie_cat_bed') continue;
         if (this.id === 'billie' && slot.defId === 'raja_cat_bed') continue;
+        // Only Raja & Billie bat the Baker's Rack VR headset & game controllers (Queen Rani stays dignified!)
+        if (this.id === 'rani' && slot.slotId === 'cat_bat_bakers_rack') continue;
         // Don't randomly pick up Milo's items via plain slot autonomy (handled deliberately by HouseholdActivityDirector!)
         if (
           slot.slotId === 'pickup_blanket' ||
@@ -1157,32 +1312,48 @@ export class CharacterAgent {
     }
 
     // Nighttime long-sleep routing:
-    // - Rani heads to Kandy's plum double bed (`double_bed`)
+    // - Kandy & Rani head to Kandy's plum double bed (`double_bed` — separate human & cat slots!)
     // - Raja & Billie head to their Bedroom 1 cat beds (`raja_cat_bed` / `billie_cat_bed`)
     // - Milo sleeps under `milo_blanket` (carried upstairs to Bedroom 1 by HouseholdActivityDirector!)
     if (timeOfDay === 'night' && allSlots.length > 0) {
       const preferredNightDefId =
-        this.id === 'rani'
+        this.id === 'kandy'
           ? 'double_bed'
-          : this.id === 'raja'
-            ? 'raja_cat_bed'
-            : this.id === 'billie'
-              ? 'billie_cat_bed'
-              : this.id === 'milo'
-                ? 'milo_blanket'
-                : null;
+          : this.id === 'rani'
+            ? 'double_bed'
+            : this.id === 'raja'
+              ? 'raja_cat_bed'
+              : this.id === 'billie'
+                ? 'billie_cat_bed'
+                : this.id === 'milo'
+                  ? 'milo_blanket'
+                  : null;
       if (preferredNightDefId && Math.random() < 0.78) {
         const nightSlots = allSlots.filter(
           (s) => s.defId === preferredNightDefId && s.posture === 'nap'
         );
         if (nightSlots.length > 0) {
+          // Gentle bedtime stair stagger: if we're downstairs & someone is already climbing up,
+          // pause briefly (~0.7..1.4s) so the household forms a smooth single-file bedtime parade!
+          const targetUpstairs = nightSlots[0].approachTile.floor === 1;
+          const peerClimbingUp =
+            this.floor === 0 &&
+            targetUpstairs &&
+            peers.some((p) => p.id !== this.id && (p.state === 'climbing_up' || p.isEnteringStairsNext()));
+          if (peerClimbingUp) {
+            this.autonomyTimer = 0.7 + Math.random() * 0.7;
+            this.statusLabel = 'Waiting a moment for the stairs';
+            return;
+          }
           if (this.goToSlot(grid, nightSlots[0], peers)) {
             this.statusLabel =
-              this.id === 'rani'
-                ? 'Heading to the plum double bed 👑'
-                : this.id === 'milo'
-                  ? 'Tucking under blanket for night 🎀'
-                  : 'Heading to cat bed for night sleep';
+              this.id === 'kandy'
+                ? 'Heading upstairs to bed 😴'
+                : this.id === 'rani'
+                  ? 'Heading to the plum double bed 👑'
+                  : this.id === 'milo'
+                    ? 'Tucking under blanket for night 🎀'
+                    : 'Heading to cat bed for night sleep';
             return;
           }
         }
@@ -1264,18 +1435,22 @@ export class CharacterAgent {
             : walkables;
     if (pool.length > 0) {
       const tile = pool[Math.floor(Math.random() * pool.length)];
-      this.walkToTile(
+      const ok = this.walkToTile(
         grid,
         tile,
         this.id === 'milo'
-          ? 'Zooming around happily!'
+          ? 'Turbo zoomies! 🎀💨'
           : this.id === 'raja'
-            ? 'Zoomies patrol!'
+            ? 'Zoomies patrol! ⚡👼'
             : this.species === 'cat'
               ? 'Prowling regally'
               : 'Strolling around',
         peers
       );
+      if (ok && (this.id === 'raja' || this.id === 'milo')) {
+        this.speedMultiplier = 1.48;
+        this.soloZoomieHopTimer = 0.45 + Math.random() * 0.55;
+      }
     } else {
       this.autonomyTimer = 2.0;
     }

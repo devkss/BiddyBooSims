@@ -12,11 +12,17 @@ import { APP_VERSION } from './config/version';
 import { BioRegistry } from './dialogue/BioRegistry';
 import { ConversationGenerator } from './dialogue/ConversationGen';
 import { SpeechOverlay } from './dialogue/SpeechOverlay';
+import {
+  isEligibleForNightDream,
+  pickSleepBubbleChoice,
+  type SleepCharacterId,
+} from './dialogue/sleepDreams';
 import type { DialogueRoom, TimeOfDay, WeatherKind } from './dialogue/types';
 import { BuildModeTool } from './render/BuildModeTool';
 import { CameraRig } from './render/CameraRig';
 import { DollhouseScene, type FloorViewMode } from './render/DollhouseScene';
 import { CharacterRig, type HouseholdCharacterId } from './render/CharacterRig';
+import { FurnitureCutawayController } from './render/FurnitureCutaway';
 import { createFurnitureMeshGroup } from './render/FurnitureMesh';
 import { disposeObject3D } from './render/resourceManager';
 import { CharacterAgent } from './sim/CharacterAgent';
@@ -35,7 +41,10 @@ import { getSlotOccupant } from './sim/Occupancy';
 import { PetBehaviorDirector } from './sim/PetBehaviorDirector';
 import { SetSceneDirector, type SetSceneCallbacks } from './sim/SetSceneDirector';
 import { HAMMER_SCENES } from './sim/scenes/hammerScenes';
-import { TabletopPropManager } from './sim/TabletopPropManager';
+import {
+  TabletopPropManager,
+  type KnockableSurfaceDefId,
+} from './sim/TabletopPropManager';
 import { WorldRegistry, type PlacedObject } from './sim/WorldRegistry';
 import { HudController, type TimeMode } from './ui/HudController';
 
@@ -56,6 +65,7 @@ renderer.toneMappingExposure = 1.06;
 host.appendChild(renderer.domElement);
 
 const dollhouse = new DollhouseScene();
+const furnitureCutaway = new FurnitureCutawayController();
 const cameraRig = new CameraRig(renderer.domElement, host.clientWidth / host.clientHeight);
 
 // ---------- 2. Simulation Core: NavGrid + WorldRegistry (Restores Saved Layout!) ----------
@@ -283,6 +293,9 @@ const activityCallbacks: ActivityCallbacks = {
   setGardenBirdState: (active, pos, yaw, flapping) => {
     dollhouse.setGardenBirdState(active, pos, yaw, flapping);
   },
+  setGardenSquirrelState: (active, pos, yaw, bounding) => {
+    dollhouse.setGardenSquirrelState(active, pos, yaw, bounding);
+  },
   runTransientWorldMutation: (fn) => {
     isTransientScriptMutation = true;
     try {
@@ -304,6 +317,7 @@ const activityCallbacks: ActivityCallbacks = {
 };
 
 let preSceneFloorMode: FloorViewMode | null = null;
+const sceneKnockedPropIds = new Set<string>();
 const setSceneCallbacks: SetSceneCallbacks = {
   showBubble: (speakerId, label, color, text, dur) => {
     speechOverlay.showSingleBubble(speakerId, label, color, text, dur ?? 3.2);
@@ -352,6 +366,39 @@ const setSceneCallbacks: SetSceneCallbacks = {
   setCabinetMjolnirVisible: (visible) => {
     cabinetMjolnirVisible = visible;
     applyCabinetMjolnirVisibility();
+  },
+  knockSceneProps: (surfaceDefIds) => {
+    for (const defId of surfaceDefIds) {
+      const intact = propManager.getKnockableOnSurface(defId as KnockableSurfaceDefId, 'raja');
+      for (const p of intact) {
+        if (propManager.knockProp(p.id, 'raja')) {
+          sceneKnockedPropIds.add(p.id);
+        }
+      }
+    }
+  },
+  restoreSceneProps: (surfaceDefIds) => {
+    if (surfaceDefIds && surfaceDefIds.length > 0) {
+      const filter = new Set(surfaceDefIds);
+      for (const id of [...sceneKnockedPropIds]) {
+        const prop = propManager.getById(id);
+        if (prop && filter.has(prop.surfaceDefId)) {
+          propManager.resetProp(id);
+          sceneKnockedPropIds.delete(id);
+        }
+      }
+      return;
+    }
+    for (const id of sceneKnockedPropIds) {
+      propManager.resetProp(id);
+    }
+    sceneKnockedPropIds.clear();
+  },
+  triggerThorSlamShockwave: (pos) => {
+    dollhouse.triggerThorSlamShockwave(pos);
+  },
+  triggerPawKissHeart: (pos) => {
+    dollhouse.triggerPawKissHeart(pos);
   },
 };
 
@@ -609,7 +656,7 @@ const hud = new HudController({
   onResetLayout: () => {
     buildTool.cancelHold();
     clearSavedLayout();
-    setSceneDirector.cancelActiveScene(agentById, setSceneCallbacks);
+    setSceneDirector.cancelActiveScene(activityAgents, setSceneCallbacks);
     activityDirector.cancelAll(activityAgents, worldRegistry, activityCallbacks);
     dollhouse.clearGardenFlowers();
     isSyncingExternalLayout = true;
@@ -743,7 +790,7 @@ const buildTool = new BuildModeTool(dollhouse.scene, worldRegistry, furnitureMes
 function toggleBuildMode(): void {
   const next = !buildTool.active;
   if (next && setSceneDirector.isSceneActive) {
-    setSceneDirector.cancelActiveScene(agentById, setSceneCallbacks);
+    setSceneDirector.cancelActiveScene(activityAgents, setSceneCallbacks);
   }
   buildTool.setActive(next);
   dollhouse.setBuildGridVisible(next);
@@ -764,7 +811,7 @@ worldRegistry.onChange(() => {
     saveLayoutPlacements(worldRegistry.getAll());
     activityDirector.syncHomePositions(worldRegistry);
   }
-  setSceneDirector.cancelActiveScene(agentById, setSceneCallbacks);
+  setSceneDirector.cancelActiveScene(activityAgents, setSceneCallbacks);
   petDirector.cancelAll(billieAgent, miloAgent, rajaAgent);
   activityDirector.cancelAll(agentById, worldRegistry, activityCallbacks);
   for (const agent of agents) {
@@ -777,7 +824,7 @@ window.addEventListener('storage', (e) => {
   if (e.key !== LAYOUT_STORAGE_KEY) return;
   const latest = loadLayoutPlacements() ?? INITIAL_PLACEMENTS;
   buildTool.cancelHold();
-  setSceneDirector.cancelActiveScene(agentById, setSceneCallbacks);
+  setSceneDirector.cancelActiveScene(activityAgents, setSceneCallbacks);
   activityDirector.cancelAll(agentById, worldRegistry, activityCallbacks);
   isSyncingExternalLayout = true;
   worldRegistry.loadPlacements(latest, true);
@@ -841,7 +888,18 @@ function raycastFurnitureHit(): { obj: PlacedObject; hitMjolnirHammer: boolean }
   raycaster.setFromCamera(pointerNDC, cameraRig.camera);
   const hits = raycaster.intersectObjects(targets, true);
   if (hits.length === 0) return null;
-  const hitObj = hits[0].object;
+  // Skip Option B wireframe outlines & (outside Build Mode) pass clicks right through back-cutaway transparent furniture!
+  let chosenHit: THREE.Intersection | null = null;
+  for (const h of hits) {
+    if (h.object.userData?.isCutawayOutline) continue;
+    const candidateId = h.object.userData.objectId as string | undefined;
+    if (!candidateId) continue;
+    if (!buildTool.active && furnitureCutaway.isFaded(candidateId)) continue;
+    chosenHit = h;
+    break;
+  }
+  if (!chosenHit) return null;
+  const hitObj = chosenHit.object;
   const objId = hitObj.userData.objectId as string | undefined;
   const obj = objId ? worldRegistry.get(objId) ?? null : null;
   if (!obj) return null;
@@ -962,8 +1020,11 @@ renderer.domElement.addEventListener('pointerup', (e) => {
       }
       return;
     }
-    // 2. Back Door Cat Flap: Raja & Billie push straight through independently; Queen Rani refuses & summons Kandy!
-    if (clickedDoor === 'back' && (activeAgent.id === 'raja' || activeAgent.id === 'billie')) {
+    // 2. Back Door Cat Flap: Raja, Billie & Milo push straight through independently; Queen Rani refuses & summons Kandy!
+    if (
+      clickedDoor === 'back' &&
+      (activeAgent.id === 'raja' || activeAgent.id === 'billie' || activeAgent.id === 'milo')
+    ) {
       if (activityDirector.triggerCatFlapTrip(activeAgent, navGrid, agentById, agents, activityCallbacks)) {
         hud.showToast(`🚪 ${activeAgent.displayName} is using the Back Door cat flap!`);
       }
@@ -995,7 +1056,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
                 scene.id,
                 navGrid,
                 worldRegistry,
-                agentById,
+                activityAgents,
                 agents,
                 setSceneCallbacks,
                 clickedObj.instanceId
@@ -1037,7 +1098,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
           'kandy_thor',
           navGrid,
           worldRegistry,
-          agentById,
+          activityAgents,
           agents,
           setSceneCallbacks,
           slot.objectId
@@ -1091,7 +1152,9 @@ renderer.domElement.addEventListener('pointerup', (e) => {
     const targetObj = clickedObj.def.stackable
       ? worldRegistry.getTopOfStack(clickedObj.floor, clickedObj.x, clickedObj.z) ?? clickedObj
       : clickedObj;
-    const slots = worldRegistry.resolveSlots(targetObj, activeAgent.species);
+    const slots = worldRegistry
+      .resolveSlots(targetObj, activeAgent.species)
+      .filter((s) => !(activeAgent.id === 'rani' && s.slotId === 'cat_bat_bakers_rack'));
     if (slots.length === 1) {
       dispatchSlotAction(slots[0]);
       return;
@@ -1184,6 +1247,66 @@ function collectBlockedTiles(): Array<{ floor: FloorIndex; x: number; z: number 
   return blocked;
 }
 
+const sleepBubbleTrackers = new Map<
+  SleepCharacterId,
+  { timer: number; lastText: string; lastKind: 'sleep' | 'dream' | null }
+>();
+
+function updateSleepAndDreamBubbles(
+  dt: number,
+  currentTime: TimeOfDay,
+  suppress: boolean
+): void {
+  const floorMode = dollhouse.getFloorMode();
+  for (const agent of agents) {
+    const id = agent.id as SleepCharacterId;
+    const floorVisible =
+      floorMode === 'both' ||
+      (floorMode === 'downstairs' && agent.floor === 0) ||
+      (floorMode === 'upstairs' && agent.floor === 1);
+    const isSleeping = !suppress && !agent.isOutdoors && agent.state === 'napping' && floorVisible;
+
+    if (!isSleeping) {
+      if (sleepBubbleTrackers.has(id)) {
+        sleepBubbleTrackers.delete(id);
+        speechOverlay.setSleepBubble(id, null);
+      }
+      continue;
+    }
+
+    const canDream = isEligibleForNightDream(
+      agent.floor,
+      currentTime,
+      agent.getActiveSlot()?.defId
+    );
+    let state = sleepBubbleTrackers.get(id);
+    if (!state) {
+      // Show a cozy sleep/snore emoji first, then roll into personality dreams if upstairs at night!
+      const initial = pickSleepBubbleChoice(id, false);
+      state = {
+        timer: canDream ? 2.2 + Math.random() * 2.0 : 3.8 + Math.random() * 2.2,
+        lastText: initial.text,
+        lastKind: initial.kind,
+      };
+      sleepBubbleTrackers.set(id, state);
+      speechOverlay.setSleepBubble(id, initial.kind, initial.text);
+      continue;
+    }
+
+    state.timer -= dt;
+    if (state.timer <= 0) {
+      // Upstairs at night in bed/blanket: alternate naturally between personality dream bubbles (~65%) and snoozing emojis!
+      const wantDream =
+        canDream && (state.lastKind !== 'dream' || Math.random() < 0.55);
+      const next = pickSleepBubbleChoice(id, wantDream, state.lastText);
+      state.lastText = next.text;
+      state.lastKind = next.kind;
+      state.timer = wantDream ? 4.2 + Math.random() * 2.4 : 3.4 + Math.random() * 2.0;
+      speechOverlay.setSleepBubble(id, next.kind, next.text);
+    }
+  }
+}
+
 function animate(): void {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
@@ -1194,7 +1317,7 @@ function animate(): void {
     dt,
     navGrid,
     worldRegistry,
-    agentById,
+    activityAgents,
     agents,
     autonomyEnabled,
     currentTime,
@@ -1245,7 +1368,9 @@ function animate(): void {
       currentTime
     );
     const rig = rigs.get(agent.id as HouseholdCharacterId)!;
-    const isRajaPlayingWithMilo = agent.id === 'raja' && petDirector.isPlayChaseActive;
+    const isEnergeticZoomies =
+      (agent.id === 'raja' || agent.id === 'milo') &&
+      (petDirector.isPlayChaseActive || agent.speedMultiplier > 1.2);
     const isMiloUnderBlanket =
       agent.id === 'milo' &&
       agent.state === 'napping' &&
@@ -1268,7 +1393,10 @@ function animate(): void {
       agent.yaw,
       agent.state,
       agent.speed,
-      isRajaPlayingWithMilo
+      isEnergeticZoomies,
+      agent.leapHeight,
+      agent.leapProgress,
+      agent.stepOverProgress
     );
 
     // Hide upstairs characters cleanly when viewing Downstairs-only
@@ -1276,10 +1404,14 @@ function animate(): void {
     rig.root.visible = floorMode !== 'downstairs' || agent.floor === 0 || agent.position.y < 1.8;
   }
 
-  // Update & sync the occasional visiting Ginger Intruder Cat while active!
-  if (activityDirector.isGingerVisible) {
-    gingerAgent.update(dt, navGrid, worldRegistry, activePeers, false, currentTime);
+  // Update & sync the visiting Ginger Intruder Cat (during either Kitchen raid OR Commander Billie's Set Scene!)
+  const gingerVisible = activityDirector.isGingerVisible || setSceneDirector.isGingerSceneVisible;
+  if (gingerVisible) {
+    if (!setSceneDirector.isGingerSceneVisible) {
+      gingerAgent.update(dt, navGrid, worldRegistry, activePeers, false, currentTime);
+    }
     gingerRig.setStartled(gingerAgent.isStartled);
+    gingerRig.setSceneAttitude(gingerAgent.scenePitch, gingerAgent.sceneRoll);
     gingerRig.syncAndUpdate(
       dt,
       gingerAgent.position,
@@ -1300,29 +1432,44 @@ function animate(): void {
     setSceneDirector.isThorLightningActive ? kandyRigLive.getMjolnirHeadWorldPosition() : undefined
   );
 
-  // Sync Olympus golden sunbeam & continuous 3D tossed rose petals / yellow blossoms for Goddess Rani!
+  // Sync Olympus golden sunbeam (follows Goddess Rani during her Paw-Kiss Promenade!) & 3D tossed petals!
   dollhouse.setOlympusVFX(
     setSceneDirector.isOlympusVFXActive,
-    setSceneDirector.isOlympusVFXActive ? setSceneDirector.getOlympusCenter() : undefined,
+    setSceneDirector.isOlympusVFXActive ? raniAgent.position : undefined,
     setSceneDirector.isOlympusVFXActive
-      ? setSceneDirector.getOlympusThrowerPositions(agentById)
+      ? setSceneDirector.getOlympusThrowerPositions(activityAgents)
       : undefined
   );
 
-  // Sync Raja's 3D wall/furniture Speedster lightning ribbon, Billie's Security Shield Dome & Super Milo's 2m Flight Stardust!
+  // Sync Raja's 3D wall/furniture Speedster ribbon + friction flames, Billie's Red-Alert Dome + Capture Cage, & Super Milo's 2m Flight + Laser Eyes!
   dollhouse.setRajaSpeedVFX(
     setSceneDirector.isRajaSpeedVFXActive,
     setSceneDirector.isRajaSpeedVFXActive ? rajaAgent.position : undefined
   );
+  dollhouse.setRajaFlamesLevel(setSceneDirector.rajaFlamesStage);
+  speechOverlay.setCutsceneTranslucent(setSceneDirector.isSceneActive);
   dollhouse.setBillieShieldVFX(
     setSceneDirector.isBillieShieldVFXActive,
-    setSceneDirector.isBillieShieldVFXActive ? setSceneDirector.getCenterStageWorld() : undefined
+    setSceneDirector.isBillieShieldVFXActive ? setSceneDirector.getCenterStageWorld() : undefined,
+    setSceneDirector.isBillieRedAlertActive,
+    setSceneDirector.isBillieCaptureActive ? gingerAgent.position : undefined
   );
   dollhouse.setMiloFlightVFX(
     setSceneDirector.isMiloFlightVFXActive,
     setSceneDirector.isMiloFlightVFXActive ? miloAgent.position : undefined,
     setSceneDirector.isMiloFlightVFXActive ? setSceneDirector.getCenterStageWorld() : undefined
   );
+
+  const miloRigLive = rigs.get('milo')!;
+  const raniRigLive = rigs.get('rani')!;
+  miloRigLive.setLaserEyes(setSceneDirector.isMiloLaserVFXActive);
+  if (setSceneDirector.isMiloLaserVFXActive) {
+    const [eyeL, eyeR] = miloRigLive.getLaserEyeWorldPositions();
+    const raniTarget = raniRigLive.getHeadWorldPosition().add(new THREE.Vector3(0, -0.22, 0));
+    dollhouse.setMiloLaserVFX(true, eyeL, eyeR, raniTarget);
+  } else {
+    dollhouse.setMiloLaserVFX(false);
+  }
 
   // Subtle cozy cat purr when any cat is napping peacefully on a visible floor!
   ambientPurrTimer -= dt;
@@ -1348,6 +1495,9 @@ function animate(): void {
     }
   }
 
+  // Update floating sleeping/snoring emojis & upstairs nighttime personality dream bubbles!
+  updateSleepAndDreamBubbles(dt, currentTime, silenceOtherDirectors);
+
   // 2. Periodic bio-driven household banter (strictly silenced during full-cast Set Scenes!)
   if (autonomyEnabled && !silenceOtherDirectors) {
     ambientChatCooldown -= dt;
@@ -1357,9 +1507,17 @@ function animate(): void {
     }
   }
 
-  // 3. Camera, Wall Cutaway, HUD & 3D Speech Bubble projection
+  // 3. Camera, Wall & Back-View Solid Furniture Cutaway, HUD & 3D Speech Bubble projection
   cameraRig.update(dt);
   dollhouse.update(dt, cameraRig.camera);
+  furnitureCutaway.update(
+    cameraRig.camera,
+    dollhouse.getWallMode(),
+    worldRegistry.getAll(),
+    furnitureMeshes,
+    buildTool.holdingId,
+    dt
+  );
   hud.updateAgentStatuses({
     kandy: kandyAgent.statusLabel,
     rani: raniAgent.statusLabel,
@@ -1372,6 +1530,20 @@ function animate(): void {
     getHeadWorldPos: (speakerId) => {
       if (speakerId === 'ginger') {
         return gingerRig.root.visible ? gingerRig.getHeadWorldPosition() : null;
+      }
+      if (
+        speakerId === 'milo' &&
+        miloAgent.state === 'napping' &&
+        miloAgent.getActiveSlot()?.defId === 'milo_blanket'
+      ) {
+        const mode = dollhouse.getFloorMode();
+        const visible =
+          mode === 'both' ||
+          (mode === 'downstairs' && miloAgent.floor === 0) ||
+          (mode === 'upstairs' && miloAgent.floor === 1);
+        return visible
+          ? new THREE.Vector3(miloAgent.position.x, miloAgent.position.y + 0.34, miloAgent.position.z)
+          : null;
       }
       const rig = rigs.get(speakerId as HouseholdCharacterId);
       if (!rig || !rig.root.visible) return null;

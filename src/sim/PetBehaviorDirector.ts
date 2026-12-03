@@ -31,6 +31,13 @@ export class PetBehaviorDirector {
   private playRemaining = 0;
   private playNextDashTimer = 0;
   private playCooldown = 10.0; // Spark their first play burst ~10s after load!
+  private playLeaderId: 'raja' | 'milo' = 'milo';
+  private playRajaScore = 0;
+  private playMiloScore = 0;
+  private playTagCooldown = 0;
+  private playRajaLeapTimer = 0.6;
+  private playMiloLeapTimer = 0.9;
+  private playRound = 0;
 
   get isBowlGuardActive(): boolean {
     return this.bowlGuardPhase !== 'idle';
@@ -252,6 +259,62 @@ export class PetBehaviorDirector {
     milo.clearScriptOverride();
   }
 
+  /**
+   * Starts an energetic competitive Raja vs. Milo best-pals zoomies race with role-swapping tags & leaps!
+   */
+  triggerPlayChase(
+    grid: NavGrid,
+    raja: CharacterAgent,
+    milo: CharacterAgent,
+    showBubble: PetBubbleCallback,
+    allAgents: readonly CharacterAgent[] = [raja, milo],
+    playSound?: (id: SoundEffectId) => void
+  ): boolean {
+    if (
+      this.playActive ||
+      this.bowlGuardPhase !== 'idle' ||
+      raja.onStairs ||
+      milo.onStairs ||
+      raja.inScriptOverride ||
+      milo.inScriptOverride ||
+      raja.floor !== milo.floor
+    ) {
+      return false;
+    }
+
+    if (raja.getActiveSlot()) raja.vacateActiveSlot(grid, allAgents);
+    if (milo.getActiveSlot()) milo.vacateActiveSlot(grid, allAgents);
+
+    this.playActive = true;
+    this.playRemaining = 10.5;
+    this.playNextDashTimer = 0;
+    this.playLeaderId = Math.random() < 0.5 ? 'milo' : 'raja';
+    this.playRajaScore = 0;
+    this.playMiloScore = 0;
+    this.playTagCooldown = 1.4;
+    this.playRajaLeapTimer = 0.45;
+    this.playMiloLeapTimer = 0.7;
+    this.playRound = 0;
+
+    raja.inScriptOverride = true;
+    milo.inScriptOverride = true;
+    raja.speedMultiplier = 1.72;
+    milo.speedMultiplier = 1.72;
+    raja.triggerPlayLeap(0.36, 0.4);
+    milo.triggerPlayLeap(0.32, 0.38);
+
+    if (this.playLeaderId === 'raja') {
+      showBubble('raja', '👼 Raja', '#ca8a04', 'First across the room wins! EAT MY DUST, MILO!! ⚡👼', 2.6);
+      showBubble('milo', '🎀 Milo', '#0d9488', 'YIP!! Not a chance — TURBO CHIHUAHUA MODE!! 🎀💨', 2.6);
+    } else {
+      showBubble('milo', '🎀 Milo', '#0d9488', 'YIP!! Bet you cannot catch me, Raja!! 🎀💨', 2.6);
+      showBubble('raja', '👼 Raja', '#ca8a04', 'OH IT IS ON!! Watch these flying paws!! ⚡👼', 2.6);
+    }
+    playSound?.('meow_raja');
+    playSound?.('bark_milo');
+    return true;
+  }
+
   private updateRajaMiloPlay(
     dt: number,
     grid: NavGrid,
@@ -271,45 +334,131 @@ export class PetBehaviorDirector {
       );
       if (
         this.playCooldown <= 0 &&
-        !raja.onStairs &&
-        !milo.onStairs &&
-        !raja.inScriptOverride &&
-        !milo.inScriptOverride &&
         raja.floor === milo.floor &&
         raja.currentRoom === milo.currentRoom &&
-        sameRoomDist <= 4.6
+        sameRoomDist <= 5.2
       ) {
-        this.playActive = true;
-        this.playRemaining = 8.5;
-        this.playNextDashTimer = 0;
-        raja.inScriptOverride = true;
-        milo.inScriptOverride = true;
-        showBubble('raja', '👼 Raja', '#ca8a04', 'Race you, Milo! Zoomies time! 👼', 2.6);
-        showBubble('milo', '🎀 Milo', '#0d9488', 'YIP!! Catch me, Raja!! 🎀', 2.6);
-        playSound?.('meow_raja');
-        playSound?.('bark_milo');
+        this.triggerPlayChase(grid, raja, milo, showBubble, allAgents, playSound);
       }
       return;
     }
 
     this.playRemaining -= dt;
     if (this.playRemaining <= 0 || raja.floor !== milo.floor) {
-      showBubble('milo', '🎀 Milo', '#0d9488', 'TA-DA!! Best pal chase ever! 🎀', 2.4);
+      // Friendly competitive photo-finish banter + celebratory hop!
+      raja.triggerPlayLeap(0.34, 0.4);
+      milo.triggerPlayLeap(0.32, 0.38);
+      if (this.playRajaScore > this.playMiloScore) {
+        showBubble(
+          'raja',
+          '👼 Raja',
+          '#ca8a04',
+          `PHOTO FINISH!! Raja wins ${this.playRajaScore}–${this.playMiloScore}! Rematch anytime, pal! 🏆👼`,
+          2.9
+        );
+        showBubble('milo', '🎀 Milo', '#0d9488', 'YIP!! Only by ONE whisker — next race is MINE!! 🎀', 2.7);
+      } else if (this.playMiloScore > this.playRajaScore) {
+        showBubble(
+          'milo',
+          '🎀 Milo',
+          '#0d9488',
+          `TA-DA!! Milo wins ${this.playMiloScore}–${this.playRajaScore}!! Fastest paws in the house!! 🏆🎀`,
+          2.9
+        );
+        showBubble('raja', '👼 Raja', '#ca8a04', 'Whoa — alright, tiny rocket, I demand a rematch!! 👼', 2.7);
+      } else {
+        showBubble('raja', '👼 Raja', '#ca8a04', 'DEAD HEAT!! Best-pal co-champions!! 🏆👼', 2.6);
+        showBubble('milo', '🎀 Milo', '#0d9488', 'TA-DA!! Best pal zoomies race EVER!! 🏆🎀', 2.6);
+      }
+      playSound?.('meow_raja');
+      playSound?.('bark_milo');
       this.teardownPlayChase(raja, milo);
-      this.playCooldown = 18 + Math.random() * 10;
+      this.playCooldown = 16 + Math.random() * 10;
       return;
     }
 
-    this.playNextDashTimer -= dt;
-    if (this.playNextDashTimer <= 0 || milo.path.length === 0) {
-      const target = this.pickOpenFloorTile(grid, milo.floor, milo.getCurrentTile(), 4, allAgents, milo.id);
-      if (target) {
-        milo.walkToTile(grid, target, 'Playing tag with Raja!', allAgents);
-        const chaseSpot =
-          this.findAdjacentOpenTile(grid, target, 2, allAgents, raja.id) ?? target;
-        raja.walkToTile(grid, chaseSpot, 'Chasing best pal Milo!', allAgents);
+    // Keep turbo zoomie speed active throughout the race
+    raja.speedMultiplier = 1.72;
+    milo.speedMultiplier = 1.72;
+
+    // Periodic energetic mid-sprint leaps so both pets bound excitedly around the furniture!
+    this.playRajaLeapTimer -= dt;
+    if (this.playRajaLeapTimer <= 0 && raja.speed > 0.9) {
+      raja.triggerPlayLeap(0.3 + Math.random() * 0.12, 0.4);
+      this.playRajaLeapTimer = 0.95 + Math.random() * 0.7;
+    }
+    this.playMiloLeapTimer -= dt;
+    if (this.playMiloLeapTimer <= 0 && milo.speed > 0.9) {
+      milo.triggerPlayLeap(0.26 + Math.random() * 0.11, 0.38);
+      this.playMiloLeapTimer = 0.9 + Math.random() * 0.65;
+    }
+
+    // Competitive Overtake / Tag detection: when the chaser closes in, leap past & swap roles!
+    if (this.playTagCooldown > 0) this.playTagCooldown -= dt;
+    const pairDist = Math.hypot(raja.position.x - milo.position.x, raja.position.z - milo.position.z);
+    if (this.playTagCooldown <= 0 && pairDist <= 0.95) {
+      this.playTagCooldown = 2.0;
+      this.playRound++;
+      if (this.playLeaderId === 'milo') {
+        this.playLeaderId = 'raja';
+        this.playRajaScore++;
+        raja.triggerPlayLeap(0.42, 0.44);
+        milo.triggerPlayLeap(0.3, 0.36);
+        showBubble(
+          'raja',
+          '👼 Raja',
+          '#ca8a04',
+          this.playRound % 2 === 1
+            ? 'BOING!! Overtook you, tiny legs!! My turn to lead!! ⚡👼'
+            : 'TAG!! Watch this flying leap — beat THAT, Milo!! 👼💨',
+          2.3
+        );
+        playSound?.('meow_raja');
+      } else {
+        this.playLeaderId = 'milo';
+        this.playMiloScore++;
+        milo.triggerPlayLeap(0.38, 0.42);
+        raja.triggerPlayLeap(0.32, 0.38);
+        showBubble(
+          'milo',
+          '🎀 Milo',
+          '#0d9488',
+          this.playRound % 2 === 1
+            ? 'HA!! BOUNCE PASS!! Too slow, fluffy tail!! 🎀💨'
+            : 'YIP!! TAG — YOU ARE IT!! Catch the turbo Yorkie!! 🎀⚡',
+          2.3
+        );
+        playSound?.('bark_milo');
       }
-      this.playNextDashTimer = 1.9;
+      this.playNextDashTimer = 0;
+    }
+
+    const leader = this.playLeaderId === 'raja' ? raja : milo;
+    const chaser = this.playLeaderId === 'raja' ? milo : raja;
+
+    this.playNextDashTimer -= dt;
+    if (this.playNextDashTimer <= 0 || leader.path.length === 0) {
+      const target = this.pickOpenFloorTile(grid, leader.floor, leader.getCurrentTile(), 5, allAgents, leader.id);
+      if (target) {
+        leader.walkToTile(
+          grid,
+          target,
+          leader.id === 'raja' ? 'Leading the zoomies race! ⚡' : 'Leading the zoomies race! 🎀',
+          allAgents
+        );
+        const chaseSpot =
+          this.findAdjacentOpenTile(grid, target, 2, allAgents, chaser.id) ?? target;
+        chaser.walkToTile(
+          grid,
+          chaseSpot,
+          chaser.id === 'raja' ? 'Sprinting to overtake Milo! ⚡' : 'Sprinting to overtake Raja! 🎀',
+          allAgents
+        );
+        // Preserve turbo zoomie boost right after issuing sprint leg
+        raja.speedMultiplier = 1.72;
+        milo.speedMultiplier = 1.72;
+      }
+      this.playNextDashTimer = 1.3;
     }
   }
 
@@ -317,6 +466,9 @@ export class PetBehaviorDirector {
     this.playActive = false;
     this.playRemaining = 0;
     this.playNextDashTimer = 0;
+    this.playTagCooldown = 0;
+    raja.speedMultiplier = 1.0;
+    milo.speedMultiplier = 1.0;
     raja.clearScriptOverride();
     milo.clearScriptOverride();
   }

@@ -153,17 +153,17 @@ const DEFAULT_MIGRATIONS: ReadonlyArray<DefaultPlacementMigration> = [
   },
   {
     id: 'v1.58_living_milo_blanket',
-    placement: { instanceId: 'milo_blanket_1', defId: 'milo_blanket', floor: 0, x: 13, z: 13, rotation: 180 },
+    placement: { instanceId: 'milo_blanket_1', defId: 'milo_blanket', floor: 0, x: 13, z: 0, rotation: 0 },
     skipIfDefExistsOnFloor: true,
   },
   {
     id: 'v1.58_living_milo_teddy',
-    placement: { instanceId: 'milo_teddy_1', defId: 'milo_teddy', floor: 0, x: 12, z: 13, rotation: 180 },
+    placement: { instanceId: 'milo_teddy_1', defId: 'milo_teddy', floor: 0, x: 12, z: 0, rotation: 0 },
     skipIfDefExistsOnFloor: true,
   },
   {
     id: 'v1.58_living_milo_ball',
-    placement: { instanceId: 'milo_ball_1', defId: 'milo_ball', floor: 0, x: 14, z: 11, rotation: 180 },
+    placement: { instanceId: 'milo_ball_1', defId: 'milo_ball', floor: 0, x: 14, z: 0, rotation: 0 },
     skipIfDefExistsOnFloor: true,
   },
   {
@@ -390,6 +390,45 @@ const POSITION_MIGRATIONS: ReadonlyArray<LayoutTransformMigration> = [
           p.x = 24;
           p.z = 10;
           p.rotation = 90;
+        }
+      }
+    },
+  },
+  {
+    // V2.4 moved Milo's blanket, teddy & ball from near the sofa into his cozy under-stair North alcove left of the TV
+    id: 'v2.4_milo_items_under_stairs',
+    apply: (valid) => {
+      for (const p of valid) {
+        if (
+          p.defId === 'milo_blanket' &&
+          p.floor === 0 &&
+          p.x === 13 &&
+          p.z === 13 &&
+          p.rotation === 180
+        ) {
+          p.x = 13;
+          p.z = 0;
+          p.rotation = 0;
+        } else if (
+          p.defId === 'milo_teddy' &&
+          p.floor === 0 &&
+          p.x === 12 &&
+          p.z === 13 &&
+          p.rotation === 180
+        ) {
+          p.x = 12;
+          p.z = 0;
+          p.rotation = 0;
+        } else if (
+          p.defId === 'milo_ball' &&
+          p.floor === 0 &&
+          p.x === 14 &&
+          p.z === 11 &&
+          p.rotation === 180
+        ) {
+          p.x = 14;
+          p.z = 0;
+          p.rotation = 0;
         }
       }
     },

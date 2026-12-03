@@ -276,10 +276,14 @@ export class HudController {
     this.navDebugBtn.textContent = on ? '🧭 Hide A* Grid' : '🧭 Show A* Grid';
   }
 
+  private lastAgentStatuses: Partial<Record<HouseholdCharacterId, string>> = {};
+
   updateAgentStatuses(statuses: Record<HouseholdCharacterId, string>): void {
     (Object.keys(this.statusEls) as HouseholdCharacterId[]).forEach((id) => {
-      if (this.statusEls[id]) {
-        this.statusEls[id].textContent = statuses[id];
+      const next = statuses[id];
+      if (this.statusEls[id] && this.lastAgentStatuses[id] !== next) {
+        this.statusEls[id].textContent = next;
+        this.lastAgentStatuses[id] = next;
       }
     });
   }

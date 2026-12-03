@@ -1,10 +1,13 @@
 import * as THREE from 'three';
-import yellowStripedVelvetDataUrl from '../../assets/yellow_striped_velvet.jpg?inline';
+import yellowStripedVelvetUrl from '../../assets/yellow_striped_velvet.jpg';
+import {
+  loadSharedPhotoTexture,
+  markSharedTexture,
+  texMapProps,
+} from '../resourceManager';
 
 let cachedMeshTex: THREE.CanvasTexture | null = null;
 let cachedSihooLogoTex: THREE.CanvasTexture | null = null;
-let cachedYellowVelvetTex: THREE.Texture | null = null;
-let cachedYellowVelvetHorizTex: THREE.Texture | null = null;
 
 function createTube(
   points: Array<[number, number, number]>,
@@ -64,7 +67,7 @@ function getBreathableMeshTexture(): THREE.CanvasTexture | null {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(5, 6);
   tex.colorSpace = THREE.SRGBColorSpace;
-  cachedMeshTex = tex;
+  cachedMeshTex = markSharedTexture(tex);
   return tex;
 }
 
@@ -91,50 +94,19 @@ function getSihooBadgeTexture(): THREE.CanvasTexture | null {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  cachedSihooLogoTex = tex;
+  cachedSihooLogoTex = markSharedTexture(tex);
   return tex;
 }
 
 function getYellowStripedVelvetTexture(rotated90 = false): THREE.Texture | null {
-  if (typeof document === 'undefined') return null;
-  if (!rotated90 && cachedYellowVelvetTex) return cachedYellowVelvetTex;
-  if (rotated90 && cachedYellowVelvetHorizTex) return cachedYellowVelvetHorizTex;
-
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-
-  // Warm mustard fallback while data URL decodes synchronously
-  ctx.fillStyle = '#c59c44';
-  ctx.fillRect(0, 0, 256, 256);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = 8;
-  tex.colorSpace = THREE.SRGBColorSpace;
-
-  const img = new Image();
-  img.onload = () => {
-    ctx.save();
-    if (rotated90) {
-      ctx.translate(256, 0);
-      ctx.rotate(Math.PI / 2);
-    }
-    ctx.drawImage(img, 0, 0, 256, 256);
-    ctx.restore();
-    tex.needsUpdate = true;
-  };
-  img.src = yellowStripedVelvetDataUrl;
-
-  if (rotated90) {
-    cachedYellowVelvetHorizTex = tex;
-  } else {
-    cachedYellowVelvetTex = tex;
-  }
-  return tex;
+  return loadSharedPhotoTexture(yellowStripedVelvetUrl, {
+    width: 256,
+    height: 256,
+    fallbackColor: '#c59c44',
+    rotated90,
+    wrap: THREE.RepeatWrapping,
+    anisotropy: 8,
+  });
 }
 
 /**
@@ -186,7 +158,7 @@ export function buildSihooOfficeChairMesh(): THREE.Group {
   const meshTex = getBreathableMeshTexture();
   const breathableMeshMat = new THREE.MeshStandardMaterial({
     color: 0x1c1e22,
-    map: meshTex ?? undefined,
+    ...texMapProps(meshTex),
     roughness: 0.72,
     metalness: 0.04,
     transparent: meshTex !== null,

@@ -1,6 +1,11 @@
 import * as THREE from 'three';
-import kandyFridgeFrontDataUrl from '../../assets/kandy_fridge_front.jpg?inline';
-import marvelDresserDioramaDataUrl from '../../assets/marvel_dresser_diorama_atlas.jpg?inline';
+import kandyFridgeFrontUrl from '../../assets/kandy_fridge_front.jpg';
+import marvelDresserDioramaUrl from '../../assets/marvel_dresser_diorama_atlas.jpg';
+import {
+  loadSharedPhotoTexture,
+  markSharedTexture,
+  texMapProps,
+} from '../resourceManager';
 
 type UVRect = readonly [number, number, number, number];
 
@@ -14,52 +19,26 @@ const DIORAMA_UVS: Record<'spidey_right_backdrop' | 'spidey_center_backdrop', UV
   spidey_center_backdrop: [0.01855, 0.01855, 0.48926, 0.48926],
 };
 
-let cachedFridgeTex: THREE.Texture | null = null;
-let cachedDioramaTex: THREE.Texture | null = null;
 let cachedThorCoverTex: THREE.CanvasTexture | null = null;
 let cachedOakTopTex: THREE.CanvasTexture | null = null;
 let cachedMjolnirHeadTex: THREE.CanvasTexture | null = null;
 
-function loadInlinedCanvasTexture(
-  dataUrl: string,
-  w: number,
-  h: number,
-  bgHex: string
-): THREE.Texture | null {
-  if (typeof document === 'undefined') return null;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-  ctx.fillStyle = bgHex;
-  ctx.fillRect(0, 0, w, h);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.anisotropy = 8;
-
-  const img = new Image();
-  img.onload = () => {
-    ctx.drawImage(img, 0, 0, w, h);
-    tex.needsUpdate = true;
-  };
-  img.src = dataUrl;
-  return tex;
-}
-
 function getFridgeFrontTexture(): THREE.Texture | null {
-  if (cachedFridgeTex) return cachedFridgeTex;
-  cachedFridgeTex = loadInlinedCanvasTexture(kandyFridgeFrontDataUrl, 512, 1024, '#8d9092');
-  return cachedFridgeTex;
+  return loadSharedPhotoTexture(kandyFridgeFrontUrl, {
+    width: 512,
+    height: 1024,
+    fallbackColor: '#8d9092',
+    anisotropy: 8,
+  });
 }
 
 function getDioramaAtlasTexture(): THREE.Texture | null {
-  if (cachedDioramaTex) return cachedDioramaTex;
-  cachedDioramaTex = loadInlinedCanvasTexture(marvelDresserDioramaDataUrl, 512, 512, '#e6e2da');
-  return cachedDioramaTex;
+  return loadSharedPhotoTexture(marvelDresserDioramaUrl, {
+    width: 512,
+    height: 512,
+    fallbackColor: '#e6e2da',
+    anisotropy: 8,
+  });
 }
 
 function getWeatheredOakTopTexture(): THREE.CanvasTexture | null {
@@ -85,7 +64,7 @@ function getWeatheredOakTopTexture(): THREE.CanvasTexture | null {
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  cachedOakTopTex = tex;
+  cachedOakTopTex = markSharedTexture(tex);
   return tex;
 }
 
@@ -143,7 +122,7 @@ function getThorComicBackdropTexture(): THREE.CanvasTexture | null {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  cachedThorCoverTex = tex;
+  cachedThorCoverTex = markSharedTexture(tex);
   return tex;
 }
 
@@ -201,7 +180,7 @@ function getMjolnirEngravedMetalTexture(): THREE.CanvasTexture | null {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  cachedMjolnirHeadTex = tex;
+  cachedMjolnirHeadTex = markSharedTexture(tex);
   return tex;
 }
 
@@ -239,7 +218,7 @@ export function buildMarvelHeroDresserMesh(): THREE.Group {
   const oakTex = getWeatheredOakTopTexture();
   const oakMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    map: oakTex ?? undefined,
+    ...texMapProps(oakTex),
     roughness: 0.66,
     metalness: 0.03,
   });
@@ -335,9 +314,8 @@ export function buildMarvelHeroDresserMesh(): THREE.Group {
   const dioramaTex = getDioramaAtlasTexture();
   const dioramaCardMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    map: dioramaTex ?? undefined,
+    ...texMapProps(dioramaTex, true),
     emissive: 0xffffff,
-    emissiveMap: dioramaTex ?? undefined,
     emissiveIntensity: 0.14,
     roughness: 0.48,
     side: THREE.DoubleSide,
@@ -345,9 +323,8 @@ export function buildMarvelHeroDresserMesh(): THREE.Group {
   const thorCoverTex = getThorComicBackdropTexture();
   const thorCoverMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    map: thorCoverTex ?? undefined,
+    ...texMapProps(thorCoverTex, true),
     emissive: 0xffffff,
-    emissiveMap: thorCoverTex ?? undefined,
     emissiveIntensity: 0.14,
     roughness: 0.5,
   });
@@ -689,7 +666,7 @@ export function buildMjolnirFilingCabinetMesh(): THREE.Group {
   });
   const uruEndCapMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    map: uruTex ?? undefined,
+    ...texMapProps(uruTex),
     roughness: 0.36,
     metalness: 0.64,
   });
@@ -819,9 +796,8 @@ export function buildPhotoFridgeFreezerMesh(): THREE.Group {
   const fridgeTex = getFridgeFrontTexture();
   const frontPhotoMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    map: fridgeTex ?? undefined,
+    ...texMapProps(fridgeTex, true),
     emissive: 0xffffff,
-    emissiveMap: fridgeTex ?? undefined,
     emissiveIntensity: 0.14,
     roughness: 0.44,
     metalness: 0.08,

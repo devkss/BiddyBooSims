@@ -16,6 +16,7 @@ import {
 } from '../sim/WorldRegistry';
 import { buildStylizedFurnitureMesh } from './FurnitureMesh';
 import { BAMBU_SPOOL_STACK_COLORS } from './models/bambuPrinter';
+import { disposeObject3D } from './resourceManager';
 
 export interface BuildModeCallbacks {
   onStatusChange: (hint: string, holdingExisting: boolean, holdingNew: boolean) => void;
@@ -248,6 +249,7 @@ export class BuildModeTool {
   private disposeGhost(): void {
     if (this.previewGroup) {
       this.scene.remove(this.previewGroup);
+      disposeObject3D(this.previewGroup);
       this.previewGroup = null;
       this.previewPad = null;
     }

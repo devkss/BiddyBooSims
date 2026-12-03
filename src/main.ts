@@ -16,6 +16,7 @@ import { CameraRig } from './render/CameraRig';
 import { DollhouseScene, type FloorViewMode } from './render/DollhouseScene';
 import { CharacterRig, type HouseholdCharacterId } from './render/CharacterRig';
 import { createFurnitureMeshGroup } from './render/FurnitureMesh';
+import { disposeObject3D } from './render/resourceManager';
 import { CharacterAgent } from './sim/CharacterAgent';
 import {
   LAYOUT_STORAGE_KEY,
@@ -74,6 +75,7 @@ function syncFurnitureMeshTransform(placed: PlacedObject): void {
 function rebuildAllFurnitureMeshes(): void {
   for (const mesh of furnitureMeshes.values()) {
     mesh.parent?.remove(mesh);
+    disposeObject3D(mesh);
   }
   furnitureMeshes.clear();
   for (const placed of worldRegistry.getAll()) {
@@ -378,6 +380,7 @@ const buildTool = new BuildModeTool(dollhouse.scene, worldRegistry, furnitureMes
     const mesh = furnitureMeshes.get(instanceId);
     if (mesh) {
       mesh.parent?.remove(mesh);
+      disposeObject3D(mesh);
       furnitureMeshes.delete(instanceId);
     }
     for (const item of worldRegistry.getAll()) {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { texMapProps } from '../resourceManager';
 import { getRusticPineTexture } from './wroughtIronCoffeeTable';
 
 function createTube(
@@ -39,7 +40,7 @@ export function buildBakersRackMesh(): THREE.Group {
   const pineTex = getRusticPineTexture();
   const woodTopMat = new THREE.MeshStandardMaterial({
     color: pineTex ? 0xffffff : 0x9b7b58, // Exact same weathered knotty-pine wood as Coffee Table top!
-    map: pineTex ?? undefined,
+    ...texMapProps(pineTex),
     roughness: 0.68,
     metalness: 0.03,
   });

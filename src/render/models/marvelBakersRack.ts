@@ -1,5 +1,10 @@
 import * as THREE from 'three';
-import marvelCasesAtlasDataUrl from '../../assets/marvel_rack_cases_atlas.jpg?inline';
+import marvelCasesAtlasUrl from '../../assets/marvel_rack_cases_atlas.jpg';
+import {
+  loadSharedPhotoTexture,
+  markSharedTexture,
+  texMapProps,
+} from '../resourceManager';
 import { buildBakersRackMesh } from './bakersRack';
 
 function stdMat(color: number, roughness = 0.62, metalness = 0.06): THREE.MeshStandardMaterial {
@@ -57,36 +62,13 @@ function makeSphere(
   return m;
 }
 
-let cachedCasesTex: THREE.CanvasTexture | null = null;
-
 function getMarvelCasesAtlasTexture(): THREE.CanvasTexture | null {
-  if (typeof document === 'undefined') return null;
-  if (cachedCasesTex) return cachedCasesTex;
-
-  const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-
-  ctx.fillStyle = '#3b3d44';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.anisotropy = 8;
-
-  const img = new Image();
-  img.onload = () => {
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    tex.needsUpdate = true;
-  };
-  img.src = marvelCasesAtlasDataUrl;
-
-  cachedCasesTex = tex;
-  return tex;
+  return loadSharedPhotoTexture(marvelCasesAtlasUrl, {
+    width: 1024,
+    height: 512,
+    fallbackColor: '#3b3d44',
+    anisotropy: 8,
+  });
 }
 
 let cachedMarvelSignTex: THREE.CanvasTexture | null = null;
@@ -127,7 +109,7 @@ function getMarvelLogoSignTexture(): THREE.CanvasTexture | null {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
-  cachedMarvelSignTex = tex;
+  cachedMarvelSignTex = markSharedTexture(tex);
   return tex;
 }
 
@@ -180,7 +162,7 @@ function getSpideyBustTexture(): THREE.CanvasTexture | null {
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  cachedSpideyFaceTex = tex;
+  cachedSpideyFaceTex = markSharedTexture(tex);
   return tex;
 }
 
@@ -238,9 +220,8 @@ export function buildMarvelBakersRackMesh(): THREE.Group {
   const casesTex = getMarvelCasesAtlasTexture();
   const casesPhotoMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    map: casesTex ?? undefined,
+    ...texMapProps(casesTex, true),
     emissive: 0xffffff,
-    emissiveMap: casesTex ?? undefined,
     emissiveIntensity: 0.22,
     roughness: 0.48,
     metalness: 0.02,
@@ -368,9 +349,8 @@ export function buildMarvelBakersRackMesh(): THREE.Group {
   const marvelSignTex = getMarvelLogoSignTexture();
   const signFrontMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    map: marvelSignTex ?? undefined,
+    ...texMapProps(marvelSignTex, true),
     emissive: 0xffffff,
-    emissiveMap: marvelSignTex ?? undefined,
     emissiveIntensity: 0.14,
     roughness: 0.32,
     metalness: 0.04,
@@ -462,7 +442,7 @@ export function buildMarvelBakersRackMesh(): THREE.Group {
   const spideyTex = getSpideyBustTexture();
   const spideyFaceMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    map: spideyTex ?? undefined,
+    ...texMapProps(spideyTex),
     roughness: 0.34,
     metalness: 0.08,
   });

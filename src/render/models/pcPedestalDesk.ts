@@ -1,20 +1,24 @@
 import * as THREE from 'three';
+import { markSharedTexture } from '../resourceManager';
 
 export type MonitorScreenMode = 'pong_still' | 'pong_live' | 'code_scroll' | 'screensaver';
 
 /**
  * Future-ready controller attached to the desk monitor mesh (`userData.monitorScreen`)
  * so live simulation loops can seamlessly switch between the default Retro Pong picture,
- * animated Pong, scrolling code clips, screensavers, or custom frame drawers!
+ * animated Pong, scrolling code clips, screensavers, or custom frame drawers at a lightweight
+ * low resolution (256x128) and throttled FPS (default 12 fps) to keep GPU/simulation cost minimal!
  */
 export interface DeskMonitorScreenHandle {
   readonly canvas: HTMLCanvasElement;
   readonly ctx: CanvasRenderingContext2D;
   readonly texture: THREE.CanvasTexture;
   readonly mesh: THREE.Mesh;
+  /** Maximum redraw/GPU-upload rate in frames per second (default 12 fps) */
+  targetFps: number;
   mode: MonitorScreenMode;
   setMode(mode: MonitorScreenMode): void;
-  update(dt: number): void;
+  update(dt: number): boolean;
   drawCustomFrame(drawer: (ctx: CanvasRenderingContext2D, w: number, h: number) => void): void;
 }
 
@@ -202,28 +206,40 @@ function renderScreensaverFrame(
 }
 
 /**
- * Creates a dedicated CanvasTexture & future-ready DeskMonitorScreenHandle for the monitor.
- * Defaults to the exact Retro Pong `4 | 10` picture from the user's reference photo.
+ * Creates a lightweight low-res (256x128) CanvasTexture & throttled DeskMonitorScreenHandle.
+ * Uses virtual 512x256 drawing coordinates scaled cleanly onto the 256x128 surface and throttles
+ * animated uploads to `targetFps` (12 fps default) so live clips never impact simulation FPS!
  */
 function createMonitorScreenController(screenMesh: THREE.Mesh): DeskMonitorScreenHandle | null {
   if (typeof document === 'undefined') return null;
 
-  const W = 512;
-  const H = 256;
+  const CANVAS_W = 256;
+  const CANVAS_H = 128;
+  const VIRTUAL_W = 512;
+  const VIRTUAL_H = 256;
   const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
+  canvas.width = CANVAS_W;
+  canvas.height = CANVAS_H;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  renderPongFrame(ctx, W, H);
+  const drawScaled = (fn: (c: CanvasRenderingContext2D, vw: number, vh: number) => void) => {
+    ctx.save();
+    ctx.setTransform(CANVAS_W / VIRTUAL_W, 0, 0, CANVAS_H / VIRTUAL_H, 0, 0);
+    fn(ctx, VIRTUAL_W, VIRTUAL_H);
+    ctx.restore();
+  };
+
+  drawScaled((c, w, h) => renderPongFrame(c, w, h));
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 8;
+  texture.anisotropy = 4;
   texture.needsUpdate = true;
 
   let elapsed = 0;
+  let frameAccum = 0;
+  let targetFps = 12;
   let currentMode: MonitorScreenMode = 'pong_still';
 
   const handle: DeskMonitorScreenHandle = {
@@ -231,6 +247,12 @@ function createMonitorScreenController(screenMesh: THREE.Mesh): DeskMonitorScree
     ctx,
     texture,
     mesh: screenMesh,
+    get targetFps() {
+      return targetFps;
+    },
+    set targetFps(fps: number) {
+      targetFps = Math.max(1, Math.min(30, fps));
+    },
     get mode() {
       return currentMode;
     },
@@ -240,39 +262,48 @@ function createMonitorScreenController(screenMesh: THREE.Mesh): DeskMonitorScree
     setMode(next: MonitorScreenMode) {
       currentMode = next;
       elapsed = 0;
-      if (next === 'pong_still') {
-        renderPongFrame(ctx, W, H);
-      } else if (next === 'pong_live') {
-        renderPongFrame(ctx, W, H);
+      frameAccum = 0;
+      if (next === 'pong_still' || next === 'pong_live') {
+        drawScaled((c, w, h) => renderPongFrame(c, w, h));
       } else if (next === 'code_scroll') {
-        renderScrollingCodeFrame(ctx, W, H, 0);
+        drawScaled((c, w, h) => renderScrollingCodeFrame(c, w, h, 0));
       } else if (next === 'screensaver') {
-        renderScreensaverFrame(ctx, W, H, 0);
+        drawScaled((c, w, h) => renderScreensaverFrame(c, w, h, 0));
       }
       texture.needsUpdate = true;
     },
-    update(dt: number) {
-      if (currentMode === 'pong_still') return;
-      elapsed += Math.max(0, dt);
+    update(dt: number): boolean {
+      if (currentMode === 'pong_still') return false;
+      const safeDt = Math.max(0, dt);
+      elapsed += safeDt;
+      frameAccum += safeDt;
+      const minStep = 1 / targetFps;
+      if (frameAccum < minStep) return false;
+      frameAccum = frameAccum % minStep;
+
       if (currentMode === 'pong_live') {
         const phase = (elapsed * 0.55) % 2;
         const tri = phase < 1 ? phase : 2 - phase;
-        const bx = 38 + tri * (W - 76);
-        const by = 40 + Math.abs(Math.sin(elapsed * 1.9)) * (H - 72);
-        const lPad = Math.max(36, Math.min(H - 28, by * 0.85 + H * 0.08));
-        const rPad = Math.max(36, Math.min(H - 28, by * 0.92 + H * 0.04));
-        renderPongFrame(ctx, W, H, bx, by, lPad, rPad, 4, 10);
+        const bx = 38 + tri * (VIRTUAL_W - 76);
+        const by = 40 + Math.abs(Math.sin(elapsed * 1.9)) * (VIRTUAL_H - 72);
+        const lPad = Math.max(36, Math.min(VIRTUAL_H - 28, by * 0.85 + VIRTUAL_H * 0.08));
+        const rPad = Math.max(36, Math.min(VIRTUAL_H - 28, by * 0.92 + VIRTUAL_H * 0.04));
+        drawScaled((c, w, h) => renderPongFrame(c, w, h, bx, by, lPad, rPad, 4, 10));
         texture.needsUpdate = true;
+        return true;
       } else if (currentMode === 'code_scroll') {
-        renderScrollingCodeFrame(ctx, W, H, elapsed);
+        drawScaled((c, w, h) => renderScrollingCodeFrame(c, w, h, elapsed));
         texture.needsUpdate = true;
+        return true;
       } else if (currentMode === 'screensaver') {
-        renderScreensaverFrame(ctx, W, H, elapsed);
+        drawScaled((c, w, h) => renderScreensaverFrame(c, w, h, elapsed));
         texture.needsUpdate = true;
+        return true;
       }
+      return false;
     },
     drawCustomFrame(drawer) {
-      drawer(ctx, W, H);
+      drawScaled(drawer);
       texture.needsUpdate = true;
     },
   };
@@ -341,7 +372,7 @@ function getButcherBlockWoodTexture(): THREE.CanvasTexture | null {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
-  cachedButcherBlockTex = tex;
+  cachedButcherBlockTex = markSharedTexture(tex);
   return tex;
 }
 
@@ -399,7 +430,7 @@ function getKeyboardTexture(): THREE.CanvasTexture | null {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
-  cachedKeyboardTex = tex;
+  cachedKeyboardTex = markSharedTexture(tex);
   return tex;
 }
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { markSharedTexture, texMapProps } from '../resourceManager';
 
 function stdMat(color: number, roughness = 0.62, metalness = 0.06): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({ color, roughness, metalness });
@@ -83,7 +84,7 @@ function getCornFlakesTexture(): THREE.CanvasTexture | null {
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  cachedCornFlakesTex = tex;
+  cachedCornFlakesTex = markSharedTexture(tex);
   return tex;
 }
 
@@ -116,7 +117,7 @@ function getDummiesBookTexture(): THREE.CanvasTexture | null {
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  cachedDummiesTex = tex;
+  cachedDummiesTex = markSharedTexture(tex);
   return tex;
 }
 
@@ -155,7 +156,7 @@ function getBambuBoxLabelTexture(): THREE.CanvasTexture | null {
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  cachedBambuBoxTex = tex;
+  cachedBambuBoxTex = markSharedTexture(tex);
   return tex;
 }
 
@@ -191,7 +192,7 @@ function getPegboardTexture(): THREE.CanvasTexture | null {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
-  cachedPegboardTex = tex;
+  cachedPegboardTex = markSharedTexture(tex);
   return tex;
 }
 
@@ -221,7 +222,7 @@ function getWireMeshTexture(): THREE.CanvasTexture | null {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  cachedWireMeshTex = tex;
+  cachedWireMeshTex = markSharedTexture(tex);
   return tex;
 }
 
@@ -254,7 +255,7 @@ function getRyobiTexture(): THREE.CanvasTexture | null {
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  cachedRyobiTex = tex;
+  cachedRyobiTex = markSharedTexture(tex);
   return tex;
 }
 
@@ -285,7 +286,7 @@ function getUkPowerStripTexture(): THREE.CanvasTexture | null {
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  cachedUkStripTex = tex;
+  cachedUkStripTex = markSharedTexture(tex);
   return tex;
 }
 
@@ -334,10 +335,10 @@ export function buildAlcoveMakerShelvesMesh(): THREE.Group {
   }
 
   // White 4-gang UK power strip with glowing blue LED & black plug mounted below Shelf 1 (Photo 1 right!)
-  const ukStripTex = getUkPowerStripTexture();
+  const ukStripTex = markSharedTexture(getUkPowerStripTexture());
   const stripFrontMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    map: ukStripTex ?? undefined,
+    ...texMapProps(ukStripTex),
     emissive: 0x38bdf8,
     emissiveIntensity: 0.06,
     roughness: 0.35,
@@ -446,10 +447,10 @@ export function buildAlcoveMakerShelvesMesh(): THREE.Group {
   g.add(makeBox(0.26, 0.145, 0.17, wickerMat, -0.22, s2Y + 0.0725, shelfCZ - 0.06));
 
   // 3) Iconic chunky yellow & black "Electronics ALL-IN-ONE FOR DUMMIES" textbook (Photo 1 center!)
-  const dummiesTex = getDummiesBookTexture();
+  const dummiesTex = markSharedTexture(getDummiesBookTexture());
   const dummiesSpineMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    map: dummiesTex ?? undefined,
+    ...texMapProps(dummiesTex),
     roughness: 0.48,
   });
   const dummiesBook = new THREE.Mesh(
@@ -497,10 +498,10 @@ export function buildAlcoveMakerShelvesMesh(): THREE.Group {
   }
 
   // 2) Iconic Vintage Cream & Red "Kellogg's CORN FLAKES" Metal Storage Tin!
-  const cfTex = getCornFlakesTexture();
+  const cfTex = markSharedTexture(getCornFlakesTexture());
   const cfFrontMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    map: cfTex ?? undefined,
+    ...texMapProps(cfTex),
     roughness: 0.36,
     metalness: 0.18,
   });
@@ -528,10 +529,10 @@ export function buildAlcoveMakerShelvesMesh(): THREE.Group {
   g.add(makeBox(0.022, 0.225, 0.125, whiteShelfMat, eX + 0.015, s3Y + 0.1125, eZ)); // Center divider
 
   // 4) Twin Towering Stacks of Brown Corrugated Bambu Lab Filament Boxes rising nearly to ceiling!
-  const bambuBoxTex = getBambuBoxLabelTexture();
+  const bambuBoxTex = markSharedTexture(getBambuBoxLabelTexture());
   const bambuFrontMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    map: bambuBoxTex ?? undefined,
+    ...texMapProps(bambuBoxTex),
     roughness: 0.82,
   });
   const boxMats = [cardboardMat, cardboardMat, cardboardMat, cardboardMat, bambuFrontMat, cardboardMat];
@@ -601,19 +602,19 @@ export function buildMakerPegboardMesh(): THREE.Group {
     metalness: 0.1,
   });
 
-  const pegTex = getPegboardTexture();
+  const pegTex = markSharedTexture(getPegboardTexture());
   const pegFrontMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    map: pegTex ?? undefined,
+    ...texMapProps(pegTex),
     roughness: 0.52,
     metalness: 0.02,
   });
   const pegMats = [whiteMat, whiteMat, whiteMat, whiteMat, pegFrontMat, whiteMat];
 
-  const meshTex = getWireMeshTexture();
+  const meshTex = markSharedTexture(getWireMeshTexture());
   const wireBasketMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    map: meshTex ?? undefined,
+    ...texMapProps(meshTex),
     roughness: 0.45,
     metalness: 0.24,
   });
@@ -656,10 +657,10 @@ export function buildMakerPegboardMesh(): THREE.Group {
   g.add(makeBox(0.18, 0.11, 0.07, yellowCanMat, -0.17, 1.85, faceZ + 0.052)); // Contents inside mesh basket!
 
   // 3) Lime-Green Tilted RYOBI Drill-Bit Case hanging on mid-left!
-  const ryobiTex = getRyobiTexture();
+  const ryobiTex = markSharedTexture(getRyobiTexture());
   const ryobiFrontMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    map: ryobiTex ?? undefined,
+    ...texMapProps(ryobiTex),
     roughness: 0.42,
   });
   const ryobiBox = new THREE.Mesh(

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WALL_THICKNESS } from '../../config/houseLayout';
+import { texMapProps } from '../resourceManager';
 
 export interface StairCornerAtlases {
   comicsTex: THREE.Texture | null;
@@ -58,8 +59,8 @@ interface SharedMaterials {
 }
 
 function createSharedMaterials(atlases: StairCornerAtlases): SharedMaterials {
-  const comicsMap = atlases.comicsTex ?? undefined;
-  const cardsMap = atlases.cardsTex ?? undefined;
+  const comicsMapProps = texMapProps(atlases.comicsTex, true);
+  const cardsMapProps = texMapProps(atlases.cardsTex, true);
   return {
     cabinetMat: new THREE.MeshStandardMaterial({
       color: 0x151619,
@@ -93,36 +94,32 @@ function createSharedMaterials(atlases: StairCornerAtlases): SharedMaterials {
     }),
     comicsMat: new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      map: comicsMap,
+      ...comicsMapProps,
       emissive: 0xffffff,
-      emissiveMap: comicsMap,
       emissiveIntensity: 0.16,
       roughness: 0.48,
       metalness: 0.03,
     }),
     comicsSlabMat: new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      map: comicsMap,
+      ...comicsMapProps,
       emissive: 0xffffff,
-      emissiveMap: comicsMap,
       emissiveIntensity: 0.18,
       roughness: 0.16,
       metalness: 0.1,
     }),
     comicsTinMat: new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      map: comicsMap,
+      ...comicsMapProps,
       emissive: 0xffffff,
-      emissiveMap: comicsMap,
       emissiveIntensity: 0.14,
       roughness: 0.34,
       metalness: 0.32,
     }),
     cardsMat: new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      map: cardsMap,
+      ...cardsMapProps,
       emissive: 0xffffff,
-      emissiveMap: cardsMap,
       emissiveIntensity: 0.24,
       roughness: 0.24,
       metalness: 0.14,

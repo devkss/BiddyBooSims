@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TILE_SIZE } from '../../config/houseLayout';
+import { texMapProps } from '../resourceManager';
 
 function createWalnutHeadboardTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -76,13 +77,13 @@ function makeBox(
 
 function createBedroomMaterials() {
   const hasDoc = typeof document !== 'undefined';
-  const walnutTex = hasDoc ? createWalnutHeadboardTexture() : undefined;
-  const duvetTex = hasDoc ? createPlumDuvetTexture() : undefined;
+  const walnutTex = hasDoc ? createWalnutHeadboardTexture() : null;
+  const duvetTex = hasDoc ? createPlumDuvetTexture() : null;
 
   return {
     walnut: new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      map: walnutTex,
+      ...texMapProps(walnutTex),
       roughness: 0.52,
       metalness: 0.04,
     }),
@@ -97,7 +98,7 @@ function createBedroomMaterials() {
     }),
     plumDuvet: new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      map: duvetTex,
+      ...texMapProps(duvetTex),
       roughness: 0.9,
       metalness: 0.0,
     }),

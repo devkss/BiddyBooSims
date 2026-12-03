@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { markSharedTexture, texMapProps } from '../resourceManager';
 
 function createTube(
   points: Array<[number, number, number]>,
@@ -92,7 +93,7 @@ export function getRusticPineTexture(): THREE.CanvasTexture | null {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
-  cachedRusticPineTex = tex;
+  cachedRusticPineTex = markSharedTexture(tex);
   return tex;
 }
 
@@ -130,7 +131,7 @@ export function buildWroughtIronCoffeeTableMesh(): THREE.Group {
   const pineTex = getRusticPineTexture();
   const pineTopMat = new THREE.MeshStandardMaterial({
     color: pineTex ? 0xffffff : 0x9b7b58,
-    map: pineTex ?? undefined,
+    ...texMapProps(pineTex),
     roughness: 0.68,
     metalness: 0.03,
   });

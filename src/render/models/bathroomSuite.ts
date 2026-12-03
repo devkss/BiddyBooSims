@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TILE_SIZE } from '../../config/houseLayout';
+import { texMapProps } from '../resourceManager';
 
 function createHoneyBeechWoodTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -59,19 +60,19 @@ function createMirrorTexture(): THREE.CanvasTexture {
 
 function createBathroomMaterials() {
   const hasDoc = typeof document !== 'undefined';
-  const woodTex = hasDoc ? createHoneyBeechWoodTexture() : undefined;
-  const mirrorTex = hasDoc ? createMirrorTexture() : undefined;
+  const woodTex = hasDoc ? createHoneyBeechWoodTexture() : null;
+  const mirrorTex = hasDoc ? createMirrorTexture() : null;
 
   return {
     wood: new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      map: woodTex,
+      ...texMapProps(woodTex),
       roughness: 0.56,
       metalness: 0.03,
     }),
     woodPanel: new THREE.MeshStandardMaterial({
       color: 0xf1dec8,
-      map: woodTex,
+      ...texMapProps(woodTex),
       roughness: 0.62,
       metalness: 0.02,
     }),
@@ -101,7 +102,7 @@ function createBathroomMaterials() {
     }),
     mirror: new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      map: mirrorTex,
+      ...texMapProps(mirrorTex),
       metalness: 0.52,
       roughness: 0.08,
     }),

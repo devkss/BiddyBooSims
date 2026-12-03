@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { markSharedTexture, texMapProps } from '../resourceManager';
 
 let cachedPotTex: THREE.CanvasTexture | null = null;
 let cachedDysonPerfTex: THREE.CanvasTexture | null = null;
@@ -129,7 +130,7 @@ function getCarvedTerracottaTexture(): THREE.CanvasTexture | null {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.anisotropy = 8;
-  cachedPotTex = tex;
+  cachedPotTex = markSharedTexture(tex);
   return tex;
 }
 
@@ -187,7 +188,7 @@ function getDysonPerforatedTexture(): THREE.CanvasTexture | null {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.anisotropy = 8;
-  cachedDysonPerfTex = tex;
+  cachedDysonPerfTex = markSharedTexture(tex);
   return tex;
 }
 
@@ -248,7 +249,7 @@ function getDysonBasePanelTexture(): THREE.CanvasTexture | null {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  cachedDysonPanelTex = tex;
+  cachedDysonPanelTex = markSharedTexture(tex);
   return tex;
 }
 
@@ -271,10 +272,10 @@ export function buildTerracottaPotMesh(): THREE.Group {
   pot.position.z = 0.025;
   root.add(pot);
 
-  const potTex = getCarvedTerracottaTexture();
+  const potTex = markSharedTexture(getCarvedTerracottaTexture());
   const outerClayMat = new THREE.MeshStandardMaterial({
     color: potTex ? 0xffffff : 0x7c5c43,
-    map: potTex ?? undefined,
+    ...texMapProps(potTex),
     roughness: 0.88,
     metalness: 0.02,
   });
@@ -374,18 +375,18 @@ export function buildDysonFanMesh(): THREE.Group {
     metalness: 0.22,
   });
 
-  const panelTex = getDysonBasePanelTexture();
+  const panelTex = markSharedTexture(getDysonBasePanelTexture());
   const baseSideMat = new THREE.MeshStandardMaterial({
     color: panelTex ? 0xffffff : 0xeceef0,
-    map: panelTex ?? undefined,
+    ...texMapProps(panelTex),
     roughness: 0.36,
     metalness: 0.06,
   });
 
-  const perfTex = getDysonPerforatedTexture();
+  const perfTex = markSharedTexture(getDysonPerforatedTexture());
   const drumSideMat = new THREE.MeshStandardMaterial({
     color: perfTex ? 0xffffff : 0xc8cdd4,
-    map: perfTex ?? undefined,
+    ...texMapProps(perfTex),
     roughness: 0.32,
     metalness: 0.55,
   });

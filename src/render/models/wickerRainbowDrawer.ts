@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { markSharedTexture, texMapProps } from '../resourceManager';
 
 function createWeatheredOakTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -120,8 +121,8 @@ export function buildWickerRainbowDrawerMesh(): THREE.Group {
   group.add(cabinet);
 
   if (typeof document !== 'undefined') {
-    if (!cachedOakTex) cachedOakTex = createWeatheredOakTexture();
-    if (!cachedWickerTex) cachedWickerTex = createWickerWeaveTexture();
+    if (!cachedOakTex) cachedOakTex = markSharedTexture(createWeatheredOakTexture());
+    if (!cachedWickerTex) cachedWickerTex = markSharedTexture(createWickerWeaveTexture());
   }
 
   const whiteMat = new THREE.MeshStandardMaterial({
@@ -140,7 +141,7 @@ export function buildWickerRainbowDrawerMesh(): THREE.Group {
   });
   const oakTopMat = new THREE.MeshStandardMaterial({
     color: 0xc9bcaa,
-    map: cachedOakTex ?? undefined,
+    ...texMapProps(cachedOakTex),
     roughness: 0.68,
     metalness: 0.03,
   });
@@ -150,7 +151,7 @@ export function buildWickerRainbowDrawerMesh(): THREE.Group {
   });
   const wickerMat = new THREE.MeshStandardMaterial({
     color: 0xd8b98a,
-    map: cachedWickerTex ?? undefined,
+    ...texMapProps(cachedWickerTex),
     roughness: 0.88,
   });
   const leatherMat = new THREE.MeshStandardMaterial({
@@ -345,10 +346,10 @@ export function buildWickerRainbowDrawerMesh(): THREE.Group {
       const hex = miniColors[row][col];
       const mx = (col === 0 ? -1 : 1) * (miniW / 2 + 0.005);
 
-      const tex = typeof document !== 'undefined' ? createMiniWeaveTexture(hex) : undefined;
+      const tex = typeof document !== 'undefined' ? createMiniWeaveTexture(hex) : null;
       const miniMat = new THREE.MeshStandardMaterial({
-        color: 0xffffff,
-        map: tex,
+        color: tex ? 0xffffff : hex,
+        ...texMapProps(tex),
         roughness: 0.78,
       });
       const knobMat = new THREE.MeshStandardMaterial({

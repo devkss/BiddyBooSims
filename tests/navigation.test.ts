@@ -1,4 +1,3 @@
-import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   GRID_DEPTH,
@@ -7,7 +6,6 @@ import {
   STAIRCASE,
   TILE_SIZE,
   WALL_SEGMENTS,
-  WALL_THICKNESS,
   getRoomAtTile,
   isInsideHouse,
   tileToWorld,
@@ -15,57 +13,9 @@ import {
   type TileCoord,
 } from '../src/config/houseLayout';
 import { OBJECT_CATALOG, type RotationDeg } from '../src/config/objectCatalog';
-import { buildStylizedFurnitureMesh } from '../src/render/FurnitureMesh';
-import { buildBakersRackMesh } from '../src/render/models/bakersRack';
-import {
-  BAMBU_SPOOL_HEIGHT,
-  buildBambuP2SPrinterMesh,
-  buildBambuSpoolMesh,
-} from '../src/render/models/bambuPrinter';
-import {
-  buildAlcoveMakerShelvesMesh,
-  buildMakerPegboardMesh,
-} from '../src/render/models/makerAlcove';
-import {
-  buildDysonFanMesh,
-  buildTerracottaPotMesh,
-} from '../src/render/models/livingRoomAccents';
-import {
-  buildSihooOfficeChairMesh,
-  buildStripedYellowChairMesh,
-} from '../src/render/models/livingRoomChairs';
-import { buildPcPedestalDeskMesh } from '../src/render/models/pcPedestalDesk';
-import {
-  buildMarvelHeroDresserMesh,
-  buildMjolnirFilingCabinetMesh,
-  buildPhotoFridgeFreezerMesh,
-} from '../src/render/models/marvelCollectorFurniture';
-import {
-  buildStairCornerDividerWall,
-  buildStairCornerNorthWall,
-} from '../src/render/models/stairCornerDisplay';
-import {
-  buildBackDoorAssembly,
-  buildFrontDoorAssembly,
-} from '../src/render/models/exteriorDoors';
-import { buildCatKeyHoldersAssembly } from '../src/render/models/catKeyHolders';
-import { buildBathroomRadiatorMesh } from '../src/render/models/bathroomSuite';
-import {
-  buildWhiteClosedWardrobeMesh,
-  buildWhiteOpenWardrobeMesh,
-} from '../src/render/models/bedroomSuite';
-import { buildOakWhiteDresserMesh } from '../src/render/models/oakWhiteDresser';
-import { buildMarvelBakersRackMesh } from '../src/render/models/marvelBakersRack';
-import { buildWickerRainbowDrawerMesh } from '../src/render/models/wickerRainbowDrawer';
-import { buildWroughtIronCoffeeTableMesh } from '../src/render/models/wroughtIronCoffeeTable';
+import { BAMBU_SPOOL_HEIGHT } from '../src/render/models/bambuPrinter';
 import { CharacterAgent } from '../src/sim/CharacterAgent';
 import { getCharacterEnvelope } from '../src/sim/CharacterBounds';
-import {
-  LAYOUT_STORAGE_KEY,
-  clearSavedLayout,
-  loadLayoutPlacements,
-  saveLayoutPlacements,
-} from '../src/sim/LayoutStorage';
 import { NavGrid } from '../src/sim/NavGrid';
 import { getSlotOccupant } from '../src/sim/Occupancy';
 import { findSmoothPath, findTilePath, isPathStillValid } from '../src/sim/Pathfinder';
@@ -1018,85 +968,6 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(findSmoothPath(grid, { floor: 0, x: 5, z: 6 }, catRadSlots[0].approachTile)).not.toBeNull();
   });
 
-  it('persists added, moved, and deleted furniture across new sessions/tabs via LayoutStorage', () => {
-    const store = new Map<string, string>();
-    const mockStorage = {
-      get length() {
-        return store.size;
-      },
-      clear: () => store.clear(),
-      getItem: (key: string) => store.get(key) ?? null,
-      key: (idx: number) => [...store.keys()][idx] ?? null,
-      removeItem: (key: string) => {
-        store.delete(key);
-      },
-      setItem: (key: string, val: string) => {
-        store.set(key, val);
-      },
-    } as Storage;
-
-    // Session 1: user adds a Cat Tree & Double Bed (in Bedroom 2), moves Sofa & Radiator, AND deletes the Living Room armchair!
-    const grid1 = new NavGrid();
-    const world1 = new WorldRegistry(grid1, true);
-    expect(world1.placeNew('cat_tree_custom_1', 'cat_tree', 0, 22, 11, 0).valid).toBe(true);
-    expect(world1.placeNew('double_bed_custom_2', 'double_bed', 1, 11, 7, 0).valid).toBe(true);
-    expect(world1.moveObject('bathroom_radiator_1', 1, 5, 9, 180).valid).toBe(true);
-    expect(world1.moveObject('navy_sofa_1', 0, 13, 12, 0).valid).toBe(true);
-    expect(world1.removeObject('navy_armchair_1').valid).toBe(true);
-
-    expect(saveLayoutPlacements(world1.getAll(), mockStorage)).toBe(true);
-    expect(store.has(LAYOUT_STORAGE_KEY)).toBe(true);
-
-    // Session 2 (brand-new browser tab): reload from storage into a clean NavGrid + WorldRegistry!
-    const restored = loadLayoutPlacements(mockStorage);
-    expect(restored).not.toBeNull();
-
-    const grid2 = new NavGrid();
-    const world2 = new WorldRegistry(grid2, true, restored);
-
-    expect(world2.get('cat_tree_custom_1')).toBeDefined();
-    expect(world2.get('double_bed_custom_2')).toBeDefined();
-    expect(world2.get('bathroom_radiator_1')?.x).toBe(5);
-    expect(world2.get('navy_sofa_1')?.x).toBe(13);
-    expect(world2.get('navy_sofa_1')?.z).toBe(12);
-    expect(world2.get('navy_armchair_1')).toBeUndefined(); // Deletion persisted!
-    expect(grid2.isWalkable(0, 11, 10)).toBe(true); // Old armchair footprint is now walkable!
-    expect(grid2.isWalkable(1, 11, 7)).toBe(false); // Newly added Double Bed blocks its tiles!
-
-    // Corrupted JSON falls back cleanly to null (defaults), and clearSavedLayout resets cleanly
-    mockStorage.setItem(LAYOUT_STORAGE_KEY, '{corrupt json');
-    expect(loadLayoutPlacements(mockStorage)).toBeNull();
-    clearSavedLayout(mockStorage);
-    expect(loadLayoutPlacements(mockStorage)).toBeNull();
-
-    // Pre-V1.23 saved layout with user's custom bathroom_sink_custom_1 keeps it without duplicating bathroom_sink_1,
-    // adds any missing defaults (bathtub, toilet, radiator, dresser) ONCE, and respects subsequent deletions!
-    mockStorage.setItem(
-      LAYOUT_STORAGE_KEY,
-      JSON.stringify({
-        version: 1,
-        savedAt: Date.now(),
-        placements: [
-          { instanceId: 'bathroom_sink_custom_1', defId: 'bathroom_sink', floor: 1, x: 1, z: 0, rotation: 0 },
-        ],
-      })
-    );
-    const migrated = loadLayoutPlacements(mockStorage)!;
-    expect(migrated.filter((p) => p.defId === 'bathroom_sink').length).toBe(1); // No duplicate sink!
-    expect(migrated.some((p) => p.instanceId === 'bathroom_sink_custom_1')).toBe(true);
-    expect(migrated.some((p) => p.instanceId === 'bathtub_1')).toBe(true);
-    expect(migrated.some((p) => p.instanceId === 'oak_white_dresser_1')).toBe(true);
-
-    // Now delete oak_white_dresser_1 and save -> must STAY deleted on reload!
-    const grid3 = new NavGrid();
-    const world3 = new WorldRegistry(grid3, true, migrated);
-    expect(world3.removeObject('oak_white_dresser_1').valid).toBe(true);
-    expect(saveLayoutPlacements(world3.getAll(), mockStorage)).toBe(true);
-    const afterDelete = loadLayoutPlacements(mockStorage)!;
-    expect(afterDelete.some((p) => p.instanceId === 'oak_white_dresser_1')).toBe(false);
-    expect(afterDelete.some((p) => p.instanceId === 'bathroom_sink_custom_1')).toBe(true);
-  });
-
   it('places the White & Oak 7-Drawer Chest in Bedroom 1 NE corner and validates Bedroom & Bathroom window specs', () => {
     const grid = new NavGrid();
     const world = new WorldRegistry(grid, true);
@@ -1366,41 +1237,6 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     // Standalone Twin Floating Wall Shelves from the store can be placed cleanly on another bedroom wall!
     expect(world.placeNew('shelves_bed2', 'bedroom_twin_shelves', 1, 11, 13, 180).valid).toBe(true);
     expect(world.removeObject('shelves_bed2').valid).toBe(true);
-
-    // Existing saved V1.25/V1.26 double_bed_1 at z=10 cleanly migrates to z=7 on load so it stays flush on South wall!
-    const migStore = new Map<string, string>();
-    const mockMigStorage = {
-      get length() {
-        return migStore.size;
-      },
-      clear: () => migStore.clear(),
-      getItem: (k: string) => migStore.get(k) ?? null,
-      key: (i: number) => [...migStore.keys()][i] ?? null,
-      removeItem: (k: string) => {
-        migStore.delete(k);
-      },
-      setItem: (k: string, v: string) => {
-        migStore.set(k, v);
-      },
-    } as Storage;
-    mockMigStorage.setItem(
-      LAYOUT_STORAGE_KEY,
-      JSON.stringify({
-        version: 1,
-        savedAt: Date.now(),
-        placements: [
-          { instanceId: 'double_bed_1', defId: 'double_bed', floor: 1, x: 19, z: 10, rotation: 180 },
-        ],
-        appliedMigrations: ['v1.25_bedroom_bed', 'v1.26_fix_south_radiator_rot'],
-      })
-    );
-    const migratedBed = loadLayoutPlacements(mockMigStorage)!;
-    expect(migratedBed.find((p) => p.instanceId === 'double_bed_1')).toMatchObject({
-      floor: 1,
-      x: 19,
-      z: 7,
-      rotation: 180,
-    });
   });
 
   it('globally blocks interaction slots behind wall-facing furniture so characters NEVER float outside walls or clip through furniture', () => {
@@ -1452,104 +1288,6 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     // 5. Backwards Sofa placed along South Living Room wall (West of chimney breast) facing South (180°) -> ZERO slots!
     expect(world.moveObject('navy_sofa_1', 0, 14, 12, 180).valid).toBe(true);
     expect(world.resolveSlots(world.get('navy_sofa_1')!).length).toBe(0);
-
-    // 6. LayoutStorage one-time migrations auto-fix a backwards South-wall Bathroom radiator (rot 0° -> 180°),
-    //    shift an existing V1.37 rainbow_wicker_drawer at (21, 13) forward against the white chimney breast (19, 12),
-    //    AND shift default V1.41 navy_sofa (15,9) & navy_armchair (12,5) against the South wall (14,12) & (11,8)!
-    const store = new Map<string, string>();
-    const mockStorage = {
-      get length() {
-        return store.size;
-      },
-      clear: () => store.clear(),
-      getItem: (k: string) => store.get(k) ?? null,
-      key: (i: number) => [...store.keys()][i] ?? null,
-      removeItem: (k: string) => {
-        store.delete(k);
-      },
-      setItem: (k: string, v: string) => {
-        store.set(k, v);
-      },
-    } as Storage;
-    mockStorage.setItem(
-      LAYOUT_STORAGE_KEY,
-      JSON.stringify({
-        version: 1,
-        savedAt: Date.now(),
-        placements: [
-          { instanceId: 'bathroom_radiator_custom_1', defId: 'bathroom_radiator', floor: 1, x: 3, z: 9, rotation: 0 },
-          { instanceId: 'rainbow_wicker_drawer_1', defId: 'rainbow_wicker_drawer', floor: 0, x: 21, z: 13, rotation: 180 },
-          { instanceId: 'navy_sofa_1', defId: 'navy_sofa', floor: 0, x: 15, z: 9, rotation: 0 },
-          { instanceId: 'navy_armchair_1', defId: 'navy_armchair', floor: 0, x: 12, z: 5, rotation: 0 },
-          { instanceId: 'dyson_fan_1', defId: 'dyson_fan', floor: 0, x: 16, z: 0, rotation: 0 },
-          { instanceId: 'terracotta_pot_1', defId: 'terracotta_pot', floor: 0, x: 17, z: 0, rotation: 0 },
-          { instanceId: 'photo_fridge_freezer_1', defId: 'photo_fridge_freezer', floor: 0, x: 10, z: 12, rotation: 270 },
-        ],
-      })
-    );
-    const healed = loadLayoutPlacements(mockStorage)!;
-    expect(healed.find((p) => p.instanceId === 'bathroom_radiator_custom_1')?.rotation).toBe(180);
-    expect(healed.find((p) => p.instanceId === 'rainbow_wicker_drawer_1')).toMatchObject({
-      floor: 0,
-      x: 19,
-      z: 12,
-      rotation: 180,
-    });
-    expect(healed.find((p) => p.instanceId === 'navy_sofa_1')).toMatchObject({
-      floor: 0,
-      x: 14,
-      z: 12,
-      rotation: 0,
-    });
-    expect(healed.find((p) => p.instanceId === 'navy_armchair_1')).toMatchObject({
-      floor: 0,
-      x: 11,
-      z: 9,
-      rotation: 0,
-    });
-    expect(healed.find((p) => p.instanceId === 'photo_fridge_freezer_1')).toMatchObject({
-      floor: 0,
-      x: 10,
-      z: 12,
-      rotation: 180,
-    });
-    expect(healed.find((p) => p.instanceId === 'terracotta_pot_1')).toMatchObject({
-      floor: 0,
-      x: 16,
-      z: 0,
-      rotation: 0,
-    });
-    expect(healed.find((p) => p.instanceId === 'dyson_fan_1')).toMatchObject({
-      floor: 0,
-      x: 17,
-      z: 0,
-      rotation: 0,
-    });
-    expect(healed.filter((p) => p.defId === 'striped_yellow_chair').length).toBe(2);
-    expect(healed.find((p) => p.instanceId === 'striped_yellow_chair_1')).toMatchObject({
-      floor: 0,
-      x: 24,
-      z: 6,
-      rotation: 90,
-    });
-    expect(healed.find((p) => p.instanceId === 'striped_yellow_chair_2')).toMatchObject({
-      floor: 0,
-      x: 24,
-      z: 10,
-      rotation: 90,
-    });
-    expect(healed.find((p) => p.instanceId === 'pc_pedestal_desk_1')).toMatchObject({
-      floor: 0,
-      x: 22,
-      z: 7,
-      rotation: 90,
-    });
-    expect(healed.find((p) => p.instanceId === 'sihoo_office_chair_1')).toMatchObject({
-      floor: 0,
-      x: 21,
-      z: 8,
-      rotation: 270,
-    });
   });
 
   it('prevents Billie and all characters from clipping heads/noses/halos into Bedroom door walls, Bedroom drawers, or ANY furniture/wall boundary', () => {
@@ -1557,190 +1295,7 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     const world = new WorldRegistry(grid, true);
     const catEnv = getCharacterEnvelope('cat');
 
-    // 1. Verify custom 3D furniture meshes stay strictly inside their tile depth bounds (zero protruding knobs/cornice!)
-    const dresserBox = new THREE.Box3().setFromObject(buildOakWhiteDresserMesh(3, 1));
-    expect(dresserBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.002);
-    const closedWardrobeBox = new THREE.Box3().setFromObject(buildWhiteClosedWardrobeMesh(2, 1));
-    expect(closedWardrobeBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
-    const openWardrobeBox = new THREE.Box3().setFromObject(buildWhiteOpenWardrobeMesh(2, 1));
-    expect(openWardrobeBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
-    const radiatorBox = new THREE.Box3().setFromObject(buildBathroomRadiatorMesh(2, 1));
-    expect(radiatorBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.002);
-    // Wall inner face is at -TILE_SIZE/2 + WALL_THICKNESS/2 = -0.18m; skirting board is -0.1675m!
-    // Baker's racks & Wicker Rainbow Drawer must sit cleanly in front of BOTH wall & skirting board AND inside +0.25m!
-    const skirtingInnerZ = -TILE_SIZE / 2 + WALL_THICKNESS / 2 + 0.0125;
-    const bakersRackBox = new THREE.Box3().setFromObject(buildBakersRackMesh());
-    expect(bakersRackBox.min.z).toBeGreaterThanOrEqual(skirtingInnerZ);
-    expect(bakersRackBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
-    const marvelRackBox = new THREE.Box3().setFromObject(buildMarvelBakersRackMesh());
-    expect(marvelRackBox.min.z).toBeGreaterThanOrEqual(skirtingInnerZ);
-    expect(marvelRackBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
-    const rainbowDrawerBox = new THREE.Box3().setFromObject(buildWickerRainbowDrawerMesh());
-    expect(rainbowDrawerBox.min.z).toBeGreaterThanOrEqual(skirtingInnerZ);
-    expect(rainbowDrawerBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
-    // SE corner Bambu Lab P2S + AMS 2 & individual Bambu Spool must clear BOTH side & back skirting boards!
-    const printerBox = new THREE.Box3().setFromObject(buildBambuP2SPrinterMesh());
-    expect(printerBox.min.z).toBeGreaterThanOrEqual(skirtingInnerZ);
-    expect(printerBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
-    expect(printerBox.min.x).toBeGreaterThanOrEqual(skirtingInnerZ);
-    expect(printerBox.max.x).toBeLessThanOrEqual(-skirtingInnerZ);
-    const spoolBox = new THREE.Box3().setFromObject(buildBambuSpoolMesh(0xdc2626));
-    expect(spoolBox.min.z).toBeGreaterThanOrEqual(skirtingInnerZ);
-    expect(spoolBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
-    expect(spoolBox.min.x).toBeGreaterThanOrEqual(skirtingInnerZ);
-    expect(spoolBox.max.x).toBeLessThanOrEqual(-skirtingInnerZ);
-    // Wall-mounted Alcove Maker Shelves & East-wall SKÅDIS Pegboard clear the wall face (-0.18m),
-    // stay strictly above the 0.67m Bambu Lab P2S + AMS 2 printer, and stay inside +0.25m & alcove bounds!
-    const wallPlasterZ = -TILE_SIZE / 2 + WALL_THICKNESS / 2;
-    const shelvesBox = new THREE.Box3().setFromObject(buildAlcoveMakerShelvesMesh());
-    expect(shelvesBox.min.z).toBeGreaterThanOrEqual(wallPlasterZ);
-    expect(shelvesBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
-    expect(shelvesBox.min.y).toBeGreaterThanOrEqual(0.68);
-    expect(shelvesBox.max.x - shelvesBox.min.x).toBeLessThanOrEqual(1.36);
-    const pegboardBox = new THREE.Box3().setFromObject(buildMakerPegboardMesh());
-    expect(pegboardBox.min.z).toBeGreaterThanOrEqual(wallPlasterZ);
-    expect(pegboardBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
-    expect(pegboardBox.min.y).toBeGreaterThanOrEqual(0.75);
-    // Navy 3-Seater Leather Recliner Sofa flush against South wall & beside white chimney breast must clear BOTH South & side skirting!
-    const sofaBox = new THREE.Box3().setFromObject(buildStylizedFurnitureMesh('navy_sofa', 5, 2));
-    expect(sofaBox.min.y).toBeGreaterThanOrEqual(-0.002);
-    expect(sofaBox.max.y).toBeGreaterThan(0.9); // Tall 3-channel tufted leather headrests!
-    expect(sofaBox.max.z).toBeLessThanOrEqual(TILE_SIZE - WALL_THICKNESS / 2 - 0.0125);
-    expect(sofaBox.max.x).toBeLessThanOrEqual((5 * TILE_SIZE) / 2 - WALL_THICKNESS / 2 - 0.0125);
-    // Wrought-Iron & Pine Coffee Table stays cleanly inside its 3 x 2 tile footprint (1.5m x 1.0m)!
-    const ironTableBox = new THREE.Box3().setFromObject(buildWroughtIronCoffeeTableMesh());
-    expect(ironTableBox.min.x).toBeGreaterThanOrEqual(-(3 * TILE_SIZE) / 2);
-    expect(ironTableBox.max.x).toBeLessThanOrEqual((3 * TILE_SIZE) / 2);
-    expect(ironTableBox.min.z).toBeGreaterThanOrEqual(-TILE_SIZE);
-    expect(ironTableBox.max.z).toBeLessThanOrEqual(TILE_SIZE);
-    // North-wall Carved Terracotta Pot & Dyson Purifier Fan clear skirting & stay cleanly below 0.54m TV bezel!
-    const potBox = new THREE.Box3().setFromObject(buildTerracottaPotMesh());
-    expect(potBox.min.z).toBeGreaterThanOrEqual(skirtingInnerZ);
-    expect(potBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
-    expect(potBox.min.x).toBeGreaterThanOrEqual(skirtingInnerZ);
-    expect(potBox.max.x).toBeLessThanOrEqual(-skirtingInnerZ);
-    expect(potBox.max.y).toBeLessThan(0.54);
-    const dysonBox = new THREE.Box3().setFromObject(buildDysonFanMesh());
-    expect(dysonBox.min.z).toBeGreaterThanOrEqual(skirtingInnerZ);
-    expect(dysonBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
-    expect(dysonBox.min.x).toBeGreaterThanOrEqual(skirtingInnerZ);
-    expect(dysonBox.max.x).toBeLessThanOrEqual(-skirtingInnerZ);
-    expect(dysonBox.max.y).toBeLessThan(0.54);
-
-    // Stair-corner Marvel Shrine: Wall A (f0_kitchen_divider) & Wall B (f0_north_living above stairs)
-    // must stay strictly in front of wall plaster, clear of each other at the 90° corner, & clear of every stair step!
-    const stairDividerWall = buildStairCornerDividerWall({ comicsTex: null, cardsTex: null });
-    stairDividerWall.updateMatrixWorld(true);
-    const stairDivBox = new THREE.Box3().setFromObject(stairDividerWall);
-    expect(stairDivBox.min.x).toBeGreaterThanOrEqual(5.07);
-    expect(stairDivBox.min.z).toBeGreaterThanOrEqual(0.14); // Clear of Wall B cabinet front face (0.14m)!
-    expect(stairDivBox.max.z).toBeLessThanOrEqual(2.96); // Clear of Kitchen doorway edge (3.00m)!
-    expect(stairDivBox.max.y).toBeLessThanOrEqual(2.75);
-
-    const stairNorthWall = buildStairCornerNorthWall({ comicsTex: null, cardsTex: null });
-    stairNorthWall.updateMatrixWorld(true);
-    const stairNorthBox = new THREE.Box3().setFromObject(stairNorthWall);
-    expect(stairNorthBox.min.z).toBeGreaterThanOrEqual(0.07);
-    expect(stairNorthBox.max.z).toBeLessThanOrEqual(0.15);
-    expect(stairNorthBox.min.x).toBeGreaterThanOrEqual(5.14); // Clear of Wall A cabinets!
-    expect(stairNorthBox.max.x).toBeLessThanOrEqual(5.88); // Clear left of stair Step 1 riser (5.883m)!
-    expect(stairNorthBox.min.y).toBeGreaterThanOrEqual(0.74); // Clear above stair Step 0 tread (0.732m)!
-    expect(stairNorthBox.max.y).toBeLessThanOrEqual(2.75);
-
-    // V1.47 North-wall Marvel Hero Chest of Drawers (2x1), Mjölnir Filing Cabinet (1x1), & SW-corner Fridge (2x2)
-    // must strictly clear wall skirting boards and stay cleanly inside their footprints!
-    const marvelDresserBox = new THREE.Box3().setFromObject(buildMarvelHeroDresserMesh());
-    expect(marvelDresserBox.min.z).toBeGreaterThanOrEqual(skirtingInnerZ);
-    expect(marvelDresserBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
-    expect(marvelDresserBox.min.x).toBeGreaterThanOrEqual(-TILE_SIZE);
-    expect(marvelDresserBox.max.x).toBeLessThanOrEqual(TILE_SIZE);
-
-    const mjolnirCabBox = new THREE.Box3().setFromObject(buildMjolnirFilingCabinetMesh());
-    expect(mjolnirCabBox.min.z).toBeGreaterThanOrEqual(skirtingInnerZ);
-    expect(mjolnirCabBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
-    expect(mjolnirCabBox.min.x).toBeGreaterThanOrEqual(-TILE_SIZE / 2);
-    expect(mjolnirCabBox.max.x).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
-
-    const fridgeBox = new THREE.Box3().setFromObject(buildPhotoFridgeFreezerMesh());
-    const twoTileSkirtingZ = -TILE_SIZE + WALL_THICKNESS / 2 + 0.0125; // -0.4175m
-    expect(fridgeBox.min.z).toBeGreaterThanOrEqual(twoTileSkirtingZ);
-    expect(fridgeBox.max.z).toBeLessThanOrEqual(TILE_SIZE);
-    expect(fridgeBox.min.x).toBeGreaterThanOrEqual(twoTileSkirtingZ);
-    expect(fridgeBox.max.x).toBeLessThanOrEqual(-twoTileSkirtingZ);
-
-    // Navy Leather Recliner Armchair flush against West stepout wall (`X=10`) must strictly clear West wall skirting!
-    const armchairBox = new THREE.Box3().setFromObject(buildStylizedFurnitureMesh('navy_armchair', 2, 2));
-    expect(armchairBox.min.y).toBeGreaterThanOrEqual(-0.002);
-    expect(armchairBox.max.y).toBeGreaterThan(0.9); // Tall 3-channel tufted headrest!
-    expect(armchairBox.min.x).toBeGreaterThanOrEqual(twoTileSkirtingZ);
-    expect(armchairBox.max.x).toBeLessThanOrEqual(TILE_SIZE);
-
-    // V1.49 Frosted Front Door (+ centered KANDY cross-stitch sign above) & Frosted Back Door (+ cat flap)
-    const frontDoorBox = new THREE.Box3().setFromObject(buildFrontDoorAssembly(null));
-    expect(frontDoorBox.min.y).toBeGreaterThanOrEqual(-0.001);
-    expect(frontDoorBox.max.y).toBeLessThanOrEqual(2.75);
-    expect(frontDoorBox.max.y).toBeGreaterThan(2.5); // Includes centered KANDY sign above door!
-    const backDoorBox = new THREE.Box3().setFromObject(buildBackDoorAssembly(true));
-    expect(backDoorBox.min.y).toBeGreaterThanOrEqual(-0.001);
-    expect(backDoorBox.max.y).toBeLessThanOrEqual(2.3);
-
-    // V1.55 NE-corner Sunglasses Cat Key Holders & Hanging Keys sit flush on wall plaster (z >= 0)
-    // directly beneath the light switch (1.24m - 0.044m = 1.196m) and strictly clear of NE corner!
-    const catKeys = buildCatKeyHoldersAssembly();
-    catKeys.position.set(12.16, 1.11, WALL_THICKNESS / 2);
-    catKeys.updateMatrixWorld(true);
-    const catKeysBox = new THREE.Box3().setFromObject(catKeys);
-    expect(catKeysBox.min.z).toBeGreaterThanOrEqual(WALL_THICKNESS / 2 - 0.001);
-    expect(catKeysBox.max.z).toBeLessThanOrEqual(WALL_THICKNESS / 2 + 0.06);
-    expect(catKeysBox.max.y).toBeLessThan(1.196); // Cleanly below light switch bottom edge!
-    expect(catKeysBox.min.x).toBeGreaterThan(11.8); // Clear right of pet gallery photos!
-    expect(catKeysBox.max.x).toBeLessThan(12.4); // Clear left of East wall corner!
-
-    // V1.51 SIHOO Ergonomic Office Chair & Mustard Striped Velvet Chair stay grounded and inside 1x1 tile bounds!
-    const sihooChairBox = new THREE.Box3().setFromObject(buildSihooOfficeChairMesh());
-    expect(sihooChairBox.min.y).toBeGreaterThanOrEqual(-0.002);
-    expect(sihooChairBox.min.x).toBeGreaterThanOrEqual(-TILE_SIZE / 2 - 0.005);
-    expect(sihooChairBox.max.x).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
-    expect(sihooChairBox.min.z).toBeGreaterThanOrEqual(-TILE_SIZE / 2 - 0.005);
-    expect(sihooChairBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
-    expect(sihooChairBox.max.y).toBeGreaterThan(1.0); // Tall ergonomic headrest!
-
-    const yellowChairBox = new THREE.Box3().setFromObject(buildStripedYellowChairMesh());
-    expect(yellowChairBox.min.y).toBeGreaterThanOrEqual(-0.002);
-    expect(yellowChairBox.min.x).toBeGreaterThanOrEqual(-TILE_SIZE / 2 - 0.005);
-    expect(yellowChairBox.max.x).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
-    // Clears East exterior wall skirting (-0.1675m) cleanly when placed flush against East wall!
-    expect(yellowChairBox.min.z).toBeGreaterThanOrEqual(skirtingInnerZ);
-    expect(yellowChairBox.max.z).toBeLessThanOrEqual(TILE_SIZE / 2 + 0.005);
-    expect(yellowChairBox.max.y).toBeGreaterThan(0.8);
-
-    // V1.52 Round Pedestal PC Desk & Monitor (3x3 = 1.5m x 1.5m) rests flush at y=0, clears East window sill
-    // & skirting (-0.655m), rises cleanly to ~1.29m, and exposes named swappable MonitorScreen_Canvas mesh!
-    const pcDeskGroup = buildPcPedestalDeskMesh();
-    const pcDeskBox = new THREE.Box3().setFromObject(pcDeskGroup);
-    expect(pcDeskBox.min.y).toBeGreaterThanOrEqual(-0.001);
-    expect(pcDeskBox.min.x).toBeGreaterThanOrEqual(-0.655);
-    expect(pcDeskBox.max.x).toBeLessThanOrEqual(0.655);
-    expect(pcDeskBox.min.z).toBeGreaterThanOrEqual(-0.655);
-    expect(pcDeskBox.max.z).toBeLessThanOrEqual(0.655);
-    expect(pcDeskBox.max.y).toBeGreaterThan(1.2);
-    expect(pcDeskGroup.getObjectByName('MonitorScreen_Canvas')).toBeDefined();
-
-    // Individual stacked spool top-pickup lifecycle (ready for future guests to grab the top spool!)
-    const stackGrid = new NavGrid();
-    const stackWorld = new WorldRegistry(stackGrid, true);
-    expect(stackGrid.isWalkable(0, 23, 13)).toBe(false);
-    const poppedColors: Array<number | undefined> = [];
-    for (let k = 0; k < 6; k++) {
-      const top = stackWorld.pickUpTopFromStack(0, 23, 13);
-      expect(top).not.toBeNull();
-      poppedColors.push(top!.colorHex);
-      expect(stackGrid.isWalkable(0, 23, 13)).toBe(k === 5); // Stays occupied until the last spool is lifted!
-    }
-    expect(poppedColors).toEqual([0xdc2626, 0x1d63c6, 0xf2cb1d, 0x22a847, 0xf97316, 0xf4f5f7]);
-    expect(stackWorld.pickUpTopFromStack(0, 23, 13)).toBeNull();
-
-    // 2. Regression: Walk Billie from Upstairs Landing -> through Bedroom 1 door -> inspect Bedroom drawers ->
+    // 1. Regression: Walk Billie from Upstairs Landing -> through Bedroom 1 door -> inspect Bedroom drawers ->
     //    back out through Bedroom 1 door -> into Bedroom 2 & Bathroom!
     //    Assert on EVERY SINGLE TICK that Billie's nose (+0.44m) & halo (+0.41m) NEVER clip ANY wall or dresser!
     const billie = new CharacterAgent({

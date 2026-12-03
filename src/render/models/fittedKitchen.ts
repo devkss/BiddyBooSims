@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TILE_SIZE } from '../../config/houseLayout';
+import { texMapProps } from '../resourceManager';
 
 function createGraniteWorktopTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -176,26 +177,26 @@ function createHoodPyramidGeometry(
 
 function createMaterials() {
   const hasDoc = typeof document !== 'undefined';
-  const graniteTex = hasDoc ? createGraniteWorktopTexture() : undefined;
-  const oakTex = hasDoc ? createOakDoorTexture() : undefined;
-  const silverTex = hasDoc ? createBrushedSilverTexture() : undefined;
+  const graniteTex = hasDoc ? createGraniteWorktopTexture() : null;
+  const oakTex = hasDoc ? createOakDoorTexture() : null;
+  const silverTex = hasDoc ? createBrushedSilverTexture() : null;
 
   return {
     worktop: new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      map: graniteTex,
+      ...texMapProps(graniteTex),
       roughness: 0.36,
       metalness: 0.08,
     }),
     oak: new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      map: oakTex,
+      ...texMapProps(oakTex),
       roughness: 0.62,
       metalness: 0.03,
     }),
     oakPanel: new THREE.MeshStandardMaterial({
       color: 0xebd9c6,
-      map: oakTex,
+      ...texMapProps(oakTex),
       roughness: 0.66,
       metalness: 0.03,
     }),
@@ -207,7 +208,7 @@ function createMaterials() {
     }),
     silverHood: new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      map: silverTex,
+      ...texMapProps(silverTex),
       metalness: 0.44,
       roughness: 0.25,
     }),
@@ -395,12 +396,12 @@ export function buildKitchenCookerRunMesh(wTiles: number, hTiles: number): THREE
   // 5. Crisp White & Pale-Sage Ceramic Tile Backsplash + Raised Square Hob Splashback (Photo 1!)
   const tileMatMain = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    map: typeof document !== 'undefined' ? createKitchenTileTexture(5, 1.15) : undefined,
+    ...texMapProps(typeof document !== 'undefined' ? createKitchenTileTexture(5, 1.15) : null),
     roughness: 0.25,
   });
   const tileMatHood = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    map: typeof document !== 'undefined' ? createKitchenTileTexture(1.0, 0.6) : undefined,
+    ...texMapProps(typeof document !== 'undefined' ? createKitchenTileTexture(1.0, 0.6) : null),
     roughness: 0.25,
   });
   // Main horizontal tile run above worktop
@@ -581,22 +582,22 @@ export function buildKitchenSinkWasherRunMesh(wTiles: number, hTiles: number): T
   // 6. White & Pale-Sage Ceramic Tile Backsplash wrapping the NW Corner & framing the West Window (Z: 4..8)!
   const tileMatWestNorth = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    map: typeof document !== 'undefined' ? createKitchenTileTexture(2.6, 1.15) : undefined,
+    ...texMapProps(typeof document !== 'undefined' ? createKitchenTileTexture(2.6, 1.15) : null),
     roughness: 0.25,
   });
   const tileMatWestSouth = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    map: typeof document !== 'undefined' ? createKitchenTileTexture(1.3, 1.15) : undefined,
+    ...texMapProps(typeof document !== 'undefined' ? createKitchenTileTexture(1.3, 1.15) : null),
     roughness: 0.25,
   });
   const tileMatSill = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    map: typeof document !== 'undefined' ? createKitchenTileTexture(2.6, 0.3) : undefined,
+    ...texMapProps(typeof document !== 'undefined' ? createKitchenTileTexture(2.6, 0.3) : null),
     roughness: 0.25,
   });
   const tileMatCornerNorth = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    map: typeof document !== 'undefined' ? createKitchenTileTexture(1.3, 1.15) : undefined,
+    ...texMapProps(typeof document !== 'undefined' ? createKitchenTileTexture(1.3, 1.15) : null),
     roughness: 0.25,
   });
 
@@ -672,7 +673,7 @@ export function buildKitchenRightReturnMesh(wTiles: number, hTiles: number): THR
   // 4. White & Pale-Sage Ceramic Backsplash Tiles continuing cleanly along dividing wall up to archway!
   const tileMatReturn = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    map: typeof document !== 'undefined' ? createKitchenTileTexture(2.1, 1.15) : undefined,
+    ...texMapProps(typeof document !== 'undefined' ? createKitchenTileTexture(2.1, 1.15) : null),
     roughness: 0.25,
   });
   g.add(makeBox(0.025, 0.54, totalD + 0.14, tileMatReturn, wallRightX - 0.012, 1.175, -0.07));

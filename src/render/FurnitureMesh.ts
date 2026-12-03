@@ -51,6 +51,7 @@ import {
 import { buildOakWhiteDresserMesh } from './models/oakWhiteDresser';
 import { buildWickerRainbowDrawerMesh } from './models/wickerRainbowDrawer';
 import { buildWroughtIronCoffeeTableMesh } from './models/wroughtIronCoffeeTable';
+import { disableMicroPropShadows, disposeObject3D } from './resourceManager';
 
 const gltfLoader = new GLTFLoader();
 
@@ -599,6 +600,7 @@ export function createFurnitureMeshGroup(placed: PlacedObject): THREE.Group {
   if (fallback.userData.monitorScreen) {
     root.userData.monitorScreen = fallback.userData.monitorScreen;
   }
+  disableMicroPropShadows(fallback);
   root.add(fallback);
 
   const manifest = FURNITURE_ASSET_MANIFEST[placed.def.defId];
@@ -607,6 +609,7 @@ export function createFurnitureMeshGroup(placed: PlacedObject): THREE.Group {
       manifest.glbUrl,
       (gltf) => {
         root.remove(fallback);
+        disposeObject3D(fallback);
         const model = gltf.scene;
         const s = manifest.scale ?? 1;
         model.scale.setScalar(s);

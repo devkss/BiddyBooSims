@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { markSharedTexture } from '../resourceManager';
 
 let cachedLeatherColorTex: THREE.CanvasTexture | null = null;
 let cachedLeatherBumpTex: THREE.CanvasTexture | null = null;
@@ -92,8 +93,8 @@ function getPebbledNavyLeatherMaps(): {
   bumpMap.repeat.set(2.2, 2.2);
   bumpMap.anisotropy = 4;
 
-  cachedLeatherColorTex = map;
-  cachedLeatherBumpTex = bumpMap;
+  cachedLeatherColorTex = markSharedTexture(map);
+  cachedLeatherBumpTex = markSharedTexture(bumpMap);
   return { map, bumpMap };
 }
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { markSharedTexture, texMapProps } from '../resourceManager';
 
 /**
  * Exact vertical height (meters) of one individual stackable Bambu Lab 1kg filament spool.
@@ -120,7 +121,7 @@ function getFilamentWrapTexture(colorHex: number): THREE.CanvasTexture | null {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.anisotropy = 4;
-  filamentTexCache.set(colorHex, tex);
+  filamentTexCache.set(colorHex, markSharedTexture(tex));
   return tex;
 }
 
@@ -190,7 +191,7 @@ function getTouchscreenTexture(): THREE.CanvasTexture | null {
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  cachedTouchscreenTex = tex;
+  cachedTouchscreenTex = markSharedTexture(tex);
   return tex;
 }
 
@@ -227,7 +228,7 @@ function getBrandingTexture(): THREE.CanvasTexture | null {
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  cachedBrandingTex = tex;
+  cachedBrandingTex = markSharedTexture(tex);
   return tex;
 }
 
@@ -253,7 +254,7 @@ function getAmsBadgeTexture(): THREE.CanvasTexture | null {
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  cachedAmsBadgeTex = tex;
+  cachedAmsBadgeTex = markSharedTexture(tex);
   return tex;
 }
 
@@ -296,7 +297,7 @@ function getSpoolTopFlangeTexture(): THREE.CanvasTexture | null {
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  cachedSpoolTopTex = tex;
+  cachedSpoolTopTex = markSharedTexture(tex);
   return tex;
 }
 
@@ -443,12 +444,11 @@ export function buildBambuP2SPrinterMesh(): THREE.Group {
   screenGroup.position.set(-0.072, bodyTopY - 0.03, bodyD / 2 + 0.012);
   screenGroup.rotation.x = -0.26;
   screenGroup.add(makeBox(0.098, 0.062, 0.014, darkMetalMat, 0, 0, 0));
-  const screenTex = getTouchscreenTexture();
+  const screenTex = markSharedTexture(getTouchscreenTexture());
   const screenMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    map: screenTex ?? undefined,
+    ...texMapProps(screenTex, true),
     emissive: 0xffffff,
-    emissiveMap: screenTex ?? undefined,
     emissiveIntensity: 0.42,
     roughness: 0.16,
   });
@@ -541,10 +541,10 @@ export function buildBambuP2SPrinterMesh(): THREE.Group {
     }
 
     // Upright Bambu Filament Spool standing inside AMS 2 bay (rotated around Z so axle runs along X!)
-    const wrapTex = getFilamentWrapTexture(colHex);
+    const wrapTex = markSharedTexture(getFilamentWrapTexture(colHex));
     const filMat = new THREE.MeshStandardMaterial({
       color: wrapTex ? 0xffffff : colHex,
-      map: wrapTex ?? undefined,
+      ...texMapProps(wrapTex),
       roughness: colHex === 0x1b1e23 ? 0.42 : 0.48,
       metalness: 0.06,
     });
@@ -648,19 +648,19 @@ export function buildBambuSpoolMesh(colorHex = 0xdc2626): THREE.Group {
   const filH = BAMBU_SPOOL_HEIGHT - flangeH * 2; // 0.053m rich coiled filament band!
 
   const flangeSideMat = stdMat(0xd5d9df, 0.44, 0.06);
-  const topTex = getSpoolTopFlangeTexture();
+  const topTex = markSharedTexture(getSpoolTopFlangeTexture());
   const flangeTopMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    map: topTex ?? undefined,
+    ...texMapProps(topTex),
     roughness: 0.42,
     metalness: 0.05,
   });
   const darkCoreMat = stdMat(0x23272e, 0.72, 0.08);
 
-  const wrapTex = getFilamentWrapTexture(colorHex);
+  const wrapTex = markSharedTexture(getFilamentWrapTexture(colorHex));
   const filamentMat = new THREE.MeshStandardMaterial({
     color: wrapTex ? 0xffffff : colorHex,
-    map: wrapTex ?? undefined,
+    ...texMapProps(wrapTex),
     roughness: colorHex === 0x1b1e23 ? 0.38 : 0.46,
     metalness: 0.05,
   });

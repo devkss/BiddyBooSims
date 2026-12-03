@@ -9,6 +9,11 @@ export default defineConfig({
         main: resolve(__dirname, 'index.html'),
         lab: resolve(__dirname, 'lab.html'),
       },
+      output: {
+        manualChunks: {
+          three: ['three'],
+        },
+      },
     },
   },
 });

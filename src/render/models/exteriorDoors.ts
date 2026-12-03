@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { markSharedTexture, texMapProps } from '../resourceManager';
 import { WALL_THICKNESS } from '../../config/houseLayout';
 
 let cachedFrostedGlassTex: THREE.CanvasTexture | null = null;
@@ -50,7 +51,7 @@ function getStippledFrostedGlassTexture(): THREE.CanvasTexture | null {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(2, 3);
   tex.colorSpace = THREE.SRGBColorSpace;
-  cachedFrostedGlassTex = tex;
+  cachedFrostedGlassTex = markSharedTexture(tex);
   return tex;
 }
 
@@ -58,7 +59,7 @@ function createFrostedGlassMaterial(): THREE.MeshStandardMaterial {
   const tex = getStippledFrostedGlassTexture();
   return new THREE.MeshStandardMaterial({
     color: 0xd9e6ee,
-    map: tex ?? undefined,
+    ...texMapProps(tex),
     roughness: 0.56,
     metalness: 0.08,
     transparent: true,
@@ -307,9 +308,8 @@ export function buildFrontDoorAssembly(kandySignTex: THREE.Texture | null): THRE
 
   const signFaceMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    map: kandySignTex ?? undefined,
+    ...texMapProps(kandySignTex, true),
     emissive: 0xffffff,
-    emissiveMap: kandySignTex ?? undefined,
     emissiveIntensity: 0.16,
     roughness: 0.38,
     metalness: 0.04,

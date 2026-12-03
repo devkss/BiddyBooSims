@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TILE_SIZE } from '../../config/houseLayout';
+import { texMapProps } from '../resourceManager';
 
 function createOakTopTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -58,17 +59,17 @@ export function buildOakWhiteDresserMesh(wTiles: number, hTiles: number): THREE.
   g.name = 'Bedroom_OakWhiteDresser';
 
   const hasDoc = typeof document !== 'undefined';
-  const oakTex = hasDoc ? createOakTopTexture() : undefined;
+  const oakTex = hasDoc ? createOakTopTexture() : null;
 
   const oakMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    map: oakTex,
+    ...texMapProps(oakTex),
     roughness: 0.54,
     metalness: 0.03,
   });
   const oakEdgeMat = new THREE.MeshStandardMaterial({
     color: 0xe6d2bc,
-    map: oakTex,
+    ...texMapProps(oakTex),
     roughness: 0.58,
     metalness: 0.03,
   });

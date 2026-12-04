@@ -22,7 +22,8 @@ export type CarriedPropKind =
   | 'milo_ball'
   | 'milo_teddy'
   | 'coffee_mug'
-  | 'kettle';
+  | 'kettle'
+  | 'spray_bottle';
 export type KandyRoutineAction =
   | 'none'
   | 'pull_trousers_down'
@@ -33,7 +34,9 @@ export type KandyRoutineAction =
   | 'toilet_pee'
   | 'wash_hands'
   | 'fill_kettle'
-  | 'drink_coffee';
+  | 'drink_coffee'
+  | 'spray_bottle';
+export type MiloRoutineAction = 'none' | 'teddy_hump' | 'happy_prance';
 export type MjolnirMode = 'none' | 'carry' | 'raise';
 export type CostumeKind =
   | 'normal'
@@ -152,12 +155,19 @@ export class CharacterRig {
   private currentClip: RigClipName = 'idle';
   private characterId: CharacterRigId;
 
-  // Movement-driven celestial glow & spin for Raja & Billie's angel halos
+  // Movement-driven celestial glow & spin for Raja & Billie's angel halos (+ Billie Police Red/Blue Halo!)
   private haloGroup: THREE.Group | null = null;
+  private haloNormalRing: THREE.Mesh | null = null;
   private haloMat: THREE.MeshStandardMaterial | null = null;
   private haloAuraMesh: THREE.Mesh | null = null;
   private haloAuraMat: THREE.MeshBasicMaterial | null = null;
   private haloGlintSprite: THREE.Sprite | null = null;
+  private policeHaloGroup: THREE.Group | null = null;
+  private policeBlueMat: THREE.MeshStandardMaterial | null = null;
+  private policeRedMat: THREE.MeshStandardMaterial | null = null;
+  private policeBlueAuraMat: THREE.MeshBasicMaterial | null = null;
+  private policeRedAuraMat: THREE.MeshBasicMaterial | null = null;
+  private policeHaloLight: THREE.PointLight | null = null;
   private haloBaseY = 0;
   private haloGlowAmount = 0;
   private haloSpinRate = 0;
@@ -212,10 +222,13 @@ export class CharacterRig {
   private kandyToiletPaperMesh: THREE.Group | null = null;
   private kandyHeldKettle: THREE.Group | null = null;
   private kandyHeldMug: THREE.Group | null = null;
+  private kandyHeldSprayBottle: THREE.Group | null = null;
   private kandyMugSteamPuffs: THREE.Mesh[] = [];
   private kandyTrousersDown = false;
   private kandyAction: KandyRoutineAction = 'none';
   private kandyActionElapsed = 0;
+  private miloAction: MiloRoutineAction = 'none';
+  private miloActionElapsed = 0;
   private thorCostumeParts: THREE.Object3D[] = [];
   private thorCapePivot: THREE.Group | null = null;
   private kandyMjolnirGroup: THREE.Group | null = null;
@@ -739,6 +752,44 @@ export class CharacterRig {
         heldMug.visible = false;
         handGroup.add(heldMug);
         this.kandyHeldMug = heldMug;
+
+        // Handheld Water Spray Bottle for Kandy gently squirting cheeky Milo!
+        const sprayBottle = new THREE.Group();
+        sprayBottle.name = 'Kandy_SprayBottle';
+        const bottleMat = new THREE.MeshStandardMaterial({
+          color: 0x38bdf8,
+          roughness: 0.25,
+          metalness: 0.08,
+          transparent: true,
+          opacity: 0.8,
+        });
+        const nozzleMat = stdMat(0xf8fafc, 0.45, 0.05);
+        const triggerMat = stdMat(0xef4444, 0.4, 0.05);
+        const bottleBody = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.032, 0.042, 0.145, 12),
+          bottleMat
+        );
+        bottleBody.position.set(0, -0.02, 0.05);
+        const bottleNeck = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.016, 0.024, 0.038, 10),
+          nozzleMat
+        );
+        bottleNeck.position.set(0, 0.068, 0.05);
+        const sprayerHead = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.032, 0.078), nozzleMat);
+        sprayerHead.position.set(0, 0.095, 0.068);
+        const nozzleTip = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.008, 0.011, 0.02, 8),
+          triggerMat
+        );
+        nozzleTip.rotation.x = Math.PI / 2;
+        nozzleTip.position.set(0, 0.095, 0.114);
+        const triggerLever = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.042, 0.016), triggerMat);
+        triggerLever.position.set(0, 0.066, 0.085);
+        triggerLever.rotation.x = 0.28;
+        sprayBottle.add(bottleBody, bottleNeck, sprayerHead, nozzleTip, triggerLever);
+        sprayBottle.visible = false;
+        handGroup.add(sprayBottle);
+        this.kandyHeldSprayBottle = sprayBottle;
 
         // Handheld Thor's Hammer (Mjölnir) attached to Kandy's right hand!
         const mjolnir = buildMjolnirHandheldMesh();
@@ -1612,6 +1663,7 @@ export class CharacterRig {
       roughness: 0.18,
     });
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.092, 0.015, 10, 28), haloMat);
+    ring.name = `${this.characterId}_NormalHaloRing`;
     ring.rotation.x = Math.PI / 2;
     group.add(ring);
 
@@ -1643,7 +1695,79 @@ export class CharacterRig {
     glint.visible = false;
     group.add(glint);
 
+    // Billie's Fast-Spinning Glowing Police Red & Blue Halo (active when alerted to the Ginger Intruder!)
+    if (this.characterId === 'billie') {
+      const policeGroup = new THREE.Group();
+      policeGroup.name = 'Billie_PoliceHalo';
+      policeGroup.visible = false;
+
+      const blueMat = new THREE.MeshStandardMaterial({
+        color: 0x3b82f6,
+        emissive: 0x2563eb,
+        emissiveIntensity: 2.4,
+        metalness: 0.25,
+        roughness: 0.15,
+      });
+      const redMat = new THREE.MeshStandardMaterial({
+        color: 0xef4444,
+        emissive: 0xdc2626,
+        emissiveIntensity: 2.4,
+        metalness: 0.25,
+        roughness: 0.15,
+      });
+      const blueAuraMat = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.45,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const redAuraMat = new THREE.MeshBasicMaterial({
+        color: 0xf87171,
+        transparent: true,
+        opacity: 0.45,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+
+      const halfGeo = new THREE.TorusGeometry(0.098, 0.0185, 10, 20, Math.PI);
+      const halfAuraGeo = new THREE.TorusGeometry(0.098, 0.034, 8, 20, Math.PI);
+
+      const blueArc = new THREE.Mesh(halfGeo, blueMat);
+      blueArc.rotation.x = Math.PI / 2;
+      const blueAura = new THREE.Mesh(halfAuraGeo, blueAuraMat);
+      blueAura.rotation.x = Math.PI / 2;
+
+      const redArc = new THREE.Mesh(halfGeo, redMat);
+      redArc.rotation.x = Math.PI / 2;
+      redArc.rotation.z = Math.PI;
+      const redAura = new THREE.Mesh(halfAuraGeo, redAuraMat);
+      redAura.rotation.x = Math.PI / 2;
+      redAura.rotation.z = Math.PI;
+
+      // Bright opposing beacon orbs at each semicircle apex so high-speed spin pops visually!
+      const orbGeo = new THREE.SphereGeometry(0.025, 10, 10);
+      const blueOrb = new THREE.Mesh(orbGeo, blueMat);
+      blueOrb.position.set(0, 0.012, 0.098);
+      const redOrb = new THREE.Mesh(orbGeo, redMat);
+      redOrb.position.set(0, 0.012, -0.098);
+
+      const policeLight = new THREE.PointLight(0x2563eb, 0, 4.4, 1.5);
+      policeLight.position.set(0, 0.05, 0);
+
+      policeGroup.add(blueArc, blueAura, redArc, redAura, blueOrb, redOrb, policeLight);
+      group.add(policeGroup);
+
+      this.policeHaloGroup = policeGroup;
+      this.policeBlueMat = blueMat;
+      this.policeRedMat = redMat;
+      this.policeBlueAuraMat = blueAuraMat;
+      this.policeRedAuraMat = redAuraMat;
+      this.policeHaloLight = policeLight;
+    }
+
     this.haloGroup = group;
+    this.haloNormalRing = ring;
     this.haloMat = haloMat;
     this.haloAuraMesh = aura;
     this.haloAuraMat = auraMat;
@@ -2654,48 +2778,96 @@ export class CharacterRig {
       (state === 'walking' || state === 'climbing_up' || state === 'climbing_down') &&
       speed > 0.05;
 
-    // 1. Raja & Billie: calm floating halo when idle; glows & spins while moving (faster during Raja+Milo play-chase!)
+    // 1. Raja & Billie: calm floating gold halo when idle; glows & spins while moving;
+    //    Billie's halo transforms into a blazing fast-spinning Police Red & Blue Halo in Security Mode!
     if (this.haloGroup && this.haloMat && this.haloAuraMesh && this.haloAuraMat) {
-      const smooth = 1 - Math.exp(-5.5 * dt);
-      const targetGlow = isMoving ? (playBoost ? 1.25 : 0.88) : 0;
-      const targetSpinRate = isMoving ? (playBoost ? 8.4 : 2.6) : 0;
+      const policeActive =
+        this.characterId === 'billie' && this.isSecurityMode && this.policeHaloGroup !== null;
 
-      this.haloGlowAmount += (targetGlow - this.haloGlowAmount) * smooth;
-      this.haloSpinRate += (targetSpinRate - this.haloSpinRate) * smooth;
-      this.haloSpinAngle += this.haloSpinRate * dt;
+      if (this.policeHaloGroup) {
+        this.policeHaloGroup.visible = policeActive;
+      }
+      if (this.haloNormalRing) {
+        this.haloNormalRing.visible = !policeActive;
+      }
+      this.haloAuraMesh.visible = !policeActive;
 
-      const glow = this.haloGlowAmount;
-      const tiltStrength = Math.min(1, this.haloSpinRate / 4.2);
-      const wobbleX = Math.sin(this.haloSpinAngle) * 0.14 * tiltStrength;
-      const wobbleZ = Math.cos(this.haloSpinAngle) * 0.11 * tiltStrength;
+      if (policeActive) {
+        const fastSmooth = 1 - Math.exp(-14.0 * dt);
+        this.haloGlowAmount += (1.8 - this.haloGlowAmount) * fastSmooth;
+        this.haloSpinRate += (22.0 - this.haloSpinRate) * fastSmooth;
+        this.haloSpinAngle += this.haloSpinRate * dt;
 
-      this.haloGroup.position.y =
-        this.haloBaseY + Math.sin(this.elapsed * 2.4) * 0.014 + glow * 0.015;
-      this.haloGroup.rotation.set(wobbleX, this.haloSpinAngle, wobbleZ);
+        this.haloGroup.position.y =
+          this.haloBaseY + 0.022 + Math.sin(this.elapsed * 16.0) * 0.012;
+        this.haloGroup.rotation.set(
+          Math.sin(this.elapsed * 12.0) * 0.1,
+          this.haloSpinAngle,
+          Math.cos(this.elapsed * 12.0) * 0.1
+        );
 
-      // Serene steady gold when idle; warm glowing bloom while moving/chasing
-      this.haloMat.emissiveIntensity = 0.65 + glow * 0.85;
-      this.haloAuraMat.opacity = glow > 0.02 ? 0.06 + glow * 0.28 : 0;
-      const auraScale = 1 + glow * 0.12;
-      this.haloAuraMesh.scale.set(auraScale, auraScale, 1 + glow * 0.22);
-
-      if (this.haloGlintSprite) {
-        const gMat = this.haloGlintSprite.material as THREE.SpriteMaterial;
-        if (glow > 0.04) {
-          this.haloGlintSprite.visible = true;
-          const rimAngle = this.haloSpinAngle * 1.4;
-          this.haloGlintSprite.position.set(
-            Math.cos(rimAngle) * 0.092,
-            0.01,
-            Math.sin(rimAngle) * 0.092
-          );
-          const s = 0.028 + Math.min(1.2, glow) * 0.075;
-          this.haloGlintSprite.scale.set(s, s, 1);
-          gMat.opacity = Math.min(1, glow * 0.88);
-          gMat.rotation = this.haloSpinAngle * 0.5;
-        } else {
+        // Rapid alternating red/blue police strobe pulse + live PointLight glow!
+        const blueHot = Math.sin(this.elapsed * 24.0) >= 0;
+        if (this.policeBlueMat && this.policeRedMat) {
+          this.policeBlueMat.emissiveIntensity = blueHot ? 3.5 : 1.15;
+          this.policeRedMat.emissiveIntensity = blueHot ? 1.15 : 3.5;
+        }
+        if (this.policeBlueAuraMat && this.policeRedAuraMat) {
+          this.policeBlueAuraMat.opacity = blueHot ? 0.68 : 0.22;
+          this.policeRedAuraMat.opacity = blueHot ? 0.22 : 0.68;
+        }
+        if (this.policeHaloLight) {
+          this.policeHaloLight.color.setHex(blueHot ? 0x2563eb : 0xef4444);
+          this.policeHaloLight.intensity = 2.8;
+        }
+        if (this.haloGlintSprite) {
           this.haloGlintSprite.visible = false;
-          gMat.opacity = 0;
+        }
+      } else {
+        if (this.policeHaloLight) {
+          this.policeHaloLight.intensity = 0;
+        }
+        const smooth = 1 - Math.exp(-5.5 * dt);
+        const targetGlow = isMoving ? (playBoost ? 1.25 : 0.88) : 0;
+        const targetSpinRate = isMoving ? (playBoost ? 8.4 : 2.6) : 0;
+
+        this.haloGlowAmount += (targetGlow - this.haloGlowAmount) * smooth;
+        this.haloSpinRate += (targetSpinRate - this.haloSpinRate) * smooth;
+        this.haloSpinAngle += this.haloSpinRate * dt;
+
+        const glow = this.haloGlowAmount;
+        const tiltStrength = Math.min(1, this.haloSpinRate / 4.2);
+        const wobbleX = Math.sin(this.haloSpinAngle) * 0.14 * tiltStrength;
+        const wobbleZ = Math.cos(this.haloSpinAngle) * 0.11 * tiltStrength;
+
+        this.haloGroup.position.y =
+          this.haloBaseY + Math.sin(this.elapsed * 2.4) * 0.014 + glow * 0.015;
+        this.haloGroup.rotation.set(wobbleX, this.haloSpinAngle, wobbleZ);
+
+        // Serene steady gold when idle; warm glowing bloom while moving/chasing
+        this.haloMat.emissiveIntensity = 0.65 + glow * 0.85;
+        this.haloAuraMat.opacity = glow > 0.02 ? 0.06 + glow * 0.28 : 0;
+        const auraScale = 1 + glow * 0.12;
+        this.haloAuraMesh.scale.set(auraScale, auraScale, 1 + glow * 0.22);
+
+        if (this.haloGlintSprite) {
+          const gMat = this.haloGlintSprite.material as THREE.SpriteMaterial;
+          if (glow > 0.04) {
+            this.haloGlintSprite.visible = true;
+            const rimAngle = this.haloSpinAngle * 1.4;
+            this.haloGlintSprite.position.set(
+              Math.cos(rimAngle) * 0.092,
+              0.01,
+              Math.sin(rimAngle) * 0.092
+            );
+            const s = 0.028 + Math.min(1.2, glow) * 0.075;
+            this.haloGlintSprite.scale.set(s, s, 1);
+            gMat.opacity = Math.min(1, glow * 0.88);
+            gMat.rotation = this.haloSpinAngle * 0.5;
+          } else {
+            this.haloGlintSprite.visible = false;
+            gMat.opacity = 0;
+          }
         }
       }
     }
@@ -2881,6 +3053,10 @@ export class CharacterRig {
       if (this.kandyHeldKettle) {
         this.kandyHeldKettle.visible = this.carriedItem === 'kettle';
       }
+      if (this.kandyHeldSprayBottle) {
+        this.kandyHeldSprayBottle.visible =
+          this.carriedItem === 'spray_bottle' || this.kandyAction === 'spray_bottle';
+      }
       if (this.kandyHeldMug) {
         this.kandyHeldMug.visible = this.carriedItem === 'coffee_mug';
         if (this.kandyHeldMug.visible) {
@@ -3009,8 +3185,21 @@ export class CharacterRig {
           if (this.kandyHead) {
             this.kandyHead.rotation.set(-0.1 * lift, 0, 0);
           }
-        } else if (this.carriedItem === 'kettle' || this.carriedItem === 'coffee_mug') {
-          // Hold carried kettle or steaming coffee mug level & upright while walking!
+        } else if (this.kandyAction === 'spray_bottle') {
+          // Aim water spray bottle gently downward at Milo with crisp double trigger-squeeze pumps!
+          const pump = Math.sin(t * 16.0) * 0.1;
+          if (this.kandyTorso) this.kandyTorso.rotation.x = 0.14;
+          if (this.kandyHead) this.kandyHead.rotation.set(0.24, 0, 0);
+          this.kandyArmRUpper.rotation.set(-0.96 + pump, 0.08, -0.08);
+          this.kandyArmRFore.rotation.set(-0.24 - pump * 0.6, 0, 0);
+          this.kandyArmLUpper.rotation.set(-0.25, 0, 0.18);
+          this.kandyArmLFore.rotation.set(-0.45, 0, 0);
+        } else if (
+          this.carriedItem === 'kettle' ||
+          this.carriedItem === 'coffee_mug' ||
+          this.carriedItem === 'spray_bottle'
+        ) {
+          // Hold carried kettle, mug, or spray bottle level & upright while walking!
           this.kandyArmRUpper.rotation.set(-0.36, 0.06, -0.1);
           this.kandyArmRFore.rotation.set(-0.56, 0, 0.08);
         }
@@ -3019,6 +3208,34 @@ export class CharacterRig {
       // Energetic slight forward run-lean when Kandy sprints downstairs for Queen Rani!
       if (playBoost && isMoving && this.kandyTorso && this.kandyAction === 'none') {
         this.kandyTorso.rotation.x += 0.14;
+      }
+    }
+
+    // 3c. Milo Cartoonish Teddy-Hump & Celebratory Happy-Prance Animations!
+    if (this.characterId === 'milo' && this.scenePose === 'none' && this.quadBody && this.quadHead) {
+      if (this.miloAction !== 'none') {
+        this.miloActionElapsed += dt;
+      }
+      const mt = this.miloActionElapsed;
+      if (this.miloAction === 'teddy_hump') {
+        // Cheeky PG slapstick dog-hugging-teddy bounce + vigorous wagging tail!
+        const pulse = Math.sin(mt * 21.0);
+        const bounce = Math.abs(pulse);
+        this.quadBody.position.y = 0.25 + bounce * 0.045;
+        this.quadBody.rotation.set(-0.56 + pulse * 0.22, 0, Math.cos(mt * 10.5) * 0.08);
+        this.quadHead.rotation.set(0.32 + pulse * 0.1, Math.sin(mt * 7.0) * 0.08, 0);
+        if (this.quadLegFL) this.quadLegFL.rotation.set(-0.84, 0, 0.12);
+        if (this.quadLegFR) this.quadLegFR.rotation.set(-0.84, 0, -0.12);
+        if (this.quadLegBL) this.quadLegBL.rotation.set(0.56 - pulse * 0.18, 0, 0);
+        if (this.quadLegBR) this.quadLegBR.rotation.set(0.56 - pulse * 0.18, 0, 0);
+      } else if (this.miloAction === 'happy_prance') {
+        // Proud, super happy bouncy celebration prance right after finishing!
+        const hop = Math.abs(Math.sin(mt * 11.5));
+        this.quadBody.position.y += hop * 0.09;
+        this.quadBody.rotation.set(-0.14 + Math.sin(mt * 11.5) * 0.08, 0, Math.sin(mt * 6) * 0.09);
+        this.quadHead.rotation.set(-0.24, Math.sin(mt * 7.5) * 0.16, 0);
+        if (this.quadLegFL) this.quadLegFL.rotation.set(-0.55 * hop, 0, 0);
+        if (this.quadLegFR) this.quadLegFR.rotation.set(0.45 * hop, 0, 0);
       }
     }
 
@@ -3298,10 +3515,11 @@ export class CharacterRig {
       }
     }
 
-    // Floating royal-blue & gold Security Shield badge above Billie when escorting a ginger intruder!
+    // Floating royal-blue & gold Security Shield badge ONLY in Commander Set Scene (during Police Halo chase, let the spinning red/blue Police Halo shine cleanly!)
     if (this.securityShieldGroup) {
-      this.securityShieldGroup.visible = this.isSecurityMode;
-      if (this.isSecurityMode) {
+      const showShield = this.isSecurityMode && this.isCommander;
+      this.securityShieldGroup.visible = showShield;
+      if (showShield) {
         this.securityShieldGroup.position.y =
           this.headSocket.position.y + 0.2 + Math.sin(this.elapsed * 7) * 0.028;
         this.securityShieldGroup.rotation.y = this.elapsed * 2.4;
@@ -3506,8 +3724,16 @@ export class CharacterRig {
     if (this.kandyHeldMug) {
       this.kandyHeldMug.visible = item === 'coffee_mug';
     }
-    // Kandy holds kettle & steaming coffee mug directly in his articulated right hand (not floating in carrySocket!)
-    if (item === 'none' || (this.characterId === 'kandy' && (item === 'kettle' || item === 'coffee_mug'))) {
+    if (this.kandyHeldSprayBottle) {
+      this.kandyHeldSprayBottle.visible =
+        item === 'spray_bottle' || this.kandyAction === 'spray_bottle';
+    }
+    // Kandy holds kettle, coffee mug & water spray bottle directly in his articulated right hand!
+    if (
+      item === 'none' ||
+      (this.characterId === 'kandy' &&
+        (item === 'kettle' || item === 'coffee_mug' || item === 'spray_bottle'))
+    ) {
       return;
     }
 
@@ -3566,6 +3792,20 @@ export class CharacterRig {
     if (this.kandyToiletPaperMesh) {
       this.kandyToiletPaperMesh.visible = action === 'toilet_wipe';
     }
+    if (this.kandyHeldSprayBottle) {
+      this.kandyHeldSprayBottle.visible =
+        action === 'spray_bottle' || this.carriedItem === 'spray_bottle';
+    }
+  }
+
+  setMiloAction(action: MiloRoutineAction): void {
+    if (this.miloAction === action) return;
+    if (this.miloAction !== 'none' && action === 'none' && this.quadBody && this.quadHead) {
+      this.quadBody.rotation.set(0, 0, 0);
+      this.quadHead.rotation.set(0, 0, 0);
+    }
+    this.miloAction = action;
+    this.miloActionElapsed = 0;
   }
 
   setSmoking(active: boolean): void {
@@ -3734,6 +3974,18 @@ export class CharacterRig {
 
   setSecurityMode(active: boolean): void {
     this.isSecurityMode = active;
+    if (this.characterId === 'billie' && this.policeHaloGroup) {
+      this.policeHaloGroup.visible = active;
+      if (this.haloNormalRing) this.haloNormalRing.visible = !active;
+      if (this.haloAuraMesh) this.haloAuraMesh.visible = !active;
+      if (!active && this.policeHaloLight) {
+        this.policeHaloLight.intensity = 0;
+      }
+    }
+  }
+
+  getHaloSpinRate(): number {
+    return this.haloSpinRate;
   }
 
   setTuckedUnderBlanket(active: boolean): void {

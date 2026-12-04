@@ -52,8 +52,19 @@ export class PetBehaviorDirector {
    * or a user clicks to manually command one of the pets).
    */
   cancelAll(billie: CharacterAgent, milo: CharacterAgent, raja: CharacterAgent): void {
-    this.teardownBowlGuard(billie, milo);
-    this.teardownPlayChase(raja, milo);
+    if (this.bowlGuardPhase !== 'idle') {
+      this.teardownBowlGuard(billie, milo);
+    }
+    if (this.playActive) {
+      this.teardownPlayChase(raja, milo);
+    }
+  }
+
+  /** Cancels ONLY an active Raja + Milo zoomies play-chase without ever touching Billie's state! */
+  cancelPlayChase(raja: CharacterAgent, milo: CharacterAgent): void {
+    if (this.playActive) {
+      this.teardownPlayChase(raja, milo);
+    }
   }
 
   cancelPlayForUserCommand(agentId: string, raja: CharacterAgent, milo: CharacterAgent): void {

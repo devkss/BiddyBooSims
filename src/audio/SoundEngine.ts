@@ -60,7 +60,9 @@ export type SoundEffectId =
   | 'fire_extinguish'
   | 'toilet_flush'
   | 'tap_running'
-  | 'pee_stream';
+  | 'pee_stream'
+  | 'police_siren'
+  | 'water_spray';
 
 const MIN_INTERVAL_MS: Partial<Record<SoundEffectId, number>> = {
   meow_rani: 650,
@@ -81,21 +83,136 @@ export class SoundEngine {
   private masterGain = 0.72;
   private lastPlayedAt = new Map<SoundEffectId, number>();
   private listeners: Array<(id: SoundEffectId) => void> = [];
+  private policeSirenWanted = false;
+  private policeSirenNodes: {
+    osc1: OscillatorNode;
+    osc2: OscillatorNode;
+    lfo: OscillatorNode;
+    lfoGain: GainNode;
+    master: GainNode;
+  } | null = null;
 
   get isMuted(): boolean {
     return this.muted;
   }
 
+  get isPoliceSirenActive(): boolean {
+    return this.policeSirenWanted;
+  }
+
   setMuted(muted: boolean): void {
     this.muted = muted;
+    if (muted) {
+      this.stopPoliceSirenAudio();
+    } else if (this.policeSirenWanted) {
+      this.startPoliceSirenAudio();
+    }
   }
 
   toggleMute(): boolean {
     this.muted = !this.muted;
     if (!this.muted) {
       this.unlock();
+      if (this.policeSirenWanted) {
+        this.startPoliceSirenAudio();
+      }
+    } else {
+      this.stopPoliceSirenAudio();
     }
     return this.muted;
+  }
+
+  /**
+   * Starts or stops Billie's continuous looping Police Siren (`wee-woo / nee-naw` two-tone wail)!
+   * Stops cleanly the instant Ginger is ejected, muted, or cancelled.
+   */
+  setPoliceSirenActive(active: boolean): void {
+    if (this.policeSirenWanted === active) return;
+    this.policeSirenWanted = active;
+    if (active) {
+      for (const fn of this.listeners) {
+        fn('police_siren');
+      }
+      if (!this.muted) {
+        this.startPoliceSirenAudio();
+      }
+    } else {
+      this.stopPoliceSirenAudio();
+    }
+  }
+
+  private startPoliceSirenAudio(): void {
+    if (this.policeSirenNodes) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+
+    const t = ctx.currentTime + 0.01;
+    // Main two-tone police siren oscillator + slightly detuned second horn for rich patrol-car character
+    const osc1 = ctx.createOscillator();
+    osc1.type = 'sawtooth';
+    osc1.frequency.setValueAtTime(790, t);
+
+    const osc2 = ctx.createOscillator();
+    osc2.type = 'triangle';
+    osc2.frequency.setValueAtTime(795, t);
+
+    // Classic UK/patrol-car "nee-naw / wee-woo" frequency modulation (~2.0 Hz alternating 640Hz <-> 940Hz!)
+    const lfo = ctx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(2.05, t);
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.setValueAtTime(160, t);
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc1.frequency);
+    lfoGain.connect(osc2.frequency);
+
+    // Warm low-pass filter so the siren is punchy & fun without harsh buzz
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(1850, t);
+    lp.Q.value = 1.6;
+
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(0.0001, t);
+    master.gain.linearRampToValueAtTime(0.115 * this.masterGain, t + 0.08);
+
+    osc1.connect(lp);
+    osc2.connect(lp);
+    lp.connect(master);
+    master.connect(ctx.destination);
+
+    osc1.start(t);
+    osc2.start(t);
+    lfo.start(t);
+
+    this.policeSirenNodes = { osc1, osc2, lfo, lfoGain, master };
+  }
+
+  private stopPoliceSirenAudio(): void {
+    const nodes = this.policeSirenNodes;
+    if (!nodes) return;
+    this.policeSirenNodes = null;
+    try {
+      const ctx = this.ctx;
+      if (ctx) {
+        const now = ctx.currentTime;
+        nodes.master.gain.cancelScheduledValues(now);
+        nodes.master.gain.setValueAtTime(Math.max(0.0001, nodes.master.gain.value), now);
+        nodes.master.gain.exponentialRampToValueAtTime(0.0001, now + 0.06);
+        nodes.osc1.stop(now + 0.075);
+        nodes.osc2.stop(now + 0.075);
+        nodes.lfo.stop(now + 0.075);
+      } else {
+        nodes.osc1.stop();
+        nodes.osc2.stop();
+        nodes.lfo.stop();
+      }
+    } catch {
+      // Ignore already-stopped AudioNode errors
+    }
   }
 
   onPlay(listener: (id: SoundEffectId) => void): () => void {
@@ -285,6 +402,12 @@ export class SoundEngine {
         break;
       case 'pee_stream':
         this.synthPeeStream(ctx, t);
+        break;
+      case 'police_siren':
+        this.synthPoliceSirenBurst(ctx, t);
+        break;
+      case 'water_spray':
+        this.synthWaterSpray(ctx, t);
         break;
     }
   }
@@ -1418,6 +1541,53 @@ export class SoundEngine {
     // Soft water-hitting-bowl bubble overtones
     for (let i = 0; i < 9; i++) {
       this.synthPop(ctx, t + 0.16 + i * 0.29, 540 + (i % 4) * 95, 860 + (i % 3) * 110, 0.05, 0.045);
+    }
+  }
+
+  /** Short one-shot classic UK two-tone police siren chirp (~1.05s) */
+  private synthPoliceSirenBurst(ctx: AudioContext, t: number): void {
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(1850, t);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.11 * this.masterGain, t + 0.05);
+    g.gain.setValueAtTime(0.11 * this.masterGain, t + 0.92);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 1.08);
+    osc.frequency.setValueAtTime(920, t);
+    osc.frequency.setValueAtTime(670, t + 0.26);
+    osc.frequency.setValueAtTime(920, t + 0.52);
+    osc.frequency.setValueAtTime(670, t + 0.78);
+    osc.connect(lp).connect(g).connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 1.1);
+  }
+
+  /** Crisp double water-bottle spray mist squirt ("psshht! psshht!") for Kandy gently correcting Milo! */
+  private synthWaterSpray(ctx: AudioContext, t: number): void {
+    const bursts = [0, 0.34];
+    for (const offset of bursts) {
+      const bt = t + offset;
+      // Trigger squeeze plastic click
+      this.synthPop(ctx, bt, 680, 420, 0.03, 0.08);
+      if (this.noiseBuffer) {
+        const src = ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'bandpass';
+        hp.frequency.setValueAtTime(4200, bt + 0.02);
+        hp.frequency.exponentialRampToValueAtTime(2600, bt + 0.24);
+        hp.Q.value = 1.2;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, bt + 0.015);
+        g.gain.linearRampToValueAtTime(0.28 * this.masterGain, bt + 0.045);
+        g.gain.exponentialRampToValueAtTime(0.0001, bt + 0.26);
+        src.connect(hp).connect(g).connect(ctx.destination);
+        src.start(bt + 0.015);
+        src.stop(bt + 0.28);
+      }
     }
   }
 }

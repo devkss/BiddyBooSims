@@ -128,3 +128,191 @@ export function pickPetRoutineComment(
   const idx = Math.floor(rand() * pool.length) % pool.length;
   return pool[idx];
 }
+
+export type IntruderWitnessId = 'kandy' | 'rani' | 'raja' | 'milo';
+
+export interface IntruderWitnessMeta {
+  label: string;
+  color: string;
+  sfx?: SoundEffectId;
+}
+
+export const INTRUDER_WITNESS_META: Readonly<Record<IntruderWitnessId, IntruderWitnessMeta>> = {
+  kandy: { label: '👓 Kandy', color: '#d97706' },
+  rani: { label: '👑 Queen Rani', color: '#9d174d', sfx: 'meow_rani' },
+  raja: { label: '👼 Raja', color: '#ca8a04', sfx: 'meow_raja' },
+  milo: { label: '🎀 Milo', color: '#0d9488', sfx: 'bark_milo' },
+};
+
+const INTRUDER_PANIC_LINES: Readonly<Record<IntruderWitnessId, readonly string[]>> = {
+  kandy: [
+    'INTRUDER!! HELP!! BILLIE, GET THAT GINGER CAT OUT!! 😱',
+    'WHOA — GINGER INTRUDER IN THE KITCHEN!! SAVE ME, BILLIE!! 🏃',
+    'HELP!! INTRUDER AT THE BOWLS!! CALLING OFFICER BILLIE!! 😱',
+  ],
+  rani: [
+    'INTRUDER!! A COMMON STRAY IN MY KITCHEN?! HELP!! SAVE ROYALTY!! 👑😱',
+    'SHOO!! SOMEBODY SAVE ME!! OFFICER BILLIE, REMOVE THIS PEASANT AT ONCE!! 👑',
+    'HELP!! GINGER INTRUDER!! ROYALTY IS RETREATING TO SAFETY!! 👑😱',
+  ],
+  raja: [
+    'AAAH!! GINGER INTRUDER!! HELP!! SAVE ME, BILLIE!! 🙀👼',
+    'INTRUDER ALERT!! HE’S AFTER OUR BISCUITS!! BILLIE, HELP!! 🙀',
+    'RUN FOR COVER!! GINGER CAT IN THE KITCHEN!! SAVE US, BILLIE!! 🙀👼',
+  ],
+  milo: [
+    'YIP!! INTRUDER!! HELP!! SAVE ME, BILLIE!! 🎀😱',
+    'EEP!! BIG GINGER CAT IN THE KITCHEN!! HELP!! RUNNING FOR COVER!! 🎀',
+    'INTRUDER ALERT!! BILLIE!! SAVE US FROM THE GINGER CAT!! 🎀😱',
+  ],
+};
+
+const INTRUDER_WALK_IN_PANIC_LINES: Readonly<Record<IntruderWitnessId, readonly string[]>> = {
+  kandy: [
+    'WHOA — NOPE!! WRONG TIME TO WALK INTO THE KITCHEN!! INTRUDER!! 😱🏃',
+    'HOLD ON — GINGER INTRUDER & POLICE ALERT?! GETTING OUT OF BILLIE’S WAY!! 😱',
+    'YIKES!! DID NOT EXPECT AN INTRUDER IN HERE!! HELP, BILLIE!! 🏃',
+  ],
+  rani: [
+    'GOOD HEAVENS!! AN INTRUDER IN MY KITCHEN RIGHT NOW?! RETREATING AT ONCE!! 👑😱',
+    'NOPE!! ROYALTY IS NOT WALKING INTO A POLICE RAID!! SAVE ME, BILLIE!! 👑🏃',
+    'EEK!! WHY IS THAT GINGER PEASANT STILL IN MY KITCHEN?! HELP!! 👑😱',
+  ],
+  raja: [
+    'WHOA!! SKRRRT — WRONG ROOM!! GINGER INTRUDER & POLICE SIREN!! HELP!! 🙀🏃',
+    'NOPE NOPE NOPE!! WALKED RIGHT INTO AN INTRUDER RAID!! SAVE ME, BILLIE!! 🙀👼',
+    'AAAH!! GINGER CAT STILL IN HERE?! BOLTING BACK TO THE LIVING ROOM!! 🙀🏃',
+  ],
+  milo: [
+    'YIP!! WHOA — BRAKES ON!! GINGER INTRUDER IN THE KITCHEN!! HELP, BILLIE!! 🎀😱',
+    'EEP!! BAD TIME TO VISIT THE BOWLS!! RUNNING BACK BEHIND THE SOFA!! 🎀🏃',
+    'NOPE!! POLICE SIREN & GINGER CAT!! SAVE ME, OFFICER BILLIE!! 🎀😱',
+  ],
+};
+
+const BILLIE_PRAISE_AFTER_FLEE: Readonly<Record<IntruderWitnessId, readonly string[]>> = {
+  kandy: [
+    'Phew!! Thank you, Officer Billie — you saved the kitchen!! 🚓💙',
+    'What a legend, Billie!! Fastest police halo in the house — cheers, mate!! 👏',
+    'Thank goodness for you, Billie!! That ginger rascal didn’t stand a chance!! 🙌',
+  ],
+  rani: [
+    'Magnificent work, Officer Billie!! Royalty officially commends your bravery! 👑💙',
+    'Thank you, Billie! That ginger scoundrel shall never trouble my kitchen again! 👑✨',
+    'Splendid policing, Billie — you have earned extra salmon treats from the Crown! 👑',
+  ],
+  raja: [
+    'WOOHOO!! THANK YOU, BILLIE!! YOUR SPINNING POLICE HALO WAS SO COOL!! 🚓👼',
+    'YOU SAVED US, BILLIE!! Best security bro in the universe!! 👼💙',
+    'YESSS!! Billie sent that ginger cat packing!! You’re my hero, Billie!! 👼✨',
+  ],
+  milo: [
+    'YIP!! THANK YOU, OFFICER BILLIE!! YOU SAVED ME!! BEST POLICE CAT EVER!! 🎀🚓',
+    'WOOF!! My hero Billie!! That flashing red-and-blue halo scared him right off!! 🎀💙',
+    'PHEW!! Thanks for rescuing us, Billie!! No more shaking behind the sofa!! 🎀✨',
+  ],
+};
+
+const BILLIE_THANKS_DOWNSTAIRS: Readonly<Record<IntruderWitnessId, readonly string[]>> = {
+  kandy: [
+    'Top security duty as always, Billie — thank you for guarding the house! 👏💙',
+    'Cheers, Officer Billie! Kitchen perimeter back to 100% safe! 🚓',
+    'Brilliant job ejecting that ginger intruder, Billie — thank you, lad! 🙌',
+  ],
+  rani: [
+    'Well done, Billie — thank you for protecting my royal estate! 👑💙',
+    'Most impressive siren work, Billie. The palace thanks you for your service! 👑',
+    'Thank you for keeping riff-raff out of my kitchen, Officer Billie! 👑✨',
+  ],
+  raja: [
+    'Awesome job, Billie!! Thanks for guarding our cat biscuits!! 👼🚓',
+    'Way to go, Officer Billie!! That spinning red-and-blue halo is EPIC!! 👼💙',
+    'Thanks for keeping the house safe, Billie!! High-paw!! 👼✨',
+  ],
+  milo: [
+    'YIP!! Good job, Officer Billie!! Thank you for chasing the intruder away!! 🎀🚓',
+    'WOOF!! Thank you for protecting our home, Billie!! Best guard cat ever!! 🎀💙',
+    'Tail wags for Officer Billie!! Thanks for keeping the kitchen safe!! 🎀✨',
+  ],
+};
+
+export function pickIntruderPanicLine(
+  id: IntruderWitnessId,
+  walkedInDuringAlert = false,
+  rand: () => number = Math.random
+): string {
+  const pool = walkedInDuringAlert
+    ? INTRUDER_WALK_IN_PANIC_LINES[id]
+    : INTRUDER_PANIC_LINES[id];
+  return pool[Math.floor(rand() * pool.length) % pool.length];
+}
+
+export function pickBilliePraiseLine(
+  id: IntruderWitnessId,
+  wasFleeingKitchen: boolean,
+  rand: () => number = Math.random
+): string {
+  const pool = wasFleeingKitchen ? BILLIE_PRAISE_AFTER_FLEE[id] : BILLIE_THANKS_DOWNSTAIRS[id];
+  return pool[Math.floor(rand() * pool.length) % pool.length];
+}
+
+export type CatWitnessId = 'rani' | 'raja' | 'billie';
+
+const CAT_DISGUST_TEDDY_LINES: Readonly<Record<CatWitnessId, readonly string[]>> = {
+  rani: [
+    'OH GOOD HEAVENS!! MY ROYAL EYES!! Milo, have you NO dignity whatsoever?! 👑🤢',
+    'ABSOLUTELY REVOLTING!! Shield Royalty’s gaze from that dog and his teddy!! 👑🙈',
+    'Ugh, utterly uncouth!! Kandy, please come deal with this dreadful spectacle!! 👑🤢',
+    'How vulgar! Right in the middle of my Living Room carpet!! 👑😤',
+  ],
+  raja: [
+    'EWWW MILO!! NOT IN THE MIDDLE OF THE LIVING ROOM!! GROSS!! 👼🤢',
+    'BRO WHAT ARE YOU DOING TO MR. TEDDY?! MY EYES!! 🙈👼',
+    'YUCK!! I am NEVER playing near that teddy bear ever again!! 🤢👼',
+    'BLEURGH!! Get a room, Milo — this is where we do zoomies!! 👼🤢',
+  ],
+  billie: [
+    'HMPH. My eyes. Logging a Category-5 household decency violation. 👼🤢',
+    'Disgusting. Step away from the teddy bear immediately, dog. Zero dignity. 👼🙄',
+    'I have escorted stray intruders with better manners than this. HMPH. 👼🤢',
+    'Gross. Honestly, where is Kandy with the spray bottle when you need him?! 👼😤',
+  ],
+};
+
+const KANDY_GENTLE_SPRAY_LINES: readonly string[] = [
+  'Psst! Psst! Come on now, Milo — gently, lad, leave poor Teddy alone! 💦',
+  'Oi, cheeky boy — psst! No humping Teddy in the Living Room, alright? Pop him back! 💦',
+  'Haha, caught red-pawed! Psst! Put Teddy back in your corner, Milo, good boy! 💦',
+];
+
+const MILO_APOLOGY_LINES: readonly string[] = [
+  'Yip... sorry Kandy! 🥺 I got carried away — taking Mr. Teddy straight back! 🎀',
+  'Eep, wet nose! Sorry Kandy... 🥺 Putting Teddy back in my corner right now! 🎀',
+  'Oops! Caught me! Sorry Kandy — I’ll be a good boy and put Teddy away! 🥺🎀',
+];
+
+const MILO_HAPPY_FINISH_LINES: readonly string[] = [
+  'YIP!! TA-DA!! Phew — best 5 seconds EVER!! Feeling SO happy with myself!! 🎀✨',
+  'WOOF!! Mission accomplished!! What a fantastic teddy — back to my corner we go!! 🎀😎',
+  'HEHE!! Good boy, Milo!! Best cuddle workout ever — popping Teddy back home now!! 🎀✨',
+];
+
+export function pickCatDisgustTeddyLine(
+  catId: CatWitnessId,
+  rand: () => number = Math.random
+): string {
+  const pool = CAT_DISGUST_TEDDY_LINES[catId];
+  return pool[Math.floor(rand() * pool.length) % pool.length];
+}
+
+export function pickKandyGentleSprayLine(rand: () => number = Math.random): string {
+  return KANDY_GENTLE_SPRAY_LINES[Math.floor(rand() * KANDY_GENTLE_SPRAY_LINES.length)];
+}
+
+export function pickMiloApologyLine(rand: () => number = Math.random): string {
+  return MILO_APOLOGY_LINES[Math.floor(rand() * MILO_APOLOGY_LINES.length)];
+}
+
+export function pickMiloHappyFinishLine(rand: () => number = Math.random): string {
+  return MILO_HAPPY_FINISH_LINES[Math.floor(rand() * MILO_HAPPY_FINISH_LINES.length)];
+}

@@ -17,6 +17,7 @@ import type {
   CarriedPropKind,
   CostumeKind,
   KandyRoutineAction,
+  MiloRoutineAction,
   MjolnirMode,
   ScenePose,
 } from '../render/CharacterRig';
@@ -86,8 +87,10 @@ export class CharacterAgent {
   isSmoking = false;
   /** True while Kandy's trousers are pulled down around his ankles during seated toilet routine */
   kandyTrousersDown = false;
-  /** Active Kandy bathroom/coffee routine animation pose synced directly to CharacterRig */
+  /** Active Kandy bathroom/coffee/spray routine animation pose synced directly to CharacterRig */
   kandyAction: KandyRoutineAction = 'none';
+  /** Active Milo routine animation pose (teddy hump / happy prance) synced directly to CharacterRig */
+  miloAction: MiloRoutineAction = 'none';
   /** Kandy's Thor transformation & handheld Mjölnir state + Set Scene costume/pose/scale */
   mjolnirMode: MjolnirMode = 'none';
   isThor = false;
@@ -184,6 +187,7 @@ export class CharacterAgent {
     this.isSecurityMode = false;
     this.kandyTrousersDown = false;
     this.kandyAction = 'none';
+    this.miloAction = 'none';
     this.scenePose = 'none';
     this.costume = 'normal';
     this.isThor = false;
@@ -948,9 +952,9 @@ export class CharacterAgent {
       return;
     }
 
-    // Scripted stationary Kandy routine poses (toilet poo/wipe/pee/flush, hand wash, kettle fill, coffee sip):
-    // preserve exact fixture alignment & facing without idle peer nudges or open-sightline rotation!
-    if (this.inScriptOverride && this.kandyAction !== 'none') {
+    // Scripted stationary Kandy/Milo routine poses (toilet, hand wash, kettle fill, coffee sip, spray, teddy hump):
+    // preserve exact alignment & facing without idle peer nudges or open-sightline rotation!
+    if (this.inScriptOverride && (this.kandyAction !== 'none' || this.miloAction !== 'none')) {
       this.speed = 0;
       return;
     }

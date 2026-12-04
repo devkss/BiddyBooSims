@@ -750,6 +750,18 @@ export class DollhouseScene {
   private toiletFlushTimer = 0;
   private waterVfxElapsed = 0;
 
+  // Kandy Water Spray Bottle Mist Droplets VFX (for gently squirting cheeky Milo!)
+  private waterSprayGroup = new THREE.Group();
+  private waterSprayDrops: Array<{
+    mesh: THREE.Mesh;
+    spreadX: number;
+    spreadY: number;
+    phaseOffset: number;
+  }> = [];
+  private waterSprayTimer = 0;
+  private waterSprayOrigin = new THREE.Vector3();
+  private waterSprayTarget = new THREE.Vector3();
+
   constructor() {
     this.scene.background = new THREE.Color(0xcdeaff);
     this.scene.fog = new THREE.Fog(0xdaf0ff, 26, 52);
@@ -1482,6 +1494,32 @@ export class DollhouseScene {
     this.toiletFlushVortex = vortex;
     this.toiletFlushGroup.add(vortex, innerSwirl);
     this.scene.add(this.toiletFlushGroup);
+
+    // 5. Kandy Water Spray Bottle Sparkling Mist Droplets Cone (for gently correcting cheeky Milo!)
+    this.waterSprayGroup.name = 'Kandy_WaterSprayVFX';
+    this.waterSprayGroup.visible = false;
+    const sprayDropGeo = new THREE.SphereGeometry(0.022, 8, 8);
+    for (let i = 0; i < 16; i++) {
+      const m = new THREE.Mesh(
+        sprayDropGeo,
+        new THREE.MeshBasicMaterial({
+          color: i % 3 === 0 ? 0xf0f9ff : 0x7dd3fc,
+          transparent: true,
+          opacity: 0.84,
+          depthWrite: false,
+        })
+      );
+      this.waterSprayGroup.add(m);
+      const ang = (i / 16) * Math.PI * 2;
+      const rad = 0.06 + (i % 4) * 0.048;
+      this.waterSprayDrops.push({
+        mesh: m,
+        spreadX: Math.cos(ang) * rad,
+        spreadY: Math.sin(ang) * rad * 0.85,
+        phaseOffset: (i % 8) * 0.09,
+      });
+    }
+    this.scene.add(this.waterSprayGroup);
   }
 
   private setupLighting(): void {
@@ -2299,6 +2337,17 @@ export class DollhouseScene {
     this.toiletFlushGroup.visible = this.floorMode !== 'downstairs';
   }
 
+  /** Triggers a crisp cone of sparkling water-bottle mist droplets from Kandy's bottle toward Milo! */
+  triggerWaterSprayVFX(
+    origin: { x: number; y: number; z: number },
+    target: { x: number; y: number; z: number }
+  ): void {
+    this.waterSprayOrigin.set(origin.x, origin.y, origin.z);
+    this.waterSprayTarget.set(target.x, target.y, target.z);
+    this.waterSprayTimer = 1.05;
+    this.waterSprayGroup.visible = this.floorMode !== 'upstairs';
+  }
+
   /** Toggles Super Milo's sky-blue & gold 2m Aerial Flight Stardust Comet Trail & Launch Halo! */
   setMiloFlightVFX(
     active: boolean,
@@ -2849,6 +2898,33 @@ export class DollhouseScene {
           this.toiletFlushVortex.rotation.z += dt * 11.5;
           this.toiletFlushVortex.scale.setScalar(0.4 + p * 0.65);
           (this.toiletFlushVortex.material as THREE.MeshBasicMaterial).opacity = p * 0.78;
+        }
+      }
+    }
+
+    // Animate Kandy's Water Spray Bottle mist cone spraying gently toward Milo!
+    if (this.waterSprayTimer > 0) {
+      this.waterSprayTimer -= dt;
+      const alive = this.waterSprayTimer > 0;
+      this.waterSprayGroup.visible = alive && this.floorMode !== 'upstairs';
+      if (alive) {
+        const elapsed = 1.05 - this.waterSprayTimer;
+        const dir = this.waterSprayTarget.clone().sub(this.waterSprayOrigin);
+        const len = Math.max(0.25, dir.length());
+        const fwd = dir.normalize();
+        const right = new THREE.Vector3(-fwd.z, 0, fwd.x).normalize();
+        for (let i = 0; i < this.waterSprayDrops.length; i++) {
+          const d = this.waterSprayDrops[i];
+          const p = ((elapsed * 2.25 + d.phaseOffset) % 1);
+          const pos = this.waterSprayOrigin
+            .clone()
+            .addScaledVector(fwd, p * len)
+            .addScaledVector(right, d.spreadX * (0.2 + p * 1.45));
+          pos.y += d.spreadY * (0.2 + p * 1.25) - p * p * 0.18;
+          d.mesh.position.copy(pos);
+          d.mesh.scale.setScalar(0.55 + Math.sin(p * Math.PI) * 0.95);
+          (d.mesh.material as THREE.MeshBasicMaterial).opacity =
+            Math.sin(p * Math.PI) * 0.85 * Math.min(1, this.waterSprayTimer / 0.25);
         }
       }
     }

@@ -7,8 +7,17 @@ import {
 } from '../config/houseLayout';
 import type { RotationDeg } from '../config/objectCatalog';
 import {
+  INTRUDER_WITNESS_META,
   PET_ROUTINE_META,
+  pickBilliePraiseLine,
+  pickCatDisgustTeddyLine,
+  pickIntruderPanicLine,
+  pickKandyGentleSprayLine,
+  pickMiloApologyLine,
+  pickMiloHappyFinishLine,
   pickPetRoutineComment,
+  type CatWitnessId,
+  type IntruderWitnessId,
   type RoutineCommentContext,
   type RoutinePetId,
 } from '../dialogue/routineComments';
@@ -27,7 +36,7 @@ import type {
   KnockableSurfaceDefId,
   TabletopPropManager,
 } from './TabletopPropManager';
-import type { WorldRegistry } from './WorldRegistry';
+import { getRotatedFootprint, type WorldRegistry } from './WorldRegistry';
 
 export { THOR_INSCRIPTION_QUOTE };
 
@@ -97,6 +106,13 @@ export interface ActivityCallbacks {
     toiletCenter: { x: number; y: number; z: number },
     rotationDeg?: number
   ) => void;
+  /** Optional callback to start/stop Billie's continuous Police Siren audio during Ginger Intruder pursuit */
+  setPoliceSiren?: (active: boolean) => void;
+  /** Optional callback to fire Kandy's 3D water spray bottle mist droplets toward Milo */
+  triggerWaterSprayVFX?: (
+    origin: { x: number; y: number; z: number },
+    target: { x: number; y: number; z: number }
+  ) => void;
 }
 
 type DoorServicePhase =
@@ -156,6 +172,15 @@ export type KandyCoffeePhase =
   | 'returning_mug';
 
 export type KandyCoffeeLocation = 'kitchen' | 'living_room';
+
+export type MiloTeddyPhase =
+  | 'idle'
+  | 'to_teddy'
+  | 'carrying_to_center'
+  | 'humping'
+  | 'caught_spray'
+  | 'happy_celebrate'
+  | 'returning_teddy';
 
 const LIVING_ROOM_COFFEE_SEAT_DEFS = new Set(['navy_armchair', 'navy_sofa']);
 
@@ -382,6 +407,7 @@ interface CatFlapTrip {
 
 export type GingerIntruderPhase =
   | 'idle'
+  | 'waiting_billie_exit'
   | 'approaching_flap'
   | 'entering_flap'
   | 'to_bowls'
@@ -392,6 +418,15 @@ export type GingerIntruderPhase =
   | 'escorting_to_flap'
   | 'exiting_flap'
   | 'fleeing_away';
+
+export interface KitchenRefugeeState {
+  spotKind: 'sofa' | 'front_door';
+  hideTile: TileCoord;
+  arrived: boolean;
+  /** Brief scared stop-in-tracks recoil for anyone walking into the Kitchen mid-alert before bolting back! */
+  recoilTimer: number;
+  walkedInDuringAlert: boolean;
+}
 
 interface StoredItemHome {
   instanceId: string;
@@ -440,13 +475,21 @@ export class HouseholdActivityDirector {
   private spawnedFlowerSpots: Array<{ x: number; z: number }> = [];
   private lawnSpotSeq = 0;
 
-  // 1c. Visiting Ginger Intruder Cat & Billie Security Escort!
+  // 1c. Visiting Ginger Intruder Cat & Billie Police-Halo Escort + Kitchen Panic Refugees!
   private gingerIntruderPhase: GingerIntruderPhase = 'idle';
   private gingerVisible = false;
   private gingerTimer = 0;
   private gingerHardTimeout = 0;
   private gingerAutoCooldown = 32;
   private billieDetectedFromOutsideKitchen = false;
+  private billiePoliceDutyFinished = false;
+  private kitchenRefugees = new Map<IntruderWitnessId, KitchenRefugeeState>();
+  private refugeeHideSpotSeq = 0;
+  private pendingBilliePraises: Array<{
+    delay: number;
+    id: IntruderWitnessId;
+    wasFleeingKitchen: boolean;
+  }> = [];
 
   // 2. Milo Night/Morning Blanket Routine
   private blanketPhase: BlanketRoutinePhase = 'idle';
@@ -494,8 +537,31 @@ export class HouseholdActivityDirector {
   private coffeeMakeCommentDone = false;
   private coffeeDrinkCommentDone = false;
 
+  // 9. Milo Cheeky Teddy-Bear Living Room Routine (5s hump unless caught by Kandy with water spray bottle!)
+  private teddyPhase: MiloTeddyPhase = 'idle';
+  private teddyHome: StoredItemHome | null = null;
+  private teddyCenterTile: TileCoord = { floor: 0, x: 16, z: 6 };
+  private teddyTimer = 0;
+  private teddyHardTimeout = 0;
+  private teddyCooldown = 54;
+  private teddyCaughtByKandy = false;
+  private teddyKandySprayed = false;
+  private teddyDisgustedCatTimers = new Map<CatWitnessId, number>();
+
   get isDoorServiceActive(): boolean {
     return this.doorPhase !== 'idle';
+  }
+
+  get isMiloTeddyRoutineActive(): boolean {
+    return this.teddyPhase !== 'idle';
+  }
+
+  get miloTeddyPhase(): MiloTeddyPhase {
+    return this.teddyPhase;
+  }
+
+  get wasMiloTeddyCaughtByKandy(): boolean {
+    return this.teddyCaughtByKandy;
   }
 
   get isKandyOnToilet(): boolean {
@@ -548,6 +614,14 @@ export class HouseholdActivityDirector {
 
   get didBillieSmellIntruderFromOtherRoom(): boolean {
     return this.billieDetectedFromOutsideKitchen;
+  }
+
+  get fleeingKitchenResidentIds(): IntruderWitnessId[] {
+    return [...this.kitchenRefugees.keys()];
+  }
+
+  getKitchenRefugeeState(id: IntruderWitnessId): KitchenRefugeeState | undefined {
+    return this.kitchenRefugees.get(id);
   }
 
   get isMiloBlanketRoutineActive(): boolean {
@@ -608,10 +682,12 @@ export class HouseholdActivityDirector {
     this.teardownGingerIntruder(agents, callbacks);
     this.teardownBlanketRoutine(agents, registry, callbacks);
     this.teardownMiloGuard(agents, registry, callbacks);
+    this.teardownMiloTeddyRoutine(agents, registry, callbacks);
     this.teardownSmokeBreak(agents);
     this.teardownKandyToilet(agents, callbacks);
     this.teardownKandyCoffee(agents, callbacks);
     this.pendingRaniDoorOut = null;
+    this.pendingBilliePraises = [];
     this.kandyTidyingPropId = null;
     this.kandyTidyTimeout = 0;
   }
@@ -660,9 +736,10 @@ export class HouseholdActivityDirector {
       this.finishCatFlapTrip(agents.milo, callbacks);
     }
 
-    // Never leave the Ginger Intruder sneaking around during a Set Scene involving Billie or full cast
-    if (involved.has('billie') || participants.length >= 4) {
-      if (this.gingerIntruderPhase !== 'idle') {
+    // Never leave the Ginger Intruder or fleeing Kitchen refugees active during a Set Scene!
+    const involvesRefugee = [...this.kitchenRefugees.keys()].some((id) => involved.has(id));
+    if (involved.has('billie') || involvesRefugee || participants.length >= 4) {
+      if (this.gingerIntruderPhase !== 'idle' || this.kitchenRefugees.size > 0) {
         this.teardownGingerIntruder(agents, callbacks);
       }
     }
@@ -671,6 +748,11 @@ export class HouseholdActivityDirector {
       if (this.blanketPhase !== 'idle') {
         this.teardownBlanketRoutine(agents, registry, callbacks);
       }
+      if (this.teddyPhase !== 'idle') {
+        this.teardownMiloTeddyRoutine(agents, registry, callbacks);
+      }
+    } else if (involved.has('kandy') && this.teddyPhase === 'caught_spray') {
+      this.teardownMiloTeddyRoutine(agents, registry, callbacks);
     }
 
     if (
@@ -951,15 +1033,18 @@ export class HouseholdActivityDirector {
 
   /**
    * Spawns the cheeky neighbourhood Ginger Intruder Cat outside the Back Door cat flap!
-   * It sneaks in through the cat flap and eats from the Kitchen cat bowls (`pet_bowls`),
-   * prompting Billie (whether already in the Kitchen OR smelling the intruder from any other room!)
-   * to enter Security Mode, tell off the ginger cat, and escort it right back out through the cat flap and away!
+   * STRICT RULE: Billie is NEVER in the Kitchen when Ginger enters — if Billie happens to be in the Kitchen
+   * on a manual trigger, Billie casually steps into the Living Room first while Ginger waits outside!
+   * Once Ginger sneaks in, any other resident in the Kitchen (Kandy, Rani, Raja, Milo) flees shouting
+   * into the Living Room to hide & quiver behind the sofa or by the Front Door while Billie engages
+   * fast-spinning glowing Red & Blue Police Halo + Police Siren, sprints to confront & eject Ginger,
+   * then reverts to normal while everyone downstairs thanks & praises him!
    */
   triggerGingerIntruder(
-    _grid: NavGrid,
+    grid: NavGrid,
     registry: WorldRegistry,
     agents: ActivityAgents,
-    _allAgents: readonly CharacterAgent[],
+    allAgents: readonly CharacterAgent[],
     callbacks: ActivityCallbacks
   ): boolean {
     if (this.gingerIntruderPhase !== 'idle') return false;
@@ -984,13 +1069,51 @@ export class HouseholdActivityDirector {
     ginger.state = 'walking';
     ginger.inScriptOverride = true;
     ginger.isStartled = false;
-    ginger.statusLabel = 'Sneaking toward the cat flap... 🐱';
 
     this.gingerVisible = true;
-    this.gingerIntruderPhase = 'approaching_flap';
     this.gingerTimer = 0;
-    this.gingerHardTimeout = 45;
     this.billieDetectedFromOutsideKitchen = false;
+    this.billiePoliceDutyFinished = false;
+    this.kitchenRefugees.clear();
+
+    // STRICT GUARANTEE: Billie is NEVER in the Kitchen when Ginger enters!
+    // If Billie is currently in the Kitchen (e.g. manual Back Door trigger), let Billie casually stroll
+    // out into the Living Room first while Ginger peeks from the garden before sneaking in!
+    const billieInKitchen = billie.floor === 0 && billie.currentRoom === 'kitchen';
+    if (billieInKitchen) {
+      if (billie.getActiveSlot()) billie.vacateActiveSlot(grid, allAgents);
+      const exitTile =
+        findNearestUnoccupiedWalkableTile(
+          grid,
+          { floor: 0, x: 13, z: 5 },
+          allAgents,
+          billie.id,
+          3
+        ) ?? { floor: 0 as const, x: 13, z: 5 };
+      if (!billie.walkToTile(grid, exitTile, 'Strolling into the Living Room', allAgents)) {
+        this.gingerVisible = false;
+        ginger.clearScriptOverride();
+        return false;
+      }
+      billie.inScriptOverride = true;
+      ginger.state = 'idle';
+      ginger.statusLabel = 'Waiting for Billie to leave Kitchen... 🐱';
+      this.gingerIntruderPhase = 'waiting_billie_exit';
+      this.gingerHardTimeout = 52;
+      callbacks.showBubble(
+        'ginger',
+        '🐱 Ginger Intruder',
+        '#ea580c',
+        'Psst... waiting till that grey guard cat leaves the kitchen... 🐱',
+        2.8
+      );
+      callbacks.playSound?.('meow_ginger');
+      return true;
+    }
+
+    ginger.statusLabel = 'Sneaking toward the cat flap... 🐱';
+    this.gingerIntruderPhase = 'approaching_flap';
+    this.gingerHardTimeout = 48;
 
     callbacks.showBubble(
       'ginger',
@@ -1304,7 +1427,9 @@ export class HouseholdActivityDirector {
     allAgents: readonly CharacterAgent[],
     callbacks: ActivityCallbacks
   ): boolean {
-    if (this.guardPhase !== 'idle' || this.blanketPhase !== 'idle') return false;
+    if (this.guardPhase !== 'idle' || this.blanketPhase !== 'idle' || this.teddyPhase !== 'idle') {
+      return false;
+    }
     if (thief.id === 'milo' || thief.onStairs || thief.inScriptOverride || thief.isOutdoors) {
       return false;
     }
@@ -1370,6 +1495,89 @@ export class HouseholdActivityDirector {
   }
 
   /**
+   * Triggers Milo's cheeky Brown Teddy Bear Living Room routine!
+   * STRICT RULE: NEVER triggers if Kandy is currently in the Living Room!
+   * - Fetches `milo_teddy`, carries it to the center of the Living Room, and humps it for 5.0 seconds.
+   * - Any cat (Rani, Raja, Billie) in or entering the Living Room acts disgusted and makes remarks until he finishes.
+   * - If Kandy enters the Living Room mid-hump, Kandy squirts Milo gently with a water spray bottle & tells him off;
+   *   Milo apologises and takes Teddy straight back home.
+   * - If Kandy does NOT enter, Milo finishes the full 5s, prances very happily with himself, and returns Teddy home!
+   */
+  triggerMiloTeddyRoutine(
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks
+  ): boolean {
+    if (this.teddyPhase !== 'idle' || this.blanketPhase !== 'idle' || this.guardPhase !== 'idle') {
+      return false;
+    }
+    const { milo, kandy } = agents;
+
+    // STRICT RULE: Milo will NOT be triggered to teddy bear if Kandy is in the Living Room!
+    const kandyInLivingRoom =
+      kandy.floor === 0 && kandy.currentRoom === 'living_room' && !kandy.isOutdoors;
+    if (kandyInLivingRoom) return false;
+
+    if (
+      milo.isOutdoors ||
+      milo.onStairs ||
+      milo.inScriptOverride ||
+      milo.state === 'napping' ||
+      this.catFlapTrips.has('milo') ||
+      this.kitchenRefugees.has('milo')
+    ) {
+      return false;
+    }
+
+    const teddyObj = registry.getAll().find((o) => o.def.defId === 'milo_teddy');
+    if (!teddyObj) return false;
+
+    const home: StoredItemHome = this.miloItemHomes.get(teddyObj.instanceId) ?? {
+      instanceId: teddyObj.instanceId,
+      defId: 'milo_teddy',
+      floor: teddyObj.floor,
+      x: teddyObj.x,
+      z: teddyObj.z,
+      rotation: teddyObj.rotation,
+    };
+    this.miloItemHomes.set(teddyObj.instanceId, home);
+
+    const approach = findNearestUnoccupiedWalkableTile(
+      grid,
+      { floor: teddyObj.floor, x: teddyObj.x, z: teddyObj.z },
+      allAgents,
+      milo.id,
+      2
+    );
+    if (!approach) return false;
+    if (milo.getActiveSlot()) milo.vacateActiveSlot(grid, allAgents);
+    if (!milo.walkToTile(grid, approach, 'Sneaking over to grab Mr. Teddy! 🧸🎀', allAgents)) {
+      return false;
+    }
+
+    this.teddyHome = home;
+    this.teddyPhase = 'to_teddy';
+    this.teddyTimer = 0;
+    this.teddyHardTimeout = 30;
+    this.teddyCaughtByKandy = false;
+    this.teddyKandySprayed = false;
+    this.teddyDisgustedCatTimers.clear();
+    milo.inScriptOverride = true;
+
+    callbacks.showBubble(
+      'milo',
+      '🎀 Milo',
+      '#0d9488',
+      'Hehe, Kandy isn’t in the Living Room... time for Mr. Teddy!! 🧸🎀',
+      2.8
+    );
+    callbacks.playSound?.('bark_milo');
+    return true;
+  }
+
+  /**
    * Main per-frame update coordinating all household scripts cleanly.
    * When `suppressAutoTriggers` is true (e.g. during a full-cast Set Scene), no new
    * autonomous background scripts will start until the scene finishes.
@@ -1397,11 +1605,29 @@ export class HouseholdActivityDirector {
     if (this.tidyCooldown > 0) this.tidyCooldown -= dt;
     if (this.toiletCooldown > 0) this.toiletCooldown -= dt;
     if (this.coffeeCooldown > 0) this.coffeeCooldown -= dt;
+    if (this.teddyCooldown > 0) this.teddyCooldown -= dt;
     if (this.catFlapCloseTimer > 0) {
       this.catFlapCloseTimer -= dt;
       if (this.catFlapCloseTimer <= 0) {
         callbacks.setCatFlapOpen?.(0);
       }
+    }
+
+    // Flush staggered downstairs thank-you / praise bubbles after Billie ejects the Ginger Intruder!
+    if (this.pendingBilliePraises.length > 0) {
+      const remaining: typeof this.pendingBilliePraises = [];
+      for (const item of this.pendingBilliePraises) {
+        item.delay -= dt;
+        if (item.delay <= 0) {
+          const meta = INTRUDER_WITNESS_META[item.id];
+          const line = pickBilliePraiseLine(item.id, item.wasFleeingKitchen);
+          callbacks.showBubble(item.id, meta.label, meta.color, line, 3.6);
+          if (meta.sfx) callbacks.playSound?.(meta.sfx);
+        } else {
+          remaining.push(item);
+        }
+      }
+      this.pendingBilliePraises = remaining;
     }
 
     // 0. Sync Kandy's temporary brew mug display
@@ -1444,6 +1670,9 @@ export class HouseholdActivityDirector {
 
     // 7. Update Kandy's Full Coffee Routine (Kettle -> Sink Fill -> Brew -> 5s Sip -> Return Mug!)
     this.updateKandyCoffee(dt, grid, registry, agents, allAgents, allowAuto, callbacks);
+
+    // 8. Update Milo's Cheeky Teddy-Bear Living Room Routine (5s hump unless caught by Kandy with water spray bottle!)
+    this.updateMiloTeddyRoutine(dt, grid, registry, agents, allAgents, allowAuto, timeOfDay, callbacks);
   }
 
   // ==================== 1. QUEEN RANI ROYAL DOOR SERVICE (FRONT & BACK DOOR) ====================
@@ -2552,7 +2781,7 @@ export class HouseholdActivityDirector {
     callbacks.setCatFlapOpen?.(0);
   }
 
-  // ==================== 1c. GINGER INTRUDER CAT & BILLIE SECURITY MODE ESCORT ====================
+  // ==================== 1c. GINGER INTRUDER CAT, KITCHEN PANIC ESCAPE & BILLIE POLICE-HALO ESCORT ====================
   private updateGingerIntruder(
     dt: number,
     grid: NavGrid,
@@ -2566,11 +2795,44 @@ export class HouseholdActivityDirector {
     const { ginger, billie } = agents;
     if (!ginger) return;
 
+    // Keep any Kitchen refugees recoiling/sprinting to Living Room cover & quivering until Billie finishes ejecting Ginger!
+    if (this.kitchenRefugees.size > 0) {
+      this.updateKitchenRefugees(dt, grid, agents, allAgents);
+    }
+
+    // Continuously watch for ANY household resident (Kandy, Rani, Raja, Milo) who walks into the Kitchen
+    // at ANY point while Ginger is inside or while Officer Billie's Police Alert is active!
+    const gingerInsideKitchen =
+      this.gingerIntruderPhase === 'to_bowls' ||
+      this.gingerIntruderPhase === 'eating_bowls' ||
+      this.gingerIntruderPhase === 'billie_sniffing' ||
+      this.gingerIntruderPhase === 'billie_intercepting' ||
+      this.gingerIntruderPhase === 'telling_off' ||
+      this.gingerIntruderPhase === 'escorting_to_flap' ||
+      this.gingerIntruderPhase === 'exiting_flap';
+    const policeAlertOngoing =
+      this.gingerIntruderPhase === 'billie_sniffing' ||
+      this.gingerIntruderPhase === 'billie_intercepting' ||
+      this.gingerIntruderPhase === 'telling_off' ||
+      this.gingerIntruderPhase === 'escorting_to_flap' ||
+      this.gingerIntruderPhase === 'exiting_flap';
+    // Guarantee Billie's spinning red-and-blue Police Halo stays locked ON throughout the entire alert until Ginger exits!
+    if (policeAlertOngoing && !this.billiePoliceDutyFinished) {
+      billie.isSecurityMode = true;
+      billie.inScriptOverride = true;
+    }
+    if (gingerInsideKitchen) {
+      this.evacuateKitchenResidents(grid, registry, agents, allAgents, callbacks, policeAlertOngoing);
+    }
+
     if (this.gingerIntruderPhase === 'idle') {
+      // STRICT RULE: Autonomously, Ginger ONLY visits when Billie is NOT in the Kitchen!
+      const billieInKitchen = billie.floor === 0 && billie.currentRoom === 'kitchen';
       if (
         autonomyEnabled &&
         timeOfDay !== 'night' &&
         this.gingerAutoCooldown <= 0 &&
+        !billieInKitchen &&
         !billie.isOutdoors &&
         !billie.onStairs &&
         !billie.inScriptOverride &&
@@ -2591,7 +2853,46 @@ export class HouseholdActivityDirector {
       return;
     }
 
+    if (this.gingerIntruderPhase === 'waiting_billie_exit') {
+      const stillInKitchen = billie.floor === 0 && billie.currentRoom === 'kitchen';
+      if (!stillInKitchen && !billie.onStairs) {
+        billie.clearScriptOverride();
+        ginger.state = 'walking';
+        ginger.statusLabel = 'Sneaking toward the cat flap... 🐱';
+        this.gingerIntruderPhase = 'approaching_flap';
+        this.gingerHardTimeout = 48;
+      } else if (billie.path.length === 0 && !billie.onStairs) {
+        const exitTile =
+          findNearestUnoccupiedWalkableTile(
+            grid,
+            { floor: 0, x: 13, z: 5 },
+            allAgents,
+            billie.id,
+            3
+          ) ?? { floor: 0 as const, x: 13, z: 5 };
+        billie.walkToTile(grid, exitTile, 'Strolling into the Living Room', allAgents);
+      }
+      return;
+    }
+
     if (this.gingerIntruderPhase === 'approaching_flap') {
+      // Double-check Billie hasn't wandered back into the Kitchen right before Ginger pushes through!
+      if (billie.floor === 0 && billie.currentRoom === 'kitchen' && !billie.onStairs) {
+        if (billie.getActiveSlot()) billie.vacateActiveSlot(grid, allAgents);
+        const exitTile =
+          findNearestUnoccupiedWalkableTile(
+            grid,
+            { floor: 0, x: 13, z: 5 },
+            allAgents,
+            billie.id,
+            3
+          ) ?? { floor: 0 as const, x: 13, z: 5 };
+        billie.inScriptOverride = true;
+        billie.walkToTile(grid, exitTile, 'Strolling into the Living Room', allAgents);
+        this.gingerIntruderPhase = 'waiting_billie_exit';
+        return;
+      }
+
       const atFlap = this.glideAgentToward(ginger, CAT_FLAP_OUTSIDE_POS, 1.35, dt);
       if (atFlap) {
         callbacks.setCatFlapOpen?.(1);
@@ -2629,32 +2930,39 @@ export class HouseholdActivityDirector {
           this.teardownGingerIntruder(agents, callbacks);
           return;
         }
+
+        // The moment Ginger enters the Kitchen, any Kandy/Rani/Raja/Milo in the Kitchen PANICS & RUNS
+        // shouting into the Living Room to hide behind the sofa or next to the Front Door and quiver!
+        this.evacuateKitchenResidents(grid, registry, agents, allAgents, callbacks);
+
         this.gingerIntruderPhase = 'to_bowls';
-        this.gingerHardTimeout = 28;
+        this.gingerHardTimeout = 30;
       }
       return;
     }
 
-    if (this.gingerIntruderPhase === 'to_bowls' && ginger.path.length === 0) {
-      ginger.path = [];
-      ginger.speed = 0;
-      ginger.state = 'eating';
-      ginger.statusLabel = 'Sneakily eating the cat bowls! 🐱';
-      const catBowls = registry.getAll().find((o) => o.def.defId === 'pet_bowls');
-      if (catBowls) {
-        ginger.faceToward(tileToWorld(catBowls.x, catBowls.z, 0));
+    if (this.gingerIntruderPhase === 'to_bowls') {
+      if (ginger.path.length === 0) {
+        ginger.path = [];
+        ginger.speed = 0;
+        ginger.state = 'eating';
+        ginger.statusLabel = 'Sneakily eating the cat bowls! 🐱';
+        const catBowls = registry.getAll().find((o) => o.def.defId === 'pet_bowls');
+        if (catBowls) {
+          ginger.faceToward(tileToWorld(catBowls.x, catBowls.z, 0));
+        }
+        callbacks.showBubble(
+          'ginger',
+          '🐱 Ginger Intruder',
+          '#ea580c',
+          'Mmmm!! Free deluxe cat biscuits!! 😸',
+          3.0
+        );
+        callbacks.playSound?.('meow_ginger');
+        this.gingerIntruderPhase = 'eating_bowls';
+        this.gingerTimer = this.kitchenRefugees.size > 0 ? 0.5 : 0.85;
+        this.gingerHardTimeout = 48;
       }
-      callbacks.showBubble(
-        'ginger',
-        '🐱 Ginger Intruder',
-        '#ea580c',
-        'Mmmm!! Free deluxe cat biscuits!! 😸',
-        3.0
-      );
-      callbacks.playSound?.('meow_ginger');
-      this.gingerIntruderPhase = 'eating_bowls';
-      this.gingerTimer = 0.85;
-      this.gingerHardTimeout = 48;
       return;
     }
 
@@ -2663,45 +2971,31 @@ export class HouseholdActivityDirector {
       if (this.gingerTimer <= 0 && !billie.onStairs && !billie.isOutdoors) {
         if (billie.getActiveSlot()) billie.vacateActiveSlot(grid, allAgents);
         billie.inScriptOverride = true;
-        billie.isSecurityMode = true;
+        billie.isSecurityMode = true; // Transforms Billie's halo into blazing fast-spinning Police Red & Blue Halo!
+        billie.speedMultiplier = 1.85; // Sprints fast to confront the Ginger Intruder!
+        callbacks.setPoliceSiren?.(true); // Continuous Police Siren ON!
         callbacks.playSound?.('security_alert');
         callbacks.playSound?.('meow_billie');
 
         const inKitchen = billie.floor === 0 && billie.currentRoom === 'kitchen';
         this.billieDetectedFromOutsideKitchen = !inKitchen;
 
-        if (inKitchen) {
-          // Billie is ALREADY in the Kitchen -> IMMEDIATE Security Mode interception!
-          callbacks.showBubble(
-            'billie',
-            '👼 Billie [SECURITY]',
-            '#1d4ed8',
-            'SECURITY MODE!! Hey ginger intruder — step away from our bowls!! 👼🛡️',
-            3.2
-          );
-          const intercept =
-            findNearestUnoccupiedWalkableTile(grid, ginger.getCurrentTile(), allAgents, billie.id, 3) ??
-            { floor: 0 as const, x: 4, z: 8 };
-          billie.walkToTile(grid, intercept, 'Security Mode: Confronting intruder! 🛡️', allAgents);
-          this.gingerIntruderPhase = 'billie_intercepting';
-          this.gingerHardTimeout = 32;
-        } else {
-          // Billie is in ANY OTHER ROOM -> smells the intruder & marches straight to the Kitchen!
-          billie.path = [];
-          billie.speed = 0;
-          billie.state = 'talking';
-          billie.statusLabel = 'Smelled ginger intruder in Kitchen! 👃🛡️';
-          callbacks.showBubble(
-            'billie',
-            '👼 Billie [SECURITY]',
-            '#1d4ed8',
-            'Sniff... sniff... INTRUDER SMELL IN THE KITCHEN!! Heading down now!! 👃🛡️',
-            3.2
-          );
-          this.gingerIntruderPhase = 'billie_sniffing';
-          this.gingerTimer = 1.15;
-          this.gingerHardTimeout = 50;
-        }
+        billie.path = [];
+        billie.speed = 0;
+        billie.state = 'talking';
+        billie.statusLabel = 'POLICE MODE: Intruder in Kitchen!! 🚨🚓';
+        callbacks.showBubble(
+          'billie',
+          '🚨 Officer Billie',
+          '#1d4ed8',
+          this.kitchenRefugees.size > 0
+            ? '🚨 INTRUDER ALERT!! Stand back — Officer Billie rolling in HOT!! 🚓'
+            : '🚨 Sniff... sniff... INTRUDER SMELL IN THE KITCHEN!! Police Mode ENGAGED!! 🚓',
+          3.2
+        );
+        this.gingerIntruderPhase = 'billie_sniffing';
+        this.gingerTimer = 0.65;
+        this.gingerHardTimeout = 50;
       }
       return;
     }
@@ -2709,13 +3003,14 @@ export class HouseholdActivityDirector {
     if (this.gingerIntruderPhase === 'billie_sniffing') {
       this.gingerTimer -= dt;
       if (this.gingerTimer <= 0) {
+        billie.speedMultiplier = 1.85;
         const intercept =
           findNearestUnoccupiedWalkableTile(grid, ginger.getCurrentTile(), allAgents, billie.id, 3) ??
           { floor: 0 as const, x: 4, z: 8 };
         billie.walkToTile(
           grid,
           intercept,
-          'Security Mode: Marching to Kitchen! 🛡️',
+          'POLICE MODE: Sprinting to Ginger Intruder!! 🚨🚓',
           allAgents
         );
         this.gingerIntruderPhase = 'billie_intercepting';
@@ -2729,45 +3024,54 @@ export class HouseholdActivityDirector {
         billie.position.x - ginger.position.x,
         billie.position.z - ginger.position.z
       );
-      if (billie.floor === 0 && (dist <= 1.35 || (billie.path.length === 0 && !billie.onStairs && billie.currentRoom === 'kitchen'))) {
+      if (
+        billie.floor === 0 &&
+        (dist <= 1.35 || (billie.path.length === 0 && !billie.onStairs && billie.currentRoom === 'kitchen'))
+      ) {
         billie.path = [];
         billie.speed = 0;
         billie.state = 'talking';
         billie.faceToward(ginger.position);
-        billie.statusLabel = 'Telling off ginger intruder! 🛡️';
+        billie.statusLabel = 'Giving Ginger Intruder a stern warning! 🚨';
 
         ginger.path = [];
         ginger.speed = 0;
         ginger.state = 'idle';
         ginger.isStartled = true;
         ginger.faceToward(billie.position);
-        ginger.statusLabel = 'Caught red-pawed by Billie! 🙀';
+        ginger.statusLabel = 'Caught red-pawed by Officer Billie! 🙀';
 
         callbacks.playSound?.('meow_billie');
         callbacks.playSound?.('startle_yelp');
         callbacks.playSound?.('meow_ginger');
         callbacks.showBubble(
           'billie',
-          '👼 Billie [SECURITY]',
+          '🚨 Officer Billie',
           '#1d4ed8',
-          'HMPH!! Out! Now! These bowls are strictly household VIPs ONLY!! 👼🛡️',
+          '🚨 HMPH!! Out! Now! These bowls are strictly household VIPs ONLY!! 🚓',
           3.0
         );
         callbacks.showBubble(
           'ginger',
           '🐱 Ginger Intruder',
           '#ea580c',
-          'YIKES!! Alright, alright — I’m leaving!! 🙀',
+          'YIKES!! That flashing police halo!! Alright, alright — I’m leaving!! 🙀',
           2.6
         );
         this.gingerIntruderPhase = 'telling_off';
         this.gingerTimer = 1.75;
         this.gingerHardTimeout = 28;
       } else if (billie.path.length === 0 && !billie.onStairs) {
+        billie.speedMultiplier = 1.85;
         const retry =
           findNearestUnoccupiedWalkableTile(grid, ginger.getCurrentTile(), allAgents, billie.id, 3) ??
           { floor: 0 as const, x: 4, z: 8 };
-        billie.walkToTile(grid, retry, 'Security Mode: Marching to Kitchen! 🛡️', allAgents);
+        billie.walkToTile(
+          grid,
+          retry,
+          'POLICE MODE: Sprinting to Ginger Intruder!! 🚨🚓',
+          allAgents
+        );
       }
       return;
     }
@@ -2783,8 +3087,9 @@ export class HouseholdActivityDirector {
           CAT_FLAP_IN_TILE;
         ginger.walkToTile(grid, flapApproach, 'Being escorted out the cat flap! 🙀', allAgents);
         // Billie escorts right behind the intruder to the Back Door!
+        billie.speedMultiplier = 1.45;
         const escortTile: TileCoord = { floor: 0, x: 6, z: 8 };
-        billie.walkToTile(grid, escortTile, 'Escorting ginger intruder out! 🛡️', allAgents);
+        billie.walkToTile(grid, escortTile, 'Escorting ginger intruder out! 🚨🚓', allAgents);
         this.gingerIntruderPhase = 'escorting_to_flap';
         this.gingerHardTimeout = 24;
       }
@@ -2795,7 +3100,11 @@ export class HouseholdActivityDirector {
       const gingerAtFlap =
         ginger.floor === 0 &&
         Math.hypot(ginger.position.x - CAT_FLAP_INSIDE_POS.x, ginger.position.z - CAT_FLAP_INSIDE_POS.z) < 0.85;
-      if (gingerAtFlap || ginger.path.length === 0) {
+      if (!gingerAtFlap && ginger.path.length === 0) {
+        this.glideAgentToward(ginger, CAT_FLAP_INSIDE_POS, 1.55, dt);
+        return;
+      }
+      if (gingerAtFlap) {
         ginger.path = [];
         ginger.speed = 0;
         ginger.isOutdoors = true;
@@ -2806,12 +3115,12 @@ export class HouseholdActivityDirector {
         this.catFlapCloseTimer = 0.75;
 
         billie.faceToward(CAT_FLAP_OUTSIDE_POS);
-        billie.statusLabel = 'Guarding cat flap — intruder evicted! 🛡️';
+        billie.statusLabel = 'Guarding cat flap — intruder evicted! 🚨';
         callbacks.showBubble(
           'billie',
-          '👼 Billie [SECURITY]',
+          '🚨 Officer Billie',
           '#1d4ed8',
-          'And stay out! Bowls & perimeter secured. 👼🛡️',
+          'And stay out! Bowls & perimeter secured. 👼🚓',
           3.0
         );
         callbacks.playSound?.('meow_billie');
@@ -2823,24 +3132,357 @@ export class HouseholdActivityDirector {
     if (this.gingerIntruderPhase === 'exiting_flap') {
       const outside = this.glideAgentToward(ginger, CAT_FLAP_OUTSIDE_POS, 1.65, dt);
       if (outside) {
-        ginger.statusLabel = 'Running away from Security Billie! 🙀';
+        // Ginger is EJECTED out of the house! Immediately revert Billie's Police Halo & stop Siren,
+        // release all quivering Kitchen refugees, and have downstairs household members thank/praise Billie!
+        this.completeBilliePoliceDuty(agents, callbacks);
+        ginger.statusLabel = 'Running away from Officer Billie! 🙀';
         this.gingerIntruderPhase = 'fleeing_away';
       }
       return;
     }
 
     if (this.gingerIntruderPhase === 'fleeing_away') {
-      billie.faceToward(CAT_FLAP_OUTSIDE_POS);
       const gone = this.glideAgentToward(ginger, GINGER_FLEE_POS, 2.25, dt);
       if (gone) {
         this.teardownGingerIntruder(agents, callbacks);
-        billie.statusLabel = 'Intruder escorted out! 👼🛡️';
+      }
+    }
+  }
+
+  private evacuateKitchenResidents(
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks,
+    walkedInDuringAlert = false
+  ): void {
+    const candidates: IntruderWitnessId[] = ['kandy', 'rani', 'raja', 'milo'];
+    for (const id of candidates) {
+      if (this.kitchenRefugees.has(id)) continue;
+      const agent = agents[id];
+      if (
+        agent.isOutdoors ||
+        agent.onStairs ||
+        agent.inFreeformMotion ||
+        agent.floor !== 0 ||
+        agent.currentRoom !== 'kitchen'
+      ) {
+        continue;
+      }
+
+      // Cleanly stop whatever they were doing in/heading into the Kitchen before bolting back to safety!
+      if (id === 'kandy' && this.coffeePhase !== 'idle') {
+        this.teardownKandyCoffee(agents, callbacks);
+      }
+      if (id === 'kandy' && this.smokePhase !== 'idle') {
+        this.teardownSmokeBreak(agents);
+      }
+      if (id === 'kandy' && this.kandyTidyingPropId) {
+        this.kandyTidyingPropId = null;
+        this.kandyTidyTimeout = 0;
+      }
+      if (
+        (id === 'kandy' || id === 'rani') &&
+        this.doorPhase === 'summoning' &&
+        this.activeDoor === 'back'
+      ) {
+        this.teardownDoorService(agents, callbacks);
+      }
+      if (id === 'raja' || id === 'milo') {
+        const trip = this.catFlapTrips.get(id);
+        if (trip && trip.phase === 'to_flap_in') {
+          this.catFlapTrips.delete(id);
+          agent.clearScriptOverride();
+        }
+      }
+      if (agent.getActiveSlot()) {
+        agent.vacateActiveSlot(grid, allAgents);
+      }
+
+      const hideSpot = this.pickKitchenRefugeeHideSpot(grid, registry, allAgents, agent.id);
+      if (!hideSpot) continue;
+
+      if (walkedInDuringAlert) {
+        // Walked into the Kitchen mid-alert -> STOP DEAD in their tracks, act scared & shake briefly, then bolt back!
+        agent.path = [];
+        agent.speed = 0;
+        agent.state = 'idle';
+        agent.inScriptOverride = true;
+        agent.isStartled = true;
+        agent.speedMultiplier = 1.0;
+        if (agents.ginger) {
+          agent.faceToward(agents.ginger.position);
+        }
+        agent.statusLabel = 'Startled by intruder & police alert! 😱';
+        this.kitchenRefugees.set(id, {
+          spotKind: hideSpot.spotKind,
+          hideTile: hideSpot.hideTile,
+          arrived: false,
+          recoilTimer: 0.3,
+          walkedInDuringAlert: true,
+        });
+      } else {
+        const label =
+          hideSpot.spotKind === 'sofa'
+            ? 'Running behind the sofa! 🙀'
+            : 'Running to the front door! 🙀';
+        if (!agent.walkToTile(grid, hideSpot.hideTile, label, allAgents)) continue;
+
+        agent.inScriptOverride = true;
+        agent.speedMultiplier = 1.65; // Sprint frantically out of the Kitchen!
+        this.kitchenRefugees.set(id, {
+          spotKind: hideSpot.spotKind,
+          hideTile: hideSpot.hideTile,
+          arrived: false,
+          recoilTimer: 0,
+          walkedInDuringAlert: false,
+        });
+      }
+
+      const meta = INTRUDER_WITNESS_META[id];
+      callbacks.showBubble(
+        id,
+        meta.label,
+        meta.color,
+        pickIntruderPanicLine(id, walkedInDuringAlert),
+        3.4
+      );
+      callbacks.playSound?.('startle_yelp');
+      if (meta.sfx) callbacks.playSound?.(meta.sfx);
+    }
+  }
+
+  private pickKitchenRefugeeHideSpot(
+    grid: NavGrid,
+    registry: WorldRegistry,
+    allAgents: readonly CharacterAgent[],
+    selfId: string
+  ): { spotKind: 'sofa' | 'front_door'; hideTile: TileCoord } | null {
+    const claimed = new Set(
+      [...this.kitchenRefugees.values()].map((r) => `${r.hideTile.x},${r.hideTile.z}`)
+    );
+
+    // Build sofa-hide candidates: dynamically check directly behind navy_sofa backrest first (if moved away from wall),
+    // then the cozy shielded corner nook right beside the sofa & behind the armchair!
+    const sofaCandidates: TileCoord[] = [];
+    const sofa = registry.getAll().find((o) => o.def.defId === 'navy_sofa' && o.floor === 0);
+    if (sofa) {
+      const { w, h } = getRotatedFootprint(sofa.def, sofa.rotation);
+      // Tiles immediately behind the backrest depending on rotation
+      if (sofa.rotation === 0) {
+        for (let dx = 0; dx < w; dx++) {
+          sofaCandidates.push({ floor: 0, x: sofa.x + dx, z: sofa.z + h });
+        }
+      } else if (sofa.rotation === 180) {
+        for (let dx = 0; dx < w; dx++) {
+          sofaCandidates.push({ floor: 0, x: sofa.x + dx, z: sofa.z - 1 });
+        }
+      } else if (sofa.rotation === 90) {
+        for (let dz = 0; dz < h; dz++) {
+          sofaCandidates.push({ floor: 0, x: sofa.x - 1, z: sofa.z + dz });
+        }
+      } else {
+        for (let dz = 0; dz < h; dz++) {
+          sofaCandidates.push({ floor: 0, x: sofa.x + w, z: sofa.z + dz });
+        }
+      }
+      // Shielded corner nook immediately beside the sofa backrest (default layout where sofa sits flush on South wall!)
+      sofaCandidates.push(
+        { floor: 0, x: Math.max(10, sofa.x - 1), z: Math.min(13, sofa.z + 1) },
+        { floor: 0, x: Math.max(10, sofa.x - 1), z: sofa.z },
+        { floor: 0, x: Math.max(10, sofa.x - 2), z: Math.min(13, sofa.z + 1) },
+        { floor: 0, x: Math.max(10, sofa.x - 2), z: sofa.z }
+      );
+    }
+    sofaCandidates.push(
+      { floor: 0, x: 13, z: 13 },
+      { floor: 0, x: 13, z: 12 },
+      { floor: 0, x: 12, z: 13 },
+      { floor: 0, x: 12, z: 12 },
+      { floor: 0, x: 13, z: 11 },
+      { floor: 0, x: 14, z: 11 },
+      { floor: 0, x: 15, z: 11 }
+    );
+
+    const frontDoorCandidates: TileCoord[] = [
+      { floor: 0, x: 23, z: 1 },
+      { floor: 0, x: 24, z: 1 },
+      { floor: 0, x: 23, z: 2 },
+      { floor: 0, x: 24, z: 2 },
+      { floor: 0, x: 22, z: 2 },
+      { floor: 0, x: 24, z: 3 },
+    ];
+
+    const preferSofa = this.refugeeHideSpotSeq++ % 2 === 0;
+    const groups: Array<{ spotKind: 'sofa' | 'front_door'; list: TileCoord[] }> = preferSofa
+      ? [
+          { spotKind: 'sofa', list: sofaCandidates },
+          { spotKind: 'front_door', list: frontDoorCandidates },
+        ]
+      : [
+          { spotKind: 'front_door', list: frontDoorCandidates },
+          { spotKind: 'sofa', list: sofaCandidates },
+        ];
+
+    for (const grp of groups) {
+      for (const tile of grp.list) {
+        const key = `${tile.x},${tile.z}`;
+        if (claimed.has(key)) continue;
+        if (!grid.isWalkable(tile.floor, tile.x, tile.z)) continue;
+        // Double-check tile is inside Living Room (x >= 10) and not occupied by another refugee
+        if (tile.x < 10) continue;
+        const nearFree = findNearestUnoccupiedWalkableTile(grid, tile, allAgents, selfId, 0);
+        if (nearFree) {
+          return { spotKind: grp.spotKind, hideTile: nearFree };
+        }
+      }
+    }
+
+    // Fallback to any walkable tile near sofa or front door
+    for (const grp of groups) {
+      for (const tile of grp.list) {
+        if (tile.x >= 10 && grid.isWalkable(tile.floor, tile.x, tile.z)) {
+          return { spotKind: grp.spotKind, hideTile: tile };
+        }
+      }
+    }
+    return null;
+  }
+
+  private updateKitchenRefugees(
+    dt: number,
+    grid: NavGrid,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[]
+  ): void {
+    const kitchenDoorPos = { x: 5.0, y: 0, z: 3.5 };
+    for (const [id, ref] of this.kitchenRefugees) {
+      const agent = agents[id];
+
+      // Brief startled freeze/recoil when someone strolled into the Kitchen mid-alert before bolting back!
+      if (ref.recoilTimer > 0) {
+        ref.recoilTimer -= dt;
+        agent.speed = 0;
+        agent.state = 'idle';
+        agent.isStartled = true;
+        if (agents.ginger) agent.faceToward(agents.ginger.position);
+        if (ref.recoilTimer <= 0) {
+          agent.isStartled = false;
+          agent.speedMultiplier = 1.65;
+          const retry =
+            findNearestUnoccupiedWalkableTile(grid, ref.hideTile, allAgents, agent.id, 3) ??
+            ref.hideTile;
+          ref.hideTile = retry.x >= 10 ? retry : ref.hideTile;
+          agent.walkToTile(
+            grid,
+            ref.hideTile,
+            ref.spotKind === 'sofa'
+              ? 'Running behind the sofa! 🙀'
+              : 'Running to the front door! 🙀',
+            allAgents
+          );
+        }
+        continue;
+      }
+
+      if (!ref.arrived) {
+        if (agent.path.length === 0 && !agent.onStairs) {
+          const targetWorld = tileToWorld(ref.hideTile.x, ref.hideTile.z, 0);
+          const dist = Math.hypot(
+            agent.position.x - targetWorld.x,
+            agent.position.z - targetWorld.z
+          );
+          if (agent.currentRoom !== 'living_room' || dist > 1.35) {
+            const retry =
+              findNearestUnoccupiedWalkableTile(grid, ref.hideTile, allAgents, agent.id, 3) ??
+              ref.hideTile;
+            if (retry.x >= 10) {
+              ref.hideTile = retry;
+              agent.speedMultiplier = 1.65;
+              agent.walkToTile(
+                grid,
+                retry,
+                ref.spotKind === 'sofa'
+                  ? 'Running behind the sofa! 🙀'
+                  : 'Running to the front door! 🙀',
+                allAgents
+              );
+              continue;
+            }
+          }
+
+          // Reached hiding spot behind sofa or next to Front Door -> QUIVER & wait for Billie!
+          ref.arrived = true;
+          agent.speedMultiplier = 1.0;
+          agent.speed = 0;
+          agent.state = 'idle';
+          agent.isStartled = true;
+          agent.faceToward(kitchenDoorPos);
+          agent.statusLabel =
+            ref.spotKind === 'sofa'
+              ? 'Quivering behind sofa — waiting for Billie! 😰'
+              : 'Quivering by front door — waiting for Billie! 😰';
+        }
+      } else {
+        agent.speed = 0;
+        agent.state = 'idle';
+        agent.isStartled = true;
+        agent.faceToward(kitchenDoorPos);
+      }
+    }
+  }
+
+  private completeBilliePoliceDuty(agents: ActivityAgents, callbacks: ActivityCallbacks): void {
+    if (this.billiePoliceDutyFinished) return;
+    this.billiePoliceDutyFinished = true;
+
+    const { billie } = agents;
+    // Revert Billie's Police Halo back to normal gold halo, stop Police Siren & resume normal behavior!
+    callbacks.setPoliceSiren?.(false);
+    billie.isSecurityMode = false;
+    billie.speedMultiplier = 1.0;
+    billie.clearScriptOverride();
+    billie.statusLabel = 'Intruder ejected — back to normal! 👼';
+
+    // Release every Kitchen refugee from quivering & queue heartfelt praise for Billie!
+    const fleeingIds = new Set<IntruderWitnessId>(this.kitchenRefugees.keys());
+    let delayStep = 0;
+    for (const id of fleeingIds) {
+      const agent = agents[id];
+      agent.isStartled = false;
+      agent.speedMultiplier = 1.0;
+      agent.clearScriptOverride();
+      agent.faceToward(billie.position);
+      agent.statusLabel = 'Relieved — praising Officer Billie! 💙';
+      this.pendingBilliePraises.push({
+        delay: delayStep,
+        id,
+        wasFleeingKitchen: true,
+      });
+      delayStep += 0.22;
+    }
+    this.kitchenRefugees.clear();
+
+    // Any OTHER downstairs household members (cats, Milo, or Kandy on Floor 0) thank Billie for his duties!
+    const allWitnesses: IntruderWitnessId[] = ['kandy', 'rani', 'raja', 'milo'];
+    for (const id of allWitnesses) {
+      if (fleeingIds.has(id)) continue;
+      const agent = agents[id];
+      if (!agent.isOutdoors && !agent.onStairs && agent.floor === 0) {
+        this.pendingBilliePraises.push({
+          delay: delayStep,
+          id,
+          wasFleeingKitchen: false,
+        });
+        delayStep += 0.22;
       }
     }
   }
 
   private teardownGingerIntruder(agents: ActivityAgents, callbacks: ActivityCallbacks): void {
     const { ginger, billie } = agents;
+    callbacks.setPoliceSiren?.(false);
     if (ginger) {
       ginger.path = [];
       ginger.speed = 0;
@@ -2849,12 +3491,22 @@ export class HouseholdActivityDirector {
       ginger.position = { ...GINGER_SPAWN_POS };
       ginger.clearScriptOverride();
     }
-    if (this.gingerIntruderPhase !== 'idle') {
+    if (this.gingerIntruderPhase !== 'idle' && !this.billiePoliceDutyFinished) {
+      billie.isSecurityMode = false;
+      billie.speedMultiplier = 1.0;
       billie.clearScriptOverride();
     }
+    for (const id of this.kitchenRefugees.keys()) {
+      const agent = agents[id];
+      agent.isStartled = false;
+      agent.speedMultiplier = 1.0;
+      agent.clearScriptOverride();
+    }
+    this.kitchenRefugees.clear();
     callbacks.setCatFlapOpen?.(0);
     this.gingerVisible = false;
     this.gingerIntruderPhase = 'idle';
+    this.billiePoliceDutyFinished = false;
     this.gingerTimer = 0;
     this.gingerHardTimeout = 0;
   }
@@ -4303,6 +4955,437 @@ export class HouseholdActivityDirector {
     this.coffeeHardTimeout = 0;
     this.coffeeMakeCommentDone = false;
     this.coffeeDrinkCommentDone = false;
+  }
+
+  // ==================== 8. MILO CHEEKY TEDDY-BEAR ROUTINE (5s HUMP, CAT DISGUST & KANDY WATER SPRAY!) ====================
+  private updateMiloTeddyRoutine(
+    dt: number,
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    autonomyEnabled: boolean,
+    timeOfDay: TimeOfDay,
+    callbacks: ActivityCallbacks
+  ): void {
+    const { milo, kandy } = agents;
+
+    if (this.teddyPhase === 'idle') {
+      const kandyInLivingRoom =
+        kandy.floor === 0 && kandy.currentRoom === 'living_room' && !kandy.isOutdoors;
+      if (
+        autonomyEnabled &&
+        timeOfDay !== 'night' &&
+        this.teddyCooldown <= 0 &&
+        !kandyInLivingRoom &&
+        this.blanketPhase === 'idle' &&
+        this.guardPhase === 'idle' &&
+        !this.catFlapTrips.has('milo') &&
+        !this.kitchenRefugees.has('milo') &&
+        !milo.onStairs &&
+        !milo.inScriptOverride &&
+        !milo.isOutdoors &&
+        milo.floor === 0 &&
+        milo.state !== 'napping'
+      ) {
+        if (this.triggerMiloTeddyRoutine(grid, registry, agents, allAgents, callbacks)) {
+          this.teddyCooldown = 62 + Math.random() * 28;
+        } else {
+          this.teddyCooldown = 18;
+        }
+      }
+      return;
+    }
+
+    this.teddyHardTimeout -= dt;
+    if (this.teddyHardTimeout <= 0) {
+      this.teardownMiloTeddyRoutine(agents, registry, callbacks);
+      return;
+    }
+
+    if (this.teddyPhase === 'to_teddy') {
+      if (milo.onStairs || milo.path.length > 0) return;
+
+      const home = this.teddyHome;
+      if (!home) {
+        this.teardownMiloTeddyRoutine(agents, registry, callbacks);
+        return;
+      }
+
+      const existing = registry.get(home.instanceId);
+      if (existing) {
+        callbacks.runTransientWorldMutation(() => {
+          registry.removeObject(existing.instanceId);
+        });
+      }
+      milo.carriedItem = 'milo_teddy';
+      callbacks.playSound?.('item_pickup');
+
+      // Pick open center of Living Room right in front of the TV & Coffee Table!
+      const idealCenter: TileCoord = { floor: 0, x: 16, z: 6 };
+      const chosenCenter =
+        findNearestUnoccupiedWalkableTile(grid, idealCenter, allAgents, milo.id, 3) ?? idealCenter;
+      this.teddyCenterTile = chosenCenter;
+
+      if (
+        !milo.walkToTile(
+          grid,
+          chosenCenter,
+          'Carrying Mr. Teddy to Living Room center! 🧸🎀',
+          allAgents
+        )
+      ) {
+        this.teardownMiloTeddyRoutine(agents, registry, callbacks);
+        return;
+      }
+      this.teddyPhase = 'carrying_to_center';
+      this.teddyHardTimeout = 24;
+      return;
+    }
+
+    if (this.teddyPhase === 'carrying_to_center') {
+      if (milo.onStairs || milo.path.length > 0) return;
+
+      const home = this.teddyHome;
+      if (!home) {
+        this.teardownMiloTeddyRoutine(agents, registry, callbacks);
+        return;
+      }
+
+      // Place Mr. Teddy down cleanly at Living Room center and position Milo side-profile hugging him!
+      const placedTile = this.teddyCenterTile;
+      callbacks.runTransientWorldMutation(() => {
+        const res = registry.placeNew(
+          home.instanceId,
+          'milo_teddy',
+          placedTile.floor,
+          placedTile.x,
+          placedTile.z,
+          0
+        );
+        if (!res.valid) {
+          const fallback = findNearestUnoccupiedWalkableTile(
+            grid,
+            placedTile,
+            allAgents,
+            milo.id,
+            2
+          );
+          if (fallback) {
+            this.teddyCenterTile = fallback;
+            registry.placeNew(
+              home.instanceId,
+              'milo_teddy',
+              fallback.floor,
+              fallback.x,
+              fallback.z,
+              0
+            );
+          }
+        }
+      });
+
+      const teddyWorld = tileToWorld(this.teddyCenterTile.x, this.teddyCenterTile.z, 0);
+      milo.carriedItem = 'none';
+      callbacks.playSound?.('item_drop');
+      milo.floor = 0;
+      milo.position = { x: teddyWorld.x - 0.24, y: 0, z: teddyWorld.z };
+      milo.yaw = Math.PI / 2; // Side-profile facing East directly onto Mr. Teddy!
+      milo.state = 'idle';
+      milo.speed = 0;
+      milo.miloAction = 'teddy_hump';
+      milo.statusLabel = 'Humping Mr. Teddy (5s) 🧸🎀';
+      this.teddyPhase = 'humping';
+      this.teddyTimer = 5.0; // Exact 5 seconds unless caught by Kandy!
+      this.teddyHardTimeout = 24;
+      this.teddyDisgustedCatTimers.clear();
+      return;
+    }
+
+    if (this.teddyPhase === 'humping') {
+      // 1. Any cat (Rani, Raja, Billie) in or entering the Living Room acts disgusted & makes remarks until Milo finishes!
+      const catIds: CatWitnessId[] = ['rani', 'raja', 'billie'];
+      for (const catId of catIds) {
+        const cat = agents[catId];
+        const inLivingRoom =
+          cat.floor === 0 &&
+          cat.currentRoom === 'living_room' &&
+          !cat.isOutdoors &&
+          !cat.onStairs;
+        if (!inLivingRoom) continue;
+
+        const nextRemark = (this.teddyDisgustedCatTimers.get(catId) ?? 0) - dt;
+        if (nextRemark <= 0) {
+          const meta = PET_ROUTINE_META[catId];
+          callbacks.showBubble(catId, meta.label, meta.color, pickCatDisgustTeddyLine(catId), 3.0);
+          callbacks.playSound?.(meta.sfx);
+          if (!cat.inScriptOverride && !cat.getActiveSlot() && cat.path.length === 0) {
+            cat.faceToward(milo.position);
+            cat.statusLabel = 'Disgusted by Milo & Teddy! 🤢';
+          }
+          this.teddyDisgustedCatTimers.set(catId, 2.5 + Math.random() * 1.1);
+        } else {
+          this.teddyDisgustedCatTimers.set(catId, nextRemark);
+        }
+      }
+
+      // 2. If Kandy enters the Living Room mid-hump -> Kandy grabs his water spray bottle, squirts Milo & tells him off gently!
+      const kandyEnteredLivingRoom =
+        kandy.floor === 0 &&
+        kandy.currentRoom === 'living_room' &&
+        !kandy.isOutdoors &&
+        !kandy.onStairs &&
+        !kandy.inFreeformMotion &&
+        this.toiletPhase === 'idle' &&
+        this.doorPhase === 'idle' &&
+        !this.kitchenRefugees.has('kandy');
+
+      if (kandyEnteredLivingRoom) {
+        if (this.smokePhase !== 'idle') this.teardownSmokeBreak(agents);
+        if (this.coffeePhase !== 'idle') this.teardownKandyCoffee(agents, callbacks);
+        if (kandy.getActiveSlot()) kandy.vacateActiveSlot(grid, allAgents);
+
+        this.teddyCaughtByKandy = true;
+        this.teddyKandySprayed = false;
+        kandy.inScriptOverride = true;
+        kandy.carriedItem = 'spray_bottle';
+        kandy.statusLabel = 'Spotted Milo — grabbing water spray bottle! 💦';
+
+        const sprayApproach =
+          findNearestUnoccupiedWalkableTile(
+            grid,
+            { floor: 0, x: this.teddyCenterTile.x + 2, z: this.teddyCenterTile.z },
+            allAgents,
+            kandy.id,
+            3
+          ) ??
+          findNearestUnoccupiedWalkableTile(grid, this.teddyCenterTile, allAgents, kandy.id, 3);
+        if (sprayApproach) {
+          kandy.walkToTile(
+            grid,
+            sprayApproach,
+            'Walking over with water spray bottle 💦',
+            allAgents
+          );
+        }
+        this.teddyPhase = 'caught_spray';
+        this.teddyTimer = 0;
+        this.teddyHardTimeout = 20;
+        return;
+      }
+
+      // 3. Countdown the full 5.0 seconds if Kandy stays out of the Living Room!
+      this.teddyTimer -= dt;
+      milo.statusLabel = `Humping Mr. Teddy (${Math.max(1, Math.ceil(this.teddyTimer))}s) 🧸🎀`;
+      if (this.teddyTimer <= 0) {
+        milo.miloAction = 'happy_prance';
+        milo.statusLabel = 'Very happy with himself!! 🎀✨';
+        callbacks.showBubble('milo', '🎀 Milo', '#0d9488', pickMiloHappyFinishLine(), 3.2);
+        callbacks.playSound?.('bark_milo');
+        this.teddyPhase = 'happy_celebrate';
+        this.teddyTimer = 1.9;
+        this.teddyHardTimeout = 18;
+      }
+      return;
+    }
+
+    if (this.teddyPhase === 'caught_spray') {
+      if (!this.teddyKandySprayed) {
+        const dist = Math.hypot(
+          kandy.position.x - milo.position.x,
+          kandy.position.z - milo.position.z
+        );
+        if (dist <= 1.7 || (kandy.path.length === 0 && !kandy.onStairs)) {
+          this.teddyKandySprayed = true;
+          kandy.path = [];
+          kandy.speed = 0;
+          kandy.state = 'idle';
+          kandy.faceToward(milo.position);
+          kandy.carriedItem = 'spray_bottle';
+          kandy.kandyAction = 'spray_bottle';
+          kandy.statusLabel = 'Gently squirting Milo with water bottle 💦';
+
+          const aimYaw = Math.atan2(
+            milo.position.x - kandy.position.x,
+            milo.position.z - kandy.position.z
+          );
+          kandy.yaw = aimYaw;
+          callbacks.triggerWaterSprayVFX?.(
+            {
+              x: kandy.position.x + Math.sin(aimYaw) * 0.36,
+              y: 1.05,
+              z: kandy.position.z + Math.cos(aimYaw) * 0.36,
+            },
+            { x: milo.position.x, y: 0.34, z: milo.position.z }
+          );
+          callbacks.playSound?.('water_spray');
+          callbacks.showBubble('kandy', '👓 Kandy', '#d97706', pickKandyGentleSprayLine(), 3.4);
+
+          // Milo stops immediately, shakes sheepishly & apologises!
+          milo.miloAction = 'none';
+          milo.isStartled = true;
+          milo.faceToward(kandy.position);
+          milo.statusLabel = 'Squirted! Apologising to Kandy 🥺🎀';
+          callbacks.playSound?.('startle_yelp');
+          callbacks.showBubble('milo', '🎀 Milo', '#0d9488', pickMiloApologyLine(), 3.4);
+          this.teddyTimer = 1.55;
+        }
+        return;
+      }
+
+      this.teddyTimer -= dt;
+      if (this.teddyTimer <= 0) {
+        kandy.carriedItem = 'none';
+        kandy.kandyAction = 'none';
+        kandy.clearScriptOverride();
+        kandy.statusLabel = 'Put spray bottle away';
+
+        milo.isStartled = false;
+        this.startReturnTeddyHome(grid, registry, agents, allAgents, callbacks);
+      }
+      return;
+    }
+
+    if (this.teddyPhase === 'happy_celebrate') {
+      this.teddyTimer -= dt;
+      if (this.teddyTimer <= 0) {
+        milo.miloAction = 'none';
+        this.startReturnTeddyHome(grid, registry, agents, allAgents, callbacks);
+      }
+      return;
+    }
+
+    if (this.teddyPhase === 'returning_teddy') {
+      if (milo.onStairs || milo.path.length > 0) return;
+
+      const home = this.teddyHome;
+      if (home) {
+        this.placeItemNearHome(grid, registry, home, allAgents, milo.id, callbacks);
+      }
+      milo.carriedItem = 'none';
+      milo.miloAction = 'none';
+      milo.isStartled = false;
+      callbacks.playSound?.('item_drop');
+      milo.clearScriptOverride();
+      milo.statusLabel = this.teddyCaughtByKandy
+        ? 'Sorry — Mr. Teddy put back neatly 🥺🎀'
+        : 'Very happy & Mr. Teddy back home! 🎀✨';
+      this.teddyPhase = 'idle';
+      this.teddyHome = null;
+      this.teddyTimer = 0;
+      this.teddyHardTimeout = 0;
+      this.teddyDisgustedCatTimers.clear();
+      this.teddyCooldown = 58 + Math.random() * 24;
+    }
+  }
+
+  private startReturnTeddyHome(
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks
+  ): void {
+    const { milo } = agents;
+    const home = this.teddyHome;
+    if (!home) {
+      this.teardownMiloTeddyRoutine(agents, registry, callbacks);
+      return;
+    }
+
+    const existing = registry.get(home.instanceId);
+    if (existing) {
+      callbacks.runTransientWorldMutation(() => {
+        registry.removeObject(existing.instanceId);
+      });
+    }
+    milo.carriedItem = 'milo_teddy';
+    callbacks.playSound?.('item_pickup');
+
+    // Approach the open tile right in front of Teddy's home spot so dropping Teddy never traps Milo!
+    const standBesideHome: TileCoord = {
+      floor: home.floor,
+      x: home.x,
+      z: Math.min(13, home.z + 1),
+    };
+    const returnTile =
+      findNearestUnoccupiedWalkableTile(grid, standBesideHome, allAgents, milo.id, 3) ??
+      findNearestUnoccupiedWalkableTile(
+        grid,
+        { floor: home.floor, x: home.x, z: home.z },
+        allAgents,
+        milo.id,
+        3
+      );
+
+    if (
+      returnTile &&
+      milo.walkToTile(
+        grid,
+        returnTile,
+        this.teddyCaughtByKandy
+          ? 'Taking Mr. Teddy straight back home 🥺🧸'
+          : 'Happily returning Mr. Teddy home 🧸✨',
+        allAgents
+      )
+    ) {
+      this.teddyPhase = 'returning_teddy';
+      this.teddyHardTimeout = 22;
+    } else {
+      this.placeItemNearHome(grid, registry, home, allAgents, milo.id, callbacks);
+      milo.carriedItem = 'none';
+      milo.miloAction = 'none';
+      milo.clearScriptOverride();
+      this.teddyPhase = 'idle';
+      this.teddyHome = null;
+    }
+  }
+
+  private teardownMiloTeddyRoutine(
+    agents: ActivityAgents,
+    registry: WorldRegistry,
+    callbacks: ActivityCallbacks
+  ): void {
+    const { milo, kandy } = agents;
+    if (this.teddyHome) {
+      const existing = registry.get(this.teddyHome.instanceId);
+      if (existing && (existing.x !== this.teddyHome.x || existing.z !== this.teddyHome.z)) {
+        callbacks.runTransientWorldMutation(() => {
+          registry.removeObject(existing.instanceId);
+        });
+      }
+      if (!registry.get(this.teddyHome.instanceId)) {
+        callbacks.runTransientWorldMutation(() => {
+          registry.placeNew(
+            this.teddyHome!.instanceId,
+            'milo_teddy',
+            this.teddyHome!.floor,
+            this.teddyHome!.x,
+            this.teddyHome!.z,
+            this.teddyHome!.rotation
+          );
+        });
+      }
+    }
+    if (milo.carriedItem === 'milo_teddy') {
+      milo.carriedItem = 'none';
+    }
+    milo.miloAction = 'none';
+    milo.isStartled = false;
+    if (this.teddyPhase !== 'idle') {
+      milo.clearScriptOverride();
+    }
+    if (this.teddyPhase === 'caught_spray') {
+      if (kandy.carriedItem === 'spray_bottle') kandy.carriedItem = 'none';
+      if (kandy.kandyAction === 'spray_bottle') kandy.kandyAction = 'none';
+      kandy.clearScriptOverride();
+    }
+    this.teddyPhase = 'idle';
+    this.teddyHome = null;
+    this.teddyTimer = 0;
+    this.teddyHardTimeout = 0;
+    this.teddyKandySprayed = false;
+    this.teddyDisgustedCatTimers.clear();
   }
 
   private maybeTriggerPetRoutineComment(

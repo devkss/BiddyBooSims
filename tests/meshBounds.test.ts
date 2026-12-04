@@ -522,10 +522,21 @@ describe('3D Mesh Bounds, Skirting Clearance, GPU Disposal & Low-FPS Monitor', (
     expect(gingerRig.root.getObjectByName('ginger_root')).toBeDefined();
 
     const billieRig = new CharacterRig('billie');
+    const policeHalo = billieRig.root.getObjectByName('Billie_PoliceHalo')!;
+    const normalHalo = billieRig.root.getObjectByName('billie_NormalHaloRing')!;
     const shield = billieRig.root.getObjectByName('Billie_SecurityShieldVFX')!;
+    expect(policeHalo).toBeDefined();
+    expect(normalHalo).toBeDefined();
     expect(shield).toBeDefined();
+    expect(policeHalo.visible).toBe(false);
+    expect(normalHalo.visible).toBe(true);
     expect(shield.visible).toBe(false);
     billieRig.setSecurityMode(true);
+    billieRig.syncAndUpdate(0.05, { x: 2, y: 0, z: 4 }, 0, 'walking', 1.1, false);
+    expect(policeHalo.visible).toBe(true);
+    expect(normalHalo.visible).toBe(false);
+    expect(shield.visible).toBe(false);
+    billieRig.setCommanderCostume(true);
     billieRig.syncAndUpdate(0.05, { x: 2, y: 0, z: 4 }, 0, 'walking', 1.1, false);
     expect(shield.visible).toBe(true);
   });

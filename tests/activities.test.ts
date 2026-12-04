@@ -110,6 +110,10 @@ function createHouseholdHarness() {
     peeStreamActive: false,
     sawPeeStreamOn: false,
     flushCount: 0,
+    policeSirenActive: false,
+    sawPoliceSirenOn: false,
+    policeSirenStopCount: 0,
+    waterSprayCount: 0,
   };
   const callbacks: ActivityCallbacks = {
     showBubble: (speakerId, _label, _color, text) => {
@@ -167,6 +171,17 @@ function createHouseholdHarness() {
     },
     triggerToiletFlushVFX: () => {
       routineVfx.flushCount += 1;
+    },
+    setPoliceSiren: (active) => {
+      if (active) {
+        routineVfx.sawPoliceSirenOn = true;
+      } else if (routineVfx.policeSirenActive) {
+        routineVfx.policeSirenStopCount += 1;
+      }
+      routineVfx.policeSirenActive = active;
+    },
+    triggerWaterSprayVFX: () => {
+      routineVfx.waterSprayCount += 1;
     },
   };
 
@@ -591,39 +606,56 @@ describe('V1.60 Household Activities: Door Service, Cat Flap, Blanket Routine, M
     expect(hRose.agents.rani.isOutdoors).toBe(false);
   });
 
-  it('Ginger Intruder Cat enters via cat flap to eat cat bowls; Billie in Kitchen enters Security Mode & escorts it out (and smells intruder from other rooms too!)', () => {
-    // Case A: Billie is ALREADY in the Kitchen -> immediate Security Mode & escort out cat flap!
+  it('Ginger Intruder Cat NEVER enters while Billie is in Kitchen; Billie engages Police Halo + Siren, sprints to confront & eject it, then reverts to normal', () => {
+    // Case A: Billie starts in the Kitchen -> MUST stroll out into the Living Room BEFORE Ginger enters the cat flap!
     const hKitchen = createHouseholdHarness();
     expect(hKitchen.agents.billie.currentRoom).toBe('kitchen');
     expect(
       hKitchen.director.triggerGingerIntruder(hKitchen.grid, hKitchen.world, hKitchen.agents, hKitchen.allAgents, hKitchen.callbacks)
     ).toBe(true);
+    expect(hKitchen.director.gingerPhase).toBe('waiting_billie_exit');
 
-    let sawBillieSecurityKitchen = false;
+    let sawBilliePoliceMode = false;
+    let sawBillieSprint = false;
     let sawGingerEating = false;
     let sawGingerStartled = false;
-    for (let tick = 0; tick < 700; tick++) {
+    let billieInKitchenWhenGingerEntered = false;
+    for (let tick = 0; tick < 950; tick++) {
+      const prevPhase = hKitchen.director.gingerPhase;
       hKitchen.director.update(0.05, hKitchen.grid, hKitchen.world, hKitchen.props, hKitchen.agents, hKitchen.allAgents, false, 'afternoon', 'clear', hKitchen.callbacks);
       const peers = hKitchen.director.isGingerVisible ? [...hKitchen.allAgents, hKitchen.agents.ginger!] : hKitchen.allAgents;
       for (const a of peers) a.update(0.05, hKitchen.grid, hKitchen.world, peers, false, 'afternoon');
-      if (hKitchen.agents.billie.isSecurityMode) sawBillieSecurityKitchen = true;
+      if (prevPhase === 'entering_flap' && hKitchen.director.gingerPhase === 'to_bowls') {
+        if (hKitchen.agents.billie.currentRoom === 'kitchen') {
+          billieInKitchenWhenGingerEntered = true;
+        }
+      }
+      if (hKitchen.agents.billie.isSecurityMode) {
+        sawBilliePoliceMode = true;
+        if (hKitchen.agents.billie.speedMultiplier > 1.5) sawBillieSprint = true;
+      }
       if (hKitchen.director.gingerPhase === 'eating_bowls') sawGingerEating = true;
       if (hKitchen.agents.ginger!.isStartled) sawGingerStartled = true;
-      if (sawBillieSecurityKitchen && !hKitchen.director.isGingerIntruderActive) break;
+      if (sawBilliePoliceMode && !hKitchen.director.isGingerIntruderActive) break;
     }
 
+    expect(billieInKitchenWhenGingerEntered).toBe(false);
     expect(sawGingerEating).toBe(true);
-    expect(sawBillieSecurityKitchen).toBe(true);
+    expect(sawBilliePoliceMode).toBe(true);
+    expect(sawBillieSprint).toBe(true);
     expect(sawGingerStartled).toBe(true);
-    expect(hKitchen.director.didBillieSmellIntruderFromOtherRoom).toBe(false);
+    expect(hKitchen.director.didBillieSmellIntruderFromOtherRoom).toBe(true);
     expect(hKitchen.director.isGingerIntruderActive).toBe(false);
     expect(hKitchen.director.isGingerVisible).toBe(false);
     expect(hKitchen.agents.billie.isSecurityMode).toBe(false);
+    expect(hKitchen.agents.billie.speedMultiplier).toBe(1.0);
+    expect(hKitchen.routineVfx.sawPoliceSirenOn).toBe(true);
+    expect(hKitchen.routineVfx.policeSirenActive).toBe(false);
     expect(hKitchen.flapHistory).toContain(1); // Ginger pushed in
     expect(hKitchen.flapHistory).toContain(-1); // Ginger escorted back out!
     expect(hKitchen.sounds).toContain('security_alert');
 
-    // Case B: Billie starts UPSTAIRS in Bedroom 1 -> smells the ginger intruder, marches downstairs to Kitchen, tells it off & escorts it out!
+    // Case B: Billie starts UPSTAIRS in Bedroom 1 -> smells the ginger intruder, activates Police Halo + Siren, sprints downstairs to Kitchen, tells it off & escorts it out!
     const hUpstairs = createHouseholdHarness();
     hUpstairs.agents.billie.floor = 1;
     hUpstairs.agents.billie.position = { x: 9.75, y: 3, z: 2.25 };
@@ -646,13 +678,15 @@ describe('V1.60 Household Activities: Door Service, Cat Flap, Blanket Routine, M
 
     expect(sawBillieSniffing).toBe(true);
     expect(hUpstairs.director.didBillieSmellIntruderFromOtherRoom).toBe(true);
-    expect(hUpstairs.bubbles.some((b) => b.speakerId === 'billie' && b.text.toLowerCase().includes('intruder smell'))).toBe(true);
+    expect(hUpstairs.bubbles.some((b) => b.speakerId === 'billie' && b.text.toLowerCase().includes('intruder'))).toBe(true);
     expect(sawBillieEscorting).toBe(true);
     expect(hUpstairs.agents.billie.floor).toBe(0);
     expect(hUpstairs.agents.billie.currentRoom).toBe('kitchen');
     expect(hUpstairs.director.isGingerIntruderActive).toBe(false);
     expect(hUpstairs.director.isGingerVisible).toBe(false);
     expect(hUpstairs.agents.billie.isSecurityMode).toBe(false);
+    expect(hUpstairs.routineVfx.sawPoliceSirenOn).toBe(true);
+    expect(hUpstairs.routineVfx.policeSirenActive).toBe(false);
   });
 
   it('Outdoor pets stay strictly outside house walls/fridge, chase squirrels >= 5s, Milo grows candy sticks & catches/releases squirrels, and flowers spread out', () => {
@@ -1434,5 +1468,501 @@ describe('V1.60 Household Activities: Door Service, Cat Flap, Blanket Routine, M
         (b) => b.speakerId === 'rani' || b.speakerId === 'raja' || b.speakerId === 'milo'
       )
     ).toBe(true);
+  });
+
+  it('V2.12 evacuates Kitchen residents shouting into Living Room to quiver behind sofa / by front door until Police-Halo Billie ejects Ginger, then everyone downstairs thanks Billie', () => {
+    const h = createHouseholdHarness();
+    // Put Billie UPSTAIRS (definitely NOT in Kitchen!), Kandy & Milo INSIDE Kitchen, Queen Rani downstairs in Living Room, and Raja UPSTAIRS!
+    h.agents.billie.floor = 1;
+    h.agents.billie.position = { x: 9.75, y: 3.0, z: 2.25 };
+    h.agents.kandy.floor = 0;
+    h.agents.kandy.position = { x: 3.25, y: 0, z: 2.25 }; // Kitchen
+    h.agents.milo.floor = 0;
+    h.agents.milo.position = { x: 2.75, y: 0, z: 3.25 }; // Kitchen
+    h.agents.rani.floor = 0;
+    h.agents.rani.position = { x: 9.75, y: 0, z: 2.25 }; // Living Room (downstairs watcher)
+    h.agents.raja.floor = 1;
+    h.agents.raja.position = { x: 10.25, y: 3.0, z: 3.25 }; // Upstairs (should NOT thank Billie)
+
+    expect(h.agents.kandy.currentRoom).toBe('kitchen');
+    expect(h.agents.milo.currentRoom).toBe('kitchen');
+    expect(h.agents.rani.currentRoom).toBe('living_room');
+
+    expect(
+      h.director.triggerGingerIntruder(h.grid, h.world, h.agents, h.allAgents, h.callbacks)
+    ).toBe(true);
+
+    let sawKandyFleeing = false;
+    let sawMiloFleeing = false;
+    let sawKandyQuivering = false;
+    let sawMiloQuivering = false;
+    let sawSofaSpot = false;
+    let sawFrontDoorSpot = false;
+    let sawBilliePoliceRevertedBeforeFleeDone = false;
+
+    for (let tick = 0; tick < 1200; tick++) {
+      h.director.update(
+        0.05,
+        h.grid,
+        h.world,
+        h.props,
+        h.agents,
+        h.allAgents,
+        false,
+        'afternoon',
+        'clear',
+        h.callbacks
+      );
+      const peers = h.director.isGingerVisible
+        ? [...h.allAgents, h.agents.ginger!]
+        : h.allAgents;
+      for (const a of peers) {
+        a.update(0.05, h.grid, h.world, peers, false, 'afternoon');
+      }
+
+      const kRef = h.director.getKitchenRefugeeState('kandy');
+      const mRef = h.director.getKitchenRefugeeState('milo');
+      if (kRef) {
+        sawKandyFleeing = true;
+        if (kRef.spotKind === 'sofa') sawSofaSpot = true;
+        if (kRef.spotKind === 'front_door') sawFrontDoorSpot = true;
+        if (kRef.arrived && h.agents.kandy.isStartled && h.agents.kandy.currentRoom === 'living_room') {
+          sawKandyQuivering = true;
+        }
+      }
+      if (mRef) {
+        sawMiloFleeing = true;
+        if (mRef.spotKind === 'sofa') sawSofaSpot = true;
+        if (mRef.spotKind === 'front_door') sawFrontDoorSpot = true;
+        if (mRef.arrived && h.agents.milo.isStartled && h.agents.milo.currentRoom === 'living_room') {
+          sawMiloQuivering = true;
+        }
+      }
+      if (
+        h.director.gingerPhase === 'fleeing_away' &&
+        !h.agents.billie.isSecurityMode &&
+        !h.routineVfx.policeSirenActive
+      ) {
+        sawBilliePoliceRevertedBeforeFleeDone = true;
+      }
+      if (sawBilliePoliceRevertedBeforeFleeDone && !h.director.isGingerIntruderActive) {
+        // Step a tiny bit more so all staggered downstairs thank-you bubbles flush!
+        for (let extra = 0; extra < 30; extra++) {
+          h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'afternoon', 'clear', h.callbacks);
+        }
+        break;
+      }
+    }
+
+    // 1. Both Kitchen residents fled shouting into Living Room to sofa & front-door hiding spots and quivered!
+    expect(sawKandyFleeing).toBe(true);
+    expect(sawMiloFleeing).toBe(true);
+    expect(sawSofaSpot).toBe(true);
+    expect(sawFrontDoorSpot).toBe(true);
+    expect(sawKandyQuivering).toBe(true);
+    expect(sawMiloQuivering).toBe(true);
+
+    // 2. Billie's Police Halo & Siren turned ON, then immediately reverted once Ginger exited the cat flap!
+    expect(h.routineVfx.sawPoliceSirenOn).toBe(true);
+    expect(h.routineVfx.policeSirenActive).toBe(false);
+    expect(sawBilliePoliceRevertedBeforeFleeDone).toBe(true);
+    expect(h.agents.billie.isSecurityMode).toBe(false);
+    expect(h.agents.billie.inScriptOverride).toBe(false);
+
+    // 3. Kitchen refugees stopped quivering & returned to normal behavior, and all downstairs residents praised/thanked Billie!
+    expect(h.agents.kandy.isStartled).toBe(false);
+    expect(h.agents.milo.isStartled).toBe(false);
+    expect(h.agents.kandy.inScriptOverride).toBe(false);
+    expect(h.agents.milo.inScriptOverride).toBe(false);
+    expect(h.bubbles.filter((b) => b.speakerId === 'kandy').length).toBeGreaterThanOrEqual(2); // Panic + Praise!
+    expect(h.bubbles.filter((b) => b.speakerId === 'milo').length).toBeGreaterThanOrEqual(2); // Panic + Praise!
+    expect(h.bubbles.some((b) => b.speakerId === 'rani' && b.text.toLowerCase().includes('billie'))).toBe(true); // Downstairs thank-you!
+    expect(h.bubbles.some((b) => b.speakerId === 'raja')).toBe(false); // Upstairs Raja did not chime in!
+
+    // 4. Verify Billie's 3D fast-spinning glowing Red & Blue Police Halo & SoundEngine continuous siren toggle!
+    const billieRig = new CharacterRig('billie');
+    const policeHalo = billieRig.root.getObjectByName('Billie_PoliceHalo');
+    const normalHalo = billieRig.root.getObjectByName('billie_NormalHaloRing');
+    expect(policeHalo?.visible).toBe(false);
+    expect(normalHalo?.visible).toBe(true);
+
+    billieRig.setSecurityMode(true);
+    for (let i = 0; i < 15; i++) {
+      billieRig.syncAndUpdate(0.05, { x: 4, y: 0, z: 3 }, 0, 'walking', 2.2, true);
+    }
+    expect(policeHalo?.visible).toBe(true);
+    expect(normalHalo?.visible).toBe(false);
+    expect(billieRig.getHaloSpinRate()).toBeGreaterThan(15);
+
+    billieRig.setSecurityMode(false);
+    billieRig.syncAndUpdate(0.05, { x: 4, y: 0, z: 3 }, 0, 'idle', 0, false);
+    expect(policeHalo?.visible).toBe(false);
+    expect(normalHalo?.visible).toBe(true);
+
+    const sfx = new SoundEngine();
+    const played: SoundEffectId[] = [];
+    sfx.onPlay((id) => played.push(id));
+    sfx.setPoliceSirenActive(true);
+    expect(sfx.isPoliceSirenActive).toBe(true);
+    expect(played).toContain('police_siren');
+    sfx.setPoliceSirenActive(false);
+    expect(sfx.isPoliceSirenActive).toBe(false);
+  });
+
+  it('V2.13 catches any resident who walks into the Kitchen MID-ALERT, makes them stop scared, recoil, sprint back into Living Room to quiver, and praise Billie afterward', () => {
+    const h = createHouseholdHarness();
+    // Nobody in the Kitchen at start! Billie is UPSTAIRS, Raja is in the Living Room!
+    h.agents.billie.floor = 1;
+    h.agents.billie.position = { x: 9.75, y: 3.0, z: 2.25 };
+    h.agents.raja.floor = 0;
+    h.agents.raja.position = { x: 6.25, y: 0, z: 3.25 }; // Living Room just outside Kitchen doorway
+    h.agents.kandy.floor = 1;
+    h.agents.kandy.position = { x: 9.25, y: 3.0, z: 3.25 };
+    h.agents.rani.floor = 1;
+    h.agents.rani.position = { x: 10.25, y: 3.0, z: 3.25 };
+    h.agents.milo.floor = 1;
+    h.agents.milo.position = { x: 8.75, y: 3.0, z: 3.25 };
+
+    expect(
+      h.director.triggerGingerIntruder(h.grid, h.world, h.agents, h.allAgents, h.callbacks)
+    ).toBe(true);
+
+    let sentRajaInMidAlert = false;
+    let sawRajaStartledRecoil = false;
+    let sawRajaBoltingBack = false;
+    let sawRajaQuiveringInCover = false;
+
+    for (let tick = 0; tick < 1200; tick++) {
+      h.director.update(
+        0.05,
+        h.grid,
+        h.world,
+        h.props,
+        h.agents,
+        h.allAgents,
+        false,
+        'afternoon',
+        'clear',
+        h.callbacks
+      );
+      const peers = h.director.isGingerVisible
+        ? [...h.allAgents, h.agents.ginger!]
+        : h.allAgents;
+      for (const a of peers) {
+        a.update(0.05, h.grid, h.world, peers, false, 'afternoon');
+      }
+
+      // As soon as Officer Billie's Police Alert & Siren kick in (`billie_intercepting`), send Raja walking casually into the Kitchen!
+      if (!sentRajaInMidAlert && h.director.gingerPhase === 'billie_intercepting') {
+        sentRajaInMidAlert = true;
+        expect(h.director.fleeingKitchenResidentIds).not.toContain('raja');
+        expect(
+          h.agents.raja.walkToTile(h.grid, { floor: 0, x: 5, z: 6 }, 'Walking into Kitchen', h.allAgents)
+        ).toBe(true);
+      }
+
+      const rRef = h.director.getKitchenRefugeeState('raja');
+      if (rRef) {
+        expect(rRef.walkedInDuringAlert).toBe(true);
+        if (rRef.recoilTimer > 0 && h.agents.raja.isStartled) {
+          sawRajaStartledRecoil = true;
+        }
+        if (rRef.recoilTimer <= 0 && !rRef.arrived && h.agents.raja.speedMultiplier > 1.5) {
+          sawRajaBoltingBack = true;
+        }
+        if (rRef.arrived && h.agents.raja.isStartled && h.agents.raja.currentRoom === 'living_room') {
+          sawRajaQuiveringInCover = true;
+        }
+      }
+
+      if (sentRajaInMidAlert && !h.director.isGingerIntruderActive) {
+        for (let extra = 0; extra < 20; extra++) {
+          h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'afternoon', 'clear', h.callbacks);
+        }
+        break;
+      }
+    }
+
+    expect(sentRajaInMidAlert).toBe(true);
+    expect(sawRajaStartledRecoil).toBe(true);
+    expect(sawRajaBoltingBack).toBe(true);
+    expect(sawRajaQuiveringInCover).toBe(true);
+    expect(h.agents.raja.currentRoom).toBe('living_room');
+    expect(h.agents.raja.isStartled).toBe(false);
+    expect(h.agents.raja.inScriptOverride).toBe(false);
+    // Raja shouted panic line on walk-in AND praised Billie once Ginger was ejected!
+    expect(h.bubbles.filter((b) => b.speakerId === 'raja').length).toBeGreaterThanOrEqual(2);
+    expect(h.bubbles.some((b) => b.speakerId === 'raja' && b.text.toLowerCase().includes('billie'))).toBe(true);
+  });
+
+  it('V2.14 Milo Teddy routine refuses when Kandy is in Living Room; runs 5s hump w/ disgusted cats & happy return when Kandy stays out; Kandy sprays & Milo apologises when Kandy walks in', () => {
+    // 1. STRICT GUARD: Never triggers while Kandy is in the Living Room!
+    const hGuard = createHouseholdHarness();
+    expect(hGuard.agents.kandy.currentRoom).toBe('living_room');
+    expect(
+      hGuard.director.triggerMiloTeddyRoutine(
+        hGuard.grid,
+        hGuard.world,
+        hGuard.agents,
+        hGuard.allAgents,
+        hGuard.callbacks
+      )
+    ).toBe(false);
+    expect(hGuard.director.miloTeddyPhase).toBe('idle');
+
+    // 2. UNINTERRUPTED 5-SECOND RUN: Kandy is in Kitchen, Rani in Living Room, Billie enters Living Room mid-hump!
+    const hHappy = createHouseholdHarness();
+    hHappy.agents.kandy.position = { x: 3.25, y: 0, z: 2.25 }; // Kitchen
+    hHappy.agents.rani.position = { x: 9.25, y: 0, z: 2.25 }; // Living Room
+    hHappy.agents.billie.position = { x: 4.25, y: 0, z: 3.25 }; // Kitchen (will stroll into Living Room mid-hump!)
+    hHappy.agents.raja.floor = 1;
+    hHappy.agents.raja.position = { x: 10.25, y: 3.0, z: 3.25 }; // Upstairs
+
+    const originalTeddy = hHappy.world.get('milo_teddy_1')!;
+    const origX = originalTeddy.x;
+    const origZ = originalTeddy.z;
+
+    expect(
+      hHappy.director.triggerMiloTeddyRoutine(
+        hHappy.grid,
+        hHappy.world,
+        hHappy.agents,
+        hHappy.allAgents,
+        hHappy.callbacks
+      )
+    ).toBe(true);
+
+    let humpDuration = 0;
+    let sawHappyPrance = false;
+    let walkedBillieIn = false;
+
+    for (let tick = 0; tick < 800; tick++) {
+      hHappy.director.update(
+        0.05,
+        hHappy.grid,
+        hHappy.world,
+        hHappy.props,
+        hHappy.agents,
+        hHappy.allAgents,
+        false,
+        'afternoon',
+        'clear',
+        hHappy.callbacks
+      );
+      for (const a of hHappy.allAgents) {
+        a.update(0.05, hHappy.grid, hHappy.world, hHappy.allAgents, false, 'afternoon');
+      }
+      if (hHappy.director.miloTeddyPhase === 'humping') {
+        humpDuration += 0.05;
+        expect(hHappy.agents.milo.miloAction).toBe('teddy_hump');
+        if (!walkedBillieIn) {
+          walkedBillieIn = true;
+          hHappy.agents.billie.walkToTile(
+            hHappy.grid,
+            { floor: 0, x: 13, z: 6 },
+            'Walking into Living Room',
+            hHappy.allAgents
+          );
+        }
+      }
+      if (hHappy.director.miloTeddyPhase === 'happy_celebrate') {
+        sawHappyPrance = true;
+        expect(hHappy.agents.milo.miloAction).toBe('happy_prance');
+      }
+      if (sawHappyPrance && hHappy.director.miloTeddyPhase === 'idle') break;
+    }
+
+    expect(humpDuration).toBeGreaterThanOrEqual(4.85);
+    expect(humpDuration).toBeLessThanOrEqual(5.25);
+    expect(sawHappyPrance).toBe(true);
+    expect(hHappy.director.wasMiloTeddyCaughtByKandy).toBe(false);
+    expect(hHappy.director.miloTeddyPhase).toBe('idle');
+    expect(hHappy.agents.milo.miloAction).toBe('none');
+    expect(hHappy.agents.milo.carriedItem).toBe('none');
+    expect(hHappy.agents.milo.inScriptOverride).toBe(false);
+    // Teddy returned to its exact starting position!
+    const restoredTeddy = hHappy.world.get('milo_teddy_1')!;
+    expect(restoredTeddy.x).toBe(origX);
+    expect(restoredTeddy.z).toBe(origZ);
+    // Both Rani (in Living Room) & Billie (walked into Living Room mid-hump) made disgusted remarks!
+    expect(hHappy.bubbles.some((b) => b.speakerId === 'rani')).toBe(true);
+    expect(hHappy.bubbles.some((b) => b.speakerId === 'billie')).toBe(true);
+    expect(hHappy.bubbles.some((b) => b.speakerId === 'raja')).toBe(false); // Upstairs
+
+    // 3. CAUGHT BY KANDY MID-HUMP: Kandy enters Living Room -> squirts water bottle + gentle scold -> Milo apologises & returns Teddy!
+    const hCaught = createHouseholdHarness();
+    hCaught.agents.kandy.position = { x: 4.25, y: 0, z: 3.25 }; // Kitchen
+    expect(
+      hCaught.director.triggerMiloTeddyRoutine(
+        hCaught.grid,
+        hCaught.world,
+        hCaught.agents,
+        hCaught.allAgents,
+        hCaught.callbacks
+      )
+    ).toBe(true);
+
+    let sentKandyIn = false;
+    let sawSprayAction = false;
+    let caughtHumpDuration = 0;
+
+    for (let tick = 0; tick < 800; tick++) {
+      hCaught.director.update(
+        0.05,
+        hCaught.grid,
+        hCaught.world,
+        hCaught.props,
+        hCaught.agents,
+        hCaught.allAgents,
+        false,
+        'afternoon',
+        'clear',
+        hCaught.callbacks
+      );
+      for (const a of hCaught.allAgents) {
+        a.update(0.05, hCaught.grid, hCaught.world, hCaught.allAgents, false, 'afternoon');
+      }
+      if (hCaught.director.miloTeddyPhase === 'humping') {
+        caughtHumpDuration += 0.05;
+        if (!sentKandyIn && caughtHumpDuration >= 0.4) {
+          sentKandyIn = true;
+          hCaught.agents.kandy.walkToTile(
+            hCaught.grid,
+            { floor: 0, x: 13, z: 6 },
+            'Walking into Living Room',
+            hCaught.allAgents
+          );
+        }
+      }
+      if (
+        hCaught.director.miloTeddyPhase === 'caught_spray' &&
+        hCaught.agents.kandy.kandyAction === 'spray_bottle'
+      ) {
+        sawSprayAction = true;
+        expect(hCaught.agents.kandy.carriedItem).toBe('spray_bottle');
+      }
+      if (sawSprayAction && hCaught.director.miloTeddyPhase === 'idle') break;
+    }
+
+    expect(sentKandyIn).toBe(true);
+    expect(caughtHumpDuration).toBeLessThan(4.5); // Interrupted early by Kandy!
+    expect(sawSprayAction).toBe(true);
+    expect(hCaught.director.wasMiloTeddyCaughtByKandy).toBe(true);
+    expect(hCaught.routineVfx.waterSprayCount).toBeGreaterThanOrEqual(1);
+    expect(hCaught.sounds).toContain('water_spray');
+    expect(hCaught.bubbles.some((b) => b.speakerId === 'kandy')).toBe(true);
+    expect(hCaught.bubbles.some((b) => b.speakerId === 'milo' && b.text.toLowerCase().includes('sorry'))).toBe(true);
+    expect(hCaught.agents.kandy.carriedItem).toBe('none');
+    expect(hCaught.agents.kandy.kandyAction).toBe('none');
+    expect(hCaught.agents.kandy.inScriptOverride).toBe(false);
+    expect(hCaught.agents.milo.carriedItem).toBe('none');
+    expect(hCaught.agents.milo.miloAction).toBe('none');
+    expect(hCaught.agents.milo.inScriptOverride).toBe(false);
+    expect(hCaught.world.get('milo_teddy_1')?.x).toBe(origX);
+    expect(hCaught.world.get('milo_teddy_1')?.z).toBe(origZ);
+
+    // 4. Verify Kandy 3D Spray Bottle prop, Milo hump/prance rig updates, & SoundEngine `water_spray`!
+    const kandyRig = new CharacterRig('kandy');
+    const bottle = kandyRig.root.getObjectByName('Kandy_SprayBottle');
+    expect(bottle?.visible).toBe(false);
+    kandyRig.setKandyAction('spray_bottle');
+    expect(bottle?.visible).toBe(true);
+    kandyRig.setKandyAction('none');
+    expect(bottle?.visible).toBe(false);
+
+    const miloRig = new CharacterRig('milo');
+    expect(() => {
+      miloRig.setMiloAction('teddy_hump');
+      miloRig.syncAndUpdate(0.05, { x: 8, y: 0, z: 3 }, Math.PI / 2, 'idle', 0, false);
+      miloRig.setMiloAction('happy_prance');
+      miloRig.syncAndUpdate(0.05, { x: 8, y: 0, z: 3 }, Math.PI / 2, 'idle', 0, false);
+      miloRig.setMiloAction('none');
+    }).not.toThrow();
+
+    const sfx = new SoundEngine();
+    expect(() => sfx.play('water_spray')).not.toThrow();
+  });
+
+  it('V2.15 keeps Billie red-and-blue Police Halo locked ON across the entire Ginger chase even if PetBehaviorDirector cancels Raja/Milo zoomies mid-raid', () => {
+    const h = createHouseholdHarness();
+    const petDirector = new PetBehaviorDirector();
+
+    h.agents.billie.floor = 1;
+    h.agents.billie.position = { x: 9.75, y: 3.0, z: 2.25 };
+    h.agents.raja.floor = 0;
+    h.agents.raja.position = { x: 6.25, y: 0, z: 3.25 };
+    h.agents.milo.floor = 0;
+    h.agents.milo.position = { x: 6.75, y: 0, z: 3.25 };
+
+    // Start an active Raja + Milo zoomies play-chase BEFORE the Ginger Intruder raid!
+    expect(
+      petDirector.triggerPlayChase(
+        h.grid,
+        h.agents.raja,
+        h.agents.milo,
+        h.callbacks.showBubble,
+        h.allAgents
+      )
+    ).toBe(true);
+    expect(petDirector.isPlayChaseActive).toBe(true);
+
+    expect(
+      h.director.triggerGingerIntruder(h.grid, h.world, h.agents, h.allAgents, h.callbacks)
+    ).toBe(true);
+
+    let cancelledZoomiesMidRaid = false;
+    let policeHaloDroppedPrematurely = false;
+    let sawPolicePhase = false;
+
+    for (let tick = 0; tick < 1200; tick++) {
+      // Simulate main.ts cancelling PetBehaviorDirector while Billie is in Police Mode!
+      if (!cancelledZoomiesMidRaid && h.director.gingerPhase === 'billie_intercepting') {
+        cancelledZoomiesMidRaid = true;
+        petDirector.cancelAll(h.agents.billie, h.agents.milo, h.agents.raja);
+        // MUST NOT clear Billie's Police Halo (`isSecurityMode`) when bowlGuard wasn't active!
+        expect(h.agents.billie.isSecurityMode).toBe(true);
+        expect(h.agents.billie.inScriptOverride).toBe(true);
+      }
+
+      h.director.update(
+        0.05,
+        h.grid,
+        h.world,
+        h.props,
+        h.agents,
+        h.allAgents,
+        false,
+        'afternoon',
+        'clear',
+        h.callbacks
+      );
+      const peers = h.director.isGingerVisible
+        ? [...h.allAgents, h.agents.ginger!]
+        : h.allAgents;
+      for (const a of peers) {
+        a.update(0.05, h.grid, h.world, peers, false, 'afternoon');
+      }
+
+      const ph = h.director.gingerPhase;
+      const isActivePolicePhase =
+        ph === 'billie_sniffing' ||
+        ph === 'billie_intercepting' ||
+        ph === 'telling_off' ||
+        ph === 'escorting_to_flap' ||
+        ph === 'exiting_flap';
+      if (isActivePolicePhase) {
+        sawPolicePhase = true;
+        if (!h.agents.billie.isSecurityMode || !h.routineVfx.policeSirenActive) {
+          policeHaloDroppedPrematurely = true;
+        }
+      }
+      if (sawPolicePhase && !h.director.isGingerIntruderActive) break;
+    }
+
+    expect(cancelledZoomiesMidRaid).toBe(true);
+    expect(sawPolicePhase).toBe(true);
+    expect(policeHaloDroppedPrematurely).toBe(false);
+    expect(h.agents.billie.isSecurityMode).toBe(false);
+    expect(h.routineVfx.policeSirenActive).toBe(false);
   });
 });

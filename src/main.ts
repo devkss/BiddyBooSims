@@ -343,6 +343,12 @@ const activityCallbacks: ActivityCallbacks = {
   triggerToiletFlushVFX: (toiletCenter, rot) => {
     dollhouse.triggerToiletFlushVFX(toiletCenter, rot);
   },
+  setPoliceSiren: (active) => {
+    soundEngine.setPoliceSirenActive(active);
+  },
+  triggerWaterSprayVFX: (origin, target) => {
+    dollhouse.triggerWaterSprayVFX(origin, target);
+  },
 };
 
 let preSceneFloorMode: FloorViewMode | null = null;
@@ -1183,6 +1189,90 @@ renderer.domElement.addEventListener('pointerup', (e) => {
       return;
     }
 
+    // Clicking Kitchen Cat Bowls includes a one-click option to preview Officer Billie vs. Ginger Intruder!
+    if (clickedObj.def.defId === 'pet_bowls') {
+      const bowlSlots = worldRegistry.resolveSlots(clickedObj, activeAgent.species);
+      const actions: Array<{ label: string; onClick: () => void; disabled?: boolean }> = bowlSlots.map(
+        (slot) => {
+          const occ = getSlotOccupant(slot, agents, activeAgent.id, true);
+          return {
+            label: occ ? `${slot.label} (${occ.displayName})` : slot.label,
+            disabled: Boolean(occ),
+            onClick: () => {
+              if (activeAgent.goToSlot(navGrid, slot, agents)) {
+                dollhouse.showMoveMarker(
+                  tileToWorld(slot.approachTile.x, slot.approachTile.z, slot.approachTile.floor)
+                );
+              }
+            },
+          };
+        }
+      );
+      actions.push({
+        label: '🚨 Trigger Ginger Intruder Raid (Officer Billie!)',
+        disabled: activityDirector.isGingerIntruderActive,
+        onClick: () => {
+          if (
+            activityDirector.triggerGingerIntruder(
+              navGrid,
+              worldRegistry,
+              activityAgents,
+              agents,
+              activityCallbacks
+            )
+          ) {
+            hud.showToast('🐱 Ginger Intruder sneaking toward the Kitchen cat flap!');
+          } else {
+            hud.showToast('Billie is busy or outside right now!');
+          }
+        },
+      });
+      hud.showActionMenu(e.clientX, e.clientY, '🥣 Cat Food & Water Bowls', actions);
+      return;
+    }
+
+    // Clicking Milo's Brown Teddy Bear as Milo lets you preview his cheeky Living Room Teddy routine!
+    if (clickedObj.def.defId === 'milo_teddy' && activeAgent.id === 'milo') {
+      const teddySlots = worldRegistry.resolveSlots(clickedObj, 'dog');
+      const actions: Array<{ label: string; onClick: () => void; disabled?: boolean }> = teddySlots.map(
+        (slot) => ({
+          label: slot.label,
+          onClick: () => {
+            if (activeAgent.goToSlot(navGrid, slot, agents)) {
+              dollhouse.showMoveMarker(
+                tileToWorld(slot.approachTile.x, slot.approachTile.z, slot.approachTile.floor)
+              );
+            }
+          },
+        })
+      );
+      actions.push({
+        label: '😈 Take Mr. Teddy to Living Room Center (5s!)',
+        disabled: activityDirector.isMiloTeddyRoutineActive,
+        onClick: () => {
+          if (
+            activityDirector.triggerMiloTeddyRoutine(
+              navGrid,
+              worldRegistry,
+              activityAgents,
+              agents,
+              activityCallbacks
+            )
+          ) {
+            hud.showToast('🧸 Milo is sneaking Mr. Teddy to the center of the Living Room!');
+          } else if (kandyAgent.floor === 0 && kandyAgent.currentRoom === 'living_room') {
+            hud.showToast(
+              '👀 Milo won’t try that while Kandy is in the Living Room! Move Kandy to the Kitchen or Upstairs first!'
+            );
+          } else {
+            hud.showToast('Milo is busy right now!');
+          }
+        },
+      });
+      hud.showActionMenu(e.clientX, e.clientY, "🧸 Milo's Brown Teddy Bear", actions);
+      return;
+    }
+
     const dispatchSlotAction = (slot: ReturnType<typeof worldRegistry.resolveSlots>[number]) => {
       if (slot.slotId === 'lift_mjolnir') {
         setSceneDirector.triggerScene(
@@ -1425,6 +1515,18 @@ function animate(): void {
 
   const silenceOtherDirectors = setSceneDirector.isFullCastScene;
 
+  // If Raja or Milo dashes into the Kitchen during an active Ginger Intruder raid, stop zoomies immediately so they flee scared!
+  if (
+    activityDirector.isGingerIntruderActive &&
+    petDirector.isPlayChaseActive &&
+    ((rajaAgent.floor === 0 && rajaAgent.currentRoom === 'kitchen') ||
+      (miloAgent.floor === 0 && miloAgent.currentRoom === 'kitchen') ||
+      activityDirector.fleeingKitchenResidentIds.includes('raja') ||
+      activityDirector.fleeingKitchenResidentIds.includes('milo'))
+  ) {
+    petDirector.cancelPlayChase(rajaAgent, miloAgent);
+  }
+
   petDirector.update(
     dt,
     navGrid,
@@ -1470,7 +1572,8 @@ function animate(): void {
     const isEnergeticZoomies =
       ((agent.id === 'raja' || agent.id === 'milo') &&
         (petDirector.isPlayChaseActive || agent.speedMultiplier > 1.2)) ||
-      (agent.id === 'kandy' && agent.speedMultiplier > 1.3);
+      (agent.id === 'billie' && agent.isSecurityMode) ||
+      agent.speedMultiplier > 1.3;
     const isMiloUnderBlanket =
       agent.id === 'milo' &&
       agent.state === 'napping' &&
@@ -1479,6 +1582,7 @@ function animate(): void {
     rig.setSmoking(agent.isSmoking);
     rig.setKandyTrousersDown(agent.kandyTrousersDown);
     rig.setKandyAction(agent.kandyAction);
+    rig.setMiloAction(agent.miloAction);
     rig.setCostume(agent.costume !== 'normal' ? agent.costume : agent.isThor ? 'thor' : 'normal');
     rig.setScenePose(agent.scenePose);
     rig.setSceneAttitude(agent.scenePitch, agent.sceneRoll);

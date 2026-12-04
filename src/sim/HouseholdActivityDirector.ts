@@ -1,10 +1,17 @@
 import type { SoundEffectId } from '../audio/SoundEngine';
 import {
+  FLOOR_HEIGHT,
   tileToWorld,
   type FloorIndex,
   type TileCoord,
 } from '../config/houseLayout';
 import type { RotationDeg } from '../config/objectCatalog';
+import {
+  PET_ROUTINE_META,
+  pickPetRoutineComment,
+  type RoutineCommentContext,
+  type RoutinePetId,
+} from '../dialogue/routineComments';
 import type { TimeOfDay, WeatherKind } from '../dialogue/types';
 import type { CharacterAgent } from './CharacterAgent';
 import type { NavGrid } from './NavGrid';
@@ -65,6 +72,31 @@ export interface ActivityCallbacks {
   playSound?: (id: SoundEffectId) => void;
   /** Optional callback to hide/show the display Mjölnir on top of the filing cabinet while Kandy wields it */
   setCabinetMjolnirVisible?: (visible: boolean) => void;
+  /** Optional callback to hide/show the static kitchen counter kettle while Kandy carries it to the sink */
+  setCounterKettleVisible?: (visible: boolean) => void;
+  /** Optional callback to toggle Kandy's 3D bathroom sink running tap water stream & soap bubbles */
+  setBathroomTapVFX?: (
+    active: boolean,
+    sinkCenter?: { x: number; y: number; z: number },
+    rotationDeg?: number
+  ) => void;
+  /** Optional callback to toggle Kandy's 3D kitchen sink swan-neck tap pouring water into his kettle */
+  setKitchenTapVFX?: (
+    active: boolean,
+    sinkCenter?: { x: number; y: number; z: number },
+    rotationDeg?: number
+  ) => void;
+  /** Optional callback to toggle Kandy's 3-second standing golden arched pee stream into the toilet bowl */
+  setToiletPeeVFX?: (
+    active: boolean,
+    toiletCenter?: { x: number; y: number; z: number },
+    rotationDeg?: number
+  ) => void;
+  /** Optional callback to trigger the swirling water vortex inside the toilet bowl when Kandy flushes */
+  triggerToiletFlushVFX?: (
+    toiletCenter: { x: number; y: number; z: number },
+    rotationDeg?: number
+  ) => void;
 }
 
 type DoorServicePhase =
@@ -97,6 +129,35 @@ type MiloGuardPhase =
   | 'milo_returning';
 
 type SmokeBreakPhase = 'idle' | 'to_cigs' | 'to_seat' | 'smoking';
+
+export type KandyToiletMode = 'poo' | 'pee';
+export type KandyToiletPhase =
+  | 'idle'
+  | 'to_toilet'
+  | 'pulling_down'
+  | 'sitting_poo'
+  | 'wiping'
+  | 'pulling_up'
+  | 'peeing_stand'
+  | 'flushing'
+  | 'to_sink'
+  | 'washing_hands'
+  | 'turning_tap_off';
+
+export type KandyCoffeePhase =
+  | 'idle'
+  | 'to_kettle'
+  | 'to_sink'
+  | 'filling_kettle'
+  | 'returning_kettle'
+  | 'brewing_mug'
+  | 'to_seat'
+  | 'drinking'
+  | 'returning_mug';
+
+export type KandyCoffeeLocation = 'kitchen' | 'living_room';
+
+const LIVING_ROOM_COFFEE_SEAT_DEFS = new Set(['navy_armchair', 'navy_sofa']);
 
 const MILO_PROTECTED_DEFS = new Set(['milo_blanket', 'milo_ball', 'milo_teddy']);
 const SEAT_DEF_IDS = new Set([
@@ -364,6 +425,11 @@ export class HouseholdActivityDirector {
   private doorHardTimeout = 0;
   private doorCooldown = 26;
   private kandySummonedForReturn = false;
+  /** Queued Royal Door-Out call if Queen Rani demands the door while Kandy is mid-toilet routine */
+  private pendingRaniDoorOut: {
+    door?: ExteriorDoorKind;
+    activity?: OutdoorCatActivity;
+  } | null = null;
 
   // 1b. Independent Cat Flap Trips for Raja, Billie & Milo (NEVER Queen Rani!) + shared garden critter locks
   private catFlapTrips = new Map<CatFlapPetId, CatFlapTrip>();
@@ -408,11 +474,52 @@ export class HouseholdActivityDirector {
   private smokeHardTimeout = 0;
   private smokeCooldown = 38;
 
-  // 6. Kandy Brew Mug Timer
+  // 6. Kandy Brew Mug Timer (legacy fallback)
   private kandyMugCarryTimer = 0;
+
+  // 7. Kandy Toilet Routine (50/50 Sit-for-Poo vs. Stand-and-Pee — NEVER interrupted by Rani!)
+  private toiletPhase: KandyToiletPhase = 'idle';
+  private toiletMode: KandyToiletMode = 'poo';
+  private toiletTimer = 0;
+  private toiletHardTimeout = 0;
+  private toiletCooldown = 58;
+  private toiletCommentDone = false;
+
+  // 8. Kandy Full Coffee Routine (Kettle -> Kitchen Sink Fill -> Brew -> 5s Sip -> Return Mug!)
+  private coffeePhase: KandyCoffeePhase = 'idle';
+  private coffeeLocation: KandyCoffeeLocation = 'kitchen';
+  private coffeeTimer = 0;
+  private coffeeHardTimeout = 0;
+  private coffeeCooldown = 46;
+  private coffeeMakeCommentDone = false;
+  private coffeeDrinkCommentDone = false;
 
   get isDoorServiceActive(): boolean {
     return this.doorPhase !== 'idle';
+  }
+
+  get isKandyOnToilet(): boolean {
+    return this.toiletPhase !== 'idle';
+  }
+
+  get kandyToiletPhase(): KandyToiletPhase {
+    return this.toiletPhase;
+  }
+
+  get kandyToiletMode(): KandyToiletMode {
+    return this.toiletMode;
+  }
+
+  get isKandyMakingCoffee(): boolean {
+    return this.coffeePhase !== 'idle';
+  }
+
+  get kandyCoffeePhase(): KandyCoffeePhase {
+    return this.coffeePhase;
+  }
+
+  get kandyCoffeeLocation(): KandyCoffeeLocation {
+    return this.coffeeLocation;
   }
 
   get activeRaniDoor(): ExteriorDoorKind {
@@ -502,6 +609,9 @@ export class HouseholdActivityDirector {
     this.teardownBlanketRoutine(agents, registry, callbacks);
     this.teardownMiloGuard(agents, registry, callbacks);
     this.teardownSmokeBreak(agents);
+    this.teardownKandyToilet(agents, callbacks);
+    this.teardownKandyCoffee(agents, callbacks);
+    this.pendingRaniDoorOut = null;
     this.kandyTidyingPropId = null;
     this.kandyTidyTimeout = 0;
   }
@@ -522,12 +632,16 @@ export class HouseholdActivityDirector {
 
     if (involved.has('kandy')) {
       this.teardownSmokeBreak(agents);
+      this.teardownKandyToilet(agents, callbacks);
+      this.teardownKandyCoffee(agents, callbacks);
+      this.pendingRaniDoorOut = null;
       this.kandyTidyingPropId = null;
       this.kandyTidyTimeout = 0;
       this.kandyMugCarryTimer = 0;
-      if (agents.kandy.carriedItem === 'coffee_mug') {
+      if (agents.kandy.carriedItem === 'coffee_mug' || agents.kandy.carriedItem === 'kettle') {
         agents.kandy.carriedItem = 'none';
       }
+      agents.kandy.speedMultiplier = 1.0;
     }
 
     if (involved.has('rani') || involved.has('kandy')) {
@@ -583,6 +697,34 @@ export class HouseholdActivityDirector {
   ): boolean {
     if (this.doorPhase !== 'idle') return false;
     const { kandy, rani } = agents;
+
+    // STRICT RULE: Queen Rani NEVER interrupts Kandy mid-toilet routine!
+    // Queue her door call so Kandy sprints downstairs to open the door right after washing his hands!
+    if (this.toiletPhase !== 'idle') {
+      if (!rani.onStairs && !rani.inScriptOverride && !rani.isOutdoors) {
+        this.pendingRaniDoorOut = {
+          door: preferredDoor,
+          activity: preferredOutdoorActivity,
+        };
+        callbacks.showBubble(
+          'rani',
+          '👑 Queen Rani',
+          '#9d174d',
+          'Butler!! Hurry up in the loo — Royalty requires the door! 👑',
+          3.4
+        );
+        callbacks.playSound?.('meow_rani');
+        callbacks.showBubble(
+          'kandy',
+          '👓 Kandy',
+          '#d97706',
+          'Give me a minute, Your Majesty — finishing up in the bathroom!',
+          3.0
+        );
+      }
+      return false;
+    }
+
     if (rani.onStairs || kandy.onStairs || rani.inScriptOverride || kandy.inScriptOverride) {
       return false;
     }
@@ -591,6 +733,7 @@ export class HouseholdActivityDirector {
       preferredDoor ??
       (rani.currentRoom === 'kitchen' ? 'back' : Math.random() < 0.5 ? 'back' : 'front');
     const spec = DOOR_SPECS[door];
+    const kandyStartsUpstairs = kandy.floor === 1;
 
     if (rani.getActiveSlot()) rani.vacateActiveSlot(grid, allAgents);
     if (kandy.getActiveSlot()) kandy.vacateActiveSlot(grid, allAgents);
@@ -604,7 +747,9 @@ export class HouseholdActivityDirector {
     const kandyOk = kandy.walkToTile(
       grid,
       spec.kandyTile,
-      `Answering Queen Rani at the ${spec.label}`,
+      kandyStartsUpstairs
+        ? `Running downstairs for Queen Rani! 🏃👑`
+        : `Answering Queen Rani at the ${spec.label}`,
       allAgents
     );
     if (!raniOk || !kandyOk) return false;
@@ -617,6 +762,7 @@ export class HouseholdActivityDirector {
     this.doorReminderTimer = 7.0;
     rani.inScriptOverride = true;
     kandy.inScriptOverride = true;
+    kandy.speedMultiplier = kandyStartsUpstairs ? 1.68 : 1.0;
 
     callbacks.showBubble(
       'rani',
@@ -632,9 +778,11 @@ export class HouseholdActivityDirector {
       'kandy',
       '👓 Kandy',
       '#d97706',
-      door === 'back'
-        ? 'Too grand for the cat flap, eh? Coming to open the back door!'
-        : 'Right away, Your Majesty! Coming!',
+      kandyStartsUpstairs
+        ? `Coming, Your Majesty — running downstairs to the ${spec.label}! 🏃`
+        : door === 'back'
+          ? 'Too grand for the cat flap, eh? Coming to open the back door!'
+          : 'Right away, Your Majesty! Coming!',
       3.2
     );
     return true;
@@ -643,6 +791,7 @@ export class HouseholdActivityDirector {
   /**
    * Sends Kandy to open whichever door Queen Rani is currently waiting outside (Front or Back!).
    * Works even when Autonomy is OFF so the user can manually let Rani back inside anytime!
+   * Strictly NEVER interrupts Kandy mid-toilet routine — he finishes & washes hands first, then runs down!
    */
   summonKandyToLetRaniIn(
     grid: NavGrid,
@@ -654,6 +803,28 @@ export class HouseholdActivityDirector {
       return false;
     }
     const { kandy, rani } = agents;
+
+    // STRICT RULE: Never interrupt Kandy while on the toilet — he will run downstairs as soon as he finishes!
+    if (this.toiletPhase !== 'idle') {
+      if (this.doorPhase === 'rani_outside') {
+        this.releaseOutdoorCrittersFor('rani', callbacks);
+        this.raniOutdoorRun = null;
+        this.doorPhase = 'rani_waiting_return';
+        this.doorReminderTimer = 8.0;
+        rani.state = 'walking';
+        rani.statusLabel = `Waiting for Kandy at ${DOOR_SPECS[this.activeDoor].label}! 👑`;
+      }
+      callbacks.showBubble(
+        'rani',
+        '👑 Queen Rani',
+        '#9d174d',
+        'Hurry up in the loo, Kandy — Royalty is STILL waiting outside! 👑',
+        3.4
+      );
+      callbacks.playSound?.('meow_rani');
+      return false;
+    }
+
     if (kandy.onStairs) return false;
 
     // If Rani was still wandering outside, bring her immediately to the outside threshold
@@ -667,25 +838,32 @@ export class HouseholdActivityDirector {
     }
 
     if (this.smokePhase !== 'idle') this.teardownSmokeBreak(agents);
+    if (this.coffeePhase !== 'idle') this.teardownKandyCoffee(agents, callbacks);
     if (kandy.inScriptOverride && !this.kandySummonedForReturn) return false;
     if (kandy.getActiveSlot()) kandy.vacateActiveSlot(grid, allAgents);
 
+    const kandyStartsUpstairs = kandy.floor === 1;
     const spec = DOOR_SPECS[this.activeDoor];
     const ok = kandy.walkToTile(
       grid,
       spec.kandyTile,
-      `Opening ${spec.label} for Queen Rani`,
+      kandyStartsUpstairs
+        ? `Running downstairs for Queen Rani! 🏃👑`
+        : `Opening ${spec.label} for Queen Rani`,
       allAgents
     );
     if (!ok) return false;
 
     kandy.inScriptOverride = true;
+    kandy.speedMultiplier = kandyStartsUpstairs ? 1.68 : 1.0;
     this.kandySummonedForReturn = true;
     callbacks.showBubble(
       'kandy',
       '👓 Kandy',
       '#d97706',
-      `Coming to open the ${spec.label}, Your Majesty!`,
+      kandyStartsUpstairs
+        ? `Running downstairs to open the ${spec.label}, Your Majesty! 🏃`
+        : `Coming to open the ${spec.label}, Your Majesty!`,
       2.6
     );
     return true;
@@ -860,31 +1038,129 @@ export class HouseholdActivityDirector {
   }
 
   /**
-   * Triggers Kandy walking to the Kitchen kettle/counter to make a brew!
+   * Triggers Kandy's full Bathroom Toilet Routine (50/50 Sit-for-Poo vs. Stand-and-Pee):
+   * - Poo: trousers down (modest bare legs) -> sit -> wipe with right-hand toilet paper -> stand & trousers up -> flush -> wash hands at sink -> tap off!
+   * - Pee: stand facing bowl -> 3s golden pee stream -> flush -> wash hands at sink -> tap off!
+   * NEVER interrupted by Queen Rani — Kandy finishes the entire loo + hand-wash routine first!
    */
-  triggerKandyBrew(
+  triggerKandyToilet(
     grid: NavGrid,
     registry: WorldRegistry,
     agents: ActivityAgents,
     allAgents: readonly CharacterAgent[],
-    callbacks: ActivityCallbacks
+    callbacks: ActivityCallbacks,
+    mode: 'random' | KandyToiletMode = 'random'
   ): boolean {
+    if (this.toiletPhase !== 'idle') return false;
     const { kandy } = agents;
-    if (kandy.onStairs || kandy.inScriptOverride) return false;
+    if (kandy.onStairs || kandy.inScriptOverride || kandy.isOutdoors) return false;
+
+    const toilet = registry.getAll().find((o) => o.def.defId === 'toilet');
+    if (!toilet) return false;
+    const looSlot =
+      registry.resolveSlots(toilet, 'human').find((s) => s.slotId === 'use_loo') ??
+      registry.resolveSlots(toilet, 'human')[0];
+    if (!looSlot) return false;
+
+    if (kandy.getActiveSlot()) kandy.vacateActiveSlot(grid, allAgents);
+    const approach =
+      findNearestUnoccupiedWalkableTile(grid, looSlot.approachTile, allAgents, kandy.id, 2) ??
+      looSlot.approachTile;
+    if (!kandy.walkToTile(grid, approach, 'Heading upstairs to the bathroom 🚽', allAgents)) {
+      return false;
+    }
+
+    this.toiletMode = mode === 'random' ? (Math.random() < 0.5 ? 'poo' : 'pee') : mode;
+    this.toiletPhase = 'to_toilet';
+    this.toiletTimer = 0;
+    this.toiletHardTimeout = 48;
+    this.toiletCommentDone = false;
+    kandy.inScriptOverride = true;
+    kandy.speedMultiplier = 1.0;
+
+    callbacks.showBubble(
+      'kandy',
+      '👓 Kandy',
+      '#d97706',
+      'Right, quick trip to the bathroom.',
+      2.4
+    );
+    return true;
+  }
+
+  /**
+   * Triggers Kandy's full Kitchen Coffee Routine:
+   * 1. Walk to kettle on kitchen counter & pick it up
+   * 2. Carry kettle to kitchen sink & fill from running tap (visible water stream + SFX)
+   * 3. Carry kettle back to counter, boil/brew & pick up steaming coffee mug
+   * 4. Either stand in Kitchen OR sit in Armchair/Sofa for a 5-second slow-sip coffee break
+   * 5. Return mug to kitchen counter to finish!
+   */
+  triggerKandyCoffeeRoutine(
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks,
+    preferredLocation?: KandyCoffeeLocation
+  ): boolean {
+    if (this.coffeePhase !== 'idle') return false;
+    const { kandy } = agents;
+    if (kandy.onStairs || kandy.inScriptOverride || kandy.isOutdoors) return false;
+
     const counter = registry.getAll().find((o) => o.def.defId === 'kitchen_right_return');
     if (!counter) return false;
     const brewSlot = registry
       .resolveSlots(counter, 'human')
       .find((s) => s.slotId === 'prep_brew');
     if (!brewSlot) return false;
-    if (kandy.goToSlot(grid, brewSlot, allAgents)) {
-      kandy.statusLabel = 'Boiling the kettle for a brew ☕';
-      this.kandyMugCarryTimer = 10;
-      callbacks.showBubble('kandy', '👓 Kandy', '#d97706', 'Popping the kettle on now!', 2.6);
-      callbacks.playSound?.('brew_kettle');
-      return true;
+
+    if (kandy.getActiveSlot()) kandy.vacateActiveSlot(grid, allAgents);
+    const approach =
+      findNearestUnoccupiedWalkableTile(grid, brewSlot.approachTile, allAgents, kandy.id, 2) ??
+      brewSlot.approachTile;
+    if (!kandy.walkToTile(grid, approach, 'Heading to the kettle for a coffee ☕', allAgents)) {
+      return false;
     }
-    return false;
+
+    this.coffeeLocation = preferredLocation ?? (Math.random() < 0.5 ? 'kitchen' : 'living_room');
+    this.coffeePhase = 'to_kettle';
+    this.coffeeTimer = 0;
+    this.coffeeHardTimeout = 42;
+    this.coffeeMakeCommentDone = false;
+    this.coffeeDrinkCommentDone = false;
+    kandy.inScriptOverride = true;
+    kandy.speedMultiplier = 1.0;
+
+    callbacks.showBubble(
+      'kandy',
+      '👓 Kandy',
+      '#d97706',
+      'Popping the kettle on for a fresh coffee! ☕',
+      2.6
+    );
+    return true;
+  }
+
+  /**
+   * Triggers Kandy walking to the Kitchen kettle/counter to make a fresh brew (delegates to full Coffee Routine)!
+   */
+  triggerKandyBrew(
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks,
+    preferredLocation?: KandyCoffeeLocation
+  ): boolean {
+    return this.triggerKandyCoffeeRoutine(
+      grid,
+      registry,
+      agents,
+      allAgents,
+      callbacks,
+      preferredLocation
+    );
   }
 
   /**
@@ -1119,6 +1395,8 @@ export class HouseholdActivityDirector {
     if (this.guardAutoCooldown > 0) this.guardAutoCooldown -= dt;
     if (this.smokeCooldown > 0) this.smokeCooldown -= dt;
     if (this.tidyCooldown > 0) this.tidyCooldown -= dt;
+    if (this.toiletCooldown > 0) this.toiletCooldown -= dt;
+    if (this.coffeeCooldown > 0) this.coffeeCooldown -= dt;
     if (this.catFlapCloseTimer > 0) {
       this.catFlapCloseTimer -= dt;
       if (this.catFlapCloseTimer <= 0) {
@@ -1160,6 +1438,12 @@ export class HouseholdActivityDirector {
 
     // 5. Update Kandy's 10-Second Smoke Break
     this.updateKandySmokeBreak(dt, grid, registry, props, agents, allAgents, allowAuto, callbacks);
+
+    // 6. Update Kandy's 50/50 Toilet Routine (Poo vs Pee -> Flush -> Wash Hands -> Tap Off; uninterrupted by Rani!)
+    this.updateKandyToilet(dt, grid, registry, agents, allAgents, allowAuto, callbacks);
+
+    // 7. Update Kandy's Full Coffee Routine (Kettle -> Sink Fill -> Brew -> 5s Sip -> Return Mug!)
+    this.updateKandyCoffee(dt, grid, registry, agents, allAgents, allowAuto, callbacks);
   }
 
   // ==================== 1. QUEEN RANI ROYAL DOOR SERVICE (FRONT & BACK DOOR) ====================
@@ -1230,6 +1514,7 @@ export class HouseholdActivityDirector {
         kandy.path = [];
         rani.speed = 0;
         kandy.speed = 0;
+        kandy.speedMultiplier = 1.0;
         kandy.faceToward(spec.thresholdOut);
         rani.faceToward(spec.thresholdOut);
         callbacks.setDoorOpen(door, true);
@@ -1344,12 +1629,30 @@ export class HouseholdActivityDirector {
           3.4
         );
         callbacks.playSound?.('meow_rani');
-        // If Autonomy is ON and Kandy is free, Kandy automatically goes to let Her Majesty back in!
-        if (autonomyEnabled && !kandy.onStairs && !kandy.inScriptOverride) {
+        // If Autonomy is ON and Kandy is free (NEVER interrupting toilet!), Kandy automatically goes to let Her Majesty back in!
+        if (autonomyEnabled && this.toiletPhase === 'idle' && !kandy.onStairs && !kandy.inScriptOverride) {
           if (kandy.getActiveSlot()) kandy.vacateActiveSlot(grid, allAgents);
+          const kandyStartsUpstairs = kandy.floor === 1;
           kandy.inScriptOverride = true;
+          kandy.speedMultiplier = kandyStartsUpstairs ? 1.68 : 1.0;
           this.kandySummonedForReturn = true;
-          kandy.walkToTile(grid, spec.kandyTile, `Letting Queen Rani in (${spec.label})`, allAgents);
+          kandy.walkToTile(
+            grid,
+            spec.kandyTile,
+            kandyStartsUpstairs
+              ? 'Running downstairs for Queen Rani! 🏃👑'
+              : `Letting Queen Rani in (${spec.label})`,
+            allAgents
+          );
+          if (kandyStartsUpstairs) {
+            callbacks.showBubble(
+              'kandy',
+              '👓 Kandy',
+              '#d97706',
+              `Running downstairs to open the ${spec.label}, Your Majesty! 🏃`,
+              2.6
+            );
+          }
         }
       }
       return;
@@ -1379,20 +1682,45 @@ export class HouseholdActivityDirector {
         callbacks.playSound?.('meow_rani');
       }
 
-      // If Autonomy is ON and Kandy is free, guide Kandy to the exact door (never interrupting Thor/smoke!).
+      // If Autonomy is ON and Kandy is free, guide Kandy to the exact door (NEVER interrupting toilet/Thor/smoke!).
       const kandyAtDoor =
         kandy.floor === 0 &&
         !kandy.onStairs &&
         Math.hypot(kandy.position.x - kandyTargetWorld.x, kandy.position.z - kandyTargetWorld.z) < 1.15;
 
-      if (!kandyAtDoor && !kandy.onStairs) {
+      if (!kandyAtDoor && !kandy.onStairs && this.toiletPhase === 'idle') {
         if (autonomyEnabled && !kandy.inScriptOverride) {
           if (kandy.getActiveSlot()) kandy.vacateActiveSlot(grid, allAgents);
+          const kandyStartsUpstairs = kandy.floor === 1;
           kandy.inScriptOverride = true;
+          kandy.speedMultiplier = kandyStartsUpstairs ? 1.68 : 1.0;
           this.kandySummonedForReturn = true;
-          kandy.walkToTile(grid, spec.kandyTile, `Opening ${spec.label} for Queen Rani`, allAgents);
+          kandy.walkToTile(
+            grid,
+            spec.kandyTile,
+            kandyStartsUpstairs
+              ? 'Running downstairs for Queen Rani! 🏃👑'
+              : `Opening ${spec.label} for Queen Rani`,
+            allAgents
+          );
+          if (kandyStartsUpstairs) {
+            callbacks.showBubble(
+              'kandy',
+              '👓 Kandy',
+              '#d97706',
+              `Running downstairs to open the ${spec.label}, Your Majesty! 🏃`,
+              2.6
+            );
+          }
         } else if (this.kandySummonedForReturn && kandy.path.length === 0) {
-          kandy.walkToTile(grid, spec.kandyTile, `Opening ${spec.label} for Queen Rani`, allAgents);
+          kandy.walkToTile(
+            grid,
+            spec.kandyTile,
+            kandy.speedMultiplier > 1.2
+              ? 'Running downstairs for Queen Rani! 🏃👑'
+              : `Opening ${spec.label} for Queen Rani`,
+            allAgents
+          );
         }
       }
 
@@ -1402,6 +1730,7 @@ export class HouseholdActivityDirector {
         kandy.inScriptOverride = true;
         kandy.path = [];
         kandy.speed = 0;
+        kandy.speedMultiplier = 1.0;
         kandy.faceToward(spec.thresholdOut);
         kandy.statusLabel = `Opening ${spec.label} for Rani`;
         callbacks.setDoorOpen(door, true);
@@ -1470,6 +1799,7 @@ export class HouseholdActivityDirector {
       agents.rani.clearScriptOverride();
       agents.kandy.clearScriptOverride();
     }
+    agents.kandy.speedMultiplier = 1.0;
     this.doorPhase = 'idle';
     this.doorTimer = 0;
     this.doorReminderTimer = 0;
@@ -3356,6 +3686,658 @@ export class HouseholdActivityDirector {
     this.smokePhase = 'idle';
     this.smokeTimer = 0;
     this.smokeHardTimeout = 0;
+  }
+
+  // ==================== 6. KANDY 50/50 TOILET ROUTINE (POO VS PEE -> FLUSH -> WASH HANDS -> TAP OFF!) ====================
+  private updateKandyToilet(
+    dt: number,
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    autonomyEnabled: boolean,
+    callbacks: ActivityCallbacks
+  ): void {
+    const { kandy } = agents;
+
+    if (this.toiletPhase === 'idle') {
+      if (
+        autonomyEnabled &&
+        this.toiletCooldown <= 0 &&
+        !kandy.onStairs &&
+        !kandy.inScriptOverride &&
+        !kandy.isOutdoors &&
+        kandy.state !== 'napping'
+      ) {
+        if (this.triggerKandyToilet(grid, registry, agents, allAgents, callbacks, 'random')) {
+          this.toiletCooldown = 68 + Math.random() * 28;
+        } else {
+          this.toiletCooldown = 18;
+        }
+      }
+      return;
+    }
+
+    this.toiletHardTimeout -= dt;
+    if (this.toiletHardTimeout <= 0) {
+      this.finishKandyToilet(grid, agents, allAgents, callbacks);
+      return;
+    }
+
+    const toilet = registry.getAll().find((o) => o.def.defId === 'toilet');
+    if (!toilet) {
+      this.finishKandyToilet(grid, agents, allAgents, callbacks);
+      return;
+    }
+    const toiletCenter = registry.getWorldCenter(toilet);
+    const looSlot =
+      registry.resolveSlots(toilet, 'human').find((s) => s.slotId === 'use_loo') ??
+      registry.resolveSlots(toilet, 'human')[0];
+    const rad = (-toilet.rotation * Math.PI) / 180;
+    const standPos = this.toiletLocalToWorld(toiletCenter, toilet.rotation, 0.62, 0);
+    const faceAwayYaw = Math.PI / 2 + rad;
+    const faceBowlYaw = -Math.PI / 2 + rad;
+
+    if (this.toiletPhase === 'to_toilet') {
+      if (kandy.onStairs || kandy.path.length > 0) return;
+
+      const distToLoo = Math.hypot(
+        kandy.position.x - standPos.x,
+        kandy.position.z - standPos.z
+      );
+      if (kandy.floor !== toilet.floor || distToLoo > 1.5) {
+        const approach = looSlot
+          ? findNearestUnoccupiedWalkableTile(grid, looSlot.approachTile, allAgents, kandy.id, 2) ??
+            looSlot.approachTile
+          : { floor: toilet.floor, x: toilet.x + 2, z: toilet.z + 1 };
+        if (!kandy.walkToTile(grid, approach, 'Heading to the toilet 🚽', allAgents)) {
+          this.finishKandyToilet(grid, agents, allAgents, callbacks);
+        }
+        return;
+      }
+
+      kandy.position = { ...standPos };
+      kandy.floor = toilet.floor;
+      kandy.speed = 0;
+
+      if (this.toiletMode === 'poo') {
+        kandy.yaw = faceAwayYaw;
+        kandy.state = 'idle';
+        kandy.kandyTrousersDown = true;
+        kandy.kandyAction = 'pull_trousers_down';
+        kandy.statusLabel = 'Pulling trousers down... 🚽';
+        this.toiletPhase = 'pulling_down';
+        this.toiletTimer = 0.85;
+        this.toiletHardTimeout = 34;
+      } else {
+        kandy.yaw = faceBowlYaw;
+        kandy.state = 'idle';
+        kandy.kandyTrousersDown = false;
+        kandy.kandyAction = 'toilet_pee';
+        kandy.statusLabel = 'Having a pee (3s) 🚽';
+        callbacks.setToiletPeeVFX?.(true, toiletCenter, toilet.rotation);
+        callbacks.playSound?.('pee_stream');
+        this.toiletPhase = 'peeing_stand';
+        this.toiletTimer = 3.0; // Exact 3-second stream of pee into bowl!
+        this.toiletHardTimeout = 28;
+      }
+      return;
+    }
+
+    if (this.toiletPhase === 'pulling_down') {
+      this.toiletTimer -= dt;
+      if (this.toiletTimer <= 0) {
+        const seatPos = looSlot
+          ? { ...looSlot.anchorPos }
+          : {
+              x: toiletCenter.x + 0.1 * Math.cos(rad),
+              y: toilet.floor * FLOOR_HEIGHT + 0.42,
+              z: toiletCenter.z - 0.1 * Math.sin(rad),
+            };
+        kandy.position = seatPos;
+        kandy.yaw = looSlot ? looSlot.facingYaw : faceAwayYaw;
+        kandy.state = 'sitting';
+        kandy.kandyTrousersDown = true;
+        kandy.kandyAction = 'toilet_sit';
+        kandy.statusLabel = 'Sitting on the loo 🚽';
+        this.toiletPhase = 'sitting_poo';
+        this.toiletTimer = 3.2;
+      }
+      return;
+    }
+
+    if (this.toiletPhase === 'sitting_poo') {
+      this.toiletTimer -= dt;
+      if (!this.toiletCommentDone && this.toiletTimer <= 2.65) {
+        if (this.maybeTriggerPetRoutineComment('bathroom', toilet.floor, 'toilet_poo', agents, callbacks)) {
+          this.toiletCommentDone = true;
+        }
+      }
+      if (this.toiletTimer <= 0) {
+        kandy.kandyAction = 'toilet_wipe';
+        kandy.statusLabel = 'Using toilet paper on the wall 🧻';
+        this.toiletPhase = 'wiping';
+        this.toiletTimer = 1.65;
+      }
+      return;
+    }
+
+    if (this.toiletPhase === 'wiping') {
+      this.toiletTimer -= dt;
+      if (!this.toiletCommentDone) {
+        if (this.maybeTriggerPetRoutineComment('bathroom', toilet.floor, 'toilet_poo', agents, callbacks)) {
+          this.toiletCommentDone = true;
+        }
+      }
+      if (this.toiletTimer <= 0) {
+        kandy.position = { ...standPos };
+        kandy.yaw = faceAwayYaw;
+        kandy.state = 'idle';
+        kandy.kandyTrousersDown = false;
+        kandy.kandyAction = 'pull_trousers_up';
+        kandy.statusLabel = 'Pulling trousers back up 👖';
+        this.toiletPhase = 'pulling_up';
+        this.toiletTimer = 0.85;
+      }
+      return;
+    }
+
+    if (this.toiletPhase === 'pulling_up') {
+      this.toiletTimer -= dt;
+      if (this.toiletTimer <= 0) {
+        kandy.yaw = faceBowlYaw;
+        kandy.kandyAction = 'toilet_flush';
+        kandy.statusLabel = 'Flushing the toilet 🌊';
+        callbacks.playSound?.('toilet_flush');
+        callbacks.triggerToiletFlushVFX?.(toiletCenter, toilet.rotation);
+        this.toiletPhase = 'flushing';
+        this.toiletTimer = 1.45;
+      }
+      return;
+    }
+
+    if (this.toiletPhase === 'peeing_stand') {
+      this.toiletTimer -= dt;
+      kandy.statusLabel = `Having a pee (${Math.max(1, Math.ceil(this.toiletTimer))}s) 🚽`;
+      if (!this.toiletCommentDone && this.toiletTimer <= 2.45) {
+        if (this.maybeTriggerPetRoutineComment('bathroom', toilet.floor, 'toilet_pee', agents, callbacks)) {
+          this.toiletCommentDone = true;
+        }
+      }
+      if (this.toiletTimer <= 0) {
+        callbacks.setToiletPeeVFX?.(false);
+        kandy.kandyAction = 'toilet_flush';
+        kandy.statusLabel = 'Flushing the toilet 🌊';
+        callbacks.playSound?.('toilet_flush');
+        callbacks.triggerToiletFlushVFX?.(toiletCenter, toilet.rotation);
+        this.toiletPhase = 'flushing';
+        this.toiletTimer = 1.45;
+      }
+      return;
+    }
+
+    if (this.toiletPhase === 'flushing') {
+      this.toiletTimer -= dt;
+      if (this.toiletTimer <= 0) {
+        kandy.kandyAction = 'none';
+
+        const sink = registry.getAll().find((o) => o.def.defId === 'bathroom_sink');
+        const sinkSlot = sink
+          ? registry.resolveSlots(sink, 'human').find((s) => s.slotId === 'wash_hands') ??
+            registry.resolveSlots(sink, 'human')[0]
+          : undefined;
+        if (sink && sinkSlot) {
+          const approach =
+            findNearestUnoccupiedWalkableTile(grid, sinkSlot.approachTile, allAgents, kandy.id, 2) ??
+            sinkSlot.approachTile;
+          if (kandy.walkToTile(grid, approach, 'Walking to sink to wash hands 🧼', allAgents)) {
+            this.toiletPhase = 'to_sink';
+            this.toiletHardTimeout = 20;
+            return;
+          }
+        }
+        this.finishKandyToilet(grid, agents, allAgents, callbacks);
+      }
+      return;
+    }
+
+    if (this.toiletPhase === 'to_sink') {
+      if (kandy.onStairs || kandy.path.length > 0) return;
+
+      const sink = registry.getAll().find((o) => o.def.defId === 'bathroom_sink');
+      const sinkSlot = sink
+        ? registry.resolveSlots(sink, 'human').find((s) => s.slotId === 'wash_hands') ??
+          registry.resolveSlots(sink, 'human')[0]
+        : undefined;
+      if (!sink || !sinkSlot) {
+        this.finishKandyToilet(grid, agents, allAgents, callbacks);
+        return;
+      }
+
+      const sinkCenter = registry.getWorldCenter(sink);
+      kandy.position = { ...sinkSlot.anchorPos };
+      kandy.yaw = sinkSlot.facingYaw;
+      kandy.state = 'idle';
+      kandy.kandyAction = 'wash_hands';
+      kandy.statusLabel = 'Washing hands at bathroom sink 🫧';
+      callbacks.setBathroomTapVFX?.(true, sinkCenter, sink.rotation);
+      callbacks.playSound?.('tap_running');
+      this.toiletPhase = 'washing_hands';
+      this.toiletTimer = 2.6;
+      return;
+    }
+
+    if (this.toiletPhase === 'washing_hands') {
+      this.toiletTimer -= dt;
+      if (!this.toiletCommentDone) {
+        const ctx: RoutineCommentContext = this.toiletMode === 'poo' ? 'toilet_poo' : 'toilet_pee';
+        if (this.maybeTriggerPetRoutineComment('bathroom', toilet.floor, ctx, agents, callbacks)) {
+          this.toiletCommentDone = true;
+        }
+      }
+      if (this.toiletTimer <= 0) {
+        // Always turn the tap OFF before walking away!
+        callbacks.setBathroomTapVFX?.(false);
+        kandy.kandyAction = 'none';
+        kandy.statusLabel = 'Turning bathroom tap off 🚰';
+        this.toiletPhase = 'turning_tap_off';
+        this.toiletTimer = 0.45;
+      }
+      return;
+    }
+
+    if (this.toiletPhase === 'turning_tap_off') {
+      this.toiletTimer -= dt;
+      if (this.toiletTimer <= 0) {
+        this.finishKandyToilet(grid, agents, allAgents, callbacks);
+      }
+    }
+  }
+
+  private finishKandyToilet(
+    grid: NavGrid,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks
+  ): void {
+    this.teardownKandyToilet(agents, callbacks);
+    this.toiletCooldown = 62 + Math.random() * 28;
+    agents.kandy.statusLabel = 'Fresh & squeaky clean';
+
+    // If Queen Rani called while Kandy was on the loo, NOW he sprints downstairs to open her door!
+    if (this.doorPhase === 'rani_waiting_return' || this.doorPhase === 'rani_outside') {
+      this.summonKandyToLetRaniIn(grid, agents, allAgents, callbacks);
+      return;
+    }
+    if (this.pendingRaniDoorOut) {
+      const pending = this.pendingRaniDoorOut;
+      this.pendingRaniDoorOut = null;
+      this.triggerRaniDoorService(grid, agents, allAgents, callbacks, pending.door, pending.activity);
+    }
+  }
+
+  private teardownKandyToilet(agents: ActivityAgents, callbacks: ActivityCallbacks): void {
+    callbacks.setToiletPeeVFX?.(false);
+    callbacks.setBathroomTapVFX?.(false);
+    agents.kandy.kandyTrousersDown = false;
+    agents.kandy.kandyAction = 'none';
+    if (this.toiletPhase !== 'idle') {
+      agents.kandy.clearScriptOverride();
+    }
+    this.toiletPhase = 'idle';
+    this.toiletTimer = 0;
+    this.toiletHardTimeout = 0;
+    this.toiletCommentDone = false;
+  }
+
+  // ==================== 7. KANDY FULL COFFEE ROUTINE (KETTLE -> SINK FILL -> BREW -> 5s SIP -> RETURN MUG!) ====================
+  private updateKandyCoffee(
+    dt: number,
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    autonomyEnabled: boolean,
+    callbacks: ActivityCallbacks
+  ): void {
+    const { kandy } = agents;
+
+    if (this.coffeePhase === 'idle') {
+      if (
+        autonomyEnabled &&
+        this.coffeeCooldown <= 0 &&
+        !kandy.onStairs &&
+        !kandy.inScriptOverride &&
+        !kandy.isOutdoors &&
+        kandy.floor === 0 &&
+        kandy.state !== 'napping'
+      ) {
+        if (this.triggerKandyCoffeeRoutine(grid, registry, agents, allAgents, callbacks)) {
+          this.coffeeCooldown = 56 + Math.random() * 26;
+        } else {
+          this.coffeeCooldown = 18;
+        }
+      }
+      return;
+    }
+
+    this.coffeeHardTimeout -= dt;
+    if (this.coffeeHardTimeout <= 0) {
+      this.teardownKandyCoffee(agents, callbacks);
+      return;
+    }
+
+    const counter = registry.getAll().find((o) => o.def.defId === 'kitchen_right_return');
+    const brewSlot = counter
+      ? registry.resolveSlots(counter, 'human').find((s) => s.slotId === 'prep_brew')
+      : undefined;
+    if (!counter || !brewSlot) {
+      this.teardownKandyCoffee(agents, callbacks);
+      return;
+    }
+
+    if (this.coffeePhase === 'to_kettle') {
+      if (kandy.onStairs || kandy.path.length > 0) return;
+
+      const dist = Math.hypot(
+        kandy.position.x - brewSlot.anchorPos.x,
+        kandy.position.z - brewSlot.anchorPos.z
+      );
+      if (kandy.floor !== 0 || dist > 1.55) {
+        const approach =
+          findNearestUnoccupiedWalkableTile(grid, brewSlot.approachTile, allAgents, kandy.id, 2) ??
+          brewSlot.approachTile;
+        if (!kandy.walkToTile(grid, approach, 'Heading to kitchen kettle ☕', allAgents)) {
+          this.teardownKandyCoffee(agents, callbacks);
+        }
+        return;
+      }
+
+      // Pick up the kettle off the kitchen counter!
+      callbacks.setCounterKettleVisible?.(false);
+      kandy.carriedItem = 'kettle';
+      callbacks.playSound?.('item_pickup');
+
+      const sink = registry.getAll().find((o) => o.def.defId === 'kitchen_sink_washer_run');
+      const sinkSlot = sink
+        ? registry.resolveSlots(sink, 'human').find((s) => s.slotId === 'wash_up_sink')
+        : undefined;
+      if (sink && sinkSlot) {
+        const sinkApproach =
+          findNearestUnoccupiedWalkableTile(grid, sinkSlot.approachTile, allAgents, kandy.id, 2) ??
+          sinkSlot.approachTile;
+        if (kandy.walkToTile(grid, sinkApproach, 'Carrying kettle to kitchen sink 🫖', allAgents)) {
+          this.coffeePhase = 'to_sink';
+          this.coffeeHardTimeout = 22;
+          return;
+        }
+      }
+
+      // Fallback if sink was removed: boil right at counter
+      kandy.carriedItem = 'none';
+      callbacks.setCounterKettleVisible?.(true);
+      callbacks.playSound?.('brew_kettle');
+      this.coffeePhase = 'brewing_mug';
+      this.coffeeTimer = 1.25;
+      return;
+    }
+
+    if (this.coffeePhase === 'to_sink') {
+      if (kandy.onStairs || kandy.path.length > 0) return;
+
+      const sink = registry.getAll().find((o) => o.def.defId === 'kitchen_sink_washer_run');
+      const sinkSlot = sink
+        ? registry.resolveSlots(sink, 'human').find((s) => s.slotId === 'wash_up_sink')
+        : undefined;
+      if (!sink || !sinkSlot) {
+        this.teardownKandyCoffee(agents, callbacks);
+        return;
+      }
+
+      const sinkCenter = registry.getWorldCenter(sink);
+      // Offset 0.24m North along the sink edge so Kandy's right hand holds the kettle dead-center under the swan-neck water stream!
+      kandy.position = {
+        x: sinkSlot.anchorPos.x - 0.1,
+        y: sinkSlot.anchorPos.y,
+        z: sinkSlot.anchorPos.z - 0.24,
+      };
+      kandy.yaw = sinkSlot.facingYaw;
+      kandy.state = 'idle';
+      kandy.carriedItem = 'kettle';
+      kandy.kandyAction = 'fill_kettle';
+      kandy.statusLabel = 'Filling kettle from kitchen tap 💧';
+      callbacks.setKitchenTapVFX?.(true, sinkCenter, sink.rotation);
+      callbacks.playSound?.('tap_running');
+      this.coffeePhase = 'filling_kettle';
+      this.coffeeTimer = 2.2;
+      return;
+    }
+
+    if (this.coffeePhase === 'filling_kettle') {
+      this.coffeeTimer -= dt;
+      if (!this.coffeeMakeCommentDone && this.coffeeTimer <= 1.75) {
+        if (this.maybeTriggerPetRoutineComment('kitchen', 0, 'coffee_make', agents, callbacks)) {
+          this.coffeeMakeCommentDone = true;
+        }
+      }
+      if (this.coffeeTimer <= 0) {
+        // Turn kitchen tap OFF and carry full kettle back to counter!
+        callbacks.setKitchenTapVFX?.(false);
+        kandy.kandyAction = 'none';
+        const approach =
+          findNearestUnoccupiedWalkableTile(grid, brewSlot.approachTile, allAgents, kandy.id, 2) ??
+          brewSlot.approachTile;
+        if (kandy.walkToTile(grid, approach, 'Carrying full kettle back to counter 🫖', allAgents)) {
+          this.coffeePhase = 'returning_kettle';
+          this.coffeeHardTimeout = 20;
+        } else {
+          this.teardownKandyCoffee(agents, callbacks);
+        }
+      }
+      return;
+    }
+
+    if (this.coffeePhase === 'returning_kettle') {
+      if (kandy.onStairs || kandy.path.length > 0) return;
+
+      kandy.position = { ...brewSlot.anchorPos };
+      kandy.yaw = brewSlot.facingYaw;
+      kandy.state = 'idle';
+      kandy.carriedItem = 'none';
+      callbacks.setCounterKettleVisible?.(true);
+      callbacks.playSound?.('brew_kettle');
+      kandy.statusLabel = 'Boiling kettle & making coffee ☕';
+      this.coffeePhase = 'brewing_mug';
+      this.coffeeTimer = 1.25;
+      return;
+    }
+
+    if (this.coffeePhase === 'brewing_mug') {
+      this.coffeeTimer -= dt;
+      if (!this.coffeeMakeCommentDone) {
+        if (this.maybeTriggerPetRoutineComment('kitchen', 0, 'coffee_make', agents, callbacks)) {
+          this.coffeeMakeCommentDone = true;
+        }
+      }
+      if (this.coffeeTimer <= 0) {
+        // Pick up freshly poured steaming coffee mug!
+        kandy.carriedItem = 'coffee_mug';
+        callbacks.playSound?.('item_pickup');
+
+        if (this.coffeeLocation === 'living_room') {
+          const seatSlots = registry
+            .getAll()
+            .filter((o) => LIVING_ROOM_COFFEE_SEAT_DEFS.has(o.def.defId))
+            .flatMap((o) => registry.resolveSlots(o, 'human'))
+            .filter((s) => s.posture === 'sit' && !getSlotOccupant(s, allAgents, kandy.id, true));
+
+          if (seatSlots.length > 0) {
+            const chosen = seatSlots[Math.floor(Math.random() * seatSlots.length)];
+            if (kandy.goToSlot(grid, chosen, allAgents)) {
+              kandy.statusLabel = `Taking coffee to ${chosen.objectName} ☕`;
+              this.coffeePhase = 'to_seat';
+              this.coffeeHardTimeout = 22;
+              return;
+            }
+          }
+          // All seats busy -> seamlessly enjoy the 5s coffee break standing in the Kitchen!
+          this.coffeeLocation = 'kitchen';
+        }
+
+        // Standing 5-second Kitchen coffee break facing cleanly into the room/camera!
+        kandy.yaw = 0.25;
+        kandy.state = 'idle';
+        kandy.kandyAction = 'drink_coffee';
+        kandy.statusLabel = 'Having a coffee break in kitchen (5s) ☕';
+        callbacks.showBubble(
+          'kandy',
+          '👓 Kandy',
+          '#d97706',
+          'Ahh, nothing beats a fresh hot coffee! ☕',
+          2.8
+        );
+        this.coffeePhase = 'drinking';
+        this.coffeeTimer = 5.0; // Exact 5-second slow-sip coffee break!
+        this.coffeeHardTimeout = 14;
+      }
+      return;
+    }
+
+    if (this.coffeePhase === 'to_seat') {
+      if (kandy.state === 'sitting' && kandy.getActiveSlot()) {
+        kandy.carriedItem = 'coffee_mug';
+        kandy.kandyAction = 'drink_coffee';
+        kandy.statusLabel = `Sipping coffee on ${kandy.getActiveSlot()!.objectName} (5s) ☕`;
+        callbacks.showBubble(
+          'kandy',
+          '👓 Kandy',
+          '#d97706',
+          'Feet up with a hot coffee — pure bliss! ☕',
+          2.8
+        );
+        this.coffeePhase = 'drinking';
+        this.coffeeTimer = 5.0; // Exact 5-second slow-sip coffee break!
+        this.coffeeHardTimeout = 14;
+      } else if (kandy.path.length === 0 && !kandy.getActiveSlot()) {
+        // Seat became occupied en route -> take 5s standing coffee break instead!
+        kandy.carriedItem = 'coffee_mug';
+        kandy.kandyAction = 'drink_coffee';
+        kandy.statusLabel = 'Enjoying a coffee break (5s) ☕';
+        this.coffeePhase = 'drinking';
+        this.coffeeTimer = 5.0;
+        this.coffeeHardTimeout = 14;
+      }
+      return;
+    }
+
+    if (this.coffeePhase === 'drinking') {
+      this.coffeeTimer -= dt;
+      kandy.carriedItem = 'coffee_mug';
+      kandy.kandyAction = 'drink_coffee';
+      kandy.statusLabel = `Drinking coffee (${Math.max(1, Math.ceil(this.coffeeTimer))}s) ☕`;
+
+      if (!this.coffeeDrinkCommentDone && this.coffeeTimer <= 4.35) {
+        if (this.maybeTriggerPetRoutineComment(kandy.currentRoom, 0, 'coffee_drink', agents, callbacks)) {
+          this.coffeeDrinkCommentDone = true;
+        }
+      }
+
+      if (this.coffeeTimer <= 0) {
+        kandy.kandyAction = 'none';
+        if (kandy.getActiveSlot()) {
+          kandy.vacateActiveSlot(grid, allAgents);
+        }
+
+        const approach =
+          findNearestUnoccupiedWalkableTile(grid, brewSlot.approachTile, allAgents, kandy.id, 2) ??
+          brewSlot.approachTile;
+        if (kandy.walkToTile(grid, approach, 'Putting coffee mug down on kitchen counter ☕', allAgents)) {
+          this.coffeePhase = 'returning_mug';
+          this.coffeeHardTimeout = 22;
+        } else {
+          this.teardownKandyCoffee(agents, callbacks);
+        }
+      }
+      return;
+    }
+
+    if (this.coffeePhase === 'returning_mug') {
+      if (kandy.onStairs || kandy.path.length > 0) return;
+
+      const dist = Math.hypot(
+        kandy.position.x - brewSlot.anchorPos.x,
+        kandy.position.z - brewSlot.anchorPos.z
+      );
+      if (kandy.floor !== 0 || dist > 1.55) {
+        const approach =
+          findNearestUnoccupiedWalkableTile(grid, brewSlot.approachTile, allAgents, kandy.id, 2) ??
+          brewSlot.approachTile;
+        if (!kandy.walkToTile(grid, approach, 'Putting coffee mug down on kitchen counter ☕', allAgents)) {
+          this.teardownKandyCoffee(agents, callbacks);
+        }
+        return;
+      }
+
+      // Put the coffee mug down on the kitchen counter and end routine cleanly!
+      kandy.yaw = brewSlot.facingYaw;
+      kandy.carriedItem = 'none';
+      callbacks.playSound?.('item_drop');
+      this.teardownKandyCoffee(agents, callbacks);
+      kandy.statusLabel = 'Finished coffee break ☕';
+      this.coffeeCooldown = 50 + Math.random() * 25;
+    }
+  }
+
+  private teardownKandyCoffee(agents: ActivityAgents, callbacks: ActivityCallbacks): void {
+    callbacks.setKitchenTapVFX?.(false);
+    callbacks.setCounterKettleVisible?.(true);
+    agents.kandy.kandyAction = 'none';
+    if (agents.kandy.carriedItem === 'kettle' || agents.kandy.carriedItem === 'coffee_mug') {
+      agents.kandy.carriedItem = 'none';
+    }
+    if (this.coffeePhase !== 'idle') {
+      agents.kandy.clearScriptOverride();
+    }
+    this.coffeePhase = 'idle';
+    this.coffeeTimer = 0;
+    this.coffeeHardTimeout = 0;
+    this.coffeeMakeCommentDone = false;
+    this.coffeeDrinkCommentDone = false;
+  }
+
+  private maybeTriggerPetRoutineComment(
+    room: string,
+    floor: FloorIndex,
+    context: RoutineCommentContext,
+    agents: ActivityAgents,
+    callbacks: ActivityCallbacks
+  ): boolean {
+    const petIds: RoutinePetId[] = ['rani', 'raja', 'billie', 'milo'];
+    const witnesses = petIds.filter((id) => {
+      const pet = agents[id];
+      return !pet.isOutdoors && !pet.onStairs && pet.floor === floor && pet.currentRoom === room;
+    });
+    if (witnesses.length === 0) return false;
+    const chosenId = witnesses[Math.floor(Math.random() * witnesses.length)];
+    const meta = PET_ROUTINE_META[chosenId];
+    const line = pickPetRoutineComment(chosenId, context);
+    callbacks.showBubble(chosenId, meta.label, meta.color, line, 3.6);
+    callbacks.playSound?.(meta.sfx);
+    return true;
+  }
+
+  private toiletLocalToWorld(
+    toiletCenter: { x: number; y: number; z: number },
+    rotationDeg: number,
+    lx: number,
+    lz: number
+  ): { x: number; y: number; z: number } {
+    const rad = (-rotationDeg * Math.PI) / 180;
+    return {
+      x: toiletCenter.x + lx * Math.cos(rad) + lz * Math.sin(rad),
+      y: toiletCenter.y,
+      z: toiletCenter.z - lx * Math.sin(rad) + lz * Math.cos(rad),
+    };
   }
 
   // ==================== HELPERS ====================

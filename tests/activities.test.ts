@@ -100,6 +100,17 @@ function createHouseholdHarness() {
   const birdState = { sawActive: false, active: false, maxY: -10, pos: { x: 0, y: 0, z: 0 } };
   const squirrelState = { sawActive: false, active: false, sawBounding: false, pos: { x: 0, y: 0, z: 0 } };
   const cabinetState = { mjolnirVisible: true };
+  const routineVfx = {
+    counterKettleVisible: true,
+    sawKettleHidden: false,
+    bathTapActive: false,
+    sawBathTapOn: false,
+    kitchenTapActive: false,
+    sawKitchenTapOn: false,
+    peeStreamActive: false,
+    sawPeeStreamOn: false,
+    flushCount: 0,
+  };
   const callbacks: ActivityCallbacks = {
     showBubble: (speakerId, _label, _color, text) => {
       bubbles.push({ speakerId, text });
@@ -138,6 +149,25 @@ function createHouseholdHarness() {
     setCabinetMjolnirVisible: (visible) => {
       cabinetState.mjolnirVisible = visible;
     },
+    setCounterKettleVisible: (visible) => {
+      routineVfx.counterKettleVisible = visible;
+      if (!visible) routineVfx.sawKettleHidden = true;
+    },
+    setBathroomTapVFX: (active) => {
+      routineVfx.bathTapActive = active;
+      if (active) routineVfx.sawBathTapOn = true;
+    },
+    setKitchenTapVFX: (active) => {
+      routineVfx.kitchenTapActive = active;
+      if (active) routineVfx.sawKitchenTapOn = true;
+    },
+    setToiletPeeVFX: (active) => {
+      routineVfx.peeStreamActive = active;
+      if (active) routineVfx.sawPeeStreamOn = true;
+    },
+    triggerToiletFlushVFX: () => {
+      routineVfx.flushCount += 1;
+    },
   };
 
   return {
@@ -155,6 +185,7 @@ function createHouseholdHarness() {
     birdState,
     squirrelState,
     cabinetState,
+    routineVfx,
     callbacks,
   };
 }
@@ -1030,5 +1061,378 @@ describe('V1.60 Household Activities: Door Service, Cat Flap, Blanket Routine, M
       const dream2 = pickSleepBubbleChoice(id, true, dream1.text);
       expect(dream2.text).not.toBe(dream1.text);
     }
+  });
+
+  it('V2.11 runs Kandy Poo routine (trousers down -> sit -> wipe -> trousers up -> flush -> wash hands -> tap off), never interrupted by Rani, then sprints downstairs for Rani + modest rig parts', () => {
+    const h = createHouseholdHarness();
+    // Place Kandy & Raja upstairs near/in the Bathroom so Raja comments on Kandy's toilet trip!
+    h.agents.kandy.floor = 1;
+    h.agents.kandy.position = { x: 2.25, y: 2.8, z: 3.25 };
+    h.agents.raja.floor = 1;
+    h.agents.raja.position = { x: 2.25, y: 2.8, z: 2.75 };
+
+    expect(
+      h.director.triggerKandyToilet(h.grid, h.world, h.agents, h.allAgents, h.callbacks, 'poo')
+    ).toBe(true);
+    expect(h.director.kandyToiletMode).toBe('poo');
+    expect(h.director.isKandyOnToilet).toBe(true);
+
+    let sawPullDown = false;
+    let sawSitPoo = false;
+    let sawWipe = false;
+    let sawPullUp = false;
+    let sawFlush = false;
+    let sawWashHands = false;
+    let sawTapOff = false;
+    let raniCalledMidPoo = false;
+
+    for (let tick = 0; tick < 600; tick++) {
+      h.director.update(
+        0.05,
+        h.grid,
+        h.world,
+        h.props,
+        h.agents,
+        h.allAgents,
+        false,
+        'afternoon',
+        'clear',
+        h.callbacks
+      );
+      for (const a of h.allAgents) {
+        a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
+      }
+
+      const phase = h.director.kandyToiletPhase;
+      if (phase === 'pulling_down') {
+        sawPullDown = true;
+        expect(h.agents.kandy.kandyTrousersDown).toBe(true);
+        expect(h.agents.kandy.kandyAction).toBe('pull_trousers_down');
+      }
+      if (phase === 'sitting_poo') {
+        sawSitPoo = true;
+        expect(h.agents.kandy.state).toBe('sitting');
+        expect(h.agents.kandy.kandyTrousersDown).toBe(true);
+        expect(h.agents.kandy.kandyAction).toBe('toilet_sit');
+        // Queen Rani calls for the Front Door while Kandy is mid-poo — MUST NOT interrupt him!
+        if (!raniCalledMidPoo) {
+          raniCalledMidPoo = true;
+          const startedNow = h.director.triggerRaniDoorService(
+            h.grid,
+            h.agents,
+            h.allAgents,
+            h.callbacks,
+            'front'
+          );
+          expect(startedNow).toBe(false);
+          expect(h.director.kandyToiletPhase).toBe('sitting_poo');
+          expect(h.director.doorServicePhase).toBe('idle');
+        }
+      }
+      if (phase === 'wiping') {
+        sawWipe = true;
+        expect(h.agents.kandy.kandyAction).toBe('toilet_wipe');
+      }
+      if (phase === 'pulling_up') {
+        sawPullUp = true;
+        expect(h.agents.kandy.kandyTrousersDown).toBe(false);
+        expect(h.agents.kandy.kandyAction).toBe('pull_trousers_up');
+      }
+      if (phase === 'flushing') {
+        sawFlush = true;
+      }
+      if (phase === 'washing_hands') {
+        sawWashHands = true;
+        expect(h.routineVfx.bathTapActive).toBe(true);
+        expect(h.agents.kandy.kandyAction).toBe('wash_hands');
+      }
+      if (phase === 'turning_tap_off') {
+        sawTapOff = true;
+        expect(h.routineVfx.bathTapActive).toBe(false);
+      }
+      if (sawTapOff && phase === 'idle') break;
+    }
+
+    expect(sawPullDown).toBe(true);
+    expect(sawSitPoo).toBe(true);
+    expect(sawWipe).toBe(true);
+    expect(sawPullUp).toBe(true);
+    expect(sawFlush).toBe(true);
+    expect(sawWashHands).toBe(true);
+    expect(sawTapOff).toBe(true);
+    expect(h.director.kandyToiletPhase).toBe('idle');
+    expect(h.routineVfx.bathTapActive).toBe(false);
+    expect(h.routineVfx.flushCount).toBeGreaterThanOrEqual(1);
+    expect(h.sounds).toContain('toilet_flush');
+    expect(h.sounds).toContain('tap_running');
+    expect(h.bubbles.some((b) => b.speakerId === 'raja')).toBe(true);
+
+    // Immediately after finishing the loo & washing hands, Rani's queued door call starts & Kandy sprints downstairs!
+    expect(h.director.doorServicePhase).toBe('summoning');
+    expect(h.agents.kandy.speedMultiplier).toBeGreaterThan(1.5);
+
+    // Verify Kandy's 3D rig modest bare-legs, boxer hem, toilet paper, held kettle & held mug meshes!
+    const kandyRig = new CharacterRig('kandy');
+    const boxerHem = kandyRig.root.getObjectByName('Kandy_ModestBoxerHem');
+    const bareThigh = kandyRig.root.getObjectByName('k_legL_bareThigh');
+    const ankleCuff = kandyRig.root.getObjectByName('k_legL_trousersAtAnkle');
+    const tp = kandyRig.root.getObjectByName('Kandy_ToiletPaper');
+    const heldKettle = kandyRig.root.getObjectByName('Kandy_HeldKettle');
+    const heldMug = kandyRig.root.getObjectByName('Kandy_HeldCoffeeMug');
+    expect(boxerHem?.visible).toBe(false);
+    expect(bareThigh?.visible).toBe(false);
+    expect(ankleCuff?.visible).toBe(false);
+    expect(tp?.visible).toBe(false);
+    expect(heldKettle?.visible).toBe(false);
+    expect(heldMug?.visible).toBe(false);
+
+    kandyRig.setKandyTrousersDown(true);
+    kandyRig.setKandyAction('toilet_wipe');
+    expect(boxerHem?.visible).toBe(true);
+    expect(bareThigh?.visible).toBe(true);
+    expect(ankleCuff?.visible).toBe(true);
+    expect(tp?.visible).toBe(true);
+
+    kandyRig.setKandyTrousersDown(false);
+    kandyRig.setKandyAction('none');
+    kandyRig.setCarriedItem('kettle');
+    expect(boxerHem?.visible).toBe(false);
+    expect(bareThigh?.visible).toBe(false);
+    expect(tp?.visible).toBe(false);
+    expect(heldKettle?.visible).toBe(true);
+    kandyRig.setCarriedItem('coffee_mug');
+    expect(heldKettle?.visible).toBe(false);
+    expect(heldMug?.visible).toBe(true);
+
+    // Verify new procedural audio IDs play safely without throwing
+    const sfx = new SoundEngine();
+    expect(() => {
+      sfx.play('toilet_flush');
+      sfx.play('tap_running');
+      sfx.play('pee_stream');
+    }).not.toThrow();
+  });
+
+  it('V2.11 runs Kandy Stand-and-Pee routine (3s golden stream -> flush -> wash hands -> tap off) with bathroom Milo commentary', () => {
+    const h = createHouseholdHarness();
+    h.agents.kandy.floor = 1;
+    h.agents.kandy.position = { x: 2.25, y: 2.8, z: 3.25 };
+    h.agents.milo.floor = 1;
+    h.agents.milo.position = { x: 2.25, y: 2.8, z: 2.75 };
+
+    expect(
+      h.director.triggerKandyToilet(h.grid, h.world, h.agents, h.allAgents, h.callbacks, 'pee')
+    ).toBe(true);
+    expect(h.director.kandyToiletMode).toBe('pee');
+
+    let peeStreamDuration = 0;
+    let sawWash = false;
+
+    for (let tick = 0; tick < 500; tick++) {
+      h.director.update(
+        0.05,
+        h.grid,
+        h.world,
+        h.props,
+        h.agents,
+        h.allAgents,
+        false,
+        'afternoon',
+        'clear',
+        h.callbacks
+      );
+      for (const a of h.allAgents) {
+        a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
+      }
+      if (h.routineVfx.peeStreamActive) {
+        peeStreamDuration += 0.05;
+        expect(h.agents.kandy.kandyTrousersDown).toBe(false);
+        expect(h.agents.kandy.kandyAction).toBe('toilet_pee');
+      }
+      if (h.director.kandyToiletPhase === 'washing_hands') {
+        sawWash = true;
+      }
+      if (sawWash && h.director.kandyToiletPhase === 'idle') break;
+    }
+
+    expect(peeStreamDuration).toBeGreaterThanOrEqual(2.85);
+    expect(peeStreamDuration).toBeLessThanOrEqual(3.2);
+    expect(h.routineVfx.peeStreamActive).toBe(false);
+    expect(h.routineVfx.sawBathTapOn).toBe(true);
+    expect(h.routineVfx.bathTapActive).toBe(false);
+    expect(h.routineVfx.flushCount).toBeGreaterThanOrEqual(1);
+    expect(h.sounds).toContain('pee_stream');
+    expect(h.sounds).toContain('toilet_flush');
+    expect(h.sounds).toContain('tap_running');
+    expect(h.bubbles.some((b) => b.speakerId === 'milo')).toBe(true);
+  });
+
+  it('V2.11 makes Kandy run downstairs when upstairs and Queen Rani asks for the door, resetting speed on arrival', () => {
+    const h = createHouseholdHarness();
+    h.agents.kandy.floor = 1;
+    h.agents.kandy.position = { x: 9.25, y: 2.8, z: 3.25 };
+
+    expect(
+      h.director.triggerRaniDoorService(h.grid, h.agents, h.allAgents, h.callbacks, 'front')
+    ).toBe(true);
+    expect(h.agents.kandy.speedMultiplier).toBeGreaterThan(1.5);
+    expect(h.agents.kandy.statusLabel.toLowerCase()).toContain('running');
+
+    for (let tick = 0; tick < 600; tick++) {
+      h.director.update(
+        0.05,
+        h.grid,
+        h.world,
+        h.props,
+        h.agents,
+        h.allAgents,
+        false,
+        'afternoon',
+        'clear',
+        h.callbacks
+      );
+      for (const a of h.allAgents) {
+        a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
+      }
+      if (h.doorState.front) break;
+    }
+
+    expect(h.doorState.front).toBe(true);
+    expect(h.agents.kandy.floor).toBe(0);
+    expect(h.agents.kandy.speedMultiplier).toBe(1.0);
+  });
+
+  it('V2.11 runs Kandy full Coffee Routine (kettle -> kitchen sink water stream -> brew -> 5s sip in Kitchen OR Living Room Sofa/Armchair -> return mug) with in-room pet comments', () => {
+    // Part A: Standing 5s Kitchen Coffee Break with Billie watching in the Kitchen!
+    const h1 = createHouseholdHarness();
+    h1.agents.kandy.position = { x: 3.25, y: 0, z: 2.25 };
+    h1.agents.billie.position = { x: 2.75, y: 0, z: 3.25 };
+
+    expect(
+      h1.director.triggerKandyCoffeeRoutine(
+        h1.grid,
+        h1.world,
+        h1.agents,
+        h1.allAgents,
+        h1.callbacks,
+        'kitchen'
+      )
+    ).toBe(true);
+
+    let kitchenDrinkDuration = 0;
+    let sawFillKettle = false;
+    let sawReturnMug = false;
+
+    for (let tick = 0; tick < 600; tick++) {
+      h1.director.update(
+        0.05,
+        h1.grid,
+        h1.world,
+        h1.props,
+        h1.agents,
+        h1.allAgents,
+        false,
+        'afternoon',
+        'clear',
+        h1.callbacks
+      );
+      for (const a of h1.allAgents) {
+        a.update(0.05, h1.grid, h1.world, h1.allAgents, false, 'afternoon');
+      }
+      if (h1.director.kandyCoffeePhase === 'filling_kettle') {
+        sawFillKettle = true;
+        expect(h1.routineVfx.kitchenTapActive).toBe(true);
+        expect(h1.agents.kandy.carriedItem).toBe('kettle');
+        expect(h1.agents.kandy.kandyAction).toBe('fill_kettle');
+      }
+      if (h1.director.kandyCoffeePhase === 'drinking') {
+        kitchenDrinkDuration += 0.05;
+        expect(h1.agents.kandy.carriedItem).toBe('coffee_mug');
+        expect(h1.agents.kandy.kandyAction).toBe('drink_coffee');
+      }
+      if (h1.director.kandyCoffeePhase === 'returning_mug') {
+        sawReturnMug = true;
+      }
+      if (sawReturnMug && h1.director.kandyCoffeePhase === 'idle') break;
+    }
+
+    expect(sawFillKettle).toBe(true);
+    expect(h1.routineVfx.sawKettleHidden).toBe(true);
+    expect(h1.routineVfx.counterKettleVisible).toBe(true);
+    expect(h1.routineVfx.sawKitchenTapOn).toBe(true);
+    expect(h1.routineVfx.kitchenTapActive).toBe(false);
+    expect(kitchenDrinkDuration).toBeGreaterThanOrEqual(4.85);
+    expect(kitchenDrinkDuration).toBeLessThanOrEqual(5.2);
+    expect(sawReturnMug).toBe(true);
+    expect(h1.director.kandyCoffeePhase).toBe('idle');
+    expect(h1.agents.kandy.carriedItem).toBe('none');
+    expect(h1.sounds).toContain('tap_running');
+    expect(h1.sounds).toContain('brew_kettle');
+    expect(h1.bubbles.filter((b) => b.speakerId === 'billie').length).toBeGreaterThanOrEqual(2);
+
+    // Part B: Seated 5s Living Room Armchair/Sofa Coffee Break with Queen Rani commenting!
+    const h2 = createHouseholdHarness();
+    h2.agents.kandy.position = { x: 3.25, y: 0, z: 2.25 };
+    h2.agents.rani.position = { x: 9.25, y: 0, z: 3.25 };
+
+    expect(
+      h2.director.triggerKandyCoffeeRoutine(
+        h2.grid,
+        h2.world,
+        h2.agents,
+        h2.allAgents,
+        h2.callbacks,
+        'living_room'
+      )
+    ).toBe(true);
+
+    let livingDrinkDuration = 0;
+    let satInLivingRoom = false;
+    let finishedReturnMug = false;
+
+    for (let tick = 0; tick < 900; tick++) {
+      h2.director.update(
+        0.05,
+        h2.grid,
+        h2.world,
+        h2.props,
+        h2.agents,
+        h2.allAgents,
+        false,
+        'afternoon',
+        'clear',
+        h2.callbacks
+      );
+      for (const a of h2.allAgents) {
+        a.update(0.05, h2.grid, h2.world, h2.allAgents, false, 'afternoon');
+      }
+      if (h2.director.kandyCoffeePhase === 'drinking') {
+        livingDrinkDuration += 0.05;
+        if (
+          h2.agents.kandy.state === 'sitting' &&
+          (h2.agents.kandy.getActiveSlot()?.defId === 'navy_armchair' ||
+            h2.agents.kandy.getActiveSlot()?.defId === 'navy_sofa')
+        ) {
+          satInLivingRoom = true;
+        }
+      }
+      if (h2.director.kandyCoffeePhase === 'returning_mug') {
+        finishedReturnMug = true;
+      }
+      if (finishedReturnMug && h2.director.kandyCoffeePhase === 'idle') break;
+    }
+
+    expect(satInLivingRoom).toBe(true);
+    expect(livingDrinkDuration).toBeGreaterThanOrEqual(4.85);
+    expect(livingDrinkDuration).toBeLessThanOrEqual(5.2);
+    expect(finishedReturnMug).toBe(true);
+    expect(h2.director.kandyCoffeePhase).toBe('idle');
+    expect(h2.agents.kandy.carriedItem).toBe('none');
+    expect(h2.agents.kandy.currentRoom).toBe('kitchen');
+    expect(
+      h2.bubbles.some(
+        (b) => b.speakerId === 'rani' || b.speakerId === 'raja' || b.speakerId === 'milo'
+      )
+    ).toBe(true);
   });
 });

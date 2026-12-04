@@ -276,6 +276,18 @@ function applyCabinetMjolnirVisibility(): void {
   }
 }
 
+let counterKettleVisible = true;
+function applyCounterKettleVisibility(): void {
+  for (const placed of worldRegistry.getAll()) {
+    if (placed.def.defId !== 'kitchen_right_return') continue;
+    const mesh = furnitureMeshes.get(placed.instanceId);
+    const kettle = mesh?.getObjectByName('Prop_ElectricKettle');
+    if (kettle) {
+      kettle.visible = counterKettleVisible;
+    }
+  }
+}
+
 let isTransientScriptMutation = false;
 const activityCallbacks: ActivityCallbacks = {
   showBubble: (speakerId, label, color, text, dur) => {
@@ -305,6 +317,7 @@ const activityCallbacks: ActivityCallbacks = {
     }
     syncDynamicFurnitureMeshes();
     applyCabinetMjolnirVisibility();
+    applyCounterKettleVisibility();
     refreshCatalogPlacedCounts();
   },
   playSound: (id) => {
@@ -313,6 +326,22 @@ const activityCallbacks: ActivityCallbacks = {
   setCabinetMjolnirVisible: (visible) => {
     cabinetMjolnirVisible = visible;
     applyCabinetMjolnirVisibility();
+  },
+  setCounterKettleVisible: (visible) => {
+    counterKettleVisible = visible;
+    applyCounterKettleVisibility();
+  },
+  setBathroomTapVFX: (active, sinkCenter, rot) => {
+    dollhouse.setBathroomTapVFX(active, sinkCenter, rot);
+  },
+  setKitchenTapVFX: (active, sinkCenter, rot) => {
+    dollhouse.setKitchenTapVFX(active, sinkCenter, rot);
+  },
+  setToiletPeeVFX: (active, toiletCenter, rot) => {
+    dollhouse.setToiletPeeVFX(active, toiletCenter, rot);
+  },
+  triggerToiletFlushVFX: (toiletCenter, rot) => {
+    dollhouse.triggerToiletFlushVFX(toiletCenter, rot);
   },
 };
 
@@ -1092,6 +1121,68 @@ renderer.domElement.addEventListener('pointerup', (e) => {
       return;
     }
 
+    // Clicking the Upstairs Toilet as Kandy lets you run 50/50 random, Sit-for-Poo, or Stand-and-Pee directly!
+    if (clickedObj.def.defId === 'toilet' && activeAgent.id === 'kandy') {
+      hud.showActionMenu(e.clientX, e.clientY, '🚽 Bathroom Toilet Routine', [
+        {
+          label: '🚽 Use Toilet (50/50 Poo or Pee)',
+          onClick: () => {
+            if (!activityDirector.triggerKandyToilet(navGrid, worldRegistry, agentById, agents, activityCallbacks, 'random')) {
+              hud.showToast('Kandy is busy right now!');
+            }
+          },
+        },
+        {
+          label: '🧻 Sit for Poo (Trousers, Wipe, Flush & Wash)',
+          onClick: () => {
+            if (!activityDirector.triggerKandyToilet(navGrid, worldRegistry, agentById, agents, activityCallbacks, 'poo')) {
+              hud.showToast('Kandy is busy right now!');
+            }
+          },
+        },
+        {
+          label: '💧 Stand & Pee (3s Stream, Flush & Wash)',
+          onClick: () => {
+            if (!activityDirector.triggerKandyToilet(navGrid, worldRegistry, agentById, agents, activityCallbacks, 'pee')) {
+              hud.showToast('Kandy is busy right now!');
+            }
+          },
+        },
+      ]);
+      return;
+    }
+
+    // Clicking the Kitchen Kettle Counter as Kandy launches the full Kettle -> Sink Fill -> 5s Coffee Break routine!
+    if (clickedObj.def.defId === 'kitchen_right_return' && activeAgent.id === 'kandy') {
+      hud.showActionMenu(e.clientX, e.clientY, '☕ Kitchen Kettle & Coffee Break', [
+        {
+          label: '☕ Make Coffee (Random Kitchen or Living Room)',
+          onClick: () => {
+            if (!activityDirector.triggerKandyCoffeeRoutine(navGrid, worldRegistry, agentById, agents, activityCallbacks)) {
+              hud.showToast('Kandy is busy right now!');
+            }
+          },
+        },
+        {
+          label: '🫖 Make Coffee & Drink in Kitchen (5s)',
+          onClick: () => {
+            if (!activityDirector.triggerKandyCoffeeRoutine(navGrid, worldRegistry, agentById, agents, activityCallbacks, 'kitchen')) {
+              hud.showToast('Kandy is busy right now!');
+            }
+          },
+        },
+        {
+          label: '🛋️ Make Coffee & Drink on Sofa / Armchair (5s)',
+          onClick: () => {
+            if (!activityDirector.triggerKandyCoffeeRoutine(navGrid, worldRegistry, agentById, agents, activityCallbacks, 'living_room')) {
+              hud.showToast('Kandy is busy right now!');
+            }
+          },
+        },
+      ]);
+      return;
+    }
+
     const dispatchSlotAction = (slot: ReturnType<typeof worldRegistry.resolveSlots>[number]) => {
       if (slot.slotId === 'lift_mjolnir') {
         setSceneDirector.triggerScene(
@@ -1111,8 +1202,16 @@ renderer.domElement.addEventListener('pointerup', (e) => {
         }
         return;
       }
+      if (slot.slotId === 'use_loo' && activeAgent.id === 'kandy') {
+        if (!activityDirector.triggerKandyToilet(navGrid, worldRegistry, agentById, agents, activityCallbacks, 'random')) {
+          hud.showToast('Kandy is busy right now!');
+        }
+        return;
+      }
       if (slot.slotId === 'prep_brew' && activeAgent.id === 'kandy') {
-        activityDirector.triggerKandyBrew(navGrid, worldRegistry, agentById, agents, activityCallbacks);
+        if (!activityDirector.triggerKandyBrew(navGrid, worldRegistry, agentById, agents, activityCallbacks)) {
+          hud.showToast('Kandy is busy right now!');
+        }
         return;
       }
       if (
@@ -1369,14 +1468,17 @@ function animate(): void {
     );
     const rig = rigs.get(agent.id as HouseholdCharacterId)!;
     const isEnergeticZoomies =
-      (agent.id === 'raja' || agent.id === 'milo') &&
-      (petDirector.isPlayChaseActive || agent.speedMultiplier > 1.2);
+      ((agent.id === 'raja' || agent.id === 'milo') &&
+        (petDirector.isPlayChaseActive || agent.speedMultiplier > 1.2)) ||
+      (agent.id === 'kandy' && agent.speedMultiplier > 1.3);
     const isMiloUnderBlanket =
       agent.id === 'milo' &&
       agent.state === 'napping' &&
       agent.getActiveSlot()?.defId === 'milo_blanket';
     rig.setCarriedItem(agent.carriedItem);
     rig.setSmoking(agent.isSmoking);
+    rig.setKandyTrousersDown(agent.kandyTrousersDown);
+    rig.setKandyAction(agent.kandyAction);
     rig.setCostume(agent.costume !== 'normal' ? agent.costume : agent.isThor ? 'thor' : 'normal');
     rig.setScenePose(agent.scenePose);
     rig.setSceneAttitude(agent.scenePitch, agent.sceneRoll);

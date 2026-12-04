@@ -729,6 +729,27 @@ export class DollhouseScene {
   private rajaFlamesLevel: 0 | 1 | 2 | 3 = 0;
   private rajaFlamesElapsed = 0;
 
+  // Kandy Bathroom & Kitchen Water VFX (Bathroom Tap + Soap Bubbles, Kitchen Tap into Kettle, Toilet Pee Arc & Flush Swirl!)
+  private bathTapGroup = new THREE.Group();
+  private bathTapStream: THREE.Mesh | null = null;
+  private bathTapSplash: THREE.Mesh | null = null;
+  private bathSoapBubbles: THREE.Mesh[] = [];
+  private bathTapActive = false;
+
+  private kitchenTapGroup = new THREE.Group();
+  private kitchenTapStream: THREE.Mesh | null = null;
+  private kitchenTapSplash: THREE.Mesh | null = null;
+  private kitchenTapActive = false;
+
+  private peeStreamGroup = new THREE.Group();
+  private peeStreamSplash: THREE.Mesh | null = null;
+  private peeStreamActive = false;
+
+  private toiletFlushGroup = new THREE.Group();
+  private toiletFlushVortex: THREE.Mesh | null = null;
+  private toiletFlushTimer = 0;
+  private waterVfxElapsed = 0;
+
   constructor() {
     this.scene.background = new THREE.Color(0xcdeaff);
     this.scene.fog = new THREE.Fog(0xdaf0ff, 26, 52);
@@ -1333,6 +1354,134 @@ export class DollhouseScene {
       });
     });
     this.scene.add(this.rajaFlamesGroup);
+
+    // Pre-allocate Kandy Bathroom & Kitchen 3D Water Streams, Soap Bubbles, Pee Stream & Toilet Flush Swirl!
+    const waterStreamMat = new THREE.MeshBasicMaterial({
+      color: 0xbae6fd,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    });
+    const splashRingMat = new THREE.MeshBasicMaterial({
+      color: 0xe0f2fe,
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+
+    // 1. Bathroom Sink Running Tap Stream + Rising Iridescent Soap Bubbles
+    this.bathTapGroup.name = 'Bathroom_RunningTapVFX';
+    this.bathTapGroup.visible = false;
+    const bathStream = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0085, 0.0115, 0.125, 10),
+      waterStreamMat
+    );
+    bathStream.position.set(-0.04, 0.92, -0.14);
+    this.bathTapStream = bathStream;
+    const bathSplash = new THREE.Mesh(new THREE.RingGeometry(0.012, 0.036, 16), splashRingMat);
+    bathSplash.rotation.x = -Math.PI / 2;
+    bathSplash.position.set(-0.04, 0.875, -0.14);
+    this.bathTapSplash = bathSplash;
+    this.bathTapGroup.add(bathStream, bathSplash);
+
+    const bubbleGeo = new THREE.SphereGeometry(0.018, 10, 8);
+    for (let i = 0; i < 6; i++) {
+      const b = new THREE.Mesh(
+        bubbleGeo,
+        new THREE.MeshBasicMaterial({
+          color: i % 2 === 0 ? 0xe0f2fe : 0xf5d0fe,
+          transparent: true,
+          opacity: 0.65,
+          depthWrite: false,
+        })
+      );
+      b.position.set(-0.04, 0.93, -0.14);
+      this.bathTapGroup.add(b);
+      this.bathSoapBubbles.push(b);
+    }
+    this.scene.add(this.bathTapGroup);
+
+    // 2. Kitchen Sink Swan-Neck Running Tap Stream Pouring Into Kettle!
+    this.kitchenTapGroup.name = 'Kitchen_RunningTapVFX';
+    this.kitchenTapGroup.visible = false;
+    const kitStream = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.01, 0.013, 0.24, 10),
+      waterStreamMat
+    );
+    kitStream.position.set(-0.05, 1.03, 0.3);
+    this.kitchenTapStream = kitStream;
+    const kitSplash = new THREE.Mesh(new THREE.RingGeometry(0.014, 0.042, 16), splashRingMat);
+    kitSplash.rotation.x = -Math.PI / 2;
+    kitSplash.position.set(-0.05, 0.92, 0.3);
+    this.kitchenTapSplash = kitSplash;
+    this.kitchenTapGroup.add(kitStream, kitSplash);
+    this.scene.add(this.kitchenTapGroup);
+
+    // 3. Standing Toilet 3-Second Arched Golden Stream Into Bowl!
+    this.peeStreamGroup.name = 'Toilet_PeeStreamVFX';
+    this.peeStreamGroup.visible = false;
+    const peeCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.47, 0.74, 0),
+      new THREE.Vector3(0.32, 0.71, 0),
+      new THREE.Vector3(0.16, 0.6, 0),
+      new THREE.Vector3(0.03, 0.43, 0),
+    ]);
+    const peeTube = new THREE.Mesh(
+      new THREE.TubeGeometry(peeCurve, 18, 0.0085, 8, false),
+      new THREE.MeshBasicMaterial({
+        color: 0xfde047,
+        transparent: true,
+        opacity: 0.78,
+        depthWrite: false,
+      })
+    );
+    const peeSplash = new THREE.Mesh(
+      new THREE.RingGeometry(0.014, 0.048, 16),
+      new THREE.MeshBasicMaterial({
+        color: 0xfef08a,
+        transparent: true,
+        opacity: 0.72,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    peeSplash.rotation.x = -Math.PI / 2;
+    peeSplash.position.set(0.03, 0.44, 0);
+    this.peeStreamSplash = peeSplash;
+    this.peeStreamGroup.add(peeTube, peeSplash);
+    this.scene.add(this.peeStreamGroup);
+
+    // 4. Toilet Flush Swirling Water Vortex Disc Inside Bowl!
+    this.toiletFlushGroup.name = 'Toilet_FlushSwirlVFX';
+    this.toiletFlushGroup.visible = false;
+    const vortex = new THREE.Mesh(
+      new THREE.RingGeometry(0.025, 0.13, 20),
+      new THREE.MeshBasicMaterial({
+        color: 0x7dd3fc,
+        transparent: true,
+        opacity: 0.76,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    vortex.rotation.x = -Math.PI / 2;
+    vortex.position.set(0.03, 0.442, 0);
+    const innerSwirl = new THREE.Mesh(
+      new THREE.RingGeometry(0.015, 0.068, 16),
+      new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.82,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    innerSwirl.rotation.x = -Math.PI / 2;
+    innerSwirl.position.set(0.03, 0.445, 0);
+    this.toiletFlushVortex = vortex;
+    this.toiletFlushGroup.add(vortex, innerSwirl);
+    this.scene.add(this.toiletFlushGroup);
   }
 
   private setupLighting(): void {
@@ -2097,6 +2246,59 @@ export class DollhouseScene {
     this.rajaFlamesGroup.visible = anyVisible;
   }
 
+  /** Updates Kandy's Bathroom Sink running tap + soap bubbles (respects Downstairs cutaway mode!) */
+  setBathroomTapVFX(
+    active: boolean,
+    sinkCenter?: { x: number; y: number; z: number },
+    rotationDeg = 0
+  ): void {
+    this.bathTapActive = active;
+    if (sinkCenter) {
+      this.bathTapGroup.position.set(sinkCenter.x, sinkCenter.y, sinkCenter.z);
+      this.bathTapGroup.rotation.y = (-rotationDeg * Math.PI) / 180;
+    }
+    this.bathTapGroup.visible = active && this.floorMode !== 'downstairs';
+  }
+
+  /** Updates Kandy's Kitchen Sink swan-neck running tap pouring straight into his held kettle! */
+  setKitchenTapVFX(
+    active: boolean,
+    sinkCenter?: { x: number; y: number; z: number },
+    rotationDeg = 0
+  ): void {
+    this.kitchenTapActive = active;
+    if (sinkCenter) {
+      this.kitchenTapGroup.position.set(sinkCenter.x, sinkCenter.y, sinkCenter.z);
+      this.kitchenTapGroup.rotation.y = (-rotationDeg * Math.PI) / 180;
+    }
+    this.kitchenTapGroup.visible = active && this.floorMode !== 'upstairs';
+  }
+
+  /** Toggles Kandy's 3-second arched golden stream into the upstairs toilet bowl! */
+  setToiletPeeVFX(
+    active: boolean,
+    toiletCenter?: { x: number; y: number; z: number },
+    rotationDeg = 0
+  ): void {
+    this.peeStreamActive = active;
+    if (toiletCenter) {
+      this.peeStreamGroup.position.set(toiletCenter.x, toiletCenter.y, toiletCenter.z);
+      this.peeStreamGroup.rotation.y = (-rotationDeg * Math.PI) / 180;
+    }
+    this.peeStreamGroup.visible = active && this.floorMode !== 'downstairs';
+  }
+
+  /** Triggers a 1.65s swirling water vortex inside the toilet bowl when Kandy flushes! */
+  triggerToiletFlushVFX(
+    toiletCenter: { x: number; y: number; z: number },
+    rotationDeg = 0
+  ): void {
+    this.toiletFlushGroup.position.set(toiletCenter.x, toiletCenter.y, toiletCenter.z);
+    this.toiletFlushGroup.rotation.y = (-rotationDeg * Math.PI) / 180;
+    this.toiletFlushTimer = 1.65;
+    this.toiletFlushGroup.visible = this.floorMode !== 'downstairs';
+  }
+
   /** Toggles Super Milo's sky-blue & gold 2m Aerial Flight Stardust Comet Trail & Launch Halo! */
   setMiloFlightVFX(
     active: boolean,
@@ -2585,6 +2787,69 @@ export class DollhouseScene {
 
       if (!anyActive) {
         this.rajaFlamesGroup.visible = false;
+      }
+    }
+
+    // Animate Kandy's Bathroom/Kitchen Running Water Streams, Soap Bubbles, Pee Splash & Toilet Flush Swirl!
+    if (
+      this.bathTapActive ||
+      this.kitchenTapActive ||
+      this.peeStreamActive ||
+      this.toiletFlushTimer > 0
+    ) {
+      this.waterVfxElapsed += dt;
+      const t = this.waterVfxElapsed;
+
+      if (this.bathTapActive) {
+        this.bathTapGroup.visible = this.floorMode !== 'downstairs';
+        if (this.bathTapStream) {
+          this.bathTapStream.scale.set(0.92 + Math.sin(t * 28) * 0.14, 1, 0.92 + Math.cos(t * 24) * 0.14);
+        }
+        if (this.bathTapSplash) {
+          const sp = 0.78 + Math.abs(Math.sin(t * 16)) * 0.45;
+          this.bathTapSplash.scale.setScalar(sp);
+        }
+        for (let i = 0; i < this.bathSoapBubbles.length; i++) {
+          const b = this.bathSoapBubbles[i];
+          const p = (t * 0.85 + i / this.bathSoapBubbles.length) % 1;
+          const ang = t * 2.2 + i * 1.15;
+          b.position.set(
+            -0.04 + Math.cos(ang) * (0.04 + p * 0.09),
+            0.91 + p * 0.34,
+            -0.14 + Math.sin(ang) * (0.04 + p * 0.08)
+          );
+          b.scale.setScalar(0.55 + Math.sin(p * Math.PI) * 0.75);
+          (b.material as THREE.MeshBasicMaterial).opacity = Math.sin(p * Math.PI) * 0.72;
+        }
+      }
+
+      if (this.kitchenTapActive) {
+        this.kitchenTapGroup.visible = this.floorMode !== 'upstairs';
+        if (this.kitchenTapStream) {
+          this.kitchenTapStream.scale.set(0.9 + Math.sin(t * 26) * 0.15, 1, 0.9 + Math.cos(t * 22) * 0.15);
+        }
+        if (this.kitchenTapSplash) {
+          this.kitchenTapSplash.scale.setScalar(0.82 + Math.abs(Math.sin(t * 18)) * 0.42);
+        }
+      }
+
+      if (this.peeStreamActive) {
+        this.peeStreamGroup.visible = this.floorMode !== 'downstairs';
+        if (this.peeStreamSplash) {
+          this.peeStreamSplash.scale.setScalar(0.76 + Math.abs(Math.sin(t * 22)) * 0.48);
+        }
+      }
+
+      if (this.toiletFlushTimer > 0) {
+        this.toiletFlushTimer -= dt;
+        const alive = this.toiletFlushTimer > 0;
+        this.toiletFlushGroup.visible = alive && this.floorMode !== 'downstairs';
+        if (alive && this.toiletFlushVortex) {
+          const p = Math.max(0, this.toiletFlushTimer / 1.65);
+          this.toiletFlushVortex.rotation.z += dt * 11.5;
+          this.toiletFlushVortex.scale.setScalar(0.4 + p * 0.65);
+          (this.toiletFlushVortex.material as THREE.MeshBasicMaterial).opacity = p * 0.78;
+        }
       }
     }
   }

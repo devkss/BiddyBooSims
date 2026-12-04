@@ -57,7 +57,10 @@ export type SoundEffectId =
   | 'laser_fire'
   | 'crisp_poof'
   | 'fire_ignite'
-  | 'fire_extinguish';
+  | 'fire_extinguish'
+  | 'toilet_flush'
+  | 'tap_running'
+  | 'pee_stream';
 
 const MIN_INTERVAL_MS: Partial<Record<SoundEffectId, number>> = {
   meow_rani: 650,
@@ -273,6 +276,15 @@ export class SoundEngine {
         break;
       case 'fire_extinguish':
         this.synthFireExtinguish(ctx, t);
+        break;
+      case 'toilet_flush':
+        this.synthToiletFlush(ctx, t);
+        break;
+      case 'tap_running':
+        this.synthTapRunning(ctx, t);
+        break;
+      case 'pee_stream':
+        this.synthPeeStream(ctx, t);
         break;
     }
   }
@@ -1307,5 +1319,105 @@ export class SoundEngine {
       steam.stop(t + 0.6);
     }
     this.synthOlympusChime(ctx, t + 0.12);
+  }
+
+  /** Realistic UK close-coupled toilet flush: chrome button click -> rushing vortex whoosh -> gurgle -> refill hiss! */
+  private synthToiletFlush(ctx: AudioContext, t: number): void {
+    // Crisp chrome dual-flush button click
+    this.synthPop(ctx, t, 880, 420, 0.05, 0.16);
+    if (this.noiseBuffer) {
+      // Main swirling water vortex rush (sweeping downward resonant filter!)
+      const rush = ctx.createBufferSource();
+      rush.buffer = this.noiseBuffer;
+      rush.loop = true;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1450, t + 0.05);
+      bp.frequency.exponentialRampToValueAtTime(520, t + 0.95);
+      bp.frequency.exponentialRampToValueAtTime(240, t + 1.55);
+      bp.Q.value = 1.4;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t + 0.05);
+      g.gain.linearRampToValueAtTime(0.32 * this.masterGain, t + 0.22);
+      g.gain.linearRampToValueAtTime(0.24 * this.masterGain, t + 1.05);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 1.75);
+      rush.connect(bp).connect(g).connect(ctx.destination);
+      rush.start(t + 0.05);
+      rush.stop(t + 1.8);
+
+      // Gentle cistern refill hiss trailing after the vortex
+      const refill = ctx.createBufferSource();
+      refill.buffer = this.noiseBuffer;
+      refill.loop = true;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(2800, t + 1.15);
+      const rg = ctx.createGain();
+      rg.gain.setValueAtTime(0.0001, t + 1.15);
+      rg.gain.linearRampToValueAtTime(0.08 * this.masterGain, t + 1.35);
+      rg.gain.exponentialRampToValueAtTime(0.0001, t + 2.15);
+      refill.connect(hp).connect(rg).connect(ctx.destination);
+      refill.start(t + 1.15);
+      refill.stop(t + 2.2);
+    }
+    // Subtle drain gurgle gulps near end of flush
+    this.synthPop(ctx, t + 1.05, 290, 175, 0.14, 0.14);
+    this.synthPop(ctx, t + 1.24, 240, 145, 0.15, 0.12);
+  }
+
+  /** Sparkling steady running tap stream for hand-washing or filling the kettle (~2.0s)! */
+  private synthTapRunning(ctx: AudioContext, t: number): void {
+    // Crisp tap valve turn click
+    this.synthPop(ctx, t, 540, 320, 0.04, 0.09);
+    if (this.noiseBuffer) {
+      const stream = ctx.createBufferSource();
+      stream.buffer = this.noiseBuffer;
+      stream.loop = true;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(2150, t + 0.04);
+      bp.frequency.linearRampToValueAtTime(2650, t + 0.8);
+      bp.frequency.linearRampToValueAtTime(2200, t + 1.85);
+      bp.Q.value = 1.1;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t + 0.04);
+      g.gain.linearRampToValueAtTime(0.18 * this.masterGain, t + 0.16);
+      g.gain.setValueAtTime(0.16 * this.masterGain, t + 1.72);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 2.02);
+      stream.connect(bp).connect(g).connect(ctx.destination);
+      stream.start(t + 0.04);
+      stream.stop(t + 2.06);
+    }
+    // Delicate splash droplets in basin/kettle
+    for (let i = 0; i < 6; i++) {
+      this.synthPop(ctx, t + 0.18 + i * 0.28, 720 + (i % 3) * 140, 1180 + (i % 2) * 180, 0.055, 0.05);
+    }
+  }
+
+  /** Gentle 3-second arched stream trickling into toilet bowl water! */
+  private synthPeeStream(ctx: AudioContext, t: number): void {
+    if (this.noiseBuffer) {
+      const trickle = ctx.createBufferSource();
+      trickle.buffer = this.noiseBuffer;
+      trickle.loop = true;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1480, t);
+      bp.frequency.linearRampToValueAtTime(1180, t + 1.4);
+      bp.frequency.linearRampToValueAtTime(1320, t + 2.6);
+      bp.Q.value = 2.4;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.15 * this.masterGain, t + 0.2);
+      g.gain.setValueAtTime(0.14 * this.masterGain, t + 2.45);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 2.95);
+      trickle.connect(bp).connect(g).connect(ctx.destination);
+      trickle.start(t);
+      trickle.stop(t + 3.0);
+    }
+    // Soft water-hitting-bowl bubble overtones
+    for (let i = 0; i < 9; i++) {
+      this.synthPop(ctx, t + 0.16 + i * 0.29, 540 + (i % 4) * 95, 860 + (i % 3) * 110, 0.05, 0.045);
+    }
   }
 }

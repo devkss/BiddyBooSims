@@ -16,6 +16,7 @@ import type { TimeOfDay } from '../dialogue/types';
 import type {
   CarriedPropKind,
   CostumeKind,
+  KandyRoutineAction,
   MjolnirMode,
   ScenePose,
 } from '../render/CharacterRig';
@@ -83,6 +84,10 @@ export class CharacterAgent {
   carriedItem: CarriedPropKind = 'none';
   /** True during Kandy's 10-second cigarette break while seated */
   isSmoking = false;
+  /** True while Kandy's trousers are pulled down around his ankles during seated toilet routine */
+  kandyTrousersDown = false;
+  /** Active Kandy bathroom/coffee routine animation pose synced directly to CharacterRig */
+  kandyAction: KandyRoutineAction = 'none';
   /** Kandy's Thor transformation & handheld Mjölnir state + Set Scene costume/pose/scale */
   mjolnirMode: MjolnirMode = 'none';
   isThor = false;
@@ -177,6 +182,8 @@ export class CharacterAgent {
     this.isStartled = false;
     this.isInAwe = false;
     this.isSecurityMode = false;
+    this.kandyTrousersDown = false;
+    this.kandyAction = 'none';
     this.scenePose = 'none';
     this.costume = 'normal';
     this.isThor = false;
@@ -941,6 +948,13 @@ export class CharacterAgent {
       return;
     }
 
+    // Scripted stationary Kandy routine poses (toilet poo/wipe/pee/flush, hand wash, kettle fill, coffee sip):
+    // preserve exact fixture alignment & facing without idle peer nudges or open-sightline rotation!
+    if (this.inScriptOverride && this.kandyAction !== 'none') {
+      this.speed = 0;
+      return;
+    }
+
     // Idle & Autonomous Roaming (with stair-exit courtesy yield, open-room sightline facing & soft idle separation!)
     const incomingStairPeer = peers.find(
       (p) =>
@@ -1293,7 +1307,7 @@ export class CharacterAgent {
         if (this.id === 'billie' && slot.defId === 'raja_cat_bed') continue;
         // Only Raja & Billie bat the Baker's Rack VR headset & game controllers (Queen Rani stays dignified!)
         if (this.id === 'rani' && slot.slotId === 'cat_bat_bakers_rack') continue;
-        // Don't randomly pick up Milo's items via plain slot autonomy (handled deliberately by HouseholdActivityDirector!)
+        // Don't randomly trigger scripted director routines via plain slot autonomy (handled by HouseholdActivityDirector!)
         if (
           slot.slotId === 'pickup_blanket' ||
           slot.slotId === 'cat_pickup_blanket' ||
@@ -1301,7 +1315,9 @@ export class CharacterAgent {
           slot.slotId === 'cat_pickup_milo_ball' ||
           slot.slotId === 'pickup_milo_teddy' ||
           slot.slotId === 'cat_pickup_milo_teddy' ||
-          slot.slotId === 'grab_smoke'
+          slot.slotId === 'grab_smoke' ||
+          slot.slotId === 'use_loo' ||
+          slot.slotId === 'prep_brew'
         ) {
           continue;
         }

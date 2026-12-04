@@ -5,6 +5,7 @@ import { CHARACTER_ASSET_MANIFEST } from '../config/assetManifest';
 import type { AgentActivityState } from '../sim/CharacterAgent';
 import {
   buildCoffeeMugMesh,
+  buildKettleMesh,
   buildMiloBallMesh,
   buildMiloBlanketMesh,
   buildMiloTeddyMesh,
@@ -15,7 +16,24 @@ import { markSharedTexture } from './resourceManager';
 export type RigClipName = 'idle' | 'walk' | 'climb' | 'sit' | 'nap' | 'eat' | 'talk';
 export type HouseholdCharacterId = 'kandy' | 'rani' | 'raja' | 'billie' | 'milo';
 export type CharacterRigId = HouseholdCharacterId | 'ginger';
-export type CarriedPropKind = 'none' | 'milo_blanket' | 'milo_ball' | 'milo_teddy' | 'coffee_mug';
+export type CarriedPropKind =
+  | 'none'
+  | 'milo_blanket'
+  | 'milo_ball'
+  | 'milo_teddy'
+  | 'coffee_mug'
+  | 'kettle';
+export type KandyRoutineAction =
+  | 'none'
+  | 'pull_trousers_down'
+  | 'toilet_sit'
+  | 'toilet_wipe'
+  | 'pull_trousers_up'
+  | 'toilet_flush'
+  | 'toilet_pee'
+  | 'wash_hands'
+  | 'fill_kettle'
+  | 'drink_coffee';
 export type MjolnirMode = 'none' | 'carry' | 'raise';
 export type CostumeKind =
   | 'normal'
@@ -189,6 +207,15 @@ export class CharacterRig {
   private kandyRightHand: THREE.Group | null = null;
   private kandyMouthSocket: THREE.Object3D | null = null;
   private kandyCasualParts: THREE.Object3D[] = [];
+  private kandyJeansParts: THREE.Object3D[] = [];
+  private kandyBareLegParts: THREE.Object3D[] = [];
+  private kandyToiletPaperMesh: THREE.Group | null = null;
+  private kandyHeldKettle: THREE.Group | null = null;
+  private kandyHeldMug: THREE.Group | null = null;
+  private kandyMugSteamPuffs: THREE.Mesh[] = [];
+  private kandyTrousersDown = false;
+  private kandyAction: KandyRoutineAction = 'none';
+  private kandyActionElapsed = 0;
   private thorCostumeParts: THREE.Object3D[] = [];
   private thorCapePivot: THREE.Group | null = null;
   private kandyMjolnirGroup: THREE.Group | null = null;
@@ -661,10 +688,57 @@ export class CharacterRig {
       if (side === -1) {
         this.kandyArmLUpper = upper;
         this.kandyArmLFore = fore;
+
+        // Crisp white 3D folded toilet paper square held in South-side hand during toilet wipe!
+        const tpGroup = new THREE.Group();
+        tpGroup.name = 'Kandy_ToiletPaper';
+        const tpMat = stdMat(0xfbfbfa, 0.9, 0.01);
+        const sheet1 = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.095, 0.009), tpMat);
+        sheet1.position.set(0, -0.02, 0.042);
+        sheet1.rotation.x = 0.25;
+        const sheet2 = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.082, 0.008), tpMat);
+        sheet2.position.set(0.01, -0.032, 0.05);
+        sheet2.rotation.set(0.32, 0.14, -0.1);
+        tpGroup.add(sheet1, sheet2);
+        tpGroup.visible = false;
+        handGroup.add(tpGroup);
+        this.kandyToiletPaperMesh = tpGroup;
       } else {
         this.kandyArmRUpper = upper;
         this.kandyArmRFore = fore;
         this.kandyRightHand = handGroup;
+
+        // Handheld Electric Kettle attached cleanly to Kandy's right hand during Coffee Routine!
+        const heldKettle = buildKettleMesh();
+        heldKettle.name = 'Kandy_HeldKettle';
+        heldKettle.scale.setScalar(0.92);
+        heldKettle.position.set(-0.02, -0.09, 0.1);
+        heldKettle.visible = false;
+        handGroup.add(heldKettle);
+        this.kandyHeldKettle = heldKettle;
+
+        // Handheld Steaming Coffee Mug attached directly to Kandy's right hand for sipping!
+        const heldMug = buildCoffeeMugMesh(0xd97706);
+        heldMug.name = 'Kandy_HeldCoffeeMug';
+        heldMug.position.set(-0.02, -0.045, 0.07);
+        heldMug.rotation.y = Math.PI / 2;
+        for (let s = 0; s < 2; s++) {
+          const wisp = new THREE.Mesh(
+            new THREE.SphereGeometry(0.022, 8, 8),
+            new THREE.MeshBasicMaterial({
+              color: 0xf8fafc,
+              transparent: true,
+              opacity: 0.28,
+              depthWrite: false,
+            })
+          );
+          wisp.position.set(0, 0.12 + s * 0.05, 0);
+          heldMug.add(wisp);
+          this.kandyMugSteamPuffs.push(wisp);
+        }
+        heldMug.visible = false;
+        handGroup.add(heldMug);
+        this.kandyHeldMug = heldMug;
 
         // Handheld Thor's Hammer (Mjölnir) attached to Kandy's right hand!
         const mjolnir = buildMjolnirHandheldMesh();
@@ -679,7 +753,16 @@ export class CharacterRig {
     buildArm(-1, 'k_armL');
     buildArm(1, 'k_armR');
 
-    // Articulated Legs (Thigh + Shin + Casual Trainer / Asgardian Boots)
+    // Modest charcoal-navy boxer-short hem visible ONLY when jeans are pulled down on the loo (zero genitals!)
+    const boxerMat = stdMat(0x1e293b, 0.85, 0.02);
+    const boxerHem = new THREE.Mesh(new THREE.BoxGeometry(0.415, 0.15, 0.255), boxerMat);
+    boxerHem.name = 'Kandy_ModestBoxerHem';
+    boxerHem.position.set(0, -0.05, 0);
+    boxerHem.visible = false;
+    hips.add(boxerHem);
+    this.kandyBareLegParts.push(boxerHem);
+
+    // Articulated Legs (Thigh + Shin + Casual Trainer / Bare-Legs-Trousers-Down / Asgardian Boots)
     const buildLeg = (side: -1 | 1, namePrefix: string) => {
       const thigh = new THREE.Group();
       thigh.name = `${namePrefix}_thigh`;
@@ -690,6 +773,16 @@ export class CharacterRig {
       thighMesh.position.set(0, -0.2, 0);
       thighMesh.castShadow = true;
       thigh.add(thighMesh);
+      this.kandyJeansParts.push(thighMesh);
+
+      // Bare skin-toned thigh (shown ONLY while trousers are pulled down on toilet!)
+      const bareThigh = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.39, 0.145), skinMat);
+      bareThigh.name = `${namePrefix}_bareThigh`;
+      bareThigh.position.set(0, -0.2, 0);
+      bareThigh.castShadow = true;
+      bareThigh.visible = false;
+      thigh.add(bareThigh);
+      this.kandyBareLegParts.push(bareThigh);
 
       const thorThigh = new THREE.Mesh(new THREE.BoxGeometry(0.172, 0.405, 0.182), thorArmorMat);
       thorThigh.position.set(0, -0.2, 0);
@@ -706,6 +799,24 @@ export class CharacterRig {
       shinMesh.position.set(0, -0.17, 0);
       shinMesh.castShadow = true;
       shin.add(shinMesh);
+      this.kandyJeansParts.push(shinMesh);
+
+      // Bare lower knee/calf + bunched denim trouser cuffs resting around ankles above shoes!
+      const bareShin = new THREE.Mesh(new THREE.BoxGeometry(0.126, 0.24, 0.132), skinMat);
+      bareShin.name = `${namePrefix}_bareShin`;
+      bareShin.position.set(0, -0.115, 0);
+      bareShin.castShadow = true;
+      bareShin.visible = false;
+      shin.add(bareShin);
+      this.kandyBareLegParts.push(bareShin);
+
+      const bunchedCuff = new THREE.Mesh(new THREE.BoxGeometry(0.178, 0.125, 0.188), jeansMat);
+      bunchedCuff.name = `${namePrefix}_trousersAtAnkle`;
+      bunchedCuff.position.set(0, -0.275, 0.005);
+      bunchedCuff.castShadow = true;
+      bunchedCuff.visible = false;
+      shin.add(bunchedCuff);
+      this.kandyBareLegParts.push(bunchedCuff);
 
       // Asgardian silver-trimmed armoured boot greave
       const thorBoot = new THREE.Mesh(new THREE.BoxGeometry(0.164, 0.38, 0.174), thorArmorMat);
@@ -2759,6 +2870,158 @@ export class CharacterRig {
       ring.mat.opacity = Math.sin(Math.min(1, t) * Math.PI) * 0.56 * (1 - t * 0.35);
     }
 
+    // 3b. Kandy Toilet, Hand-Wash, Kettle-Fill, Coffee-Sip & Sprint Animations!
+    if (this.characterId === 'kandy' && this.scenePose === 'none' && this.mjolnirMode === 'none') {
+      if (this.kandyAction !== 'none') {
+        this.kandyActionElapsed += dt;
+      }
+      if (this.kandyToiletPaperMesh) {
+        this.kandyToiletPaperMesh.visible = this.kandyAction === 'toilet_wipe';
+      }
+      if (this.kandyHeldKettle) {
+        this.kandyHeldKettle.visible = this.carriedItem === 'kettle';
+      }
+      if (this.kandyHeldMug) {
+        this.kandyHeldMug.visible = this.carriedItem === 'coffee_mug';
+        if (this.kandyHeldMug.visible) {
+          for (let i = 0; i < this.kandyMugSteamPuffs.length; i++) {
+            const p = this.kandyMugSteamPuffs[i];
+            const phase = (this.elapsed * 0.72 + i * 0.5) % 1;
+            p.position.set(Math.sin(this.elapsed * 2.5 + i) * 0.015, 0.1 + phase * 0.15, 0);
+            p.scale.setScalar(0.5 + phase * 1.1);
+            (p.material as THREE.MeshBasicMaterial).opacity = Math.sin(phase * Math.PI) * 0.34;
+          }
+        }
+      }
+
+      if (
+        this.kandyArmLUpper &&
+        this.kandyArmLFore &&
+        this.kandyArmRUpper &&
+        this.kandyArmRFore &&
+        !this.isSmoking
+      ) {
+        const t = this.kandyActionElapsed;
+        if (this.kandyAction === 'pull_trousers_down' || this.kandyAction === 'pull_trousers_up') {
+          const prog = Math.min(1, t / 0.78);
+          const dirWave = this.kandyAction === 'pull_trousers_down' ? prog : 1 - prog;
+          if (this.kandyTorso) this.kandyTorso.rotation.x = 0.16 + dirWave * 0.24;
+          this.kandyArmLUpper.rotation.set(-0.35 - dirWave * 0.45, 0, -0.14);
+          this.kandyArmRUpper.rotation.set(-0.35 - dirWave * 0.45, 0, 0.14);
+          this.kandyArmLFore.rotation.set(-0.25 - dirWave * 0.22, 0, 0);
+          this.kandyArmRFore.rotation.set(-0.25 - dirWave * 0.22, 0, 0);
+        } else if (this.kandyAction === 'toilet_sit') {
+          // Relaxed seated toilet pose with slight forward thinking lean & gentle head glance
+          if (this.kandyTorso) this.kandyTorso.rotation.x = 0.14 + Math.sin(t * 1.6) * 0.03;
+          if (this.kandyHead) {
+            this.kandyHead.rotation.set(0.08 + Math.sin(t * 1.2) * 0.04, Math.sin(t * 0.9) * 0.18, 0);
+          }
+          this.kandyArmLUpper.rotation.set(-0.52, 0, 0.12);
+          this.kandyArmRUpper.rotation.set(-0.52, 0, -0.12);
+          this.kandyArmLFore.rotation.set(-0.62, 0, -0.18);
+          this.kandyArmRFore.rotation.set(-0.62, 0, 0.18);
+        } else if (this.kandyAction === 'toilet_wipe') {
+          // Phase 1 (0..0.44): reach South-side arm over to wall toilet roll holder to grab tissue!
+          // Phase 2 (0.44..1.0): tasteful forward lean & tidy wipe sweep!
+          const p = Math.min(1, t / 1.55);
+          if (p < 0.44) {
+            const r = Math.sin((p / 0.44) * Math.PI * 0.5);
+            if (this.kandyTorso) this.kandyTorso.rotation.set(0.12, -0.25 * r, 0.12 * r);
+            if (this.kandyHead) this.kandyHead.rotation.set(0.1, -0.35 * r, 0);
+            this.kandyArmLUpper.rotation.set(-0.55 * r, 0, -0.88 * r);
+            this.kandyArmLFore.rotation.set(-0.35 * r, 0, 0);
+            this.kandyArmRUpper.rotation.set(-0.48, 0, -0.1);
+            this.kandyArmRFore.rotation.set(-0.55, 0, 0.12);
+          } else {
+            const w = (p - 0.44) / 0.56;
+            const sweep = Math.sin(w * Math.PI * 2);
+            if (this.kandyTorso) this.kandyTorso.rotation.set(0.28, 0.16, -0.12);
+            if (this.kandyHead) this.kandyHead.rotation.set(0.16, 0.08, 0);
+            this.kandyArmLUpper.rotation.set(0.32 + sweep * 0.18, 0, -0.32);
+            this.kandyArmLFore.rotation.set(-0.78 + sweep * 0.16, 0, 0.36);
+            this.kandyArmRUpper.rotation.set(-0.58, 0, -0.08);
+            this.kandyArmRFore.rotation.set(-0.52, 0, 0.1);
+          }
+        } else if (this.kandyAction === 'toilet_flush') {
+          const press = Math.sin(Math.min(1, t / 0.9) * Math.PI);
+          if (this.kandyTorso) this.kandyTorso.rotation.x = 0.14 * press;
+          this.kandyArmRUpper.rotation.set(-0.88 * press, 0, -0.06);
+          this.kandyArmRFore.rotation.set(-0.36 * press, 0, 0);
+        } else if (this.kandyAction === 'toilet_pee') {
+          // Tasteful standing pose facing toilet bowl with subtle relaxed breathing & relieved head nod!
+          if (this.kandyTorso) this.kandyTorso.rotation.x = 0.06 + Math.sin(t * 2.2) * 0.02;
+          if (this.kandyHead) this.kandyHead.rotation.set(0.14, Math.sin(t * 0.9) * 0.08, 0);
+          this.kandyArmLUpper.rotation.set(-0.34, 0, 0.14);
+          this.kandyArmRUpper.rotation.set(-0.34, 0, -0.14);
+          this.kandyArmLFore.rotation.set(-0.62, 0, -0.26);
+          this.kandyArmRFore.rotation.set(-0.62, 0, 0.26);
+        } else if (this.kandyAction === 'wash_hands') {
+          // Reach briefly to turn tap ON, then animated two-handed soapy scrub under running stream!
+          if (this.kandyTorso) this.kandyTorso.rotation.x = 0.14;
+          if (this.kandyHead) this.kandyHead.rotation.set(0.22, 0, 0);
+          if (t < 0.32) {
+            const reach = Math.sin((t / 0.32) * Math.PI);
+            this.kandyArmRUpper.rotation.set(-0.85 - reach * 0.25, 0, -0.06);
+            this.kandyArmRFore.rotation.set(-0.45, 0, 0.15);
+            this.kandyArmLUpper.rotation.set(-0.65, 0, 0.1);
+            this.kandyArmLFore.rotation.set(-0.55, 0, -0.12);
+          } else {
+            const scrub = Math.sin(t * 16.0);
+            this.kandyArmLUpper.rotation.set(-0.78 + scrub * 0.08, 0, 0.24);
+            this.kandyArmRUpper.rotation.set(-0.78 - scrub * 0.08, 0, -0.24);
+            this.kandyArmLFore.rotation.set(-0.68 - scrub * 0.14, 0, -0.28);
+            this.kandyArmRFore.rotation.set(-0.68 + scrub * 0.14, 0, 0.28);
+          }
+        } else if (this.kandyAction === 'fill_kettle') {
+          // Hold electric kettle steadily out beneath the kitchen chrome swan-neck tap!
+          if (this.kandyTorso) this.kandyTorso.rotation.x = 0.1;
+          if (this.kandyHead) this.kandyHead.rotation.set(0.18, 0, 0);
+          this.kandyArmRUpper.rotation.set(-0.82, 0.12, -0.08);
+          this.kandyArmRFore.rotation.set(-0.36, 0, 0.12);
+          const tapReach = t < 0.35 ? Math.sin((t / 0.35) * Math.PI) : 0;
+          this.kandyArmLUpper.rotation.set(-0.45 - tapReach * 0.55, 0, 0.12);
+          this.kandyArmLFore.rotation.set(-0.42 - tapReach * 0.2, 0, -0.1);
+        } else if (this.kandyAction === 'drink_coffee') {
+          // Leisurely 2.5s slow arm-to-mouth sipping cycle repeating smoothly across the 5s coffee break!
+          const SIP_CYCLE = 2.5;
+          const phase = (t % SIP_CYCLE) / SIP_CYCLE;
+          const smooth = (x: number) => x * x * (3 - 2 * x);
+          let lift = 0;
+          if (phase < 0.34) {
+            lift = smooth(phase / 0.34);
+          } else if (phase < 0.54) {
+            lift = 1;
+          } else if (phase < 0.86) {
+            lift = 1 - smooth((phase - 0.54) / 0.32);
+          }
+          const restUpperX = state === 'sitting' ? -0.34 : -0.28;
+          const restForeX = state === 'sitting' ? -0.56 : -0.48;
+          this.kandyArmRUpper.rotation.set(
+            THREE.MathUtils.lerp(restUpperX, -1.24, lift),
+            THREE.MathUtils.lerp(0.06, -0.28, lift),
+            THREE.MathUtils.lerp(-0.1, 0.24, lift)
+          );
+          this.kandyArmRFore.rotation.set(
+            THREE.MathUtils.lerp(restForeX, -1.26, lift),
+            0,
+            THREE.MathUtils.lerp(0.08, 0.26, lift)
+          );
+          if (this.kandyHead) {
+            this.kandyHead.rotation.set(-0.1 * lift, 0, 0);
+          }
+        } else if (this.carriedItem === 'kettle' || this.carriedItem === 'coffee_mug') {
+          // Hold carried kettle or steaming coffee mug level & upright while walking!
+          this.kandyArmRUpper.rotation.set(-0.36, 0.06, -0.1);
+          this.kandyArmRFore.rotation.set(-0.56, 0, 0.08);
+        }
+      }
+
+      // Energetic slight forward run-lean when Kandy sprints downstairs for Queen Rani!
+      if (playBoost && isMoving && this.kandyTorso && this.kandyAction === 'none') {
+        this.kandyTorso.rotation.x += 0.14;
+      }
+    }
+
     // 4. Kandy Handheld Mjölnir (Carry & Skyward Raise Pose) + Billowing Thor Cape!
     if (this.kandyMjolnirGroup && this.kandyArmRUpper && this.kandyArmRFore) {
       const holding = this.mjolnirMode !== 'none';
@@ -3237,7 +3500,16 @@ export class CharacterRig {
     for (const [key, mesh] of Object.entries(this.carriedMeshes)) {
       if (mesh) mesh.visible = key === item;
     }
-    if (item === 'none') return;
+    if (this.kandyHeldKettle) {
+      this.kandyHeldKettle.visible = item === 'kettle';
+    }
+    if (this.kandyHeldMug) {
+      this.kandyHeldMug.visible = item === 'coffee_mug';
+    }
+    // Kandy holds kettle & steaming coffee mug directly in his articulated right hand (not floating in carrySocket!)
+    if (item === 'none' || (this.characterId === 'kandy' && (item === 'kettle' || item === 'coffee_mug'))) {
+      return;
+    }
 
     let mesh = this.carriedMeshes[item];
     if (!mesh) {
@@ -3248,13 +3520,15 @@ export class CharacterRig {
             ? buildMiloBallMesh()
             : item === 'milo_teddy'
               ? buildMiloTeddyMesh()
-              : buildCoffeeMugMesh(0xd97706);
+              : item === 'kettle'
+                ? buildKettleMesh()
+                : buildCoffeeMugMesh(0xd97706);
       const scale =
         item === 'milo_blanket'
           ? 0.62
           : item === 'milo_teddy'
             ? 0.82
-            : item === 'coffee_mug'
+            : item === 'coffee_mug' || item === 'kettle'
               ? 1.0
               : 0.92;
       mesh.scale.setScalar(scale);
@@ -3262,6 +3536,36 @@ export class CharacterRig {
       this.carrySocket.add(mesh);
     }
     mesh.visible = true;
+  }
+
+  /** Toggles Kandy's trousers down around ankles showing modest bare legs (zero genitals!) while on the loo */
+  setKandyTrousersDown(down: boolean): void {
+    if (this.characterId !== 'kandy' || this.kandyTrousersDown === down) return;
+    this.kandyTrousersDown = down;
+    this.syncKandyLegVisibility();
+  }
+
+  private syncKandyLegVisibility(): void {
+    if (this.characterId !== 'kandy') return;
+    const showBare = this.kandyTrousersDown && !this.isThorCostume;
+    for (const part of this.kandyJeansParts) {
+      part.visible = !showBare && !this.isThorCostume;
+    }
+    for (const part of this.kandyBareLegParts) {
+      part.visible = showBare;
+    }
+  }
+
+  setKandyAction(action: KandyRoutineAction): void {
+    if (this.kandyAction === action) return;
+    if (this.kandyAction !== 'none' && action === 'none' && this.kandyHead) {
+      this.kandyHead.rotation.set(0, 0, 0);
+    }
+    this.kandyAction = action;
+    this.kandyActionElapsed = 0;
+    if (this.kandyToiletPaperMesh) {
+      this.kandyToiletPaperMesh.visible = action === 'toilet_wipe';
+    }
   }
 
   setSmoking(active: boolean): void {
@@ -3287,6 +3591,7 @@ export class CharacterRig {
     for (const part of this.thorCostumeParts) {
       part.visible = active;
     }
+    this.syncKandyLegVisibility();
   }
 
   setGreekGoddessCostume(active: boolean): void {

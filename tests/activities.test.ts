@@ -114,6 +114,19 @@ function createHouseholdHarness() {
     sawPoliceSirenOn: false,
     policeSirenStopCount: 0,
     waterSprayCount: 0,
+    tpMessAmount: 0,
+    maxTpMessAmount: 0,
+    sawTpFluttering: false,
+    laserActive: false,
+    sawLaserActive: false,
+    laserDotPositions: [] as Array<{ x: number; y: number; z: number }>,
+    mirrorGlow: 0,
+    maxMirrorGlow: 0,
+    mirrorLacyOpacity: 0,
+    maxMirrorLacyOpacity: 0,
+    mirrorPeeActive: false,
+    sawMirrorPeeOn: false,
+    sawLacyFadingDuringPee: false,
   };
   const callbacks: ActivityCallbacks = {
     showBubble: (speakerId, _label, _color, text) => {
@@ -182,6 +195,31 @@ function createHouseholdHarness() {
     },
     triggerWaterSprayVFX: () => {
       routineVfx.waterSprayCount += 1;
+    },
+    setBathroomTPMessVFX: (amount, fluttering) => {
+      routineVfx.tpMessAmount = amount;
+      if (amount > routineVfx.maxTpMessAmount) routineVfx.maxTpMessAmount = amount;
+      if (fluttering) routineVfx.sawTpFluttering = true;
+    },
+    setRedLaserDotVFX: (active, _origin, dotPos) => {
+      routineVfx.laserActive = active;
+      if (active) {
+        routineVfx.sawLaserActive = true;
+        if (dotPos) routineVfx.laserDotPositions.push({ ...dotPos });
+      }
+    },
+    setMagicMirrorVFX: (glow, lacyOpacity, peeActive) => {
+      if (peeActive && lacyOpacity < routineVfx.mirrorLacyOpacity) {
+        routineVfx.sawLacyFadingDuringPee = true;
+      }
+      routineVfx.mirrorGlow = glow;
+      if (glow > routineVfx.maxMirrorGlow) routineVfx.maxMirrorGlow = glow;
+      routineVfx.mirrorLacyOpacity = lacyOpacity;
+      if (lacyOpacity > routineVfx.maxMirrorLacyOpacity) {
+        routineVfx.maxMirrorLacyOpacity = lacyOpacity;
+      }
+      routineVfx.mirrorPeeActive = peeActive;
+      if (peeActive) routineVfx.sawMirrorPeeOn = true;
     },
   };
 
@@ -1964,5 +2002,411 @@ describe('V1.60 Household Activities: Door Service, Cat Flap, Blanket Routine, M
     expect(policeHaloDroppedPrematurely).toBe(false);
     expect(h.agents.billie.isSecurityMode).toBe(false);
     expect(h.routineVfx.policeSirenActive).toBe(false);
+  });
+
+  it('V2.16 runs Raja Great Bathroom Toilet-Paper Unravel prank (ribbon + snowstorm + pounce -> Kandy discovers & cleans while Raja plays innocent)', () => {
+    const h = createHouseholdHarness();
+    // Place Raja upstairs near Bathroom, Billie in Bathroom to witness, and Kandy downstairs!
+    h.agents.raja.floor = 1;
+    h.agents.raja.position = { x: 2.25, y: 3.0, z: 3.25 };
+    h.agents.billie.floor = 1;
+    h.agents.billie.position = { x: 2.75, y: 3.0, z: 2.25 }; // Bathroom witness
+    h.agents.kandy.floor = 0;
+    h.agents.kandy.position = { x: 8.75, y: 0, z: 3.25 };
+
+    expect(
+      h.director.triggerRajaToiletPaper(h.grid, h.world, h.agents, h.allAgents, h.callbacks)
+    ).toBe(true);
+
+    let sawUnravelBat = false;
+    let sawPouncePile = false;
+    let sawKandyClean = false;
+
+    for (let tick = 0; tick < 1000; tick++) {
+      h.director.update(
+        0.05,
+        h.grid,
+        h.world,
+        h.props,
+        h.agents,
+        h.allAgents,
+        false,
+        'afternoon',
+        'clear',
+        h.callbacks
+      );
+      for (const a of h.allAgents) {
+        a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
+      }
+
+      if (h.director.rajaToiletPaperPhase === 'unraveling') {
+        sawUnravelBat = true;
+        expect(h.agents.raja.catAction).toBe('tp_bat');
+      }
+      if (h.director.rajaToiletPaperPhase === 'pouncing_pile') {
+        sawPouncePile = true;
+        expect(h.agents.raja.catAction).toBe('tp_pounce');
+      }
+      if (h.director.rajaToiletPaperPhase === 'kandy_cleaning') {
+        sawKandyClean = true;
+        expect(h.agents.kandy.kandyAction).toBe('clean_tp');
+      }
+      if (sawKandyClean && h.director.rajaToiletPaperPhase === 'idle') break;
+    }
+
+    expect(sawUnravelBat).toBe(true);
+    expect(sawPouncePile).toBe(true);
+    expect(sawKandyClean).toBe(true);
+    expect(h.routineVfx.maxTpMessAmount).toBeGreaterThanOrEqual(0.95);
+    expect(h.routineVfx.sawTpFluttering).toBe(true);
+    expect(h.routineVfx.tpMessAmount).toBe(0); // Spotless after Kandy cleans up!
+    expect(h.sounds).toContain('tp_unravel');
+    expect(h.bubbles.some((b) => b.speakerId === 'billie')).toBe(true); // Witness reacted
+    expect(h.bubbles.some((b) => b.speakerId === 'kandy')).toBe(true); // Kandy scolded & cleaned
+    expect(h.agents.raja.catAction).toBe('none');
+    expect(h.agents.kandy.kandyAction).toBe('none');
+  });
+
+  it('V2.16 runs Raja & Kandy Red Laser Pointer Frenzy (butt-wiggle crouch, turbo pounces, confused Milo, Queen Rani secret dainty swipe & 3D pen/SFX)', () => {
+    const h = createHouseholdHarness();
+    // Put Kandy, Raja, Queen Rani & Milo all in the Living Room for the full show!
+    h.agents.kandy.position = { x: 9.25, y: 0, z: 2.25 };
+    h.agents.raja.position = { x: 7.75, y: 0, z: 2.75 };
+    h.agents.rani.position = { x: 9.75, y: 0, z: 3.75 };
+    h.agents.milo.position = { x: 8.75, y: 0, z: 3.75 };
+
+    expect(
+      h.director.triggerRajaLaserFrenzy(h.grid, h.world, h.agents, h.allAgents, h.callbacks)
+    ).toBe(true);
+
+    let sawLaserCrouch = false;
+    let sawPounceSprint = false;
+    let sawRaniSwipe = false;
+
+    for (let tick = 0; tick < 900; tick++) {
+      h.director.update(
+        0.05,
+        h.grid,
+        h.world,
+        h.props,
+        h.agents,
+        h.allAgents,
+        false,
+        'afternoon',
+        'clear',
+        h.callbacks
+      );
+      for (const a of h.allAgents) {
+        a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
+      }
+
+      if (h.director.rajaLaserPhase === 'crouch_stalk') {
+        sawLaserCrouch = true;
+        expect(h.agents.raja.catAction).toBe('laser_crouch');
+        expect(h.agents.kandy.kandyAction).toBe('laser_pointer');
+      }
+      if (h.director.rajaLaserPhase === 'pounce_chase' && h.agents.raja.speedMultiplier > 1.5) {
+        sawPounceSprint = true;
+      }
+      if (h.director.rajaLaserPhase === 'rani_tease' && h.agents.rani.catAction === 'paw_swipe') {
+        sawRaniSwipe = true;
+      }
+      if (sawPounceSprint && h.director.rajaLaserPhase === 'idle') break;
+    }
+
+    expect(sawLaserCrouch).toBe(true);
+    expect(sawPounceSprint).toBe(true);
+    expect(sawRaniSwipe).toBe(true);
+    expect(h.director.didRaniSecretlySwipeLaser).toBe(true);
+    expect(h.routineVfx.sawLaserActive).toBe(true);
+    expect(h.routineVfx.laserActive).toBe(false);
+    expect(h.sounds).toContain('laser_click');
+    expect(h.sounds).toContain('cat_chatter');
+    expect(h.bubbles.some((b) => b.speakerId === 'milo')).toBe(true);
+    expect(h.bubbles.some((b) => b.speakerId === 'rani' && b.text.includes('Nobody saw that'))).toBe(true);
+    expect(h.agents.kandy.carriedItem).toBe('none');
+    expect(h.agents.kandy.kandyAction).toBe('none');
+    expect(h.agents.raja.catAction).toBe('none');
+    expect(h.agents.rani.catAction).toBe('none');
+
+    // Verify 3D Laser Pointer prop & CatRoutineAction rig animations + new SFX!
+    const kandyRig = new CharacterRig('kandy');
+    const pen = kandyRig.root.getObjectByName('Kandy_LaserPointer');
+    expect(pen?.visible).toBe(false);
+    kandyRig.setKandyAction('laser_pointer');
+    expect(pen?.visible).toBe(true);
+    kandyRig.setKandyAction('none');
+    expect(pen?.visible).toBe(false);
+
+    const rajaRig = new CharacterRig('raja');
+    expect(() => {
+      rajaRig.setCatAction('tp_bat');
+      rajaRig.syncAndUpdate(0.05, { x: 1, y: 3, z: 4.6 }, 0, 'idle', 0, false);
+      rajaRig.setCatAction('tp_pounce');
+      rajaRig.syncAndUpdate(0.05, { x: 1.5, y: 3, z: 4.1 }, 0, 'idle', 0, false);
+      rajaRig.setCatAction('laser_crouch');
+      rajaRig.syncAndUpdate(0.05, { x: 7.5, y: 0, z: 2.5 }, 0, 'idle', 0, false);
+      rajaRig.setCatAction('none');
+    }).not.toThrow();
+
+    const sfx = new SoundEngine();
+    expect(() => {
+      sfx.play('tp_unravel');
+      sfx.play('cat_chatter');
+      sfx.play('laser_click');
+    }).not.toThrow();
+  });
+
+  it('V2.17 runs Queen Rani Magic Bathroom Mirror routine (jumps on sink -> "prettiest CAT" -> purr -> "WHAT CAT?!" -> glowing Lacy portrait -> furious scoff & pee while Lacy fades -> jumps down disgusted + Bathroom witnesses giggle!)', () => {
+    const h = createHouseholdHarness();
+    // Place Rani upstairs near Bathroom, Raja already in Bathroom, and Kandy on the upstairs landing ready to walk in mid-scene!
+    h.agents.rani.floor = 1;
+    h.agents.rani.position = { x: 2.25, y: 3.0, z: 3.25 };
+    h.agents.raja.floor = 1;
+    h.agents.raja.position = { x: 2.75, y: 3.0, z: 2.25 }; // Already in Bathroom
+    h.agents.kandy.floor = 1;
+    h.agents.kandy.position = { x: 7.75, y: 3.0, z: 1.75 }; // Upstairs Landing — will walk into Bathroom mid-drama!
+    h.agents.billie.floor = 0;
+    h.agents.billie.position = { x: 3.25, y: 0, z: 2.25 }; // Downstairs — must NOT giggle
+    h.agents.milo.floor = 0;
+    h.agents.milo.position = { x: 8.75, y: 0, z: 3.25 }; // Downstairs — must NOT giggle
+
+    expect(
+      h.director.triggerRaniMagicMirror(h.grid, h.world, h.agents, h.allAgents, h.callbacks)
+    ).toBe(true);
+
+    const seenPhases = new Set<string>();
+    let maxRaniY = 0;
+    let sawMirrorAdmire = false;
+    let sawMirrorPee = false;
+    let walkedKandyIntoBathroom = false;
+
+    for (let tick = 0; tick < 900; tick++) {
+      h.director.update(
+        0.05,
+        h.grid,
+        h.world,
+        h.props,
+        h.agents,
+        h.allAgents,
+        false,
+        'afternoon',
+        'clear',
+        h.callbacks
+      );
+      for (const a of h.allAgents) {
+        a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
+      }
+
+      const ph = h.director.raniMagicMirrorPhase;
+      seenPhases.add(ph);
+      if (h.agents.rani.position.y > maxRaniY) maxRaniY = h.agents.rani.position.y;
+      if (h.agents.rani.catAction === 'mirror_admire') sawMirrorAdmire = true;
+      if (h.agents.rani.catAction === 'mirror_pee') sawMirrorPee = true;
+
+      // Walk Kandy into the Bathroom right as Lacy appears in the Magic Mirror!
+      if (!walkedKandyIntoBathroom && ph === 'mirror_reveal_lacy') {
+        walkedKandyIntoBathroom = true;
+        h.agents.kandy.position = { x: 2.25, y: 3.0, z: 2.75 };
+      }
+
+      if (seenPhases.has('jumping_down') && ph === 'idle') break;
+    }
+
+    // 1. Full dramatic sequence hit every single beat!
+    for (const expectedPhase of [
+      'to_sink',
+      'jumping_up',
+      'asking_mirror',
+      'mirror_reply_cat',
+      'rani_purr',
+      'rani_what_cat',
+      'mirror_reveal_lacy',
+      'rani_scoff',
+      'rani_peeing_mirror',
+      'jumping_down',
+      'idle',
+    ]) {
+      expect(seenPhases.has(expectedPhase)).toBe(true);
+    }
+
+    // 2. Rani physically leaped onto the elevated vanity sink (~3.875m+) and landed cleanly back on the Bathroom floor (3.0m)!
+    expect(maxRaniY).toBeGreaterThan(3.85);
+    expect(h.agents.rani.position.y).toBeCloseTo(3.0, 2);
+    expect(h.agents.rani.inFreeformMotion).toBe(false);
+    expect(h.agents.rani.inScriptOverride).toBe(false);
+    expect(h.agents.rani.catAction).toBe('none');
+    expect(h.agents.rani.isAngry).toBe(false);
+    expect(sawMirrorAdmire).toBe(true);
+    expect(sawMirrorPee).toBe(true);
+
+    // 3. Magic Mirror glow, high-detail Lacy portrait fade-in, pee stream & Lacy fade-out!
+    expect(h.routineVfx.maxMirrorGlow).toBeGreaterThanOrEqual(0.95);
+    expect(h.routineVfx.maxMirrorLacyOpacity).toBeGreaterThanOrEqual(0.95);
+    expect(h.routineVfx.sawMirrorPeeOn).toBe(true);
+    expect(h.routineVfx.sawLacyFadingDuringPee).toBe(true);
+    expect(h.routineVfx.mirrorGlow).toBe(0);
+    expect(h.routineVfx.mirrorLacyOpacity).toBe(0);
+    expect(h.routineVfx.mirrorPeeActive).toBe(false);
+
+    // 4. Mirror & Rani dialogue + SFX (mirror_magic x2, purr, pee_stream)!
+    expect(h.sounds.filter((s) => s === 'mirror_magic').length).toBeGreaterThanOrEqual(2);
+    expect(h.sounds).toContain('purr');
+    expect(h.sounds).toContain('pee_stream');
+    expect(
+      h.bubbles.some((b) => b.speakerId === 'magic_mirror' && b.text.includes('CAT'))
+    ).toBe(true);
+    expect(
+      h.bubbles.some((b) => b.speakerId === 'magic_mirror' && b.text.includes('Lacy'))
+    ).toBe(true);
+    expect(
+      h.bubbles.some((b) => b.speakerId === 'rani' && b.text.includes('CAT'))
+    ).toBe(true);
+    expect(
+      h.bubbles.some((b) => b.speakerId === 'rani' && b.text.toUpperCase().includes('LACY'))
+    ).toBe(true);
+
+    // 5. Bathroom witnesses (both Raja already inside AND Kandy walking in mid-scene) giggled/sniggered at Rani; downstairs pets did not!
+    expect(h.bubbles.some((b) => b.speakerId === 'raja')).toBe(true);
+    expect(h.bubbles.some((b) => b.speakerId === 'kandy')).toBe(true);
+    expect(h.bubbles.some((b) => b.speakerId === 'billie')).toBe(false);
+    expect(h.bubbles.some((b) => b.speakerId === 'milo')).toBe(false);
+
+    // 6. Verify CharacterRig mirror_admire / mirror_pee poses & SoundEngine mirror_magic SFX!
+    const raniRig = new CharacterRig('rani');
+    expect(() => {
+      raniRig.setCatAction('mirror_admire');
+      raniRig.syncAndUpdate(0.05, { x: 0.67, y: 3.875, z: 0.54 }, Math.PI, 'idle', 0, false);
+      raniRig.setCatAction('mirror_pee');
+      raniRig.syncAndUpdate(0.05, { x: 0.67, y: 3.875, z: 0.54 }, 0, 'idle', 0, false);
+      raniRig.setCatAction('none');
+    }).not.toThrow();
+
+    const sfx = new SoundEngine();
+    expect(() => {
+      sfx.play('mirror_magic');
+    }).not.toThrow();
+  });
+
+  it('V2.18 manual Red Laser Pointer Frenzy interrupts Raja+Milo play-chase, casual naps/coffee, works while Rani is outside, queues cleanly if mid-stairs, and still respects Kandy on toilet', () => {
+    // 1. Interrupts active Raja & Milo Play-Chase + casual Coffee/Nap cleanly!
+    const h = createHouseholdHarness();
+    const petDirector = new PetBehaviorDirector();
+    h.agents.raja.position = { x: 8.25, y: 0, z: 3.25 };
+    h.agents.milo.position = { x: 8.75, y: 0, z: 3.25 };
+    expect(
+      petDirector.triggerPlayChase(
+        h.grid,
+        h.agents.raja,
+        h.agents.milo,
+        h.callbacks.showBubble,
+        h.allAgents
+      )
+    ).toBe(true);
+    expect(petDirector.isPlayChaseActive).toBe(true);
+    expect(h.agents.raja.inScriptOverride).toBe(true);
+
+    // Kandy is mid-coffee routine too!
+    expect(
+      h.director.triggerKandyCoffeeRoutine(
+        h.grid,
+        h.world,
+        h.agents,
+        h.allAgents,
+        h.callbacks,
+        'kitchen'
+      )
+    ).toBe(true);
+    expect(h.director.isKandyMakingCoffee).toBe(true);
+
+    // Clicking Laser Pointer interrupts play-chase + coffee and starts immediately!
+    petDirector.cancelPlayChase(h.agents.raja, h.agents.milo);
+    expect(petDirector.isPlayChaseActive).toBe(false);
+    expect(
+      h.director.triggerRajaLaserFrenzy(
+        h.grid,
+        h.world,
+        h.agents,
+        h.allAgents,
+        h.callbacks,
+        true
+      )
+    ).toBe(true);
+    expect(h.director.isRajaLaserFrenzyActive).toBe(true);
+    expect(h.director.isKandyMakingCoffee).toBe(false);
+
+    // 2. Works cleanly even when Queen Rani is playing outside on the lawn (`rani_outside`) & Raja is napping!
+    const hOutdoorRani = createHouseholdHarness();
+    hOutdoorRani.agents.rani.position = { x: 11.75, y: 0, z: 1.25 };
+    hOutdoorRani.agents.kandy.position = { x: 11.75, y: 0, z: 0.75 };
+    expect(
+      hOutdoorRani.director.triggerRaniDoorService(
+        hOutdoorRani.grid,
+        hOutdoorRani.agents,
+        hOutdoorRani.allAgents,
+        hOutdoorRani.callbacks,
+        'front',
+        'grass_poo'
+      )
+    ).toBe(true);
+    // Advance until Rani is outside and Kandy has closed the door behind her (`rani_outside`)
+    for (let tick = 0; tick < 200; tick++) {
+      hOutdoorRani.director.update(
+        0.05,
+        hOutdoorRani.grid,
+        hOutdoorRani.world,
+        hOutdoorRani.props,
+        hOutdoorRani.agents,
+        hOutdoorRani.allAgents,
+        false,
+        'afternoon',
+        'clear',
+        hOutdoorRani.callbacks
+      );
+      for (const a of hOutdoorRani.allAgents) {
+        a.update(0.05, hOutdoorRani.grid, hOutdoorRani.world, hOutdoorRani.allAgents, false, 'afternoon');
+      }
+      if (hOutdoorRani.director.doorServicePhase === 'rani_outside') break;
+    }
+    expect(hOutdoorRani.director.doorServicePhase).toBe('rani_outside');
+    expect(hOutdoorRani.agents.kandy.inScriptOverride).toBe(false);
+
+    // Put Raja into a casual nap and trigger manual laser pointer!
+    hOutdoorRani.agents.raja.state = 'napping';
+    expect(
+      hOutdoorRani.director.triggerRajaLaserFrenzy(
+        hOutdoorRani.grid,
+        hOutdoorRani.world,
+        hOutdoorRani.agents,
+        hOutdoorRani.allAgents,
+        hOutdoorRani.callbacks,
+        true
+      )
+    ).toBe(true);
+    expect(hOutdoorRani.director.isRajaLaserFrenzyActive).toBe(true);
+
+    // 3. Respects Kandy on the Toilet with a clear human-readable block reason!
+    const hToilet = createHouseholdHarness();
+    expect(
+      hToilet.director.triggerKandyToilet(
+        hToilet.grid,
+        hToilet.world,
+        hToilet.agents,
+        hToilet.allAgents,
+        hToilet.callbacks,
+        'pee'
+      )
+    ).toBe(true);
+    expect(
+      hToilet.director.triggerRajaLaserFrenzy(
+        hToilet.grid,
+        hToilet.world,
+        hToilet.agents,
+        hToilet.allAgents,
+        hToilet.callbacks,
+        true
+      )
+    ).toBe(false);
+    expect(hToilet.director.getRajaLaserBlockReason(hToilet.agents)).toContain('bathroom');
   });
 });

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import lacyMirrorFaceUrl from '../assets/lacy_mirror_face.png';
 import {
   FLOOR_HEIGHT,
   GRID_DEPTH,
@@ -762,6 +763,48 @@ export class DollhouseScene {
   private waterSprayOrigin = new THREE.Vector3();
   private waterSprayTarget = new THREE.Vector3();
 
+  // Raja Bathroom Toilet Paper Unravel Ribbon + Fluttering Tissue Confetti VFX!
+  private tpMessGroup = new THREE.Group();
+  private tpCascadeStrip: THREE.Mesh | null = null;
+  private tpFloorSheets: THREE.Mesh[] = [];
+  private tpScraps: Array<{
+    mesh: THREE.Mesh;
+    restX: number;
+    restZ: number;
+    phase: number;
+    rotY: number;
+  }> = [];
+  private tpMessAmount = 0;
+  private tpMessFluttering = false;
+  private tpMessElapsed = 0;
+
+  // Raja Red Laser Pointer Dot + Faint Laser Beam VFX!
+  private redLaserGroup = new THREE.Group();
+  private redLaserDot: THREE.Mesh | null = null;
+  private redLaserHalo: THREE.Mesh | null = null;
+  private redLaserLight: THREE.PointLight | null = null;
+  private redLaserBeam: THREE.Line | null = null;
+  private redLaserBeamPos = new Float32Array(6);
+  private redLaserActive = false;
+  private redLaserElapsed = 0;
+
+  // Queen Rani Enchanted Magic Bathroom Mirror VFX (Glowing Aura + High-Detail Lacy Portrait + Mirror Pee Stream & Drips!)
+  private magicMirrorGroup = new THREE.Group();
+  private magicMirrorBackdrop: THREE.Mesh | null = null;
+  private magicMirrorBorderBars: THREE.Mesh[] = [];
+  private magicMirrorLacyPlane: THREE.Mesh | null = null;
+  private magicMirrorLacyHalo: THREE.Mesh | null = null;
+  private magicMirrorSparkles: Array<{ mesh: THREE.Mesh; ang: number; radX: number; radY: number; speed: number }> = [];
+  private magicMirrorLight: THREE.PointLight | null = null;
+  private magicMirrorPeeGroup = new THREE.Group();
+  private magicMirrorPeeSplash: THREE.Mesh | null = null;
+  private magicMirrorPeeDrips: Array<{ mesh: THREE.Mesh; x: number; startY: number; phase: number }> = [];
+  private magicMirrorGlow = 0;
+  private magicMirrorLacyOpacity = 0;
+  private magicMirrorPeeActive = false;
+  private magicMirrorDripTimer = 0;
+  private magicMirrorElapsed = 0;
+
   constructor() {
     this.scene.background = new THREE.Color(0xcdeaff);
     this.scene.fog = new THREE.Fog(0xdaf0ff, 26, 52);
@@ -1520,6 +1563,278 @@ export class DollhouseScene {
       });
     }
     this.scene.add(this.waterSprayGroup);
+
+    // 6. Raja Bathroom Toilet-Paper Unravel 3D Ribbon & Fluttering Tissue Scraps VFX!
+    this.tpMessGroup.name = 'Raja_BathroomTPMessVFX';
+    this.tpMessGroup.visible = false;
+    const tpMat = new THREE.MeshStandardMaterial({
+      color: 0xfbfbfa,
+      roughness: 0.92,
+      metalness: 0.01,
+      side: THREE.DoubleSide,
+    });
+    // Vertical ribbon cascading down from the South-wall chrome toilet roll holder (0.72, FLOOR_HEIGHT+0.72, 4.91)
+    const cascade = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.72, 0.008), tpMat);
+    cascade.position.set(0.74, FLOOR_HEIGHT + 0.36, 4.86);
+    cascade.rotation.x = -0.18;
+    this.tpCascadeStrip = cascade;
+    this.tpMessGroup.add(cascade);
+
+    // 10 sequential wavy white floor sheets snaking across the Bathroom floor as Raja unravels!
+    const ribbonPoints: Array<[number, number, number]> = [
+      [0.82, 4.74, 0.25],
+      [1.04, 4.64, 0.42],
+      [1.26, 4.5, 0.52],
+      [1.48, 4.34, 0.35],
+      [1.68, 4.18, 0.15],
+      [1.86, 4.02, -0.25],
+      [2.02, 3.82, -0.58],
+      [2.08, 3.58, -0.95],
+      [1.94, 3.38, -1.45],
+      [1.72, 3.28, -1.95],
+    ];
+    const sheetGeo = new THREE.BoxGeometry(0.125, 0.007, 0.27);
+    for (let i = 0; i < ribbonPoints.length; i++) {
+      const [rx, rz, ry] = ribbonPoints[i];
+      const sh = new THREE.Mesh(sheetGeo, tpMat);
+      sh.position.set(rx, FLOOR_HEIGHT + 0.012 + (i % 2) * 0.004, rz);
+      sh.rotation.set((i % 2 === 0 ? 1 : -1) * 0.03, ry, 0);
+      sh.visible = false;
+      this.tpMessGroup.add(sh);
+      this.tpFloorSheets.push(sh);
+    }
+
+    // 14 fluttering shredded white tissue confetti scraps!
+    const scrapGeo = new THREE.BoxGeometry(0.088, 0.006, 0.072);
+    for (let i = 0; i < 14; i++) {
+      const ang = (i / 14) * Math.PI * 2;
+      const rad = 0.24 + (i % 4) * 0.2;
+      const restX = 1.48 + Math.cos(ang) * rad;
+      const restZ = 4.05 + Math.sin(ang) * rad;
+      const sc = new THREE.Mesh(scrapGeo, tpMat);
+      sc.position.set(restX, FLOOR_HEIGHT + 0.014, restZ);
+      sc.rotation.y = ang;
+      this.tpMessGroup.add(sc);
+      this.tpScraps.push({ mesh: sc, restX, restZ, phase: i * 0.67, rotY: ang });
+    }
+    this.scene.add(this.tpMessGroup);
+
+    // 7. Raja Glowing Red Laser Pointer Dot + Additive Halo + Faint Red Aiming Beam VFX!
+    this.redLaserGroup.name = 'Raja_RedLaserDotVFX';
+    this.redLaserGroup.visible = false;
+    const dotMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.034, 12, 12),
+      new THREE.MeshBasicMaterial({ color: 0xff1e38 })
+    );
+    const haloMesh = new THREE.Mesh(
+      new THREE.RingGeometry(0.036, 0.095, 22),
+      new THREE.MeshBasicMaterial({
+        color: 0xff2244,
+        transparent: true,
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    haloMesh.rotation.x = -Math.PI / 2;
+    const laserLight = new THREE.PointLight(0xff1122, 0, 2.4, 1.8);
+    const redLaserBeamGeo = new THREE.BufferGeometry();
+    redLaserBeamGeo.setAttribute('position', new THREE.BufferAttribute(this.redLaserBeamPos, 3));
+    const beamLine = new THREE.Line(
+      redLaserBeamGeo,
+      new THREE.LineBasicMaterial({
+        color: 0xff2244,
+        transparent: true,
+        opacity: 0.34,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+    beamLine.frustumCulled = false;
+    this.redLaserDot = dotMesh;
+    this.redLaserHalo = haloMesh;
+    this.redLaserLight = laserLight;
+    this.redLaserBeam = beamLine;
+    this.redLaserGroup.add(dotMesh, haloMesh, laserLight, beamLine);
+    this.scene.add(this.redLaserGroup);
+
+    // 8. Queen Rani Enchanted Magic Bathroom Mirror VFX (Violet/Gold Glow + High-Detail Lacy Face + Mirror Pee Stream!)
+    this.magicMirrorGroup.name = 'Rani_MagicMirrorVFX';
+    this.magicMirrorGroup.visible = false;
+
+    const mirrorX = -0.11;
+    const mirrorY = 1.47;
+    const mirrorZ = -0.376; // 1.1cm proud of bathroom_sink mirror glass (-0.387) — zero z-fighting!
+
+    // Enchanted shimmering mystic backdrop over the mirror glass
+    const backdropMat = new THREE.MeshBasicMaterial({
+      color: 0x3b1d6e,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 1.15), backdropMat);
+    backdrop.name = 'MagicMirror_GlowBackdrop';
+    backdrop.position.set(mirrorX, mirrorY, mirrorZ);
+    this.magicMirrorBackdrop = backdrop;
+    this.magicMirrorGroup.add(backdrop);
+
+    // Glowing enchanted gold-lavender mirror perimeter border bars
+    const borderMat = new THREE.MeshBasicMaterial({
+      color: 0xe9d5ff,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const borderSpecs: Array<[number, number, number, number]> = [
+      [0.98, 0.032, mirrorX, mirrorY + 0.575], // Top
+      [0.98, 0.032, mirrorX, mirrorY - 0.575], // Bottom
+      [0.032, 1.18, mirrorX - 0.475, mirrorY], // Left
+      [0.032, 1.18, mirrorX + 0.475, mirrorY], // Right
+    ];
+    for (const [bw, bh, bx, by] of borderSpecs) {
+      const bar = new THREE.Mesh(new THREE.PlaneGeometry(bw, bh), borderMat.clone());
+      bar.position.set(bx, by, mirrorZ + 0.004);
+      this.magicMirrorGroup.add(bar);
+      this.magicMirrorBorderBars.push(bar);
+    }
+
+    // Soft golden radiant beauty halo directly behind Lacy's glowing face
+    const lacyHaloMat = new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const lacyHalo = new THREE.Mesh(new THREE.CircleGeometry(0.46, 28), lacyHaloMat);
+    lacyHalo.position.set(mirrorX, mirrorY + 0.02, mirrorZ + 0.005);
+    this.magicMirrorLacyHalo = lacyHalo;
+    this.magicMirrorGroup.add(lacyHalo);
+
+    // High-Detail Transparent Feathered Lacy Face Texture (640x774 exact mirror aspect!)
+    let lacyTex: THREE.CanvasTexture | null = null;
+    if (typeof document !== 'undefined' && lacyMirrorFaceUrl) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 640;
+      canvas.height = 774;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.clearRect(0, 0, 640, 774);
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 16;
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => {
+          ctx.clearRect(0, 0, 640, 774);
+          ctx.drawImage(img, 0, 0, 640, 774);
+          tex.needsUpdate = true;
+        };
+        img.src = lacyMirrorFaceUrl;
+        lacyTex = tex;
+      }
+    }
+    const lacyMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      ...(lacyTex ? { map: lacyTex } : {}),
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const lacyPlane = new THREE.Mesh(new THREE.PlaneGeometry(0.88, 1.06), lacyMat);
+    lacyPlane.name = 'MagicMirror_LacyFace';
+    lacyPlane.position.set(mirrorX, mirrorY, mirrorZ + 0.01);
+    this.magicMirrorLacyPlane = lacyPlane;
+    this.magicMirrorGroup.add(lacyPlane);
+
+    // 14 twinkling fairy-tale beauty sparkles orbiting around the enchanted mirror & Lacy's face!
+    const mSparkGeo = new THREE.OctahedronGeometry(0.026, 0);
+    for (let i = 0; i < 14; i++) {
+      const sp = new THREE.Mesh(
+        mSparkGeo,
+        new THREE.MeshBasicMaterial({
+          color: i % 3 === 0 ? 0xffffff : i % 2 === 0 ? 0xfde047 : 0xe879f9,
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      sp.position.set(mirrorX, mirrorY, mirrorZ + 0.025);
+      this.magicMirrorGroup.add(sp);
+      this.magicMirrorSparkles.push({
+        mesh: sp,
+        ang: (i / 14) * Math.PI * 2,
+        radX: 0.32 + (i % 3) * 0.08,
+        radY: 0.38 + (i % 4) * 0.075,
+        speed: 1.05 + (i % 3) * 0.38,
+      });
+    }
+
+    const mLight = new THREE.PointLight(0xd8b4fe, 0, 4.5, 1.6);
+    mLight.position.set(mirrorX, mirrorY, mirrorZ + 0.38);
+    this.magicMirrorLight = mLight;
+    this.magicMirrorGroup.add(mLight);
+
+    // Rani's outraged arched golden pee spray directly onto the mirror glass + sliding droplets!
+    this.magicMirrorPeeGroup.name = 'Rani_MirrorPeeVFX';
+    this.magicMirrorPeeGroup.visible = false;
+    const mirrorPeeCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.08, 1.05, -0.02),
+      new THREE.Vector3(-0.09, 1.15, -0.14),
+      new THREE.Vector3(-0.1, 1.18, -0.26),
+      new THREE.Vector3(mirrorX, 1.13, mirrorZ + 0.015),
+    ]);
+    const mirrorPeeTube = new THREE.Mesh(
+      new THREE.TubeGeometry(mirrorPeeCurve, 16, 0.0085, 8, false),
+      new THREE.MeshBasicMaterial({
+        color: 0xfde047,
+        transparent: true,
+        opacity: 0.84,
+        depthWrite: false,
+      })
+    );
+    const mirrorPeeSplash = new THREE.Mesh(
+      new THREE.RingGeometry(0.014, 0.052, 16),
+      new THREE.MeshBasicMaterial({
+        color: 0xfef08a,
+        transparent: true,
+        opacity: 0.78,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    mirrorPeeSplash.position.set(mirrorX, 1.13, mirrorZ + 0.018);
+    this.magicMirrorPeeSplash = mirrorPeeSplash;
+    this.magicMirrorPeeGroup.add(mirrorPeeTube, mirrorPeeSplash);
+    this.magicMirrorGroup.add(this.magicMirrorPeeGroup);
+
+    // 4 glistening golden droplets sliding downward on the mirror glass!
+    const dripGeo = new THREE.SphereGeometry(0.016, 8, 8);
+    dripGeo.scale(0.85, 1.45, 0.5);
+    for (let i = 0; i < 4; i++) {
+      const dr = new THREE.Mesh(
+        dripGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xfde047,
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+        })
+      );
+      const dx = mirrorX + (i - 1.5) * 0.065;
+      const startY = 1.14 - (i % 2) * 0.03;
+      dr.position.set(dx, startY, mirrorZ + 0.019);
+      dr.visible = false;
+      this.magicMirrorGroup.add(dr);
+      this.magicMirrorPeeDrips.push({ mesh: dr, x: dx, startY, phase: i * 0.25 });
+    }
+
+    this.scene.add(this.magicMirrorGroup);
   }
 
   private setupLighting(): void {
@@ -2348,6 +2663,93 @@ export class DollhouseScene {
     this.waterSprayGroup.visible = this.floorMode !== 'upstairs';
   }
 
+  /** Controls Raja's Bathroom 3D toilet-paper unravel ribbon & fluttering tissue confetti (amount 0..1)! */
+  setBathroomTPMessVFX(amount: number, fluttering = false): void {
+    this.tpMessAmount = Math.max(0, Math.min(1, amount));
+    this.tpMessFluttering = fluttering;
+    this.tpMessGroup.visible = this.tpMessAmount > 0.01 && this.floorMode !== 'downstairs';
+    if (this.tpCascadeStrip) {
+      const cScale = Math.min(1, this.tpMessAmount * 3.5);
+      this.tpCascadeStrip.visible = cScale > 0.02;
+      this.tpCascadeStrip.scale.set(1, Math.max(0.05, cScale), 1);
+      this.tpCascadeStrip.position.y = FLOOR_HEIGHT + 0.72 - 0.36 * cScale;
+    }
+    const visibleSheets = Math.round(this.tpMessAmount * this.tpFloorSheets.length);
+    for (let i = 0; i < this.tpFloorSheets.length; i++) {
+      this.tpFloorSheets[i].visible = i < visibleSheets;
+      const sheetScale = i < visibleSheets ? Math.min(1, this.tpMessAmount * 1.4) : 0.01;
+      this.tpFloorSheets[i].scale.setScalar(sheetScale);
+    }
+    const visibleScraps = Math.round(this.tpMessAmount * this.tpScraps.length);
+    for (let i = 0; i < this.tpScraps.length; i++) {
+      this.tpScraps[i].mesh.visible = i < visibleScraps;
+    }
+  }
+
+  /** Updates Kandy's glowing Red Laser Pointer dot & faint aiming beam for Raja's laser frenzy! */
+  setRedLaserDotVFX(
+    active: boolean,
+    origin?: { x: number; y: number; z: number },
+    dotPos?: { x: number; y: number; z: number }
+  ): void {
+    this.redLaserActive = active;
+    this.redLaserGroup.visible = active && this.floorMode !== 'upstairs';
+    if (!active) {
+      if (this.redLaserLight) this.redLaserLight.intensity = 0;
+      return;
+    }
+    if (dotPos && this.redLaserDot && this.redLaserHalo && this.redLaserLight) {
+      this.redLaserDot.position.set(dotPos.x, dotPos.y + 0.022, dotPos.z);
+      this.redLaserHalo.position.set(dotPos.x, dotPos.y + 0.018, dotPos.z);
+      this.redLaserLight.position.set(dotPos.x, dotPos.y + 0.14, dotPos.z);
+      this.redLaserLight.intensity = 2.2;
+    }
+    if (origin && dotPos && this.redLaserBeam) {
+      this.redLaserBeamPos[0] = origin.x;
+      this.redLaserBeamPos[1] = origin.y;
+      this.redLaserBeamPos[2] = origin.z;
+      this.redLaserBeamPos[3] = dotPos.x;
+      this.redLaserBeamPos[4] = dotPos.y + 0.022;
+      this.redLaserBeamPos[5] = dotPos.z;
+      (this.redLaserBeam.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+    }
+  }
+
+  /**
+   * Controls Queen Rani's Enchanted Magic Bathroom Mirror VFX:
+   * - `glow` (0..1): violet/gold fairy-tale mirror shimmer & orbiting sparkles
+   * - `lacyOpacity` (0..1): high-detail glowing face of Lacy fading in & out inside the mirror
+   * - `peeActive`: Queen Rani's arched golden spray onto the mirror glass + sliding droplets!
+   */
+  setMagicMirrorVFX(
+    glow: number,
+    lacyOpacity: number,
+    peeActive: boolean,
+    sinkCenter?: { x: number; y: number; z: number },
+    rotationDeg = 0
+  ): void {
+    this.magicMirrorGlow = Math.max(0, Math.min(1, glow));
+    this.magicMirrorLacyOpacity = Math.max(0, Math.min(1, lacyOpacity));
+    if (peeActive) {
+      this.magicMirrorDripTimer = 2.6;
+    }
+    this.magicMirrorPeeActive = peeActive;
+    if (sinkCenter) {
+      this.magicMirrorGroup.position.set(sinkCenter.x, sinkCenter.y, sinkCenter.z);
+      this.magicMirrorGroup.rotation.y = (-rotationDeg * Math.PI) / 180;
+    }
+    const anyActive =
+      this.magicMirrorGlow > 0.01 ||
+      this.magicMirrorLacyOpacity > 0.01 ||
+      this.magicMirrorPeeActive ||
+      this.magicMirrorDripTimer > 0;
+    this.magicMirrorGroup.visible = anyActive && this.floorMode !== 'downstairs';
+    this.magicMirrorPeeGroup.visible = this.magicMirrorPeeActive && this.floorMode !== 'downstairs';
+    if (!anyActive && this.magicMirrorLight) {
+      this.magicMirrorLight.intensity = 0;
+    }
+  }
+
   /** Toggles Super Milo's sky-blue & gold 2m Aerial Flight Stardust Comet Trail & Launch Halo! */
   setMiloFlightVFX(
     active: boolean,
@@ -2925,6 +3327,127 @@ export class DollhouseScene {
           d.mesh.scale.setScalar(0.55 + Math.sin(p * Math.PI) * 0.95);
           (d.mesh.material as THREE.MeshBasicMaterial).opacity =
             Math.sin(p * Math.PI) * 0.85 * Math.min(1, this.waterSprayTimer / 0.25);
+        }
+      }
+    }
+
+    // Animate Raja's Bathroom Toilet-Paper fluttering tissue confetti & floor visibility!
+    if (this.tpMessAmount > 0.01) {
+      this.tpMessGroup.visible = this.floorMode !== 'downstairs';
+      this.tpMessElapsed += dt;
+      for (let i = 0; i < this.tpScraps.length; i++) {
+        const sc = this.tpScraps[i];
+        if (!sc.mesh.visible) continue;
+        if (this.tpMessFluttering) {
+          const fl = (this.tpMessElapsed * 1.35 + sc.phase) % 1;
+          const airY = Math.sin(fl * Math.PI) * (0.34 + (i % 3) * 0.16);
+          sc.mesh.position.set(
+            sc.restX + Math.sin(this.tpMessElapsed * 4.5 + sc.phase) * 0.12,
+            FLOOR_HEIGHT + 0.018 + airY,
+            sc.restZ + Math.cos(this.tpMessElapsed * 4.0 + sc.phase) * 0.12
+          );
+          sc.mesh.rotation.set(
+            Math.sin(this.tpMessElapsed * 8 + sc.phase) * 0.9,
+            sc.rotY + this.tpMessElapsed * 3.5,
+            Math.cos(this.tpMessElapsed * 7 + sc.phase) * 0.7
+          );
+        } else {
+          sc.mesh.position.set(sc.restX, FLOOR_HEIGHT + 0.014, sc.restZ);
+          sc.mesh.rotation.set(0, sc.rotY, 0);
+        }
+      }
+    }
+
+    // Pulse Raja's glowing Red Laser Pointer Dot halo & intensity!
+    if (this.redLaserActive) {
+      this.redLaserGroup.visible = this.floorMode !== 'upstairs';
+      this.redLaserElapsed += dt;
+      const pulse = 0.86 + Math.sin(this.redLaserElapsed * 22) * 0.22;
+      if (this.redLaserHalo) {
+        this.redLaserHalo.scale.setScalar(pulse);
+      }
+      if (this.redLaserDot) {
+        this.redLaserDot.scale.setScalar(0.9 + Math.sin(this.redLaserElapsed * 18) * 0.16);
+      }
+    }
+
+    // Animate Queen Rani's Enchanted Magic Bathroom Mirror (shimmering glow, Lacy face beauty radiance & pee drips!)
+    if (
+      this.magicMirrorGlow > 0.01 ||
+      this.magicMirrorLacyOpacity > 0.01 ||
+      this.magicMirrorPeeActive ||
+      this.magicMirrorDripTimer > 0
+    ) {
+      this.magicMirrorElapsed += dt;
+      const t = this.magicMirrorElapsed;
+      if (!this.magicMirrorPeeActive && this.magicMirrorDripTimer > 0) {
+        this.magicMirrorDripTimer = Math.max(0, this.magicMirrorDripTimer - dt);
+      }
+      const anyActive =
+        this.magicMirrorGlow > 0.01 ||
+        this.magicMirrorLacyOpacity > 0.01 ||
+        this.magicMirrorPeeActive ||
+        this.magicMirrorDripTimer > 0;
+      this.magicMirrorGroup.visible = anyActive && this.floorMode !== 'downstairs';
+      this.magicMirrorPeeGroup.visible = this.magicMirrorPeeActive && this.floorMode !== 'downstairs';
+
+      const g = this.magicMirrorGlow;
+      const l = this.magicMirrorLacyOpacity;
+
+      if (this.magicMirrorBackdrop) {
+        const bMat = this.magicMirrorBackdrop.material as THREE.MeshBasicMaterial;
+        bMat.opacity = g * (0.42 + Math.sin(t * 4.2) * 0.08);
+        bMat.color.setHex(l > 0.15 ? 0x4c1d95 : 0x3b1d6e);
+      }
+      for (let i = 0; i < this.magicMirrorBorderBars.length; i++) {
+        const bm = this.magicMirrorBorderBars[i].material as THREE.MeshBasicMaterial;
+        bm.opacity = g * (0.68 + Math.sin(t * 6.5 + i) * 0.24);
+        bm.color.setHex(l > 0.15 ? 0xfde047 : 0xe9d5ff);
+      }
+      if (this.magicMirrorLacyPlane) {
+        (this.magicMirrorLacyPlane.material as THREE.MeshBasicMaterial).opacity = l;
+        const gentleFloat = 1.47 + Math.sin(t * 2.4) * 0.014;
+        this.magicMirrorLacyPlane.position.y = gentleFloat;
+      }
+      if (this.magicMirrorLacyHalo) {
+        (this.magicMirrorLacyHalo.material as THREE.MeshBasicMaterial).opacity =
+          l * (0.38 + Math.sin(t * 5.0) * 0.12);
+        this.magicMirrorLacyHalo.scale.setScalar(0.95 + Math.sin(t * 3.8) * 0.08);
+      }
+      if (this.magicMirrorLight) {
+        this.magicMirrorLight.color.setHex(l > 0.15 ? 0xfde68a : 0xd8b4fe);
+        this.magicMirrorLight.intensity = g * (2.6 + l * 1.8 + Math.sin(t * 5.2) * 0.45);
+      }
+      for (let i = 0; i < this.magicMirrorSparkles.length; i++) {
+        const sp = this.magicMirrorSparkles[i];
+        const a = sp.ang + t * sp.speed;
+        const sm = sp.mesh.material as THREE.MeshBasicMaterial;
+        const vis = g > 0.02 || l > 0.02;
+        sp.mesh.visible = vis;
+        if (vis) {
+          sp.mesh.position.set(
+            -0.11 + Math.cos(a) * sp.radX,
+            1.47 + Math.sin(a) * sp.radY,
+            -0.35
+          );
+          sp.mesh.rotation.set(t * 2.5 + i, t * 3.1, 0);
+          const tw = 0.55 + Math.abs(Math.sin(t * 7.0 + i * 1.3)) * 0.75;
+          sp.mesh.scale.setScalar(tw * (0.7 + l * 0.55));
+          sm.opacity = Math.max(g, l) * (0.55 + Math.abs(Math.sin(t * 6.0 + i)) * 0.45);
+        }
+      }
+      if (this.magicMirrorPeeActive && this.magicMirrorPeeSplash) {
+        this.magicMirrorPeeSplash.scale.setScalar(0.8 + Math.abs(Math.sin(t * 22)) * 0.45);
+      }
+      for (let i = 0; i < this.magicMirrorPeeDrips.length; i++) {
+        const dr = this.magicMirrorPeeDrips[i];
+        const showDrip = this.magicMirrorPeeActive || this.magicMirrorDripTimer > 0;
+        dr.mesh.visible = showDrip;
+        if (showDrip) {
+          const p = (t * 0.75 + dr.phase) % 1;
+          dr.mesh.position.set(dr.x, dr.startY - p * 0.28, -0.357);
+          const fade = this.magicMirrorPeeActive ? 0.78 : Math.min(0.78, (this.magicMirrorDripTimer / 2.6) * 0.78);
+          (dr.mesh.material as THREE.MeshBasicMaterial).opacity = fade * (1 - p * 0.4);
         }
       }
     }

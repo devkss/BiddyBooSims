@@ -349,6 +349,17 @@ const activityCallbacks: ActivityCallbacks = {
   triggerWaterSprayVFX: (origin, target) => {
     dollhouse.triggerWaterSprayVFX(origin, target);
   },
+  setBathroomTPMessVFX: (amount, fluttering) => {
+    dollhouse.setBathroomTPMessVFX(amount, fluttering);
+  },
+  setRedLaserDotVFX: (active, origin, dotPos) => {
+    const beamOrigin =
+      active && kandyRigRef ? kandyRigRef.getLaserPointerTipWorldPosition() : origin;
+    dollhouse.setRedLaserDotVFX(active, beamOrigin, dotPos);
+  },
+  setMagicMirrorVFX: (glow, lacyOpacity, peeActive, sinkCenter, rot) => {
+    dollhouse.setMagicMirrorVFX(glow, lacyOpacity, peeActive, sinkCenter, rot);
+  },
 };
 
 let preSceneFloorMode: FloorViewMode | null = null;
@@ -1158,6 +1169,127 @@ renderer.domElement.addEventListener('pointerup', (e) => {
       return;
     }
 
+    // Clicking the Bathroom Sink & Mirror as Queen Rani triggers her Magic Bathroom Mirror routine!
+    if (clickedObj.def.defId === 'bathroom_sink' && activeAgent.id === 'rani') {
+      hud.showActionMenu(e.clientX, e.clientY, '🪞 Magic Bathroom Mirror', [
+        {
+          label: '👑 Ask Magic Mirror "Who’s the Prettiest?" (Lacy Reveal!)',
+          disabled: activityDirector.isRaniMagicMirrorActive,
+          onClick: () => {
+            if (
+              activityDirector.triggerRaniMagicMirror(
+                navGrid,
+                worldRegistry,
+                activityAgents,
+                agents,
+                activityCallbacks
+              )
+            ) {
+              hud.showToast('🪞 Queen Rani is strutting upstairs to ask the Magic Mirror!');
+            } else {
+              hud.showToast('Queen Rani or the Bathroom sink is busy right now!');
+            }
+          },
+        },
+      ]);
+      return;
+    }
+
+    // Clicking the Upstairs Toilet as Raja triggers his cheeky Bathroom Toilet-Paper Unravel prank!
+    if (clickedObj.def.defId === 'toilet' && activeAgent.id === 'raja') {
+      hud.showActionMenu(e.clientX, e.clientY, '🧻 Bathroom Toilet Roll', [
+        {
+          label: '🧻 Unravel Toilet Paper Snowstorm!! (Raja Prank)',
+          disabled: activityDirector.isRajaTpPrankActive,
+          onClick: () => {
+            petDirector.cancelPlayChase(rajaAgent, miloAgent);
+            if (
+              activityDirector.triggerRajaToiletPaper(
+                navGrid,
+                worldRegistry,
+                activityAgents,
+                agents,
+                activityCallbacks
+              )
+            ) {
+              hud.showToast('🧻 Raja is sneaking upstairs to unravel the toilet roll!');
+            } else if (kandyAgent.floor === 1 && kandyAgent.currentRoom === 'bathroom') {
+              hud.showToast('👀 Raja waits until Kandy leaves the Bathroom first!');
+            } else {
+              hud.showToast('Raja is busy right now!');
+            }
+          },
+        },
+      ]);
+      return;
+    }
+
+    // Clicking the Living Room Coffee Table as Kandy or Raja includes the Red Laser Pointer Frenzy!
+    if (
+      clickedObj.def.defId === 'rustic_iron_coffee_table' &&
+      (activeAgent.id === 'kandy' || activeAgent.id === 'raja')
+    ) {
+      const tableSlots = worldRegistry.resolveSlots(clickedObj, activeAgent.species);
+      const actions: Array<{ label: string; onClick: () => void; disabled?: boolean }> = [
+        {
+          label: '🔴 Red Laser Pointer Frenzy with Raja!',
+          disabled: activityDirector.isRajaLaserFrenzyActive,
+          onClick: () => {
+            // Interrupt Raja & Milo's zoomies play-chase regardless of whether Kandy or Raja is selected!
+            petDirector.cancelPlayChase(rajaAgent, miloAgent);
+            if (
+              activityDirector.triggerRajaLaserFrenzy(
+                navGrid,
+                worldRegistry,
+                activityAgents,
+                agents,
+                activityCallbacks,
+                true
+              )
+            ) {
+              hud.showToast('🔴 Red laser dot active — watch Raja crouch, wiggle & pounce!');
+            } else {
+              hud.showToast(
+                activityDirector.getRajaLaserBlockReason(activityAgents) ??
+                  'Kandy or Raja is busy right now!'
+              );
+            }
+          },
+        },
+        ...tableSlots.map((slot) => {
+          const occ = getSlotOccupant(slot, agents, activeAgent.id, true);
+          return {
+            label: occ ? `${slot.label} (${occ.displayName})` : slot.label,
+            disabled: Boolean(occ),
+            onClick: () => {
+              if (slot.slotId === 'grab_smoke' && activeAgent.id === 'kandy') {
+                if (
+                  !activityDirector.triggerKandySmokeBreak(
+                    navGrid,
+                    worldRegistry,
+                    propManager,
+                    agentById,
+                    agents,
+                    activityCallbacks
+                  )
+                ) {
+                  hud.showToast('Cigarette pack is knocked off the table or Kandy is busy!');
+                }
+                return;
+              }
+              if (activeAgent.goToSlot(navGrid, slot, agents)) {
+                dollhouse.showMoveMarker(
+                  tileToWorld(slot.approachTile.x, slot.approachTile.z, slot.approachTile.floor)
+                );
+              }
+            },
+          };
+        }),
+      ];
+      hud.showActionMenu(e.clientX, e.clientY, '🪵 Living Room Coffee Table', actions);
+      return;
+    }
+
     // Clicking the Kitchen Kettle Counter as Kandy launches the full Kettle -> Sink Fill -> 5s Coffee Break routine!
     if (clickedObj.def.defId === 'kitchen_right_return' && activeAgent.id === 'kandy') {
       hud.showActionMenu(e.clientX, e.clientY, '☕ Kitchen Kettle & Coffee Break', [
@@ -1250,6 +1382,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
         label: '😈 Take Mr. Teddy to Living Room Center (5s!)',
         disabled: activityDirector.isMiloTeddyRoutineActive,
         onClick: () => {
+          petDirector.cancelPlayChase(rajaAgent, miloAgent);
           if (
             activityDirector.triggerMiloTeddyRoutine(
               navGrid,
@@ -1583,6 +1716,7 @@ function animate(): void {
     rig.setKandyTrousersDown(agent.kandyTrousersDown);
     rig.setKandyAction(agent.kandyAction);
     rig.setMiloAction(agent.miloAction);
+    rig.setCatAction(agent.catAction);
     rig.setCostume(agent.costume !== 'normal' ? agent.costume : agent.isThor ? 'thor' : 'normal');
     rig.setScenePose(agent.scenePose);
     rig.setSceneAttitude(agent.scenePitch, agent.sceneRoll);
@@ -1734,6 +1868,22 @@ function animate(): void {
 
   speechOverlay.update(dt, cameraRig.camera, host.clientWidth, host.clientHeight, {
     getHeadWorldPos: (speakerId) => {
+      if (speakerId === 'magic_mirror') {
+        if (dollhouse.getFloorMode() === 'downstairs') return null;
+        const sinkObj = worldRegistry
+          .getAll()
+          .find((o) => o.def.defId === 'bathroom_sink' && o.floor === 1);
+        if (!sinkObj) return null;
+        const center = worldRegistry.getWorldCenter(sinkObj);
+        const rad = (-sinkObj.rotation * Math.PI) / 180;
+        const lx = -0.11;
+        const lz = -0.34;
+        return new THREE.Vector3(
+          center.x + lx * Math.cos(rad) + lz * Math.sin(rad),
+          center.y + 2.08,
+          center.z - lx * Math.sin(rad) + lz * Math.cos(rad)
+        );
+      }
       if (speakerId === 'ginger') {
         return gingerRig.root.visible ? gingerRig.getHeadWorldPosition() : null;
       }

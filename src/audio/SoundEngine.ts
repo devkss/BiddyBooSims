@@ -62,7 +62,11 @@ export type SoundEffectId =
   | 'tap_running'
   | 'pee_stream'
   | 'police_siren'
-  | 'water_spray';
+  | 'water_spray'
+  | 'tp_unravel'
+  | 'cat_chatter'
+  | 'laser_click'
+  | 'mirror_magic';
 
 const MIN_INTERVAL_MS: Partial<Record<SoundEffectId, number>> = {
   meow_rani: 650,
@@ -408,6 +412,18 @@ export class SoundEngine {
         break;
       case 'water_spray':
         this.synthWaterSpray(ctx, t);
+        break;
+      case 'tp_unravel':
+        this.synthTpUnravel(ctx, t);
+        break;
+      case 'cat_chatter':
+        this.synthCatChatter(ctx, t);
+        break;
+      case 'laser_click':
+        this.synthPop(ctx, t, 1450, 880, 0.035, 0.1);
+        break;
+      case 'mirror_magic':
+        this.synthMirrorMagic(ctx, t);
         break;
     }
   }
@@ -1588,6 +1604,72 @@ export class SoundEngine {
         src.start(bt + 0.015);
         src.stop(bt + 0.28);
       }
+    }
+  }
+
+  /** Fast spinning cardboard tube whir + fluttering paper unspool/rip for Raja's Bathroom TP prank! */
+  private synthTpUnravel(ctx: AudioContext, t: number): void {
+    // Rapid wooden/cardboard roller spin clicks
+    for (let i = 0; i < 6; i++) {
+      this.synthPop(ctx, t + i * 0.11, 310 + (i % 2) * 55, 190, 0.045, 0.075);
+    }
+    if (this.noiseBuffer) {
+      const rustle = ctx.createBufferSource();
+      rustle.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(3200, t);
+      bp.frequency.linearRampToValueAtTime(4600, t + 0.45);
+      bp.frequency.linearRampToValueAtTime(2800, t + 0.82);
+      bp.Q.value = 1.4;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.2 * this.masterGain, t + 0.08);
+      g.gain.setValueAtTime(0.18 * this.masterGain, t + 0.62);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.88);
+      rustle.connect(bp).connect(g).connect(ctx.destination);
+      rustle.start(t);
+      rustle.stop(t + 0.92);
+    }
+  }
+
+  /** Classic excited cat "ek-ek-ek-ek!" prey/laser chatter burst! */
+  private synthCatChatter(ctx: AudioContext, t: number): void {
+    const chirps = [0, 0.095, 0.19, 0.295];
+    for (let i = 0; i < chirps.length; i++) {
+      const ct = t + chirps[i];
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      const base = 680 + (i % 2) * 95;
+      osc.frequency.setValueAtTime(base, ct);
+      osc.frequency.exponentialRampToValueAtTime(base * 1.42, ct + 0.032);
+      osc.frequency.exponentialRampToValueAtTime(base * 0.82, ct + 0.068);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, ct);
+      g.gain.linearRampToValueAtTime(0.16 * this.masterGain, ct + 0.014);
+      g.gain.exponentialRampToValueAtTime(0.0001, ct + 0.072);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(ct);
+      osc.stop(ct + 0.078);
+    }
+  }
+
+  /** Ethereal shimmering fairy-tale Magic Mirror harp & crystal sparkle chime! */
+  private synthMirrorMagic(ctx: AudioContext, t: number): void {
+    const notes = [523.25, 659.25, 783.99, 987.77, 1174.66, 1567.98];
+    for (let i = 0; i < notes.length; i++) {
+      const nt = t + i * 0.085;
+      const osc = ctx.createOscillator();
+      osc.type = i % 2 === 0 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(notes[i], nt);
+      osc.frequency.exponentialRampToValueAtTime(notes[i] * 1.015, nt + 0.55);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, nt);
+      g.gain.linearRampToValueAtTime(0.14 * this.masterGain, nt + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.0001, nt + 0.68);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(nt);
+      osc.stop(nt + 0.72);
     }
   }
 }

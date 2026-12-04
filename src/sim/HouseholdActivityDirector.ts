@@ -2,22 +2,31 @@ import type { SoundEffectId } from '../audio/SoundEngine';
 import {
   FLOOR_HEIGHT,
   tileToWorld,
+  worldToTile,
   type FloorIndex,
   type TileCoord,
 } from '../config/houseLayout';
 import type { RotationDeg } from '../config/objectCatalog';
 import {
+  getMirrorGiggleWitnessMeta,
   INTRUDER_WITNESS_META,
   PET_ROUTINE_META,
+  pickBathroomTpWitnessLine,
   pickBilliePraiseLine,
   pickCatDisgustTeddyLine,
   pickIntruderPanicLine,
   pickKandyGentleSprayLine,
+  pickKandyTpCleanLine,
   pickMiloApologyLine,
   pickMiloHappyFinishLine,
+  pickMirrorGiggleLine,
   pickPetRoutineComment,
+  pickRajaLaserChaseLine,
+  pickRajaTpInnocentLine,
+  pickRajaTpUnravelLine,
   type CatWitnessId,
   type IntruderWitnessId,
+  type MirrorGiggleWitnessId,
   type RoutineCommentContext,
   type RoutinePetId,
 } from '../dialogue/routineComments';
@@ -113,6 +122,22 @@ export interface ActivityCallbacks {
     origin: { x: number; y: number; z: number },
     target: { x: number; y: number; z: number }
   ) => void;
+  /** Optional callback to update Raja's 3D Bathroom toilet-paper unravel ribbon & fluttering scraps (0..1) */
+  setBathroomTPMessVFX?: (amount: number, fluttering?: boolean) => void;
+  /** Optional callback to move/toggle Kandy's glowing Red Laser Pointer dot & aiming beam */
+  setRedLaserDotVFX?: (
+    active: boolean,
+    origin?: { x: number; y: number; z: number },
+    dotPos?: { x: number; y: number; z: number }
+  ) => void;
+  /** Optional callback to control Queen Rani's Enchanted Magic Bathroom Mirror glow, Lacy portrait & pee VFX */
+  setMagicMirrorVFX?: (
+    glow: number,
+    lacyOpacity: number,
+    peeActive: boolean,
+    sinkCenter?: { x: number; y: number; z: number },
+    rotationDeg?: number
+  ) => void;
 }
 
 type DoorServicePhase =
@@ -181,6 +206,44 @@ export type MiloTeddyPhase =
   | 'caught_spray'
   | 'happy_celebrate'
   | 'returning_teddy';
+
+export type RajaTPPhase =
+  | 'idle'
+  | 'to_roll'
+  | 'unraveling'
+  | 'pouncing_pile'
+  | 'mess_waiting'
+  | 'kandy_to_mess'
+  | 'kandy_cleaning';
+
+export type RajaLaserPhase =
+  | 'idle'
+  | 'gathering'
+  | 'crouch_stalk'
+  | 'pounce_chase'
+  | 'rani_tease'
+  | 'finishing';
+
+export type RaniMirrorPhase =
+  | 'idle'
+  | 'to_sink'
+  | 'jumping_up'
+  | 'asking_mirror'
+  | 'mirror_reply_cat'
+  | 'rani_purr'
+  | 'rani_what_cat'
+  | 'mirror_reveal_lacy'
+  | 'rani_scoff'
+  | 'rani_peeing_mirror'
+  | 'jumping_down';
+
+const LASER_DOT_SPOTS: ReadonlyArray<{ x: number; y: number; z: number }> = [
+  { x: 7.45, y: 0, z: 2.35 },
+  { x: 8.85, y: 0, z: 3.15 },
+  { x: 8.2, y: 0.46, z: 4.85 }, // Coffee table top!
+  { x: 6.95, y: 0, z: 3.65 },
+  { x: 9.55, y: 0, z: 2.15 },
+];
 
 const LIVING_ROOM_COFFEE_SEAT_DEFS = new Set(['navy_armchair', 'navy_sofa']);
 
@@ -548,8 +611,76 @@ export class HouseholdActivityDirector {
   private teddyKandySprayed = false;
   private teddyDisgustedCatTimers = new Map<CatWitnessId, number>();
 
+  // 10. Raja Great Bathroom Toilet-Paper Unravel Prank & Kandy Tidy-Up!
+  private rajaTpPhase: RajaTPPhase = 'idle';
+  private rajaTpTimer = 0;
+  private rajaTpHardTimeout = 0;
+  private rajaTpCooldown = 66;
+  private rajaTpMessAmount = 0;
+  private rajaTpWitnessDone = false;
+  private rajaTpSecondRipPlayed = false;
+
+  // 11. Raja Red Laser Pointer Frenzy (Kandy pointer + Raja butt-wiggle crouch/pounce + confused Milo + Rani secret swipe!)
+  private laserPhase: RajaLaserPhase = 'idle';
+  private laserTimer = 0;
+  private laserHardTimeout = 0;
+  private laserCooldown = 56;
+  private laserStepIdx = 0;
+  private laserCurrentDot: { x: number; y: number; z: number } = { ...LASER_DOT_SPOTS[0] };
+  private laserKandyDispatched = false;
+  private laserRajaDispatched = false;
+  private laserRaniScoffDone = false;
+  private laserMiloCommentDone = false;
+  private laserRaniSwiped = false;
+
+  // 12. Queen Rani's Magic Bathroom Mirror Routine (Mirror reveals glowing Lacy -> Rani pees on mirror -> Bathroom witnesses giggle!)
+  private raniMirrorPhase: RaniMirrorPhase = 'idle';
+  private raniMirrorTimer = 0;
+  private raniMirrorHardTimeout = 0;
+  private raniMirrorCooldown = 62;
+  private raniMirrorJumpFrom: { x: number; y: number; z: number } = { x: 0.75, y: FLOOR_HEIGHT, z: 1.25 };
+  private raniMirrorJumpTo: { x: number; y: number; z: number } = { x: 0.67, y: FLOOR_HEIGHT + 0.875, z: 0.54 };
+  private raniMirrorJumpProgress = 0;
+  private raniMirrorGiggledIds = new Set<MirrorGiggleWitnessId>();
+
   get isDoorServiceActive(): boolean {
     return this.doorPhase !== 'idle';
+  }
+
+  get isRajaTpPrankActive(): boolean {
+    return this.rajaTpPhase !== 'idle';
+  }
+
+  get rajaToiletPaperPhase(): RajaTPPhase {
+    return this.rajaTpPhase;
+  }
+
+  get bathroomTpMessAmount(): number {
+    return this.rajaTpMessAmount;
+  }
+
+  get isRajaLaserFrenzyActive(): boolean {
+    return this.laserPhase !== 'idle';
+  }
+
+  get rajaLaserPhase(): RajaLaserPhase {
+    return this.laserPhase;
+  }
+
+  get didRaniSecretlySwipeLaser(): boolean {
+    return this.laserRaniSwiped;
+  }
+
+  get isRaniMagicMirrorActive(): boolean {
+    return this.raniMirrorPhase !== 'idle';
+  }
+
+  get raniMagicMirrorPhase(): RaniMirrorPhase {
+    return this.raniMirrorPhase;
+  }
+
+  get raniMirrorWitnessGiggleIds(): MirrorGiggleWitnessId[] {
+    return [...this.raniMirrorGiggledIds];
   }
 
   get isMiloTeddyRoutineActive(): boolean {
@@ -683,6 +814,9 @@ export class HouseholdActivityDirector {
     this.teardownBlanketRoutine(agents, registry, callbacks);
     this.teardownMiloGuard(agents, registry, callbacks);
     this.teardownMiloTeddyRoutine(agents, registry, callbacks);
+    this.teardownRajaToiletPaper(agents, callbacks);
+    this.teardownRajaLaserFrenzy(agents, callbacks);
+    this.teardownRaniMagicMirror(agents, registry, callbacks);
     this.teardownSmokeBreak(agents);
     this.teardownKandyToilet(agents, callbacks);
     this.teardownKandyCoffee(agents, callbacks);
@@ -728,6 +862,15 @@ export class HouseholdActivityDirector {
 
     if (involved.has('raja') && this.catFlapTrips.has('raja')) {
       this.finishCatFlapTrip(agents.raja, callbacks);
+    }
+    if ((involved.has('raja') || involved.has('kandy')) && this.rajaTpPhase !== 'idle') {
+      this.teardownRajaToiletPaper(agents, callbacks);
+    }
+    if ((involved.has('raja') || involved.has('kandy') || involved.has('rani')) && this.laserPhase !== 'idle') {
+      this.teardownRajaLaserFrenzy(agents, callbacks);
+    }
+    if (involved.has('rani') && this.raniMirrorPhase !== 'idle') {
+      this.teardownRaniMagicMirror(agents, registry, callbacks);
     }
     if (involved.has('billie') && this.catFlapTrips.has('billie')) {
       this.finishCatFlapTrip(agents.billie, callbacks);
@@ -1578,6 +1721,318 @@ export class HouseholdActivityDirector {
   }
 
   /**
+   * Triggers Raja's Great Bathroom Toilet-Paper Unravel Prank!
+   * Raja sneaks upstairs when Kandy isn't in the Bathroom, stands up to bat the South-wall loo roll,
+   * unspools a 3D white ribbon & tissue snowstorm across the tiles, pounces in the pile, and later
+   * Kandy walks upstairs shaking his head to sweep it back up while Raja plays innocent!
+   */
+  triggerRajaToiletPaper(
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks
+  ): boolean {
+    if (this.rajaTpPhase !== 'idle' || this.toiletPhase !== 'idle') return false;
+    const { raja, kandy } = agents;
+    if (kandy.floor === 1 && kandy.currentRoom === 'bathroom') return false;
+    if (
+      raja.isOutdoors ||
+      raja.onStairs ||
+      raja.inScriptOverride ||
+      raja.state === 'napping' ||
+      this.catFlapTrips.has('raja') ||
+      this.kitchenRefugees.has('raja')
+    ) {
+      return false;
+    }
+
+    const toilet = registry.getAll().find((o) => o.def.defId === 'toilet' && o.floor === 1);
+    if (!toilet) return false;
+    const approach =
+      findNearestUnoccupiedWalkableTile(
+        grid,
+        { floor: 1, x: 2, z: 9 },
+        allAgents,
+        raja.id,
+        2
+      ) ?? { floor: 1 as const, x: 2, z: 9 };
+    if (raja.getActiveSlot()) raja.vacateActiveSlot(grid, allAgents);
+    if (!raja.walkToTile(grid, approach, 'Sneaking upstairs to unravel the loo roll! 🧻👼', allAgents)) {
+      return false;
+    }
+
+    this.rajaTpPhase = 'to_roll';
+    this.rajaTpTimer = 0;
+    this.rajaTpHardTimeout = 44;
+    this.rajaTpMessAmount = 0;
+    this.rajaTpWitnessDone = false;
+    this.rajaTpSecondRipPlayed = false;
+    raja.inScriptOverride = true;
+    callbacks.showBubble(
+      'raja',
+      '👼 Raja',
+      '#ca8a04',
+      'Hehe, nobody’s in the Bathroom... time to spin that white ribbon!! 🧻👼',
+      2.8
+    );
+    callbacks.playSound?.('meow_raja');
+    return true;
+  }
+
+  /**
+   * True only while Kandy is actively summoned/opening/closing a door for Queen Rani —
+   * NOT while Rani is simply playing outdoors on the lawn and Kandy is completely free!
+   */
+  private isKandyBusyWithDoor(): boolean {
+    if (this.doorPhase === 'idle' || this.doorPhase === 'rani_outside') {
+      return false;
+    }
+    if (this.doorPhase === 'rani_waiting_return') {
+      return this.kandySummonedForReturn;
+    }
+    return true;
+  }
+
+  /**
+   * Explains clearly why a manual Red Laser Pointer Frenzy trigger could not start right now
+   * (used by UI toast feedback instead of a vague "busy" message).
+   */
+  getRajaLaserBlockReason(agents: ActivityAgents): string | null {
+    if (this.laserPhase !== 'idle') {
+      return '🔴 Red Laser Pointer Frenzy is already running!';
+    }
+    if (this.toiletPhase !== 'idle') {
+      return '🚽 Kandy is using the bathroom right now — try once he washes his hands!';
+    }
+    if (this.isKandyBusyWithDoor()) {
+      return '🚪 Kandy is opening the door for Queen Rani — try again in a second!';
+    }
+    if (this.kitchenRefugees.has('kandy') || this.kitchenRefugees.has('raja')) {
+      return '🚨 Officer Billie is dealing with the Ginger Intruder — wait for the all-clear!';
+    }
+    if (agents.raja.isOutdoors || this.catFlapTrips.has('raja')) {
+      return '🌿 Raja is outside in the garden — calling him back inside for the laser!';
+    }
+    if (agents.kandy.isOutdoors) {
+      return 'Kandy is outside right now — try again in a moment!';
+    }
+    if (agents.kandy.inScriptOverride || agents.raja.inScriptOverride) {
+      return 'Kandy or Raja is mid-scene right now — try again in a moment!';
+    }
+    return null;
+  }
+
+  /**
+   * Triggers Kandy & Raja's Red Laser Pointer Frenzy in the Living Room!
+   * Kandy flicks on a glowing 3D red laser dot darting across the Living Room floor & Coffee Table;
+   * Raja drops into butt-wiggle crouch-stalks and turbo pounces, Milo gets hilariously confused,
+   * and Queen Rani scoffs — until the dot crosses right in front of her paw for one sneaky dainty swipe!
+   *
+   * When `forceManual` is true (user clicked the menu option), casual activities (naps, coffee/smoke
+   * breaks, tabletop tidy, Raja's TP prank, Milo's toy guard) are cleanly interrupted and mid-staircase
+   * transitions are smoothly queued in `'gathering'` instead of rejecting!
+   */
+  triggerRajaLaserFrenzy(
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks,
+    forceManual = false
+  ): boolean {
+    const { kandy, raja } = agents;
+
+    if (
+      this.laserPhase !== 'idle' ||
+      this.toiletPhase !== 'idle' ||
+      this.isKandyBusyWithDoor() ||
+      this.kitchenRefugees.has('raja') ||
+      this.kitchenRefugees.has('kandy')
+    ) {
+      return false;
+    }
+
+    // For manual player clicks, cleanly interrupt casual/non-emergency scripts on Kandy & Raja!
+    if (forceManual) {
+      if (this.coffeePhase !== 'idle') {
+        this.teardownKandyCoffee(agents, callbacks);
+      }
+      if (this.smokePhase !== 'idle') {
+        this.teardownSmokeBreak(agents);
+      }
+      if (this.kandyTidyingPropId) {
+        this.kandyTidyingPropId = null;
+        this.kandyTidyTimeout = 0;
+        kandy.clearScriptOverride();
+      }
+      if (this.rajaTpPhase !== 'idle') {
+        this.teardownRajaToiletPaper(agents, callbacks);
+      }
+      if (
+        this.guardPhase !== 'idle' &&
+        (this.guardThief?.id === 'kandy' || this.guardThief?.id === 'raja')
+      ) {
+        this.teardownMiloGuard(agents, registry, callbacks);
+      }
+      const rajaFlap = this.catFlapTrips.get('raja');
+      if (rajaFlap) {
+        if (rajaFlap.phase === 'to_flap_in' && !raja.isOutdoors) {
+          this.finishCatFlapTrip(raja, callbacks);
+        } else if (rajaFlap.phase === 'outside_activity') {
+          // Recall Raja straight back through the cat flap!
+          this.releaseOutdoorCrittersFor('raja', callbacks);
+          rajaFlap.outdoorRun = null;
+          rajaFlap.phase = 'to_flap_out';
+          raja.state = 'walking';
+          raja.statusLabel = 'Racing back inside for the red laser!! 🔴👼';
+          return false;
+        }
+      }
+    } else if (this.coffeePhase !== 'idle') {
+      return false;
+    }
+
+    if (
+      kandy.isOutdoors ||
+      kandy.inScriptOverride ||
+      raja.isOutdoors ||
+      raja.inScriptOverride ||
+      this.catFlapTrips.has('raja') ||
+      (!forceManual && (kandy.onStairs || raja.onStairs || kandy.state === 'napping' || raja.state === 'napping'))
+    ) {
+      return false;
+    }
+
+    if (!kandy.onStairs && kandy.getActiveSlot()) kandy.vacateActiveSlot(grid, allAgents);
+    if (!raja.onStairs && raja.getActiveSlot()) raja.vacateActiveSlot(grid, allAgents);
+    if (kandy.state === 'napping') kandy.state = 'idle';
+    if (raja.state === 'napping') raja.state = 'idle';
+
+    // Guide Kandy & Raja into the Living Room; if either is currently mid-staircase, `gathering`
+    // immediately dispatches them the instant they step off the stairs!
+    let kandyDispatched = false;
+    if (!kandy.onStairs) {
+      if (kandy.floor !== 0 || kandy.currentRoom !== 'living_room') {
+        const kTile =
+          findNearestUnoccupiedWalkableTile(grid, { floor: 0, x: 18, z: 5 }, allAgents, kandy.id, 3) ??
+          { floor: 0 as const, x: 18, z: 5 };
+        if (!kandy.walkToTile(grid, kTile, 'Grabbing red laser pointer for Raja 🔴', allAgents)) {
+          return false;
+        }
+      } else {
+        kandy.path = [];
+        kandy.speed = 0;
+        kandy.state = 'idle';
+      }
+      kandyDispatched = true;
+    }
+
+    let rajaDispatched = false;
+    if (!raja.onStairs) {
+      if (raja.floor !== 0 || raja.currentRoom !== 'living_room') {
+        const rTile =
+          findNearestUnoccupiedWalkableTile(grid, { floor: 0, x: 15, z: 5 }, allAgents, raja.id, 3) ??
+          { floor: 0 as const, x: 15, z: 5 };
+        if (!raja.walkToTile(grid, rTile, 'Zipping in for the red laser dot! 🔴👼', allAgents)) {
+          return false;
+        }
+      } else {
+        raja.path = [];
+        raja.speed = 0;
+        raja.state = 'idle';
+      }
+      rajaDispatched = true;
+    }
+
+    kandy.inScriptOverride = true;
+    raja.inScriptOverride = true;
+    kandy.carriedItem = 'laser_pointer';
+    this.laserPhase = 'gathering';
+    this.laserTimer = 0;
+    this.laserHardTimeout = 48;
+    this.laserStepIdx = 0;
+    this.laserCurrentDot = { ...LASER_DOT_SPOTS[0] };
+    this.laserKandyDispatched = kandyDispatched;
+    this.laserRajaDispatched = rajaDispatched;
+    this.laserRaniScoffDone = false;
+    this.laserMiloCommentDone = false;
+    this.laserRaniSwiped = false;
+    callbacks.showBubble(
+      'kandy',
+      '👓 Kandy',
+      '#d97706',
+      'Hey Raja! Look what I found — red laser pointer time! 🔴',
+      2.6
+    );
+    return true;
+  }
+
+  /**
+   * Triggers Queen Rani's Magic Bathroom Mirror Routine!
+   * Rani walks upstairs, leaps onto the Bathroom vanity sink, admires herself, and asks who is the
+   * prettiest in the street — only for the enchanted mirror to say "prettiest CAT", reveal a glowing
+   * high-detail portrait of Lacy, and face royal wrath as Rani pees on the mirror while Lacy fades!
+   * Any character in or walking into the Bathroom giggles & sniggers at Rani!
+   */
+  triggerRaniMagicMirror(
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks
+  ): boolean {
+    if (
+      this.raniMirrorPhase !== 'idle' ||
+      this.doorPhase !== 'idle' ||
+      this.toiletPhase === 'to_sink' ||
+      this.toiletPhase === 'washing_hands' ||
+      this.toiletPhase === 'turning_tap_off'
+    ) {
+      return false;
+    }
+    const { rani } = agents;
+    if (
+      rani.isOutdoors ||
+      rani.onStairs ||
+      rani.inScriptOverride ||
+      rani.state === 'napping' ||
+      this.kitchenRefugees.has('rani')
+    ) {
+      return false;
+    }
+
+    const sink = registry.getAll().find((o) => o.def.defId === 'bathroom_sink' && o.floor === 1);
+    if (!sink) return false;
+    const sinkSlots = registry.resolveSlots(sink, 'human');
+    const washSlot = sinkSlots.find((s) => s.slotId === 'wash_hands') ?? sinkSlots[0];
+    const targetTile: TileCoord = washSlot?.approachTile ?? { floor: 1, x: 1, z: 2 };
+    const approach =
+      findNearestUnoccupiedWalkableTile(grid, targetTile, allAgents, rani.id, 2) ?? targetTile;
+
+    if (rani.getActiveSlot()) rani.vacateActiveSlot(grid, allAgents);
+    if (!rani.walkToTile(grid, approach, 'Strutting upstairs to the Magic Mirror 👑🪞', allAgents)) {
+      return false;
+    }
+
+    this.raniMirrorPhase = 'to_sink';
+    this.raniMirrorTimer = 0;
+    this.raniMirrorHardTimeout = 48;
+    this.raniMirrorJumpProgress = 0;
+    this.raniMirrorGiggledIds.clear();
+    rani.inScriptOverride = true;
+    callbacks.showBubble(
+      'rani',
+      '👑 Queen Rani',
+      '#9d174d',
+      'Time to consult the bathroom mirror on my dazzling beauty! 👑🪞',
+      2.8
+    );
+    callbacks.playSound?.('meow_rani');
+    return true;
+  }
+
+  /**
    * Main per-frame update coordinating all household scripts cleanly.
    * When `suppressAutoTriggers` is true (e.g. during a full-cast Set Scene), no new
    * autonomous background scripts will start until the scene finishes.
@@ -1606,6 +2061,9 @@ export class HouseholdActivityDirector {
     if (this.toiletCooldown > 0) this.toiletCooldown -= dt;
     if (this.coffeeCooldown > 0) this.coffeeCooldown -= dt;
     if (this.teddyCooldown > 0) this.teddyCooldown -= dt;
+    if (this.rajaTpCooldown > 0) this.rajaTpCooldown -= dt;
+    if (this.laserCooldown > 0) this.laserCooldown -= dt;
+    if (this.raniMirrorCooldown > 0) this.raniMirrorCooldown -= dt;
     if (this.catFlapCloseTimer > 0) {
       this.catFlapCloseTimer -= dt;
       if (this.catFlapCloseTimer <= 0) {
@@ -1673,6 +2131,15 @@ export class HouseholdActivityDirector {
 
     // 8. Update Milo's Cheeky Teddy-Bear Living Room Routine (5s hump unless caught by Kandy with water spray bottle!)
     this.updateMiloTeddyRoutine(dt, grid, registry, agents, allAgents, allowAuto, timeOfDay, callbacks);
+
+    // 9. Update Raja's Great Bathroom Toilet-Paper Unravel Prank & Kandy Tidy-Up!
+    this.updateRajaToiletPaper(dt, grid, registry, agents, allAgents, allowAuto, timeOfDay, callbacks);
+
+    // 10. Update Raja & Kandy's Red Laser Pointer Frenzy (butt-wiggle crouch, pounce, confused Milo & Rani secret swipe!)
+    this.updateRajaLaserFrenzy(dt, grid, registry, agents, allAgents, allowAuto, timeOfDay, callbacks);
+
+    // 11. Update Queen Rani's Magic Bathroom Mirror Routine (glowing Lacy reveal -> pee on mirror -> witness giggles!)
+    this.updateRaniMagicMirror(dt, grid, registry, agents, allAgents, allowAuto, timeOfDay, callbacks);
   }
 
   // ==================== 1. QUEEN RANI ROYAL DOOR SERVICE (FRONT & BACK DOOR) ====================
@@ -5386,6 +5853,941 @@ export class HouseholdActivityDirector {
     this.teddyHardTimeout = 0;
     this.teddyKandySprayed = false;
     this.teddyDisgustedCatTimers.clear();
+  }
+
+  // ==================== 9. RAJA GREAT BATHROOM TOILET-PAPER UNRAVEL & KANDY TIDY-UP ====================
+  private updateRajaToiletPaper(
+    dt: number,
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    autonomyEnabled: boolean,
+    timeOfDay: TimeOfDay,
+    callbacks: ActivityCallbacks
+  ): void {
+    const { raja, kandy } = agents;
+
+    if (this.rajaTpPhase === 'idle') {
+      if (
+        autonomyEnabled &&
+        timeOfDay !== 'night' &&
+        this.rajaTpCooldown <= 0 &&
+        this.toiletPhase === 'idle' &&
+        !(kandy.floor === 1 && kandy.currentRoom === 'bathroom') &&
+        !raja.onStairs &&
+        !raja.inScriptOverride &&
+        !raja.isOutdoors &&
+        raja.state !== 'napping'
+      ) {
+        if (this.triggerRajaToiletPaper(grid, registry, agents, allAgents, callbacks)) {
+          this.rajaTpCooldown = 72 + Math.random() * 28;
+        } else {
+          this.rajaTpCooldown = 18;
+        }
+      }
+      return;
+    }
+
+    if (this.rajaTpPhase !== 'mess_waiting') {
+      this.rajaTpHardTimeout -= dt;
+      if (this.rajaTpHardTimeout <= 0) {
+        this.teardownRajaToiletPaper(agents, callbacks);
+        return;
+      }
+    }
+
+    if (this.rajaTpPhase === 'to_roll') {
+      if (raja.onStairs || raja.path.length > 0) return;
+
+      const dist = Math.hypot(raja.position.x - 1.12, raja.position.z - 4.68);
+      if (raja.floor !== 1 || dist > 1.55) {
+        const retry =
+          findNearestUnoccupiedWalkableTile(grid, { floor: 1, x: 2, z: 9 }, allAgents, raja.id, 2) ??
+          { floor: 1 as const, x: 2, z: 9 };
+        if (!raja.walkToTile(grid, retry, 'Sneaking up to the toilet roll! 🧻👼', allAgents)) {
+          this.teardownRajaToiletPaper(agents, callbacks);
+        }
+        return;
+      }
+
+      // Stand right by the South-wall chrome toilet roll holder & start batting it furiously!
+      raja.floor = 1;
+      raja.position = { x: 1.06, y: FLOOR_HEIGHT, z: 4.66 };
+      raja.yaw = -0.68; // Facing South-West toward the South-wall holder at (0.72, 4.93)
+      raja.state = 'idle';
+      raja.speed = 0;
+      raja.catAction = 'tp_bat';
+      raja.statusLabel = 'Batting & unraveling the toilet roll!! 🧻👼';
+      callbacks.showBubble('raja', '👼 Raja', '#ca8a04', pickRajaTpUnravelLine(), 3.2);
+      callbacks.playSound?.('tp_unravel');
+      callbacks.playSound?.('meow_raja');
+      this.rajaTpPhase = 'unraveling';
+      this.rajaTpTimer = 3.4;
+      this.rajaTpHardTimeout = 24;
+      return;
+    }
+
+    if (this.rajaTpPhase === 'unraveling') {
+      this.rajaTpTimer -= dt;
+      this.rajaTpMessAmount = Math.min(1, 1 - Math.max(0, this.rajaTpTimer) / 3.4);
+      callbacks.setBathroomTPMessVFX?.(this.rajaTpMessAmount, true);
+
+      if (!this.rajaTpSecondRipPlayed && this.rajaTpTimer <= 1.75) {
+        this.rajaTpSecondRipPlayed = true;
+        callbacks.playSound?.('tp_unravel');
+      }
+
+      // Any pet witness already in the Bathroom reacts!
+      if (!this.rajaTpWitnessDone && this.rajaTpTimer <= 2.3) {
+        const witnesses: Array<'rani' | 'billie' | 'milo'> = ['rani', 'billie', 'milo'];
+        for (const wid of witnesses) {
+          const w = agents[wid];
+          if (w.floor === 1 && w.currentRoom === 'bathroom' && !w.onStairs && !w.isOutdoors) {
+            const meta = PET_ROUTINE_META[wid];
+            callbacks.showBubble(wid, meta.label, meta.color, pickBathroomTpWitnessLine(wid), 3.4);
+            callbacks.playSound?.(meta.sfx);
+            this.rajaTpWitnessDone = true;
+            break;
+          }
+        }
+      }
+
+      if (this.rajaTpTimer <= 0) {
+        this.rajaTpMessAmount = 1;
+        callbacks.setBathroomTPMessVFX?.(1, true);
+        raja.position = { x: 1.56, y: FLOOR_HEIGHT, z: 4.06 };
+        raja.yaw = Math.PI * 0.25;
+        raja.catAction = 'tp_pounce';
+        raja.statusLabel = 'Pouncing in the toilet-paper snowstorm!! 🧻✨';
+        callbacks.showBubble(
+          'raja',
+          '👼 Raja',
+          '#ca8a04',
+          'HAHA!! PAPER SNOWSTORM!! Best bathroom ever!! 🧻✨',
+          2.8
+        );
+        callbacks.playSound?.('tp_unravel');
+        this.rajaTpPhase = 'pouncing_pile';
+        this.rajaTpTimer = 2.1;
+      }
+      return;
+    }
+
+    if (this.rajaTpPhase === 'pouncing_pile') {
+      this.rajaTpTimer -= dt;
+      if (this.rajaTpTimer <= 0) {
+        // Prank finished — leave the 3D ribbon & shredded tissue mess on the Bathroom floor for Kandy to discover!
+        raja.catAction = 'none';
+        raja.clearScriptOverride();
+        raja.statusLabel = 'Left a toilet-paper snowstorm! 🧻👼';
+        callbacks.setBathroomTPMessVFX?.(1, false);
+        this.rajaTpPhase = 'mess_waiting';
+        this.rajaTpTimer = 4.5;
+      }
+      return;
+    }
+
+    if (this.rajaTpPhase === 'mess_waiting') {
+      this.rajaTpTimer -= dt;
+      const kandyInBath = kandy.floor === 1 && kandy.currentRoom === 'bathroom';
+      const kandyReadyToTidy =
+        !kandy.onStairs &&
+        !kandy.inScriptOverride &&
+        !kandy.isOutdoors &&
+        kandy.state !== 'napping' &&
+        this.toiletPhase === 'idle' &&
+        this.coffeePhase === 'idle' &&
+        this.laserPhase === 'idle' &&
+        this.doorPhase === 'idle';
+
+      if (kandyReadyToTidy && (kandyInBath || this.rajaTpTimer <= 0)) {
+        if (kandy.getActiveSlot()) kandy.vacateActiveSlot(grid, allAgents);
+        const tidyTile =
+          findNearestUnoccupiedWalkableTile(
+            grid,
+            { floor: 1, x: 3, z: 8 },
+            allAgents,
+            kandy.id,
+            2
+          ) ?? { floor: 1 as const, x: 3, z: 8 };
+        if (kandy.walkToTile(grid, tidyTile, 'Going upstairs to clean up Raja’s loo roll! 🧻', allAgents)) {
+          kandy.inScriptOverride = true;
+          this.rajaTpPhase = 'kandy_to_mess';
+          this.rajaTpHardTimeout = 44;
+        }
+      }
+      return;
+    }
+
+    if (this.rajaTpPhase === 'kandy_to_mess') {
+      if (kandy.onStairs || kandy.path.length > 0) return;
+
+      const dist = Math.hypot(kandy.position.x - 1.65, kandy.position.z - 4.1);
+      if (kandy.floor !== 1 || dist > 1.75) {
+        const retry =
+          findNearestUnoccupiedWalkableTile(grid, { floor: 1, x: 3, z: 8 }, allAgents, kandy.id, 2) ??
+          { floor: 1 as const, x: 3, z: 8 };
+        if (!kandy.walkToTile(grid, retry, 'Cleaning up Raja’s toilet paper mess 🧻', allAgents)) {
+          this.teardownRajaToiletPaper(agents, callbacks);
+        }
+        return;
+      }
+
+      kandy.faceToward({ x: 1.4, y: FLOOR_HEIGHT, z: 4.35 });
+      kandy.state = 'idle';
+      kandy.speed = 0;
+      kandy.kandyAction = 'clean_tp';
+      kandy.statusLabel = 'Rolling up Raja’s toilet paper mess 🧻';
+      callbacks.showBubble('kandy', '👓 Kandy', '#d97706', pickKandyTpCleanLine(), 3.4);
+      callbacks.playSound?.('grass_rustle');
+
+      // If Raja is still upstairs (especially in the Bathroom!), he plays completely innocent!
+      if (raja.floor === 1 && !raja.isOutdoors && !raja.onStairs) {
+        callbacks.showBubble('raja', '👼 Raja', '#ca8a04', pickRajaTpInnocentLine(), 3.2);
+        callbacks.playSound?.('meow_raja');
+      }
+
+      this.rajaTpPhase = 'kandy_cleaning';
+      this.rajaTpTimer = 2.2;
+      this.rajaTpHardTimeout = 12;
+      return;
+    }
+
+    if (this.rajaTpPhase === 'kandy_cleaning') {
+      this.rajaTpTimer -= dt;
+      this.rajaTpMessAmount = Math.max(0, this.rajaTpTimer / 2.2);
+      callbacks.setBathroomTPMessVFX?.(this.rajaTpMessAmount, false);
+      if (this.rajaTpTimer <= 0) {
+        callbacks.setBathroomTPMessVFX?.(0, false);
+        kandy.kandyAction = 'none';
+        kandy.clearScriptOverride();
+        kandy.statusLabel = 'Bathroom spotless again 🧻';
+        this.rajaTpMessAmount = 0;
+        this.rajaTpPhase = 'idle';
+        this.rajaTpCooldown = 70 + Math.random() * 26;
+      }
+    }
+  }
+
+  private teardownRajaToiletPaper(agents: ActivityAgents, callbacks: ActivityCallbacks): void {
+    callbacks.setBathroomTPMessVFX?.(0, false);
+    this.rajaTpMessAmount = 0;
+    agents.raja.catAction = 'none';
+    if (
+      this.rajaTpPhase === 'to_roll' ||
+      this.rajaTpPhase === 'unraveling' ||
+      this.rajaTpPhase === 'pouncing_pile'
+    ) {
+      agents.raja.clearScriptOverride();
+    }
+    if (this.rajaTpPhase === 'kandy_to_mess' || this.rajaTpPhase === 'kandy_cleaning') {
+      agents.kandy.kandyAction = 'none';
+      agents.kandy.clearScriptOverride();
+    }
+    this.rajaTpPhase = 'idle';
+    this.rajaTpTimer = 0;
+    this.rajaTpHardTimeout = 0;
+    this.rajaTpWitnessDone = false;
+    this.rajaTpSecondRipPlayed = false;
+  }
+
+  // ==================== 10. RAJA & KANDY RED LASER POINTER FRENZY (+ CONFUSED MILO & RANI SECRET SWIPE!) ====================
+  private updateRajaLaserFrenzy(
+    dt: number,
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    autonomyEnabled: boolean,
+    timeOfDay: TimeOfDay,
+    callbacks: ActivityCallbacks
+  ): void {
+    const { kandy, raja, rani, milo } = agents;
+
+    if (this.laserPhase === 'idle') {
+      if (
+        autonomyEnabled &&
+        timeOfDay !== 'night' &&
+        this.laserCooldown <= 0 &&
+        this.toiletPhase === 'idle' &&
+        this.coffeePhase === 'idle' &&
+        !this.isKandyBusyWithDoor() &&
+        kandy.floor === 0 &&
+        kandy.currentRoom === 'living_room' &&
+        raja.floor === 0 &&
+        raja.currentRoom === 'living_room' &&
+        !kandy.onStairs &&
+        !kandy.inScriptOverride &&
+        !raja.onStairs &&
+        !raja.inScriptOverride &&
+        kandy.state !== 'napping' &&
+        raja.state !== 'napping'
+      ) {
+        if (this.triggerRajaLaserFrenzy(grid, registry, agents, allAgents, callbacks)) {
+          this.laserCooldown = 66 + Math.random() * 26;
+        } else {
+          this.laserCooldown = 18;
+        }
+      }
+      return;
+    }
+
+    this.laserHardTimeout -= dt;
+    if (this.laserHardTimeout <= 0) {
+      this.teardownRajaLaserFrenzy(agents, callbacks);
+      return;
+    }
+
+    const getKandyPointerOrigin = () => {
+      const aimYaw = Math.atan2(
+        this.laserCurrentDot.x - kandy.position.x,
+        this.laserCurrentDot.z - kandy.position.z
+      );
+      kandy.yaw = aimYaw;
+      return {
+        x: kandy.position.x + Math.sin(aimYaw) * 0.36,
+        y: 1.08,
+        z: kandy.position.z + Math.cos(aimYaw) * 0.36,
+      };
+    };
+
+    if (this.laserPhase === 'gathering') {
+      // If either Kandy or Raja was mid-staircase when triggered (or stopped short en route),
+      // immediately dispatch them into the Living Room the moment they step off the stairs!
+      const kInLR = kandy.floor === 0 && kandy.currentRoom === 'living_room';
+      if (!kandy.onStairs) {
+        if (kInLR && !this.laserKandyDispatched) {
+          kandy.path = [];
+          kandy.speed = 0;
+          kandy.state = 'idle';
+          this.laserKandyDispatched = true;
+        } else if (!kInLR && (!this.laserKandyDispatched || kandy.path.length === 0)) {
+          if (kandy.getActiveSlot()) kandy.vacateActiveSlot(grid, allAgents);
+          const kTile =
+            findNearestUnoccupiedWalkableTile(grid, { floor: 0, x: 18, z: 5 }, allAgents, kandy.id, 3) ??
+            { floor: 0 as const, x: 18, z: 5 };
+          kandy.walkToTile(grid, kTile, 'Grabbing red laser pointer for Raja 🔴', allAgents);
+          this.laserKandyDispatched = true;
+        }
+      }
+
+      const rInLR = raja.floor === 0 && raja.currentRoom === 'living_room';
+      if (!raja.onStairs) {
+        if (rInLR && !this.laserRajaDispatched) {
+          raja.path = [];
+          raja.speed = 0;
+          raja.state = 'idle';
+          this.laserRajaDispatched = true;
+        } else if (!rInLR && (!this.laserRajaDispatched || raja.path.length === 0)) {
+          if (raja.getActiveSlot()) raja.vacateActiveSlot(grid, allAgents);
+          const rTile =
+            findNearestUnoccupiedWalkableTile(grid, { floor: 0, x: 15, z: 5 }, allAgents, raja.id, 3) ??
+            { floor: 0 as const, x: 15, z: 5 };
+          raja.walkToTile(grid, rTile, 'Zipping in for the red laser dot! 🔴👼', allAgents);
+          this.laserRajaDispatched = true;
+        }
+      }
+
+      const kReady = kInLR && !kandy.onStairs && kandy.path.length === 0;
+      const rReady = rInLR && !raja.onStairs && raja.path.length === 0;
+      if (!kReady || !rReady) return;
+
+      this.laserStepIdx = 0;
+      this.laserCurrentDot = { ...LASER_DOT_SPOTS[0] };
+      kandy.state = 'idle';
+      kandy.speed = 0;
+      kandy.carriedItem = 'laser_pointer';
+      kandy.kandyAction = 'laser_pointer';
+      kandy.statusLabel = 'Aiming red laser pointer for Raja 🔴';
+      callbacks.playSound?.('laser_click');
+      callbacks.setRedLaserDotVFX?.(true, getKandyPointerOrigin(), this.laserCurrentDot);
+
+      // Raja locks on with classic butt-wiggle stalking crouch!
+      raja.state = 'idle';
+      raja.speed = 0;
+      raja.faceToward(this.laserCurrentDot);
+      raja.catAction = 'laser_crouch';
+      raja.statusLabel = 'Butt-wiggle stalking the red dot!! 🔴👼';
+      callbacks.playSound?.('cat_chatter');
+      callbacks.showBubble('raja', '👼 Raja', '#ca8a04', pickRajaLaserChaseLine(), 3.0);
+
+      this.laserPhase = 'crouch_stalk';
+      this.laserTimer = 0.72;
+      this.laserHardTimeout = 28;
+      return;
+    }
+
+    if (this.laserPhase === 'crouch_stalk') {
+      callbacks.setRedLaserDotVFX?.(true, getKandyPointerOrigin(), this.laserCurrentDot);
+      raja.faceToward(this.laserCurrentDot);
+      this.laserTimer -= dt;
+
+      // Living Room peanut gallery: Queen Rani scoffs regally & Milo gets hilariously confused!
+      if (
+        !this.laserRaniScoffDone &&
+        this.laserStepIdx === 1 &&
+        rani.floor === 0 &&
+        rani.currentRoom === 'living_room' &&
+        !rani.isOutdoors &&
+        !rani.onStairs
+      ) {
+        this.laserRaniScoffDone = true;
+        callbacks.showBubble(
+          'rani',
+          '👑 Queen Rani',
+          '#9d174d',
+          'Honestly, chasing a dot of light? How utterly beneath Royalty... 👑🙄',
+          3.2
+        );
+        callbacks.playSound?.('meow_rani');
+      }
+
+      if (
+        !this.laserMiloCommentDone &&
+        this.laserStepIdx === 2 &&
+        milo.floor === 0 &&
+        milo.currentRoom === 'living_room' &&
+        !milo.isOutdoors &&
+        !milo.onStairs
+      ) {
+        this.laserMiloCommentDone = true;
+        callbacks.showBubble(
+          'milo',
+          '🎀 Milo',
+          '#0d9488',
+          'YIP?! WHERE DID THE TINY RED BUG GO?! I CAN’T CATCH IT!! 🎀❓',
+          3.2
+        );
+        callbacks.playSound?.('bark_milo');
+      }
+
+      if (this.laserTimer <= 0) {
+        // EXPLODE out of butt-wiggle crouch into turbo pounce sprint toward the dot!
+        raja.catAction = 'none';
+        raja.speedMultiplier = 1.95;
+        raja.triggerPlayLeap(0.4, 0.42);
+        const dotTile = worldToTile(this.laserCurrentDot.x, this.laserCurrentDot.z, 0);
+        const targetTile =
+          findNearestUnoccupiedWalkableTile(grid, dotTile, allAgents, raja.id, 2) ??
+          { floor: 0 as const, x: 16, z: 6 };
+        raja.walkToTile(grid, targetTile, 'Pouncing on the red laser dot!! 🔴👼', allAgents);
+        this.laserPhase = 'pounce_chase';
+        this.laserTimer = 1.55;
+      }
+      return;
+    }
+
+    if (this.laserPhase === 'pounce_chase') {
+      callbacks.setRedLaserDotVFX?.(true, getKandyPointerOrigin(), this.laserCurrentDot);
+      this.laserTimer -= dt;
+
+      const distToDot = Math.hypot(
+        raja.position.x - this.laserCurrentDot.x,
+        raja.position.z - this.laserCurrentDot.z
+      );
+      if (distToDot <= 0.9 || raja.path.length === 0 || this.laserTimer <= 0) {
+        // Just as Raja's paws land, he leaps — and the red dot ZIPS away to the next spot!
+        raja.triggerPlayLeap(0.36, 0.38);
+        raja.path = [];
+        raja.speed = 0;
+        this.laserStepIdx += 1;
+
+        if (this.laserStepIdx >= 4) {
+          // Bonus climax: if Queen Rani is downstairs in the Living Room & free, sweep the dot right past her paw!
+          const raniCanSwipe =
+            rani.floor === 0 &&
+            rani.currentRoom === 'living_room' &&
+            !rani.isOutdoors &&
+            !rani.onStairs &&
+            !rani.inScriptOverride;
+          if (raniCanSwipe) {
+            const frontX = rani.position.x + Math.sin(rani.yaw) * 0.42;
+            const frontZ = rani.position.z + Math.cos(rani.yaw) * 0.42;
+            this.laserCurrentDot = { x: frontX, y: rani.position.y, z: frontZ };
+            callbacks.setRedLaserDotVFX?.(true, getKandyPointerOrigin(), this.laserCurrentDot);
+            raja.speedMultiplier = 1.0;
+            raja.faceToward(this.laserCurrentDot);
+            this.laserPhase = 'rani_tease';
+            this.laserTimer = 1.45;
+            return;
+          }
+
+          this.finishLaserFrenzy(agents, callbacks);
+          return;
+        }
+
+        // Dart the glowing red dot across the Living Room!
+        this.laserCurrentDot = { ...LASER_DOT_SPOTS[this.laserStepIdx % LASER_DOT_SPOTS.length] };
+        callbacks.setRedLaserDotVFX?.(true, getKandyPointerOrigin(), this.laserCurrentDot);
+        raja.speedMultiplier = 1.0;
+        raja.state = 'idle';
+        raja.faceToward(this.laserCurrentDot);
+        raja.catAction = 'laser_crouch';
+        raja.statusLabel = 'Butt-wiggle stalking the red dot!! 🔴👼';
+        callbacks.playSound?.('cat_chatter');
+        if (this.laserStepIdx === 2) {
+          callbacks.showBubble('raja', '👼 Raja', '#ca8a04', pickRajaLaserChaseLine(), 2.8);
+        }
+        this.laserPhase = 'crouch_stalk';
+        this.laserTimer = 0.68;
+      }
+      return;
+    }
+
+    if (this.laserPhase === 'rani_tease') {
+      callbacks.setRedLaserDotVFX?.(true, getKandyPointerOrigin(), this.laserCurrentDot);
+      this.laserTimer -= dt;
+      if (!this.laserRaniSwiped && this.laserTimer <= 1.0) {
+        this.laserRaniSwiped = true;
+        rani.catAction = 'paw_swipe';
+        callbacks.showBubble(
+          'rani',
+          '👑 Queen Rani',
+          '#9d174d',
+          'BAP!! ...Ahem. Nobody saw that. Straightening my tiara. 👑😳',
+          3.2
+        );
+        callbacks.playSound?.('meow_rani');
+      }
+      if (this.laserTimer <= 0) {
+        rani.catAction = 'none';
+        this.finishLaserFrenzy(agents, callbacks);
+      }
+      return;
+    }
+
+    if (this.laserPhase === 'finishing') {
+      this.laserTimer -= dt;
+      if (this.laserTimer <= 0) {
+        this.teardownRajaLaserFrenzy(agents, callbacks);
+        raja.statusLabel = 'Puzzled where the red dot went! 👅👼';
+        kandy.statusLabel = 'Had a laugh with the laser pointer';
+        this.laserCooldown = 64 + Math.random() * 26;
+      }
+    }
+  }
+
+  private finishLaserFrenzy(agents: ActivityAgents, callbacks: ActivityCallbacks): void {
+    const { kandy, raja } = agents;
+    callbacks.setRedLaserDotVFX?.(false);
+    callbacks.playSound?.('laser_click');
+    kandy.carriedItem = 'none';
+    kandy.kandyAction = 'none';
+    kandy.statusLabel = 'Clicked laser pointer off';
+    raja.catAction = 'none';
+    raja.speedMultiplier = 1.0;
+    raja.path = [];
+    raja.speed = 0;
+    raja.state = 'idle';
+    raja.statusLabel = 'Checking under paws for the red dot! 🔴❓';
+    callbacks.showBubble(
+      'kandy',
+      '👓 Kandy',
+      '#d97706',
+      'Haha, great workout, Raja! All gone now!',
+      2.6
+    );
+    callbacks.showBubble(
+      'raja',
+      '👼 Raja',
+      '#ca8a04',
+      'Hey!! Where’d the red dot go?! Under my paw? Nope! Blep! 👅👼',
+      3.0
+    );
+    this.laserPhase = 'finishing';
+    this.laserTimer = 1.5;
+  }
+
+  private teardownRajaLaserFrenzy(agents: ActivityAgents, callbacks: ActivityCallbacks): void {
+    callbacks.setRedLaserDotVFX?.(false);
+    if (this.laserPhase !== 'idle') {
+      if (agents.kandy.carriedItem === 'laser_pointer') agents.kandy.carriedItem = 'none';
+      if (agents.kandy.kandyAction === 'laser_pointer') agents.kandy.kandyAction = 'none';
+      agents.kandy.clearScriptOverride();
+      agents.raja.catAction = 'none';
+      agents.raja.speedMultiplier = 1.0;
+      agents.raja.clearScriptOverride();
+      agents.rani.catAction = 'none';
+    }
+    this.laserPhase = 'idle';
+    this.laserTimer = 0;
+    this.laserHardTimeout = 0;
+    this.laserStepIdx = 0;
+    this.laserKandyDispatched = false;
+    this.laserRajaDispatched = false;
+    this.laserRaniScoffDone = false;
+    this.laserMiloCommentDone = false;
+  }
+
+  // ==================== 11. QUEEN RANI'S MAGIC BATHROOM MIRROR ROUTINE (+ BATHROOM WITNESS GIGGLES!) ====================
+  private updateRaniMagicMirror(
+    dt: number,
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    autonomyEnabled: boolean,
+    timeOfDay: TimeOfDay,
+    callbacks: ActivityCallbacks
+  ): void {
+    const { rani } = agents;
+
+    if (this.raniMirrorPhase === 'idle') {
+      if (
+        autonomyEnabled &&
+        timeOfDay !== 'night' &&
+        this.raniMirrorCooldown <= 0 &&
+        this.doorPhase === 'idle' &&
+        this.toiletPhase !== 'to_sink' &&
+        this.toiletPhase !== 'washing_hands' &&
+        this.toiletPhase !== 'turning_tap_off' &&
+        !rani.isOutdoors &&
+        !rani.onStairs &&
+        !rani.inScriptOverride &&
+        rani.state !== 'napping' &&
+        !this.kitchenRefugees.has('rani')
+      ) {
+        if (this.triggerRaniMagicMirror(grid, registry, agents, allAgents, callbacks)) {
+          this.raniMirrorCooldown = 78 + Math.random() * 28;
+        } else {
+          this.raniMirrorCooldown = 18;
+        }
+      }
+      return;
+    }
+
+    this.raniMirrorHardTimeout -= dt;
+    if (this.raniMirrorHardTimeout <= 0) {
+      this.teardownRaniMagicMirror(agents, registry, callbacks);
+      return;
+    }
+
+    const sink = registry.getAll().find((o) => o.def.defId === 'bathroom_sink' && o.floor === 1);
+    if (!sink) {
+      this.teardownRaniMagicMirror(agents, registry, callbacks);
+      return;
+    }
+    const sinkCenter = registry.getWorldCenter(sink);
+    const sinkRad = (-sink.rotation * Math.PI) / 180;
+    const faceMirrorYaw = Math.PI + sinkRad;
+    const faceAwayYaw = sinkRad;
+    const perchBase = this.toiletLocalToWorld(sinkCenter, sink.rotation, -0.08, 0.04);
+    const perchPos = { x: perchBase.x, y: sinkCenter.y + 0.875, z: perchBase.z };
+    const sinkSlots = registry.resolveSlots(sink, 'human');
+    const washSlot = sinkSlots.find((s) => s.slotId === 'wash_hands') ?? sinkSlots[0];
+    const floorTile: TileCoord = washSlot?.approachTile ?? { floor: 1, x: 1, z: 2 };
+    const floorPos = tileToWorld(floorTile.x, floorTile.z, floorTile.floor);
+
+    // Anyone (Kandy, Raja, Billie, Milo) who is in OR walks into the Bathroom during the Lacy drama giggles & sniggers at Rani!
+    const witnessComedyActive =
+      this.raniMirrorPhase === 'rani_what_cat' ||
+      this.raniMirrorPhase === 'mirror_reveal_lacy' ||
+      this.raniMirrorPhase === 'rani_scoff' ||
+      this.raniMirrorPhase === 'rani_peeing_mirror' ||
+      this.raniMirrorPhase === 'jumping_down';
+    if (witnessComedyActive) {
+      const witnessIds: MirrorGiggleWitnessId[] = ['kandy', 'raja', 'billie', 'milo'];
+      for (const wid of witnessIds) {
+        if (this.raniMirrorGiggledIds.has(wid)) continue;
+        const witness = agents[wid];
+        if (
+          witness.floor === sink.floor &&
+          witness.currentRoom === 'bathroom' &&
+          !witness.isOutdoors &&
+          !witness.onStairs
+        ) {
+          this.raniMirrorGiggledIds.add(wid);
+          const meta = getMirrorGiggleWitnessMeta(wid);
+          callbacks.showBubble(wid, meta.label, meta.color, pickMirrorGiggleLine(wid), 3.6);
+          if (meta.sfx) callbacks.playSound?.(meta.sfx);
+        }
+      }
+    }
+
+    if (this.raniMirrorPhase === 'to_sink') {
+      if (rani.onStairs || rani.path.length > 0) return;
+
+      const dist = Math.hypot(rani.position.x - floorPos.x, rani.position.z - floorPos.z);
+      if (rani.floor !== sink.floor || dist > 1.35) {
+        const retry =
+          findNearestUnoccupiedWalkableTile(grid, floorTile, allAgents, rani.id, 2) ?? floorTile;
+        if (!rani.walkToTile(grid, retry, 'Strutting upstairs to the Magic Mirror 👑🪞', allAgents)) {
+          this.teardownRaniMagicMirror(agents, registry, callbacks);
+        }
+        return;
+      }
+
+      // Leap gracefully up onto the ceramic vanity deck!
+      this.raniMirrorJumpFrom = { ...rani.position };
+      this.raniMirrorJumpTo = { ...perchPos };
+      this.raniMirrorJumpProgress = 0;
+      rani.path = [];
+      rani.speed = 0;
+      rani.inFreeformMotion = true;
+      rani.state = 'walking';
+      rani.yaw = faceMirrorYaw;
+      rani.statusLabel = 'Leaping onto the Bathroom sink! 👑🪞';
+      this.raniMirrorPhase = 'jumping_up';
+      this.raniMirrorHardTimeout = 32;
+      return;
+    }
+
+    if (this.raniMirrorPhase === 'jumping_up') {
+      this.raniMirrorJumpProgress = Math.min(1, this.raniMirrorJumpProgress + dt / 0.42);
+      const t = this.raniMirrorJumpProgress;
+      rani.position = {
+        x: this.raniMirrorJumpFrom.x + (this.raniMirrorJumpTo.x - this.raniMirrorJumpFrom.x) * t,
+        y:
+          this.raniMirrorJumpFrom.y +
+          (this.raniMirrorJumpTo.y - this.raniMirrorJumpFrom.y) * t +
+          Math.sin(t * Math.PI) * 0.44,
+        z: this.raniMirrorJumpFrom.z + (this.raniMirrorJumpTo.z - this.raniMirrorJumpFrom.z) * t,
+      };
+      rani.yaw = faceMirrorYaw;
+      if (t >= 1) {
+        rani.position = { ...perchPos };
+        rani.state = 'idle';
+        rani.speed = 0;
+        rani.catAction = 'mirror_admire';
+        rani.statusLabel = 'Admiring herself in the Magic Mirror 👑🪞';
+        callbacks.showBubble(
+          'rani',
+          '👑 Queen Rani',
+          '#9d174d',
+          'Mirror, mirror on my bathroom wall — who is the prettiest in the street? 👑✨',
+          3.0
+        );
+        callbacks.playSound?.('meow_rani');
+        this.raniMirrorPhase = 'asking_mirror';
+        this.raniMirrorTimer = 2.2;
+      }
+      return;
+    }
+
+    if (this.raniMirrorPhase === 'asking_mirror') {
+      rani.position = { ...perchPos };
+      rani.yaw = faceMirrorYaw;
+      this.raniMirrorTimer -= dt;
+      if (this.raniMirrorTimer <= 0) {
+        // Mirror comes to life with fairy-tale glow & replies!
+        callbacks.setMagicMirrorVFX?.(1.0, 0, false, sinkCenter, sink.rotation);
+        callbacks.playSound?.('mirror_magic');
+        callbacks.showBubble(
+          'magic_mirror',
+          '🪞 Magic Mirror',
+          '#7e22ce',
+          '✨ You are by far the prettiest CAT in the street! 🪞✨',
+          3.2
+        );
+        this.raniMirrorPhase = 'mirror_reply_cat';
+        this.raniMirrorTimer = 2.3;
+      }
+      return;
+    }
+
+    if (this.raniMirrorPhase === 'mirror_reply_cat') {
+      rani.position = { ...perchPos };
+      rani.yaw = faceMirrorYaw;
+      callbacks.setMagicMirrorVFX?.(1.0, 0, false, sinkCenter, sink.rotation);
+      this.raniMirrorTimer -= dt;
+      if (this.raniMirrorTimer <= 0) {
+        // Rani purrs smugly at first before the word "CAT" sinks in!
+        callbacks.playSound?.('purr');
+        callbacks.showBubble(
+          'rani',
+          '👑 Queen Rani',
+          '#9d174d',
+          'Purrrrr... naturally, of course I am— 👑♥',
+          2.0
+        );
+        rani.statusLabel = 'Purring smugly at the mirror... 👑♥';
+        this.raniMirrorPhase = 'rani_purr';
+        this.raniMirrorTimer = 1.45;
+      }
+      return;
+    }
+
+    if (this.raniMirrorPhase === 'rani_purr') {
+      rani.position = { ...perchPos };
+      rani.yaw = faceMirrorYaw;
+      callbacks.setMagicMirrorVFX?.(0.85, 0, false, sinkCenter, sink.rotation);
+      this.raniMirrorTimer -= dt;
+      if (this.raniMirrorTimer <= 0) {
+        // Double-take outrage!!
+        rani.isAngry = true;
+        rani.statusLabel = 'WAIT A SECOND — "CAT"?! 👑💢';
+        callbacks.playSound?.('meow_rani');
+        callbacks.showBubble(
+          'rani',
+          '👑 Queen Rani',
+          '#9d174d',
+          'WAIT A SECOND!! What do you mean... "CAT"?! 👑💢',
+          2.8
+        );
+        this.raniMirrorPhase = 'rani_what_cat';
+        this.raniMirrorTimer = 1.95;
+      }
+      return;
+    }
+
+    if (this.raniMirrorPhase === 'rani_what_cat') {
+      rani.position = { ...perchPos };
+      rani.yaw = faceMirrorYaw;
+      callbacks.setMagicMirrorVFX?.(0.85, 0, false, sinkCenter, sink.rotation);
+      this.raniMirrorTimer -= dt;
+      if (this.raniMirrorTimer <= 0) {
+        // Mirror glows magically AGAIN and reveals a radiant glowing portrait of Lacy!
+        callbacks.playSound?.('mirror_magic');
+        callbacks.setMagicMirrorVFX?.(1.0, 0.08, false, sinkCenter, sink.rotation);
+        callbacks.showBubble(
+          'magic_mirror',
+          '🪞 Magic Mirror',
+          '#7e22ce',
+          '✨ Lacy is the prettiest of ALL in the street! 🪞✨',
+          3.4
+        );
+        this.raniMirrorPhase = 'mirror_reveal_lacy';
+        this.raniMirrorTimer = 2.9;
+      }
+      return;
+    }
+
+    if (this.raniMirrorPhase === 'mirror_reveal_lacy') {
+      rani.position = { ...perchPos };
+      rani.yaw = faceMirrorYaw;
+      this.raniMirrorTimer -= dt;
+      const elapsed = 2.9 - this.raniMirrorTimer;
+      const lacyFadeIn = Math.min(1, elapsed / 0.65);
+      callbacks.setMagicMirrorVFX?.(1.0, lacyFadeIn, false, sinkCenter, sink.rotation);
+      if (this.raniMirrorTimer <= 0) {
+        // Peak canon Lacy jealousy meltdown!
+        rani.isAngry = true;
+        rani.statusLabel = 'Fuming with Lacy jealousy!! 👑💢';
+        callbacks.playSound?.('meow_rani');
+        callbacks.showBubble(
+          'rani',
+          '👑 Queen Rani',
+          '#9d174d',
+          'HA!! LACY?! HER AGAIN?! Oh, I’ll show this traitorous mirror what Royalty thinks of LACY!! 👑💢',
+          3.2
+        );
+        this.raniMirrorPhase = 'rani_scoff';
+        this.raniMirrorTimer = 2.1;
+      }
+      return;
+    }
+
+    if (this.raniMirrorPhase === 'rani_scoff') {
+      rani.position = { ...perchPos };
+      rani.yaw = faceMirrorYaw;
+      callbacks.setMagicMirrorVFX?.(1.0, 1.0, false, sinkCenter, sink.rotation);
+      this.raniMirrorTimer -= dt;
+      if (this.raniMirrorTimer <= 0) {
+        // Spin 180° away from mirror and pee straight onto the glass as Lacy's face fades!
+        rani.yaw = faceAwayYaw;
+        rani.catAction = 'mirror_pee';
+        rani.statusLabel = 'Peeing on the mirror in royal outrage!! 👑💢';
+        callbacks.playSound?.('pee_stream');
+        callbacks.showBubble(
+          'rani',
+          '👑 Queen Rani',
+          '#9d174d',
+          'Take THAT, you traitorous mirror!! Let’s see Lacy sparkle through royal disapproval!! 👑😤',
+          3.0
+        );
+        callbacks.setMagicMirrorVFX?.(0.95, 1.0, true, sinkCenter, sink.rotation);
+        this.raniMirrorPhase = 'rani_peeing_mirror';
+        this.raniMirrorTimer = 2.5;
+      }
+      return;
+    }
+
+    if (this.raniMirrorPhase === 'rani_peeing_mirror') {
+      rani.position = { ...perchPos };
+      rani.yaw = faceAwayYaw;
+      this.raniMirrorTimer -= dt;
+      const fadeOut = Math.max(0, this.raniMirrorTimer / 2.5);
+      callbacks.setMagicMirrorVFX?.(fadeOut * 0.9, fadeOut, true, sinkCenter, sink.rotation);
+      if (this.raniMirrorTimer <= 0) {
+        // Done peeing — Lacy's face is completely gone, sliding droplets remain briefly as Rani leaps down disgusted!
+        callbacks.setMagicMirrorVFX?.(0, 0, false, sinkCenter, sink.rotation);
+        rani.catAction = 'none';
+        rani.isAngry = false;
+        rani.state = 'walking';
+        rani.statusLabel = 'Jumping down disgusted! 👑😤';
+        this.raniMirrorJumpFrom = { ...perchPos };
+        this.raniMirrorJumpTo = { ...floorPos };
+        this.raniMirrorJumpProgress = 0;
+        this.raniMirrorPhase = 'jumping_down';
+      }
+      return;
+    }
+
+    if (this.raniMirrorPhase === 'jumping_down') {
+      this.raniMirrorJumpProgress = Math.min(1, this.raniMirrorJumpProgress + dt / 0.42);
+      const t = this.raniMirrorJumpProgress;
+      rani.position = {
+        x: this.raniMirrorJumpFrom.x + (this.raniMirrorJumpTo.x - this.raniMirrorJumpFrom.x) * t,
+        y:
+          this.raniMirrorJumpFrom.y +
+          (this.raniMirrorJumpTo.y - this.raniMirrorJumpFrom.y) * t +
+          Math.sin(t * Math.PI) * 0.36,
+        z: this.raniMirrorJumpFrom.z + (this.raniMirrorJumpTo.z - this.raniMirrorJumpFrom.z) * t,
+      };
+      rani.yaw = faceAwayYaw;
+      if (t >= 1) {
+        rani.position = { ...floorPos };
+        rani.floor = sink.floor;
+        rani.inFreeformMotion = false;
+        rani.state = 'idle';
+        rani.speed = 0;
+        rani.catAction = 'none';
+        rani.isAngry = false;
+        rani.clearScriptOverride();
+        rani.statusLabel = 'Storming off disgusted! 👑😤';
+        callbacks.showBubble(
+          'rani',
+          '👑 Queen Rani',
+          '#9d174d',
+          'Hmph! Utterly disgusting, traitorous glass. I shall NEVER look in it again! 👑😤',
+          3.4
+        );
+        callbacks.playSound?.('meow_rani');
+        this.raniMirrorPhase = 'idle';
+        this.raniMirrorTimer = 0;
+        this.raniMirrorHardTimeout = 0;
+        this.raniMirrorCooldown = 78 + Math.random() * 26;
+      }
+    }
+  }
+
+  private teardownRaniMagicMirror(
+    agents: ActivityAgents,
+    registry: WorldRegistry,
+    callbacks: ActivityCallbacks
+  ): void {
+    callbacks.setMagicMirrorVFX?.(0, 0, false);
+    if (this.raniMirrorPhase !== 'idle') {
+      const rani = agents.rani;
+      const sink = registry.getAll().find((o) => o.def.defId === 'bathroom_sink' && o.floor === 1);
+      if (rani.inFreeformMotion || rani.position.y > FLOOR_HEIGHT + 0.12) {
+        const sinkSlots = sink ? registry.resolveSlots(sink, 'human') : [];
+        const washSlot = sinkSlots.find((s) => s.slotId === 'wash_hands') ?? sinkSlots[0];
+        const floorTile: TileCoord = washSlot?.approachTile ?? { floor: 1, x: 1, z: 2 };
+        rani.position = tileToWorld(floorTile.x, floorTile.z, floorTile.floor);
+        rani.floor = floorTile.floor;
+      }
+      rani.inFreeformMotion = false;
+      rani.catAction = 'none';
+      rani.isAngry = false;
+      rani.clearScriptOverride();
+    }
+    this.raniMirrorPhase = 'idle';
+    this.raniMirrorTimer = 0;
+    this.raniMirrorHardTimeout = 0;
+    this.raniMirrorJumpProgress = 0;
+    this.raniMirrorGiggledIds.clear();
   }
 
   private maybeTriggerPetRoutineComment(

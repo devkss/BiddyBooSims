@@ -316,3 +316,112 @@ export function pickMiloApologyLine(rand: () => number = Math.random): string {
 export function pickMiloHappyFinishLine(rand: () => number = Math.random): string {
   return MILO_HAPPY_FINISH_LINES[Math.floor(rand() * MILO_HAPPY_FINISH_LINES.length)];
 }
+
+const RAJA_TP_UNRAVEL_LINES: readonly string[] = [
+  'WHOA!! INFINITE WHITE RIBBON!! BEST TOY IN THE WHOLE HOUSE!! 🧻👼',
+  'SPIN! SPIN! SPIN!! Look how fast the loo roll goes!! 🧻✨',
+  'PAPER SNOWSTORM IN THE BATHROOM!! WOOHOO!! 🧻👼',
+];
+
+const RAJA_TP_INNOCENT_LINES: readonly string[] = [
+  'Oops, gravity did it!! Blep! 👅👼',
+  'Wasn’t me, Kandy — the toilet roll just exploded by itself! 👼✨',
+  'Look how shiny my angel halo is... totally innocent! 👅👼',
+];
+
+const KANDY_TP_CLEAN_LINES: readonly string[] = [
+  'RAJA!! Not the toilet roll AGAIN!! Honestly, every single week!! 🧻😅',
+  'Oh brilliant — bathroom snowstorm courtesy of our angel cat... let me roll this up! 🧻',
+  'Raja, mate! That was a brand new loo roll!! Tidying it back up now... 🧻😅',
+];
+
+const BATHROOM_TP_WITNESS_LINES: Readonly<Record<'rani' | 'billie' | 'milo', readonly string[]>> = {
+  rani: [
+    'Honestly Raja — shredded paper all over my pristine bathroom tiles?! 👑😤',
+    'Utterly chaotic! Kandy, attend to this loo roll disaster at once! 👑🧻',
+  ],
+  billie: [
+    'HMPH. Another toilet roll defeated in combat. Zero remorse on that face. 👼',
+    'Bathroom perimeter compromised by shredded tissue. Classic Raja. 👼🧻',
+  ],
+  milo: [
+    'YIP!! PAPER SNOW!! Can I pounce in the loo roll pile too, Raja?! 🎀🧻',
+    'WOOF!! Whoa, Raja made a giant white streamer in the bathroom!! 🎀✨',
+  ],
+};
+
+const RAJA_LASER_CHASE_LINES: readonly string[] = [
+  'EK-EK-EK!! I SEE THE RED DOT!! GOTCHA—WAIT, WHERE’D IT GO?! 🔴👼',
+  'HOLD STILL, TINY RED BUG!! TURBO POUNCE ENGAGED!! 🔴⚡',
+  'WHOA!! IT’S ON THE FLOOR — NOW IT’S OVER THERE!! MINE!! 🔴👼',
+];
+
+export function pickRajaTpUnravelLine(rand: () => number = Math.random): string {
+  return RAJA_TP_UNRAVEL_LINES[Math.floor(rand() * RAJA_TP_UNRAVEL_LINES.length)];
+}
+
+export function pickRajaTpInnocentLine(rand: () => number = Math.random): string {
+  return RAJA_TP_INNOCENT_LINES[Math.floor(rand() * RAJA_TP_INNOCENT_LINES.length)];
+}
+
+export function pickKandyTpCleanLine(rand: () => number = Math.random): string {
+  return KANDY_TP_CLEAN_LINES[Math.floor(rand() * KANDY_TP_CLEAN_LINES.length)];
+}
+
+export function pickBathroomTpWitnessLine(
+  id: 'rani' | 'billie' | 'milo',
+  rand: () => number = Math.random
+): string {
+  const pool = BATHROOM_TP_WITNESS_LINES[id];
+  return pool[Math.floor(rand() * pool.length) % pool.length];
+}
+
+export function pickRajaLaserChaseLine(rand: () => number = Math.random): string {
+  return RAJA_LASER_CHASE_LINES[Math.floor(rand() * RAJA_LASER_CHASE_LINES.length)];
+}
+
+export type MirrorGiggleWitnessId = 'kandy' | 'raja' | 'billie' | 'milo';
+
+const MIRROR_GIGGLE_WITNESS_META: Readonly<
+  Record<MirrorGiggleWitnessId, { label: string; color: string; sfx?: SoundEffectId }>
+> = {
+  kandy: { label: '👓 Kandy', color: '#d97706' },
+  raja: { label: '👼 Raja', color: '#ca8a04', sfx: 'meow_raja' },
+  billie: { label: '👼 Billie', color: '#334155', sfx: 'meow_billie' },
+  milo: { label: '🎀 Milo', color: '#0d9488', sfx: 'bark_milo' },
+};
+
+const MIRROR_GIGGLE_LINES: Readonly<Record<MirrorGiggleWitnessId, readonly string[]>> = {
+  kandy: [
+    'Haha *snigger* — oh no Rani, the mirror actually picked Lacy!! Classic!! 😂',
+    'Pfft!! *giggle* Rani’s face when Lacy popped up in the mirror — priceless!! 😂',
+    'Haha, don’t shoot the messenger, Your Majesty — *snigger*!! 😂🪞',
+  ],
+  raja: [
+    'HEHEHE!! *snigger* Even the magic mirror says Lacy’s prettier than Her Majesty!! 🤭👼',
+    'BWAHAHA!! *giggle* Rani just got roasted by the bathroom mirror!! 🤭👼',
+    'Pfft!! *snigger* Uh-oh, Rani’s tiara is steaming over Lacy again!! 🤭👼',
+  ],
+  billie: [
+    'Hmph... *snigger*... Tough break, Your Majesty. Mirror doesn’t lie. 🤭👼',
+    '*quiet chuckle* Pfft. Full royal meltdown over Lacy. Classic. 🤭👼',
+    'Hmph... *giggle*... Never ask a magic mirror a question you aren’t ready for. 🤭👼',
+  ],
+  milo: [
+    'YIP HEHE!! *giggle* The mirror showed Lacy and Rani went SO mad!! 🤭🎀',
+    'HEHE!! *snigger* Don’t glare at me, Rani — that was SO funny!! 🤭🎀',
+    'Pfft!! *giggle* Even the bathroom mirror loves Lacy!! Teehee!! 🤭🎀',
+  ],
+};
+
+export function getMirrorGiggleWitnessMeta(id: MirrorGiggleWitnessId) {
+  return MIRROR_GIGGLE_WITNESS_META[id];
+}
+
+export function pickMirrorGiggleLine(
+  id: MirrorGiggleWitnessId,
+  rand: () => number = Math.random
+): string {
+  const pool = MIRROR_GIGGLE_LINES[id];
+  return pool[Math.floor(rand() * pool.length) % pool.length];
+}

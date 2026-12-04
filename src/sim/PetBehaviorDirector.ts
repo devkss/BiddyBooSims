@@ -64,6 +64,7 @@ export class PetBehaviorDirector {
   cancelPlayChase(raja: CharacterAgent, milo: CharacterAgent): void {
     if (this.playActive) {
       this.teardownPlayChase(raja, milo);
+      this.playCooldown = Math.max(this.playCooldown, 8.0);
     }
   }
 

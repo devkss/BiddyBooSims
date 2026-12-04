@@ -23,7 +23,8 @@ export type CarriedPropKind =
   | 'milo_teddy'
   | 'coffee_mug'
   | 'kettle'
-  | 'spray_bottle';
+  | 'spray_bottle'
+  | 'laser_pointer';
 export type KandyRoutineAction =
   | 'none'
   | 'pull_trousers_down'
@@ -35,8 +36,18 @@ export type KandyRoutineAction =
   | 'wash_hands'
   | 'fill_kettle'
   | 'drink_coffee'
-  | 'spray_bottle';
+  | 'spray_bottle'
+  | 'laser_pointer'
+  | 'clean_tp';
 export type MiloRoutineAction = 'none' | 'teddy_hump' | 'happy_prance';
+export type CatRoutineAction =
+  | 'none'
+  | 'tp_bat'
+  | 'tp_pounce'
+  | 'laser_crouch'
+  | 'paw_swipe'
+  | 'mirror_admire'
+  | 'mirror_pee';
 export type MjolnirMode = 'none' | 'carry' | 'raise';
 export type CostumeKind =
   | 'normal'
@@ -223,12 +234,16 @@ export class CharacterRig {
   private kandyHeldKettle: THREE.Group | null = null;
   private kandyHeldMug: THREE.Group | null = null;
   private kandyHeldSprayBottle: THREE.Group | null = null;
+  private kandyHeldLaserPointer: THREE.Group | null = null;
+  private kandyLaserTipSocket: THREE.Object3D | null = null;
   private kandyMugSteamPuffs: THREE.Mesh[] = [];
   private kandyTrousersDown = false;
   private kandyAction: KandyRoutineAction = 'none';
   private kandyActionElapsed = 0;
   private miloAction: MiloRoutineAction = 'none';
   private miloActionElapsed = 0;
+  private catAction: CatRoutineAction = 'none';
+  private catActionElapsed = 0;
   private thorCostumeParts: THREE.Object3D[] = [];
   private thorCapePivot: THREE.Group | null = null;
   private kandyMjolnirGroup: THREE.Group | null = null;
@@ -790,6 +805,38 @@ export class CharacterRig {
         sprayBottle.visible = false;
         handGroup.add(sprayBottle);
         this.kandyHeldSprayBottle = sprayBottle;
+
+        // Sleek silver handheld Red Laser Pointer pen for playing with Raja!
+        const laserPen = new THREE.Group();
+        laserPen.name = 'Kandy_LaserPointer';
+        const penBarrel = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.011, 0.011, 0.145, 10),
+          stdMat(0xcbd5e1, 0.25, 0.72)
+        );
+        penBarrel.rotation.x = Math.PI / 2;
+        penBarrel.position.set(0, -0.005, 0.07);
+        const penBtn = new THREE.Mesh(
+          new THREE.BoxGeometry(0.014, 0.01, 0.024),
+          stdMat(0x1e293b, 0.5, 0.1)
+        );
+        penBtn.position.set(0, 0.008, 0.068);
+        const penTip = new THREE.Mesh(
+          new THREE.SphereGeometry(0.013, 8, 8),
+          new THREE.MeshStandardMaterial({
+            color: 0xff2244,
+            emissive: 0xff1122,
+            emissiveIntensity: 2.6,
+            roughness: 0.15,
+          })
+        );
+        penTip.position.set(0, -0.005, 0.148);
+        const tipSocket = new THREE.Object3D();
+        tipSocket.position.set(0, -0.005, 0.155);
+        laserPen.add(penBarrel, penBtn, penTip, tipSocket);
+        laserPen.visible = false;
+        handGroup.add(laserPen);
+        this.kandyHeldLaserPointer = laserPen;
+        this.kandyLaserTipSocket = tipSocket;
 
         // Handheld Thor's Hammer (Mjölnir) attached to Kandy's right hand!
         const mjolnir = buildMjolnirHandheldMesh();
@@ -3057,6 +3104,10 @@ export class CharacterRig {
         this.kandyHeldSprayBottle.visible =
           this.carriedItem === 'spray_bottle' || this.kandyAction === 'spray_bottle';
       }
+      if (this.kandyHeldLaserPointer) {
+        this.kandyHeldLaserPointer.visible =
+          this.carriedItem === 'laser_pointer' || this.kandyAction === 'laser_pointer';
+      }
       if (this.kandyHeldMug) {
         this.kandyHeldMug.visible = this.carriedItem === 'coffee_mug';
         if (this.kandyHeldMug.visible) {
@@ -3194,12 +3245,34 @@ export class CharacterRig {
           this.kandyArmRFore.rotation.set(-0.24 - pump * 0.6, 0, 0);
           this.kandyArmLUpper.rotation.set(-0.25, 0, 0.18);
           this.kandyArmLFore.rotation.set(-0.45, 0, 0);
+        } else if (this.kandyAction === 'laser_pointer') {
+          // Playfully sweep the handheld red laser pointer across the Living Room floor for Raja!
+          if (this.kandyTorso) this.kandyTorso.rotation.x = 0.08;
+          if (this.kandyHead) this.kandyHead.rotation.set(0.18, Math.sin(t * 2.2) * 0.24, 0);
+          this.kandyArmRUpper.rotation.set(
+            -0.88 + Math.sin(t * 2.1) * 0.14,
+            Math.sin(t * 2.6) * 0.34,
+            -0.08
+          );
+          this.kandyArmRFore.rotation.set(-0.22 + Math.cos(t * 2.8) * 0.1, 0, 0);
+          this.kandyArmLUpper.rotation.set(-0.18, 0, 0.16);
+          this.kandyArmLFore.rotation.set(-0.35, 0, 0);
+        } else if (this.kandyAction === 'clean_tp') {
+          // Bend forward briskly gathering up Raja's shredded toilet paper ribbon in the Bathroom!
+          const sweep = Math.sin(t * 9.5);
+          if (this.kandyTorso) this.kandyTorso.rotation.x = 0.42 + Math.abs(sweep) * 0.08;
+          if (this.kandyHead) this.kandyHead.rotation.set(0.26, sweep * 0.12, 0);
+          this.kandyArmLUpper.rotation.set(-0.82 + sweep * 0.18, 0, 0.22);
+          this.kandyArmRUpper.rotation.set(-0.82 - sweep * 0.18, 0, -0.22);
+          this.kandyArmLFore.rotation.set(-0.42, 0, -0.18);
+          this.kandyArmRFore.rotation.set(-0.42, 0, 0.18);
         } else if (
           this.carriedItem === 'kettle' ||
           this.carriedItem === 'coffee_mug' ||
-          this.carriedItem === 'spray_bottle'
+          this.carriedItem === 'spray_bottle' ||
+          this.carriedItem === 'laser_pointer'
         ) {
-          // Hold carried kettle, mug, or spray bottle level & upright while walking!
+          // Hold carried kettle, mug, spray bottle, or laser pointer level & upright while walking!
           this.kandyArmRUpper.rotation.set(-0.36, 0.06, -0.1);
           this.kandyArmRFore.rotation.set(-0.56, 0, 0.08);
         }
@@ -3236,6 +3309,67 @@ export class CharacterRig {
         this.quadHead.rotation.set(-0.24, Math.sin(mt * 7.5) * 0.16, 0);
         if (this.quadLegFL) this.quadLegFL.rotation.set(-0.55 * hop, 0, 0);
         if (this.quadLegFR) this.quadLegFR.rotation.set(0.45 * hop, 0, 0);
+      }
+    }
+
+    // 3d. Cat Specialty Animations (Raja TP Unravel Bat, TP Snowstorm Pounce, Butt-Wiggle Laser Crouch & Rani Secret Swipe!)
+    if (
+      (this.characterId === 'raja' || this.characterId === 'rani' || this.characterId === 'billie') &&
+      this.scenePose === 'none' &&
+      this.quadBody &&
+      this.quadHead
+    ) {
+      if (this.catAction !== 'none') {
+        this.catActionElapsed += dt;
+      }
+      const ct = this.catActionElapsed;
+      if (this.catAction === 'tp_bat') {
+        // Stands eagerly on hind legs rapidly batting the Bathroom wall toilet roll with alternating paws!
+        this.quadBody.position.y = 0.42 + Math.abs(Math.sin(ct * 12)) * 0.025;
+        this.quadBody.rotation.set(-1.08, 0, Math.sin(ct * 11) * 0.08);
+        this.quadHead.rotation.set(0.84, Math.sin(ct * 9) * 0.1, 0);
+        if (this.quadLegBL) this.quadLegBL.rotation.set(1.06, 0, 0);
+        if (this.quadLegBR) this.quadLegBR.rotation.set(1.06, 0, 0);
+        const flurry = Math.sin(ct * 26.0);
+        if (this.quadLegFL) this.quadLegFL.rotation.set(-0.34 + flurry * 0.52, 0, -0.1);
+        if (this.quadLegFR) this.quadLegFR.rotation.set(-0.34 - flurry * 0.52, 0, 0.1);
+      } else if (this.catAction === 'tp_pounce') {
+        // Joyful bouncy pounces & paw-bats inside the shredded paper snowstorm on the Bathroom floor!
+        const hop = Math.abs(Math.sin(ct * 9.5));
+        this.quadBody.position.y += hop * 0.13;
+        this.quadBody.rotation.set(-0.18 + Math.sin(ct * 9.5) * 0.22, 0, Math.sin(ct * 7) * 0.14);
+        this.quadHead.rotation.set(0.22, Math.sin(ct * 8) * 0.18, 0);
+        if (this.quadLegFL) this.quadLegFL.rotation.set(-0.72 * hop, 0, -0.14);
+        if (this.quadLegFR) this.quadLegFR.rotation.set(-0.62 * hop, 0, 0.14);
+      } else if (this.catAction === 'laser_crouch') {
+        // Classic cat low stalking crouch + rapid side-to-side butt wiggle before pouncing on the red laser dot!
+        const wiggle = Math.sin(ct * 24.0);
+        this.quadBody.position.y -= 0.095;
+        this.quadBody.rotation.set(0.24, wiggle * 0.14, wiggle * 0.2);
+        this.quadHead.rotation.set(-0.26, -wiggle * 0.08, 0);
+        if (this.quadLegFL) this.quadLegFL.rotation.set(-0.48, 0, 0.08);
+        if (this.quadLegFR) this.quadLegFR.rotation.set(-0.48, 0, -0.08);
+        if (this.quadLegBL) this.quadLegBL.rotation.set(0.55 + wiggle * 0.12, 0, 0);
+        if (this.quadLegBR) this.quadLegBR.rotation.set(0.55 - wiggle * 0.12, 0, 0);
+      } else if (this.catAction === 'paw_swipe') {
+        // Crisp dainty one-paw secret swipe at the red laser dot (Queen Rani pretending nobody saw!)
+        const swipe = Math.sin(Math.min(1, ct / 0.48) * Math.PI);
+        this.quadBody.rotation.set(0.14 * swipe, 0, 0);
+        this.quadHead.rotation.set(0.28 * swipe, 0, 0);
+        if (this.quadLegFL) this.quadLegFL.rotation.set(-0.98 * swipe, 0, -0.18 * swipe);
+      } else if (this.catAction === 'mirror_admire') {
+        // Queen Rani perched regally on the Bathroom sink vainly tilting her head side-to-side admiring her tiara!
+        this.quadBody.position.y -= 0.03;
+        this.quadBody.rotation.set(-0.32, Math.sin(ct * 1.4) * 0.08, 0);
+        this.quadHead.rotation.set(0.22 + Math.sin(ct * 2.1) * 0.06, Math.sin(ct * 1.8) * 0.24, Math.cos(ct * 1.8) * 0.14);
+        if (this.quadLegBL) this.quadLegBL.rotation.set(-0.85, 0, 0);
+        if (this.quadLegBR) this.quadLegBR.rotation.set(-0.85, 0, 0);
+      } else if (this.catAction === 'mirror_pee') {
+        // Indignant Queen Rani facing away from the mirror with rear angled back & quivering royal spray posture!
+        this.quadBody.rotation.set(0.22, 0, Math.sin(ct * 18) * 0.03);
+        this.quadHead.rotation.set(-0.18, Math.sin(ct * 3.5) * 0.22, 0);
+        if (this.quadLegBL) this.quadLegBL.rotation.set(-0.28, 0, 0);
+        if (this.quadLegBR) this.quadLegBR.rotation.set(-0.28, 0, 0);
       }
     }
 
@@ -3728,11 +3862,18 @@ export class CharacterRig {
       this.kandyHeldSprayBottle.visible =
         item === 'spray_bottle' || this.kandyAction === 'spray_bottle';
     }
-    // Kandy holds kettle, coffee mug & water spray bottle directly in his articulated right hand!
+    if (this.kandyHeldLaserPointer) {
+      this.kandyHeldLaserPointer.visible =
+        item === 'laser_pointer' || this.kandyAction === 'laser_pointer';
+    }
+    // Kandy holds kettle, coffee mug, spray bottle & laser pointer directly in his articulated right hand!
     if (
       item === 'none' ||
       (this.characterId === 'kandy' &&
-        (item === 'kettle' || item === 'coffee_mug' || item === 'spray_bottle'))
+        (item === 'kettle' ||
+          item === 'coffee_mug' ||
+          item === 'spray_bottle' ||
+          item === 'laser_pointer'))
     ) {
       return;
     }
@@ -3796,6 +3937,18 @@ export class CharacterRig {
       this.kandyHeldSprayBottle.visible =
         action === 'spray_bottle' || this.carriedItem === 'spray_bottle';
     }
+    if (this.kandyHeldLaserPointer) {
+      this.kandyHeldLaserPointer.visible =
+        action === 'laser_pointer' || this.carriedItem === 'laser_pointer';
+    }
+  }
+
+  getLaserPointerTipWorldPosition(out = new THREE.Vector3()): THREE.Vector3 {
+    this.root.updateMatrixWorld(true);
+    if (this.kandyLaserTipSocket) {
+      return this.kandyLaserTipSocket.getWorldPosition(out);
+    }
+    return this.getHeadWorldPosition(out).add(new THREE.Vector3(0, -0.55, 0));
   }
 
   setMiloAction(action: MiloRoutineAction): void {
@@ -3806,6 +3959,16 @@ export class CharacterRig {
     }
     this.miloAction = action;
     this.miloActionElapsed = 0;
+  }
+
+  setCatAction(action: CatRoutineAction): void {
+    if (this.catAction === action) return;
+    if (this.catAction !== 'none' && action === 'none' && this.quadBody && this.quadHead) {
+      this.quadBody.rotation.set(0, 0, 0);
+      this.quadHead.rotation.set(0, 0, 0);
+    }
+    this.catAction = action;
+    this.catActionElapsed = 0;
   }
 
   setSmoking(active: boolean): void {

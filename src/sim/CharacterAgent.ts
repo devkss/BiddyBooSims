@@ -15,6 +15,7 @@ import type { AgentSpecies, PostureType } from '../config/objectCatalog';
 import type { TimeOfDay } from '../dialogue/types';
 import type {
   CarriedPropKind,
+  CatRoutineAction,
   CostumeKind,
   KandyRoutineAction,
   MiloRoutineAction,
@@ -91,6 +92,8 @@ export class CharacterAgent {
   kandyAction: KandyRoutineAction = 'none';
   /** Active Milo routine animation pose (teddy hump / happy prance) synced directly to CharacterRig */
   miloAction: MiloRoutineAction = 'none';
+  /** Active Cat routine animation pose (Raja TP bat/pounce, laser butt-wiggle crouch, Rani secret swipe) */
+  catAction: CatRoutineAction = 'none';
   /** Kandy's Thor transformation & handheld Mjölnir state + Set Scene costume/pose/scale */
   mjolnirMode: MjolnirMode = 'none';
   isThor = false;
@@ -188,6 +191,7 @@ export class CharacterAgent {
     this.kandyTrousersDown = false;
     this.kandyAction = 'none';
     this.miloAction = 'none';
+    this.catAction = 'none';
     this.scenePose = 'none';
     this.costume = 'normal';
     this.isThor = false;
@@ -952,9 +956,12 @@ export class CharacterAgent {
       return;
     }
 
-    // Scripted stationary Kandy/Milo routine poses (toilet, hand wash, kettle fill, coffee sip, spray, teddy hump):
+    // Scripted stationary Kandy/Milo/Cat routine poses (toilet, kettle fill, coffee sip, spray, teddy hump, TP bat, laser crouch):
     // preserve exact alignment & facing without idle peer nudges or open-sightline rotation!
-    if (this.inScriptOverride && (this.kandyAction !== 'none' || this.miloAction !== 'none')) {
+    if (
+      this.inScriptOverride &&
+      (this.kandyAction !== 'none' || this.miloAction !== 'none' || this.catAction !== 'none')
+    ) {
       this.speed = 0;
       return;
     }

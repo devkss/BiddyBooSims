@@ -10,10 +10,12 @@
 
 export interface CharacterAssetEntry {
   glbUrl: string | null;
+  /** Optional external Mixamo/Xbot animation library GLB to retarget onto `glbUrl` */
+  animLibraryUrl?: string | null;
   scale?: number;
   yOffset?: number;
   /** Optional animation clip name map if external GLB uses custom names */
-  clipMap?: Partial<Record<'idle' | 'walk' | 'sit' | 'climb' | 'nap' | 'talk', string>>;
+  clipMap?: Partial<Record<'idle' | 'walk' | 'run' | 'sit' | 'climb' | 'nap' | 'talk', string>>;
 }
 
 export interface FurnitureAssetEntry {
@@ -25,7 +27,8 @@ export interface FurnitureAssetEntry {
 
 export const CHARACTER_ASSET_MANIFEST: Record<string, CharacterAssetEntry> = {
   kandy: {
-    glbUrl: null,
+    glbUrl: './assets/models/kandy_pilot.glb',
+    animLibraryUrl: './assets/models/mixamo_anims.glb',
     scale: 1,
     yOffset: 0,
   },

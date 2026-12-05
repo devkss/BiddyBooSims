@@ -22,6 +22,7 @@ export interface HudHandlers {
   onCycleWeather: () => void;
   onCycleTime: () => void;
   onToggleSound: () => void;
+  onToggleKandyModel?: () => void;
   onReleaseSceneCamera?: () => void;
   onToggleNavDebug: () => void;
   onResetCamera: () => void;
@@ -56,6 +57,7 @@ export class HudController {
   private weatherBtn = document.getElementById('btn-weather') as HTMLButtonElement;
   private timeBtn = document.getElementById('btn-time') as HTMLButtonElement | null;
   private soundBtn = document.getElementById('btn-sound') as HTMLButtonElement | null;
+  private kandyModelBtn = document.getElementById('btn-kandy-model') as HTMLButtonElement | null;
   private navDebugBtn = document.getElementById('btn-debug-nav') as HTMLButtonElement;
   private resetCamBtn = document.getElementById('btn-reset-cam') as HTMLButtonElement;
 
@@ -111,6 +113,7 @@ export class HudController {
     this.weatherBtn.addEventListener('click', () => handlers.onCycleWeather());
     this.timeBtn?.addEventListener('click', () => handlers.onCycleTime());
     this.soundBtn?.addEventListener('click', () => handlers.onToggleSound());
+    this.kandyModelBtn?.addEventListener('click', () => handlers.onToggleKandyModel?.());
     this.sceneFreeCamBtn?.addEventListener('click', () => handlers.onReleaseSceneCamera?.());
     this.navDebugBtn.addEventListener('click', () => handlers.onToggleNavDebug());
     this.resetCamBtn.addEventListener('click', () => handlers.onResetCamera());
@@ -326,6 +329,19 @@ export class HudController {
     if (!this.soundBtn) return;
     this.soundBtn.classList.toggle('active', !muted);
     this.soundBtn.textContent = muted ? '🔇 Muted' : '🔊 Sound';
+  }
+
+  setKandyModelUI(pilotEnabled: boolean, pilotReady: boolean): void {
+    if (!this.kandyModelBtn) return;
+    const showingPilot = pilotEnabled && pilotReady;
+    this.kandyModelBtn.classList.toggle('active', showingPilot);
+    if (!pilotEnabled) {
+      this.kandyModelBtn.textContent = '🧱 Kandy: Classic';
+    } else if (pilotReady) {
+      this.kandyModelBtn.textContent = '🧑 Kandy: 3D';
+    } else {
+      this.kandyModelBtn.textContent = '⏳ Kandy: Loading…';
+    }
   }
 
   setNavDebugUI(on: boolean): void {

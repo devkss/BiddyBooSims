@@ -12,6 +12,7 @@ import {
 } from './models/householdProps';
 import { buildMjolnirHandheldMesh } from './models/marvelCollectorFurniture';
 import { markSharedTexture } from './resourceManager';
+import { HumanoidGlbAdapter } from './HumanoidGlbAdapter';
 
 export type RigClipName = 'idle' | 'walk' | 'climb' | 'sit' | 'nap' | 'eat' | 'talk';
 export type HouseholdCharacterId = 'kandy' | 'rani' | 'raja' | 'billie' | 'milo';
@@ -161,10 +162,16 @@ export class CharacterRig {
   readonly headSocket = new THREE.Object3D();
 
   private rigContainer = new THREE.Group();
+  private classicVisualMesh: THREE.Group | null = null;
+  private glbAdapter: HumanoidGlbAdapter | null = null;
+  private glbPilotEnabled = true;
   private mixer: THREE.AnimationMixer;
   private actions = new Map<RigClipName, THREE.AnimationAction>();
   private currentClip: RigClipName = 'idle';
   private characterId: CharacterRigId;
+
+  /** Optional callback fired when a zero-risk external GLB pilot finishes loading */
+  onGlbPilotReady?: () => void;
 
   // Movement-driven celestial glow & spin for Raja & Billie's angel halos (+ Billie Police Red/Blue Halo!)
   private haloGroup: THREE.Group | null = null;
@@ -317,6 +324,7 @@ export class CharacterRig {
     );
 
     const built = this.buildCharacterById(characterId);
+    this.classicVisualMesh = built.mesh;
     this.rigContainer.add(built.mesh);
     this.baseHeadY = characterId === 'kandy' ? 1.88 : characterId === 'milo' ? 0.62 : 0.76;
     this.headSocket.position.set(0, this.baseHeadY, 0);
@@ -392,8 +400,30 @@ export class CharacterRig {
 
   private tryLoadExternalGlb(): void {
     if (this.characterId === 'ginger') return;
+    if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
     const entry = CHARACTER_ASSET_MANIFEST[this.characterId];
     if (!entry?.glbUrl) return;
+
+    // Humanoid GLB pilot (Kandy): load non-destructively alongside Classic Kandy for 1-click zero-risk toggle!
+    if (this.characterId === 'kandy' || entry.animLibraryUrl) {
+      void HumanoidGlbAdapter.load(gltfLoader, entry.glbUrl, entry.animLibraryUrl, {
+        scale: entry.scale ?? 1,
+        yOffset: entry.yOffset ?? 0,
+        targetHeight: 1.80,
+        clipMap: entry.clipMap,
+      })
+        .then((adapter) => {
+          this.glbAdapter = adapter;
+          this.rigContainer.add(adapter.root);
+          this.syncGlbPilotVisibility();
+          this.onGlbPilotReady?.();
+        })
+        .catch((err) => {
+          console.warn('[CharacterRig] Humanoid GLB pilot load failed; falling back to Classic rig:', err);
+          // Zero-risk fallback: keep Classic procedural Kandy active seamlessly
+        });
+      return;
+    }
 
     gltfLoader.load(
       entry.glbUrl,
@@ -433,6 +463,34 @@ export class CharacterRig {
         // Keep stylized built-in articulated rig seamlessly
       }
     );
+  }
+
+  /** Zero-risk live toggle between the skinned 3D GLB pilot and Classic procedural rig */
+  setGlbPilotEnabled(enabled: boolean): void {
+    this.glbPilotEnabled = enabled;
+    this.syncGlbPilotVisibility();
+  }
+
+  get isGlbPilotEnabled(): boolean {
+    return this.glbPilotEnabled;
+  }
+
+  get isGlbPilotReady(): boolean {
+    return this.glbAdapter !== null;
+  }
+
+  get isGlbPilotActive(): boolean {
+    return this.glbPilotEnabled && this.glbAdapter !== null;
+  }
+
+  private syncGlbPilotVisibility(): void {
+    const active = this.isGlbPilotActive;
+    if (this.classicVisualMesh) {
+      this.classicVisualMesh.visible = !active;
+    }
+    if (this.glbAdapter) {
+      this.glbAdapter.setVisible(active);
+    }
   }
 
   private buildKandyProcedural(): {
@@ -2970,6 +3028,9 @@ export class CharacterRig {
     }
 
     // 3. Kandy Animated Smoking Arm (raises cigarette to mouth & lowers back down) + Expanding 3D Smoke Rings!
+    let smokePhase = 0;
+    let smokeLiftAmt = 0;
+    let smokeInhaling = false;
     if (this.smokingGroup && this.kandyArmRUpper && this.kandyArmRFore) {
       this.smokingGroup.visible = this.isSmoking;
       if (this.isSmoking) {
@@ -2980,6 +3041,7 @@ export class CharacterRig {
           this.exhaledInCycle = false;
         }
         const phase = this.smokeCycleTimer / CYCLE;
+        smokePhase = phase;
 
         // Smooth arm lift to mouth (0..0.24), hold drag (0.24..0.42), lower back down (0.42..0.66), relax (0.66..1.0)
         const smooth = (t: number) => t * t * (3 - 2 * t);
@@ -2993,6 +3055,8 @@ export class CharacterRig {
         } else if (phase < 0.66) {
           liftAmt = 1 - smooth((phase - 0.42) / 0.24);
         }
+        smokeLiftAmt = liftAmt;
+        smokeInhaling = inhaling;
 
         // Interpolate right shoulder & elbow cleanly from relaxed rest to mouth!
         const restUpperX = state === 'sitting' ? -0.35 : -0.18;
@@ -3638,6 +3702,33 @@ export class CharacterRig {
     this.rigContainer.rotation.x = this.smoothedPitch;
     this.rigContainer.rotation.z = rigRotZ + this.smoothedRoll;
 
+    // 5b. Sync skinned 3D GLB pilot adapter when loaded (drives retargeted Mixamo clips, props, blendshapes & poses!)
+    if (this.glbAdapter && this.glbPilotEnabled) {
+      this.glbAdapter.update({
+        dt,
+        elapsed: this.elapsed,
+        state,
+        clip: this.currentClip,
+        speed,
+        playBoost,
+        stepOverProgress,
+        carriedItem: this.carriedItem,
+        kandyAction: this.kandyAction,
+        kandyActionElapsed: this.kandyActionElapsed,
+        isSmoking: this.isSmoking,
+        smokePhase,
+        smokeLiftAmt,
+        smokeInhaling,
+        isThorCostume: this.isThorCostume,
+        mjolnirMode: this.mjolnirMode,
+        mjolnirRaiseBlend: this.mjolnirRaiseBlend,
+        scenePose: this.scenePose,
+        isStartled: this.isStartled,
+        isInAwe: this.isInAwe,
+        trousersDown: this.kandyTrousersDown,
+      });
+    }
+
     // Floating red spiky anger mark (`💢`) above Milo when defending his items!
     if (this.angerGroup) {
       this.angerGroup.visible = this.isAngry;
@@ -3688,7 +3779,12 @@ export class CharacterRig {
 
     // Position right in front of Kandy's mouth in this.root local coordinates
     const origin = new THREE.Vector3(0, 1.05, 0.2);
-    if (this.kandyMouthSocket) {
+    if (this.isGlbPilotActive && this.glbAdapter) {
+      this.root.updateMatrixWorld(true);
+      const mouthWorld = this.glbAdapter.getMouthWorldPosition(new THREE.Vector3());
+      origin.copy(this.root.worldToLocal(mouthWorld));
+      origin.z += 0.07;
+    } else if (this.kandyMouthSocket) {
       this.root.updateMatrixWorld(true);
       const mouthWorld = this.kandyMouthSocket.getWorldPosition(new THREE.Vector3());
       origin.copy(this.root.worldToLocal(mouthWorld));
@@ -3945,6 +4041,9 @@ export class CharacterRig {
 
   getLaserPointerTipWorldPosition(out = new THREE.Vector3()): THREE.Vector3 {
     this.root.updateMatrixWorld(true);
+    if (this.isGlbPilotActive && this.glbAdapter) {
+      return this.glbAdapter.getLaserPointerTipWorldPosition(out);
+    }
     if (this.kandyLaserTipSocket) {
       return this.kandyLaserTipSocket.getWorldPosition(out);
     }
@@ -4157,12 +4256,18 @@ export class CharacterRig {
 
   getHeadWorldPosition(out = new THREE.Vector3()): THREE.Vector3 {
     this.root.updateMatrixWorld(true);
+    if (this.isGlbPilotActive && this.glbAdapter) {
+      return this.glbAdapter.getHeadWorldPosition(out);
+    }
     return this.headSocket.getWorldPosition(out);
   }
 
   /** Returns the exact 3D world position of Mjölnir's raised Uru head (origin for lightning bolts!) */
   getMjolnirHeadWorldPosition(out = new THREE.Vector3()): THREE.Vector3 {
     this.root.updateMatrixWorld(true);
+    if (this.isGlbPilotActive && this.glbAdapter) {
+      return this.glbAdapter.getMjolnirHeadWorldPosition(out);
+    }
     if (this.mjolnirHeadSocket) {
       return this.mjolnirHeadSocket.getWorldPosition(out);
     }

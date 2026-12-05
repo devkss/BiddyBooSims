@@ -778,6 +778,10 @@ body,
   min-width: 104px;
 }
 
+#btn-kandy-model {
+  min-width: 118px;
+}
+
 #btn-sound {
   min-width: 84px;
 }
@@ -786,8 +790,8 @@ body,
   min-width: 118px;
 }
 
-/* On narrower windows (< 1680px), lock strictly into a stable 2-row bottom stack (never bouncing mid-game!) */
-@media (max-width: 1680px) {
+/* On narrower windows (< 1760px), lock strictly into a stable 2-row bottom stack (never bouncing mid-game!) */
+@media (max-width: 1760px) {
   .hud-bottom {
     flex-direction: column;
     align-items: flex-start;
@@ -797,18 +801,6 @@ body,
   .cast-dock,
   .sim-controls {
     flex-wrap: wrap;
-  }
-
-  .hud-toast {
-    bottom: 184px;
-  }
-
-  .replay-bar {
-    bottom: 122px;
-  }
-
-  .replay-log-panel {
-    bottom: 174px;
   }
 }
 
@@ -1147,4 +1139,19 @@ body,
 
 .hud-toast.hidden {
   display: none;
+}
+
+/* Keep Replay Bar, Conversation Log & Toast floating cleanly above the 2-row dock on <1760px viewports */
+@media (max-width: 1760px) {
+  .replay-bar {
+    bottom: 124px;
+  }
+
+  .replay-log-panel {
+    bottom: 176px;
+  }
+
+  .hud-toast {
+    bottom: 180px;
+  }
 }

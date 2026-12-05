@@ -1,0 +1,1510 @@
+import * as THREE from 'three';
+import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import type { AgentActivityState } from '../sim/CharacterAgent';
+import type {
+  CarriedPropKind,
+  KandyRoutineAction,
+  MjolnirMode,
+  RigClipName,
+  ScenePose,
+} from './CharacterRig';
+import { buildCoffeeMugMesh, buildKettleMesh } from './models/householdProps';
+import { buildMjolnirHandheldMesh } from './models/marvelCollectorFurniture';
+
+export type StandardHumanoidBoneName =
+  | 'Hips'
+  | 'Spine'
+  | 'Spine1'
+  | 'Spine2'
+  | 'Neck'
+  | 'Head'
+  | 'LeftShoulder'
+  | 'LeftArm'
+  | 'LeftForeArm'
+  | 'LeftHand'
+  | 'RightShoulder'
+  | 'RightArm'
+  | 'RightForeArm'
+  | 'RightHand'
+  | 'LeftUpLeg'
+  | 'LeftLeg'
+  | 'LeftFoot'
+  | 'RightUpLeg'
+  | 'RightLeg'
+  | 'RightFoot';
+
+const STANDARD_BONE_NAMES: readonly StandardHumanoidBoneName[] = [
+  'Hips',
+  'Spine',
+  'Spine1',
+  'Spine2',
+  'Neck',
+  'Head',
+  'LeftShoulder',
+  'LeftArm',
+  'LeftForeArm',
+  'LeftHand',
+  'RightShoulder',
+  'RightArm',
+  'RightForeArm',
+  'RightHand',
+  'LeftUpLeg',
+  'LeftLeg',
+  'LeftFoot',
+  'RightUpLeg',
+  'RightLeg',
+  'RightFoot',
+];
+
+const STANDARD_BONE_LOOKUP = new Map<string, StandardHumanoidBoneName>(
+  STANDARD_BONE_NAMES.map((name) => [name.toLowerCase(), name])
+);
+
+const BONE_ALIAS_LOOKUP: Record<string, StandardHumanoidBoneName> = {
+  pelvis: 'Hips',
+  root: 'Hips',
+  hips: 'Hips',
+  chest: 'Spine1',
+  upperchest: 'Spine2',
+  upper_chest: 'Spine2',
+  leftupperarm: 'LeftArm',
+  leftlowerarm: 'LeftForeArm',
+  rightupperarm: 'RightArm',
+  rightlowerarm: 'RightForeArm',
+  leftthigh: 'LeftUpLeg',
+  leftshin: 'LeftLeg',
+  leftcalf: 'LeftLeg',
+  rightthigh: 'RightUpLeg',
+  rightshin: 'RightLeg',
+  rightcalf: 'RightLeg',
+};
+
+/**
+ * Strips common rig prefixes (`mixamorig:`, `mixamorig`, `Armature_`, `CC_Base_`, etc.)
+ * and maps common aliases onto canonical Mixamo/ReadyPlayerMe PascalCase bone names.
+ */
+export function normalizeHumanoidBoneName(rawName: string): string {
+  const cleaned = rawName
+    .trim()
+    .replace(/^(?:mixamorig[:_]?|armature[_:.]?|wolf3d[_:.]?|cc_base[_:.]?|bip01[_ ]?)/i, '')
+    .replace(/^[^a-zA-Z]+/, '');
+  const lower = cleaned.toLowerCase();
+  return STANDARD_BONE_LOOKUP.get(lower) ?? BONE_ALIAS_LOOKUP[lower] ?? cleaned;
+}
+
+/**
+ * Scans an Object3D hierarchy and returns a lookup map of standard humanoid bones.
+ */
+export function findStandardHumanoidBones(
+  root: THREE.Object3D
+): Partial<Record<StandardHumanoidBoneName, THREE.Bone>> {
+  const found: Partial<Record<StandardHumanoidBoneName, THREE.Bone>> = {};
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Bone)) return;
+    const canonical = normalizeHumanoidBoneName(obj.name);
+    if (STANDARD_BONE_LOOKUP.has(canonical.toLowerCase())) {
+      const std = STANDARD_BONE_LOOKUP.get(canonical.toLowerCase())!;
+      if (!found[std]) {
+        found[std] = obj;
+      }
+    }
+  });
+  return found;
+}
+
+interface ExtendedRetargetClipOptions extends SkeletonUtils.RetargetClipOptions {
+  localOffsets?: Record<string, THREE.Matrix4>;
+  preserveBonePositions?: boolean;
+}
+
+export interface HumanoidUpdateState {
+  dt: number;
+  elapsed: number;
+  state: AgentActivityState;
+  clip: RigClipName;
+  speed: number;
+  playBoost: boolean;
+  stepOverProgress: number;
+  carriedItem: CarriedPropKind;
+  kandyAction: KandyRoutineAction;
+  kandyActionElapsed: number;
+  isSmoking: boolean;
+  smokePhase: number;
+  smokeLiftAmt: number;
+  smokeInhaling: boolean;
+  isThorCostume: boolean;
+  mjolnirMode: MjolnirMode;
+  mjolnirRaiseBlend: number;
+  scenePose: ScenePose;
+  isStartled: boolean;
+  isInAwe: boolean;
+  trousersDown: boolean;
+}
+
+function stdMat(color: number, roughness = 0.72, metalness = 0.04): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({ color, roughness, metalness });
+}
+
+interface MorphMeshRef {
+  mesh: THREE.Mesh;
+  mouthOpenIdx: number;
+  mouthSmileIdx: number;
+}
+
+const _tmpQuat = new THREE.Quaternion();
+const _tmpQuat2 = new THREE.Quaternion();
+const _tmpParentQuat = new THREE.Quaternion();
+const _tmpDeltaQuat = new THREE.Quaternion();
+const _tmpEuler = new THREE.Euler(0, 0, 0, 'XYZ');
+const _tmpVecA = new THREE.Vector3();
+const _tmpVecB = new THREE.Vector3();
+
+/**
+ * Reusable humanoid GLB character adapter:
+ * - Loads a standard rigged humanoid `.glb` (ReadyPlayerMe / Mixamo / Blender / Meshy)
+ * - Retargets real motion-captured Mixamo clips (`idle`, `walk`, `run`) onto its skeleton
+ *   with automatic A-pose ↔ T-pose offset alignment and dynamic hip-height scaling
+ * - Drives smooth skeletal `sit`, `nap`, `climb`, facial blendshapes (`mouthOpen`, `mouthSmile`),
+ *   additive upper-body routine poses, and real bone-mounted handheld props + Thor costume overlays!
+ */
+export class HumanoidGlbAdapter {
+  readonly root = new THREE.Group();
+
+  private readonly modelRoot: THREE.Object3D;
+  private readonly mixer: THREE.AnimationMixer;
+  private readonly clipActions = new Map<'idle' | 'walk' | 'run', THREE.AnimationAction>();
+  private activeClipKey: 'idle' | 'walk' | 'run' = 'idle';
+
+  private readonly bones: Partial<Record<StandardHumanoidBoneName, THREE.Bone>>;
+  private readonly restLocalPos = new Map<THREE.Bone, THREE.Vector3>();
+  private readonly restLocalQuat = new Map<THREE.Bone, THREE.Quaternion>();
+  private readonly restCharQuat = new Map<StandardHumanoidBoneName, THREE.Quaternion>();
+  private readonly hangingCharQuat = new Map<
+    'LeftArm' | 'LeftForeArm' | 'RightArm' | 'RightForeArm',
+    THREE.Quaternion
+  >();
+  private readonly restHipsCharPos = new THREE.Vector3(0, 1.0, 0);
+  private readonly hipsParentScale: number = 1;
+  private readonly morphRefs: MorphMeshRef[] = [];
+
+  // Bone-attached sockets & props
+  private readonly headTopSocket = new THREE.Object3D();
+  private readonly mouthSocket = new THREE.Object3D();
+  private readonly laserTipSocket = new THREE.Object3D();
+  private mjolnirHeadSocket: THREE.Object3D | null = null;
+
+  private smokingGroup: THREE.Group | null = null;
+  private cigaretteEmberMat: THREE.MeshStandardMaterial | null = null;
+  private smokePuffs: THREE.Mesh[] = [];
+  private heldKettle: THREE.Group | null = null;
+  private heldMug: THREE.Group | null = null;
+  private mugSteamPuffs: THREE.Mesh[] = [];
+  private heldSprayBottle: THREE.Group | null = null;
+  private heldLaserPointer: THREE.Group | null = null;
+  private heldToiletPaper: THREE.Group | null = null;
+  private mjolnirGroup: THREE.Group | null = null;
+  private mjolnirAuraMat: THREE.MeshBasicMaterial | null = null;
+  private thorTorsoGroup: THREE.Group | null = null;
+  private thorCapePivot: THREE.Group | null = null;
+  private thorHeadGroup: THREE.Group | null = null;
+  private headwearMeshes: THREE.Object3D[] = [];
+  private glassesGroup: THREE.Group | null = null;
+
+  private smoothMouthOpen = 0;
+  private smoothMouthSmile = 0.14;
+  private sitBlend = 0;
+  private napBlend = 0;
+
+  private constructor(
+    modelRoot: THREE.Object3D,
+    bones: Partial<Record<StandardHumanoidBoneName, THREE.Bone>>,
+    retargetedClips: Partial<Record<'idle' | 'walk' | 'run', THREE.AnimationClip>>,
+    targetHeight = 1.80,
+    extraScale = 1,
+    yOffset = 0
+  ) {
+    this.root.name = 'HumanoidGlbAdapterRoot';
+    this.modelRoot = modelRoot;
+    this.bones = bones;
+
+    // Normalize ground contact (minY = 0) & height (~1.80m matching classic Kandy!)
+    this.modelRoot.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(this.modelRoot);
+    const rawHeight = Math.max(0.2, box.max.y - box.min.y);
+    const normScale = (targetHeight / rawHeight) * extraScale;
+    this.modelRoot.scale.multiplyScalar(normScale);
+    this.modelRoot.position.y = -box.min.y * normScale + yOffset;
+    this.root.add(this.modelRoot);
+    this.root.updateMatrixWorld(true);
+
+    // Enable shadows, prevent skinned frustum culling, collect morph targets & tune PBR materials
+    this.modelRoot.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+        obj.frustumCulled = false;
+
+        if (obj.name.toLowerCase().includes('headwear')) {
+          this.headwearMeshes.push(obj);
+        }
+
+        // Collect facial blendshapes (mouthOpen / mouthSmile)
+        const dict = obj.morphTargetDictionary;
+        if (dict && obj.morphTargetInfluences) {
+          const openIdx = dict['mouthOpen'] ?? -1;
+          const smileIdx = dict['mouthSmile'] ?? -1;
+          if (openIdx >= 0 || smileIdx >= 0) {
+            this.morphRefs.push({ mesh: obj, mouthOpenIdx: openIdx, mouthSmileIdx: smileIdx });
+          }
+        }
+      }
+    });
+
+    // Cache bind-pose local & character-space quaternions for procedural upper-body/sit/nap overlays
+    this.modelRoot.updateMatrixWorld(true);
+    const rootWorldQuatInv = this.root.getWorldQuaternion(new THREE.Quaternion()).invert();
+    const allBones: THREE.Bone[] = [];
+    this.modelRoot.traverse((o) => {
+      if (o instanceof THREE.Bone) allBones.push(o);
+    });
+    for (const b of allBones) {
+      this.restLocalPos.set(b, b.position.clone());
+      this.restLocalQuat.set(b, b.quaternion.clone());
+    }
+    for (const key of STANDARD_BONE_NAMES) {
+      const b = this.bones[key];
+      if (!b) continue;
+      const wq = b.getWorldQuaternion(new THREE.Quaternion());
+      this.restCharQuat.set(key, rootWorldQuatInv.clone().multiply(wq));
+    }
+
+    if (this.bones.Hips) {
+      this.bones.Hips.getWorldPosition(this.restHipsCharPos);
+      this.root.worldToLocal(this.restHipsCharPos);
+      if (this.bones.Hips.parent) {
+        const s = new THREE.Vector3();
+        this.bones.Hips.parent.getWorldScale(s);
+        this.hipsParentScale = s.y > 0.0001 ? s.y : 1;
+      }
+    }
+
+    // Compute neutral "arms hanging straight down (-Y)" orientations in character space
+    // so routine poses (coffee, smoking, laser, Mjölnir, etc.) work identically regardless of A-pose/T-pose!
+    this.computeHangingArmReference('LeftArm', 'LeftForeArm', 'LeftHand');
+    this.computeHangingArmReference('RightArm', 'RightForeArm', 'RightHand');
+
+    // Attach real bone-mounted props, glasses, mouth/head sockets & Thor costume overlays
+    this.attachSocketsAndProps();
+
+    // Set up AnimationMixer on modelRoot using retargeted Mixamo clips
+    this.mixer = new THREE.AnimationMixer(this.modelRoot);
+    for (const key of ['idle', 'walk', 'run'] as const) {
+      const clip = retargetedClips[key];
+      if (clip) {
+        const action = this.mixer.clipAction(clip);
+        action.loop = THREE.LoopRepeat;
+        this.clipActions.set(key, action);
+      }
+    }
+    const startAction = this.clipActions.get('idle') ?? this.clipActions.values().next().value;
+    if (startAction) {
+      startAction.play();
+    }
+  }
+
+  private computeHangingArmReference(
+    upperKey: 'LeftArm' | 'RightArm',
+    foreKey: 'LeftForeArm' | 'RightForeArm',
+    handKey: 'LeftHand' | 'RightHand'
+  ): void {
+    const upper = this.bones[upperKey];
+    const fore = this.bones[foreKey];
+    const hand = this.bones[handKey];
+    if (!upper || !fore) return;
+
+    const pUpper = upper.getWorldPosition(new THREE.Vector3());
+    const pFore = fore.getWorldPosition(new THREE.Vector3());
+    const upperDir = pFore.clone().sub(pUpper).normalize();
+    const downDir = new THREE.Vector3(0, -1, 0);
+
+    const alignUpper = new THREE.Quaternion().setFromUnitVectors(upperDir, downDir);
+    const upperRestChar = this.restCharQuat.get(upperKey);
+    if (upperRestChar) {
+      this.hangingCharQuat.set(upperKey, alignUpper.clone().multiply(upperRestChar));
+    }
+
+    const foreRestChar = this.restCharQuat.get(foreKey);
+    if (foreRestChar && hand) {
+      const pHand = hand.getWorldPosition(new THREE.Vector3());
+      const foreDir = pHand.clone().sub(pFore).normalize();
+      const alignFore = new THREE.Quaternion().setFromUnitVectors(foreDir, downDir);
+      this.hangingCharQuat.set(foreKey, alignFore.clone().multiply(foreRestChar));
+    } else if (foreRestChar) {
+      this.hangingCharQuat.set(foreKey, alignUpper.clone().multiply(foreRestChar));
+    }
+  }
+
+  /**
+   * Async loader: loads the character `.glb` and optional external Mixamo animation library `.glb`,
+   * auto-retargets `idle`, `walk`, and `run`, and returns a ready-to-render `HumanoidGlbAdapter`.
+   */
+  static async load(
+    loader: GLTFLoader,
+    glbUrl: string,
+    animLibraryUrl?: string | null,
+    options?: {
+      scale?: number;
+      yOffset?: number;
+      targetHeight?: number;
+      clipMap?: Partial<Record<'idle' | 'walk' | 'run', string>>;
+    }
+  ): Promise<HumanoidGlbAdapter> {
+    const loadGltf = (url: string) =>
+      new Promise<GLTF>((resolve, reject) => {
+        loader.load(url, resolve, undefined, reject);
+      });
+
+    const [charGltf, animGltf] = await Promise.all([
+      loadGltf(glbUrl),
+      animLibraryUrl ? loadGltf(animLibraryUrl).catch(() => null) : Promise.resolve(null),
+    ]);
+
+    const modelRoot = charGltf.scene;
+    modelRoot.updateMatrixWorld(true);
+
+    const bones = findStandardHumanoidBones(modelRoot);
+
+    // Pick a SkinnedMesh whose skeleton contains the full humanoid bone hierarchy
+    let primarySkin: THREE.SkinnedMesh | null = null;
+    modelRoot.traverse((obj) => {
+      if (obj instanceof THREE.SkinnedMesh && obj.skeleton) {
+        if (!primarySkin || obj.skeleton.bones.length > primarySkin.skeleton.bones.length) {
+          primarySkin = obj;
+        }
+      }
+    });
+
+    const retargeted: Partial<Record<'idle' | 'walk' | 'run', THREE.AnimationClip>> = {};
+    const clipTargets: Array<{ key: 'idle' | 'walk' | 'run'; candidates: string[] }> = [
+      { key: 'idle', candidates: [options?.clipMap?.idle ?? '', 'idle', 'standing', 'breathe'] },
+      { key: 'walk', candidates: [options?.clipMap?.walk ?? '', 'walk', 'walking'] },
+      { key: 'run', candidates: [options?.clipMap?.run ?? '', 'run', 'running', 'sprint'] },
+    ];
+
+    const findClipByCandidates = (
+      clips: THREE.AnimationClip[],
+      candidates: string[]
+    ): THREE.AnimationClip | undefined => {
+      for (const cand of candidates) {
+        if (!cand) continue;
+        const lower = cand.toLowerCase();
+        const exact = clips.find((c) => c.name.toLowerCase() === lower);
+        if (exact) return exact;
+        const partial = clips.find((c) => c.name.toLowerCase().includes(lower));
+        if (partial) return partial;
+      }
+      return undefined;
+    };
+
+    if (charGltf.animations.length > 0 && !animGltf) {
+      for (const { key, candidates } of clipTargets) {
+        const found = findClipByCandidates(charGltf.animations, candidates);
+        if (found) retargeted[key] = found;
+      }
+    } else if (animGltf && animGltf.animations.length > 0 && primarySkin) {
+      const targetSkin = primarySkin as THREE.SkinnedMesh;
+      const sourceScene = animGltf.scene;
+      sourceScene.updateMatrixWorld(true);
+      const sourceHelper = new THREE.SkeletonHelper(sourceScene);
+      const sourceSkeleton = new THREE.Skeleton(sourceHelper.bones);
+
+      // Snapshot target bind pose so we can restore cleanly after retargetClip mutates bones
+      const savedPos = new Map<THREE.Bone, THREE.Vector3>();
+      const savedQuat = new Map<THREE.Bone, THREE.Quaternion>();
+      for (const b of targetSkin.skeleton.bones) {
+        savedPos.set(b, b.position.clone());
+        savedQuat.set(b, b.quaternion.clone());
+      }
+
+      // Build source bone lookup by canonical name (handles both `mixamorigHips` and `mixamorig:Hips`!)
+      const sourceBoneByCanonical = new Map<string, THREE.Bone>();
+      for (const obj of sourceSkeleton.bones) {
+        const canon = normalizeHumanoidBoneName(obj.name);
+        if (!sourceBoneByCanonical.has(canon)) {
+          sourceBoneByCanonical.set(canon, obj);
+        }
+      }
+
+      const sourceHip = sourceBoneByCanonical.get('Hips');
+      const targetHip = bones.Hips;
+      const sourceHipWorldY = sourceHip
+        ? sourceHip.getWorldPosition(new THREE.Vector3()).y
+        : 1.0;
+      const targetHipWorldY = targetHip
+        ? targetHip.getWorldPosition(new THREE.Vector3()).y
+        : 1.0;
+      const retargetScale =
+        sourceHipWorldY > 0.01 ? targetHipWorldY / sourceHipWorldY : 1.0;
+
+      // Compute A-pose <-> T-pose alignment localOffsets so arms hang naturally (zero torso clipping!)
+      const localOffsets = HumanoidGlbAdapter.computeLocalOffsets(
+        targetSkin,
+        bones,
+        sourceBoneByCanonical
+      );
+
+      const retargetOptions: ExtendedRetargetClipOptions = {
+        hip: sourceHip?.name ?? 'mixamorigHips',
+        hipInfluence: new THREE.Vector3(0, 1, 0),
+        scale: retargetScale,
+        fps: 30,
+        preserveBonePositions: true,
+        localOffsets,
+        getBoneName: (bone: THREE.Bone) => {
+          const canon = normalizeHumanoidBoneName(bone.name);
+          return sourceBoneByCanonical.get(canon)?.name ?? bone.name;
+        },
+      };
+
+      for (const { key, candidates } of clipTargets) {
+        const srcClip = findClipByCandidates(animGltf.animations, candidates);
+        if (!srcClip || srcClip.duration <= 0) continue;
+
+        const rawRetargeted = SkeletonUtils.retargetClip(
+          targetSkin,
+          sourceSkeleton,
+          srcClip,
+          retargetOptions
+        );
+
+        // Rewrite `.bones[BoneName].prop` -> `BoneName.prop` so AnimationMixer on `modelRoot`
+        // drives ALL sibling SkinnedMeshes sharing this skeleton in perfect unison!
+        const normalizedTracks = rawRetargeted.tracks.map((track) => {
+          const match = /^\.bones\[(.+?)\]\.(.+)$/.exec(track.name);
+          if (match) {
+            track.name = `${match[1]}.${match[2]}`;
+          }
+          return track;
+        });
+        retargeted[key] = new THREE.AnimationClip(key, rawRetargeted.duration, normalizedTracks);
+      }
+
+      // Restore clean target bind pose before constructing adapter
+      for (const b of targetSkin.skeleton.bones) {
+        const p = savedPos.get(b);
+        const q = savedQuat.get(b);
+        if (p) b.position.copy(p);
+        if (q) b.quaternion.copy(q);
+      }
+      modelRoot.updateMatrixWorld(true);
+    }
+
+    return new HumanoidGlbAdapter(
+      modelRoot,
+      bones,
+      retargeted,
+      options?.targetHeight ?? 1.80,
+      options?.scale ?? 1,
+      options?.yOffset ?? 0
+    );
+  }
+
+  /**
+   * Computes per-bone `localOffsets` for `SkeletonUtils.retargetClip` that map each
+   * source bind-pose bone frame cleanly onto the target skeleton's T-pose-aligned bind frame.
+   */
+  private static computeLocalOffsets(
+    targetSkin: THREE.SkinnedMesh,
+    targetBones: Partial<Record<StandardHumanoidBoneName, THREE.Bone>>,
+    sourceByCanonical: Map<string, THREE.Bone>
+  ): Record<string, THREE.Matrix4> {
+    const offsets: Record<string, THREE.Matrix4> = {};
+
+    // Compute world-space shortest-arc alignment for arms if target is in A-pose while source is in T-pose
+    const armAlignMap = new Map<string, THREE.Quaternion>();
+    const alignArmSide = (
+      upperName: 'LeftArm' | 'RightArm',
+      foreName: 'LeftForeArm' | 'RightForeArm',
+      handName: 'LeftHand' | 'RightHand',
+      sidePrefix: 'LeftHand' | 'RightHand'
+    ) => {
+      const tUpper = targetBones[upperName];
+      const tFore = targetBones[foreName];
+      const tHand = targetBones[handName];
+      const sUpper = sourceByCanonical.get(upperName);
+      const sFore = sourceByCanonical.get(foreName);
+      const sHand = sourceByCanonical.get(handName);
+      if (!tUpper || !tFore || !sUpper || !sFore) return;
+
+      const tUpperDir = tFore
+        .getWorldPosition(new THREE.Vector3())
+        .sub(tUpper.getWorldPosition(new THREE.Vector3()))
+        .normalize();
+      const sUpperDir = sFore
+        .getWorldPosition(new THREE.Vector3())
+        .sub(sUpper.getWorldPosition(new THREE.Vector3()))
+        .normalize();
+      const qUpper = new THREE.Quaternion().setFromUnitVectors(tUpperDir, sUpperDir);
+      armAlignMap.set(upperName, qUpper);
+
+      let qFore = qUpper;
+      if (tHand && sHand) {
+        const tForeDir = tHand
+          .getWorldPosition(new THREE.Vector3())
+          .sub(tFore.getWorldPosition(new THREE.Vector3()))
+          .normalize();
+        const sForeDir = sHand
+          .getWorldPosition(new THREE.Vector3())
+          .sub(sFore.getWorldPosition(new THREE.Vector3()))
+          .normalize();
+        qFore = new THREE.Quaternion().setFromUnitVectors(tForeDir, sForeDir);
+      }
+      armAlignMap.set(foreName, qFore);
+      armAlignMap.set(handName, qFore);
+
+      // Apply the same forearm/hand T-pose alignment to all finger bones on that side
+      for (const b of targetSkin.skeleton.bones) {
+        const c = normalizeHumanoidBoneName(b.name);
+        if (c.startsWith(sidePrefix) && c !== handName) {
+          armAlignMap.set(c, qFore);
+        }
+      }
+    };
+
+    alignArmSide('LeftArm', 'LeftForeArm', 'LeftHand', 'LeftHand');
+    alignArmSide('RightArm', 'RightForeArm', 'RightHand', 'RightHand');
+
+    for (const tBone of targetSkin.skeleton.bones) {
+      const canon = normalizeHumanoidBoneName(tBone.name);
+      const sBone = sourceByCanonical.get(canon);
+      if (!sBone) continue;
+
+      const qSrcBind = sBone.getWorldQuaternion(new THREE.Quaternion());
+      const qTgtBind = tBone.getWorldQuaternion(new THREE.Quaternion());
+      const qAlign = armAlignMap.get(canon);
+      const qTgtAligned = qAlign ? qAlign.clone().multiply(qTgtBind) : qTgtBind;
+
+      const qOffset = qSrcBind.clone().invert().multiply(qTgtAligned);
+      offsets[tBone.name] = new THREE.Matrix4().makeRotationFromQuaternion(qOffset);
+    }
+
+    return offsets;
+  }
+
+  private attachSocketsAndProps(): void {
+    // ---- HEAD SOCKETS, KANDY GLASSES & THOR HELMET ----
+    const headBone = this.bones.Head;
+    if (headBone) {
+      this.headTopSocket.name = 'GlbKandy_HeadTopSocket';
+      this.headTopSocket.position.set(0, 0.25, 0);
+      headBone.add(this.headTopSocket);
+
+      this.mouthSocket.name = 'GlbKandy_MouthSocket';
+      this.mouthSocket.position.set(0, 0.032, 0.118);
+      headBone.add(this.mouthSocket);
+
+      // Sleek bold black rectangular glasses matching Kandy's signature look!
+      const glasses = new THREE.Group();
+      glasses.name = 'GlbKandy_Glasses';
+      const frameMat = stdMat(0x181512, 0.26, 0.28);
+      const lensMat = new THREE.MeshStandardMaterial({
+        color: 0xe0f2fe,
+        transparent: true,
+        opacity: 0.28,
+        roughness: 0.08,
+        metalness: 0.1,
+      });
+      const eyeY = 0.096;
+      const frontZ = 0.114;
+      for (const side of [-1, 1]) {
+        const rimTop = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.006, 0.008), frameMat);
+        rimTop.position.set(side * 0.036, eyeY + 0.017, frontZ);
+        const rimBot = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.006, 0.008), frameMat);
+        rimBot.position.set(side * 0.036, eyeY - 0.017, frontZ);
+        const rimOut = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.038, 0.008), frameMat);
+        rimOut.position.set(side * 0.062, eyeY, frontZ);
+        const rimIn = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.038, 0.008), frameMat);
+        rimIn.position.set(side * 0.01, eyeY, frontZ);
+        const lens = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.03, 0.004), lensMat);
+        lens.position.set(side * 0.036, eyeY, frontZ - 0.001);
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.006, 0.11), frameMat);
+        arm.position.set(side * 0.066, eyeY + 0.008, frontZ - 0.056);
+        glasses.add(rimTop, rimBot, rimOut, rimIn, lens, arm);
+      }
+      const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.006, 0.008), frameMat);
+      bridge.position.set(0, eyeY + 0.005, frontZ);
+      glasses.add(bridge);
+      headBone.add(glasses);
+      this.glassesGroup = glasses;
+
+      // Winged Silver Asgardian Thor Helmet + Electric-Blue Lightning Eyes
+      const thorSilverMat = stdMat(0xdbe4ee, 0.22, 0.84);
+      const thorHead = new THREE.Group();
+      thorHead.name = 'GlbKandy_ThorHelmet';
+      thorHead.visible = false;
+      const dome = new THREE.Mesh(
+        new THREE.SphereGeometry(0.118, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.58),
+        thorSilverMat
+      );
+      dome.position.set(0, 0.125, -0.006);
+      dome.scale.set(0.95, 1.0, 1.08);
+      dome.castShadow = true;
+      const crest = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.05, 0.21), thorSilverMat);
+      crest.position.set(0, 0.225, -0.01);
+      thorHead.add(dome, crest);
+
+      const thorEyeMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc });
+      for (const side of [-1, 1]) {
+        const wingMain = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.11, 0.13), thorSilverMat);
+        wingMain.position.set(side * 0.122, 0.195, -0.03);
+        wingMain.rotation.z = -side * 0.34;
+        wingMain.rotation.x = 0.26;
+        const wingTip = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.072, 0.095), thorSilverMat);
+        wingTip.position.set(side * 0.158, 0.255, -0.068);
+        wingTip.rotation.z = -side * 0.48;
+        wingTip.rotation.x = 0.32;
+        const glowEye = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 8), thorEyeMat);
+        glowEye.position.set(side * 0.034, eyeY, frontZ - 0.01);
+        thorHead.add(wingMain, wingTip, glowEye);
+      }
+      headBone.add(thorHead);
+      this.thorHeadGroup = thorHead;
+    }
+
+    // ---- SPINE2 THOR CAPE, PAULDRONS & GLOWING DISCS ----
+    const spine2 = this.bones.Spine2 ?? this.bones.Spine1 ?? this.bones.Spine;
+    if (spine2) {
+      const thorSilverMat = stdMat(0xdbe4ee, 0.22, 0.84);
+      const thorGoldMat = stdMat(0xeab308, 0.25, 0.8);
+      const thorDiscMat = new THREE.MeshStandardMaterial({
+        color: 0xe2e8f0,
+        emissive: 0x38bdf8,
+        emissiveIntensity: 0.55,
+        roughness: 0.2,
+        metalness: 0.85,
+      });
+      const thorCapeMat = new THREE.MeshStandardMaterial({
+        color: 0xb91c1c,
+        roughness: 0.72,
+        metalness: 0.05,
+        side: THREE.DoubleSide,
+      });
+
+      const thorTorso = new THREE.Group();
+      thorTorso.name = 'GlbKandy_ThorTorso';
+      thorTorso.visible = false;
+
+      for (const sx of [-1, 1]) {
+        const pauldron = new THREE.Mesh(new THREE.SphereGeometry(0.095, 14, 10), thorSilverMat);
+        pauldron.scale.set(1.05, 0.72, 1.15);
+        pauldron.position.set(sx * 0.21, 0.16, -0.02);
+        pauldron.castShadow = true;
+        const clasp = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.016, 12), thorGoldMat);
+        clasp.rotation.x = Math.PI / 2;
+        clasp.position.set(sx * 0.125, 0.14, 0.125);
+        thorTorso.add(pauldron, clasp);
+
+        for (const dy of [-0.04, 0.055]) {
+          const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.036, 0.018, 14), thorDiscMat);
+          disc.rotation.x = Math.PI / 2;
+          disc.position.set(sx * 0.088, dy, 0.132);
+          thorTorso.add(disc);
+        }
+      }
+
+      const capePivot = new THREE.Group();
+      capePivot.name = 'GlbKandy_ThorCapePivot';
+      capePivot.position.set(0, 0.15, -0.14);
+      const capeMain = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.15, 0.025), thorCapeMat);
+      capeMain.position.set(0, -0.58, -0.02);
+      capeMain.castShadow = true;
+      capePivot.add(capeMain);
+      capePivot.rotation.x = 0.14;
+      thorTorso.add(capePivot);
+
+      spine2.add(thorTorso);
+      this.thorTorsoGroup = thorTorso;
+      this.thorCapePivot = capePivot;
+    }
+
+    // ---- RIGHT HAND PROP ANCHOR (Cigarette, Kettle, Mug, Spray Bottle, Laser Pointer, Mjölnir!) ----
+    const rightHand = this.bones.RightHand;
+    if (rightHand) {
+      // Calibrated local frame inside RightHand:
+      // +X_anchor = +Z_hand (palm-inward), +Y_anchor = +X_hand (thumb/up), +Z_anchor = +Y_hand (along fingers/forward!)
+      const anchor = new THREE.Group();
+      anchor.name = 'GlbKandy_RightHandPropAnchor';
+      anchor.position.set(0.015, 0.078, 0.032);
+      const basis = new THREE.Matrix4().makeBasis(
+        new THREE.Vector3(0, 0, 1),
+        new THREE.Vector3(1, 0, 0),
+        new THREE.Vector3(0, 1, 0)
+      );
+      anchor.quaternion.setFromRotationMatrix(basis);
+      rightHand.add(anchor);
+
+      // 1. Lit Cigarette + Ember + Smoke Puffs
+      const cig = new THREE.Group();
+      cig.name = 'GlbKandy_SmokingVFX';
+      cig.visible = false;
+      const filter = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.0045, 0.0045, 0.024, 6),
+        stdMat(0xd99b52, 0.8)
+      );
+      filter.rotation.x = Math.PI / 2;
+      filter.position.set(0, 0.01, 0.022);
+      const paper = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.0042, 0.0042, 0.054, 6),
+        stdMat(0xf8fafc, 0.85)
+      );
+      paper.rotation.x = Math.PI / 2;
+      paper.position.set(0, 0.01, 0.06);
+      const emberMat = new THREE.MeshStandardMaterial({
+        color: 0xff5a1f,
+        emissive: 0xff4500,
+        emissiveIntensity: 2.0,
+        roughness: 0.4,
+      });
+      this.cigaretteEmberMat = emberMat;
+      const ember = new THREE.Mesh(new THREE.SphereGeometry(0.0062, 8, 8), emberMat);
+      ember.position.set(0, 0.01, 0.088);
+      cig.add(filter, paper, ember);
+      for (let i = 0; i < 3; i++) {
+        const puff = new THREE.Mesh(
+          new THREE.SphereGeometry(0.022, 8, 8),
+          new THREE.MeshBasicMaterial({
+            color: 0xe2e8f0,
+            transparent: true,
+            opacity: 0.3,
+            depthWrite: false,
+          })
+        );
+        cig.add(puff);
+        this.smokePuffs.push(puff);
+      }
+      anchor.add(cig);
+      this.smokingGroup = cig;
+
+      // 2. Held Kettle
+      const kettle = buildKettleMesh();
+      kettle.name = 'GlbKandy_HeldKettle';
+      kettle.scale.setScalar(0.88);
+      kettle.position.set(0.01, -0.08, 0.06);
+      kettle.visible = false;
+      anchor.add(kettle);
+      this.heldKettle = kettle;
+
+      // 3. Held Steaming Coffee Mug
+      const mug = buildCoffeeMugMesh(0xd97706);
+      mug.name = 'GlbKandy_HeldCoffeeMug';
+      mug.position.set(0.01, -0.02, 0.045);
+      mug.rotation.y = Math.PI / 2;
+      for (let s = 0; s < 2; s++) {
+        const wisp = new THREE.Mesh(
+          new THREE.SphereGeometry(0.02, 8, 8),
+          new THREE.MeshBasicMaterial({
+            color: 0xf8fafc,
+            transparent: true,
+            opacity: 0.28,
+            depthWrite: false,
+          })
+        );
+        wisp.position.set(0, 0.11 + s * 0.05, 0);
+        mug.add(wisp);
+        this.mugSteamPuffs.push(wisp);
+      }
+      mug.visible = false;
+      anchor.add(mug);
+      this.heldMug = mug;
+
+      // 4. Held Water Spray Bottle
+      const spray = new THREE.Group();
+      spray.name = 'GlbKandy_SprayBottle';
+      const bottleMat = new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        roughness: 0.25,
+        metalness: 0.08,
+        transparent: true,
+        opacity: 0.82,
+      });
+      const nozzleMat = stdMat(0xf8fafc, 0.45, 0.05);
+      const triggerMat = stdMat(0xef4444, 0.4, 0.05);
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.038, 0.14, 12), bottleMat);
+      body.position.set(0, -0.03, 0.03);
+      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.022, 0.035, 10), nozzleMat);
+      neck.position.set(0, 0.055, 0.03);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.03, 0.072), nozzleMat);
+      head.position.set(0, 0.08, 0.048);
+      const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.01, 0.018, 8), triggerMat);
+      tip.rotation.x = Math.PI / 2;
+      tip.position.set(0, 0.08, 0.09);
+      spray.add(body, neck, head, tip);
+      spray.visible = false;
+      anchor.add(spray);
+      this.heldSprayBottle = spray;
+
+      // 5. Held Red Laser Pointer (+ live beam tip socket!)
+      const laserPen = new THREE.Group();
+      laserPen.name = 'GlbKandy_LaserPointer';
+      const barrel = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.01, 0.01, 0.14, 10),
+        stdMat(0xcbd5e1, 0.25, 0.72)
+      );
+      barrel.rotation.x = Math.PI / 2;
+      barrel.position.set(0, 0, 0.055);
+      const penTip = new THREE.Mesh(
+        new THREE.SphereGeometry(0.012, 8, 8),
+        new THREE.MeshStandardMaterial({
+          color: 0xff2244,
+          emissive: 0xff1122,
+          emissiveIntensity: 2.6,
+          roughness: 0.15,
+        })
+      );
+      penTip.position.set(0, 0, 0.13);
+      this.laserTipSocket.position.set(0, 0, 0.138);
+      laserPen.add(barrel, penTip, this.laserTipSocket);
+      laserPen.visible = false;
+      anchor.add(laserPen);
+      this.heldLaserPointer = laserPen;
+
+      // 6. Handheld Mjölnir (Thor's Hammer + live head lightning socket!)
+      const mjolnir = buildMjolnirHandheldMesh();
+      mjolnir.name = 'GlbKandy_Mjolnir';
+      mjolnir.position.set(0, 0.02, 0.02);
+      mjolnir.visible = false;
+      anchor.add(mjolnir);
+      this.mjolnirGroup = mjolnir;
+      const auraMesh = mjolnir.getObjectByName('MjolnirElectricAura') as THREE.Mesh | undefined;
+      this.mjolnirAuraMat = (auraMesh?.material as THREE.MeshBasicMaterial) ?? null;
+      this.mjolnirHeadSocket = mjolnir.getObjectByName('MjolnirHeadSocket') ?? null;
+    }
+
+    // ---- LEFT HAND PROP (Toilet Paper during toilet_wipe) ----
+    const leftHand = this.bones.LeftHand;
+    if (leftHand) {
+      const tp = new THREE.Group();
+      tp.name = 'GlbKandy_ToiletPaper';
+      const tpMat = stdMat(0xfbfbfa, 0.9, 0.01);
+      const sheet = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.09, 0.008), tpMat);
+      sheet.position.set(0, 0.075, 0.025);
+      tp.add(sheet);
+      tp.visible = false;
+      leftHand.add(tp);
+      this.heldToiletPaper = tp;
+    }
+  }
+
+  /**
+   * Hides or shows headwear mesh on the GLB (e.g. if the test avatar wears a cap/beanie).
+   */
+  setHeadwearVisible(visible: boolean): void {
+    for (const mesh of this.headwearMeshes) {
+      mesh.visible = visible;
+    }
+  }
+
+  setGlassesVisible(visible: boolean): void {
+    if (this.glassesGroup) {
+      this.glassesGroup.visible = visible;
+    }
+  }
+
+  setVisible(visible: boolean): void {
+    this.root.visible = visible;
+  }
+
+  getHeadWorldPosition(out = new THREE.Vector3()): THREE.Vector3 {
+    this.root.updateMatrixWorld(true);
+    if (this.bones.Head) {
+      return this.headTopSocket.getWorldPosition(out);
+    }
+    return this.root.getWorldPosition(out).add(new THREE.Vector3(0, 1.88, 0));
+  }
+
+  getMouthWorldPosition(out = new THREE.Vector3()): THREE.Vector3 {
+    this.root.updateMatrixWorld(true);
+    if (this.bones.Head) {
+      return this.mouthSocket.getWorldPosition(out);
+    }
+    return this.root.getWorldPosition(out).add(new THREE.Vector3(0, 1.62, 0.14));
+  }
+
+  getLaserPointerTipWorldPosition(out = new THREE.Vector3()): THREE.Vector3 {
+    this.root.updateMatrixWorld(true);
+    if (this.bones.RightHand) {
+      return this.laserTipSocket.getWorldPosition(out);
+    }
+    return this.getHeadWorldPosition(out).add(new THREE.Vector3(0, -0.55, 0.25));
+  }
+
+  getMjolnirHeadWorldPosition(out = new THREE.Vector3()): THREE.Vector3 {
+    this.root.updateMatrixWorld(true);
+    if (this.mjolnirHeadSocket) {
+      return this.mjolnirHeadSocket.getWorldPosition(out);
+    }
+    return this.getHeadWorldPosition(out).add(new THREE.Vector3(-0.28, 0.42, 0));
+  }
+
+  /**
+   * Computes a bone's parent orientation in `this.root` character space (top-down safe).
+   */
+  private getParentCharQuat(bone: THREE.Bone, out: THREE.Quaternion): THREE.Quaternion {
+    this.root.updateMatrixWorld(true);
+    const rootInv = this.root.getWorldQuaternion(_tmpQuat2).invert();
+    if (bone.parent) {
+      bone.parent.getWorldQuaternion(out);
+      return out.premultiply(rootInv);
+    }
+    return out.identity();
+  }
+
+  /**
+   * Sets a bone's absolute orientation in character space relative to its neutral reference
+   * (`restCharQuat` for spine/head/legs, or `hangingCharQuat` for arms).
+   */
+  private setBoneCharPose(
+    boneName: StandardHumanoidBoneName,
+    rx: number,
+    ry: number,
+    rz: number,
+    blend = 1,
+    useHangingArmRef = false
+  ): void {
+    const bone = this.bones[boneName];
+    if (!bone || blend <= 0.001) return;
+
+    const refQuat =
+      useHangingArmRef &&
+      (boneName === 'LeftArm' ||
+        boneName === 'LeftForeArm' ||
+        boneName === 'RightArm' ||
+        boneName === 'RightForeArm')
+        ? this.hangingCharQuat.get(boneName) ?? this.restCharQuat.get(boneName)
+        : this.restCharQuat.get(boneName);
+    if (!refQuat) return;
+
+    _tmpEuler.set(rx, ry, rz, 'XYZ');
+    _tmpDeltaQuat.setFromEuler(_tmpEuler);
+    const desiredCharQuat = _tmpQuat.copy(_tmpDeltaQuat).multiply(refQuat);
+
+    const parentCharQuat = this.getParentCharQuat(bone, _tmpParentQuat);
+    const desiredLocalQuat = parentCharQuat.invert().multiply(desiredCharQuat);
+
+    if (blend >= 0.999) {
+      bone.quaternion.copy(desiredLocalQuat);
+    } else {
+      bone.quaternion.slerp(desiredLocalQuat, blend);
+    }
+  }
+
+  /**
+   * Applies an additive character-space delta rotation on top of whatever the AnimationMixer produced.
+   */
+  private addBoneCharDelta(
+    boneName: StandardHumanoidBoneName,
+    rx: number,
+    ry: number,
+    rz: number
+  ): void {
+    const bone = this.bones[boneName];
+    if (!bone) return;
+
+    const parentCharQuat = this.getParentCharQuat(bone, _tmpParentQuat);
+    const currentCharQuat = _tmpQuat.copy(parentCharQuat).multiply(bone.quaternion);
+    _tmpEuler.set(rx, ry, rz, 'XYZ');
+    _tmpDeltaQuat.setFromEuler(_tmpEuler);
+    currentCharQuat.premultiply(_tmpDeltaQuat);
+    bone.quaternion.copy(parentCharQuat.invert().multiply(currentCharQuat));
+  }
+
+  private straightenRightWrist(): void {
+    const rightHand = this.bones.RightHand;
+    if (!rightHand) return;
+    const rest = this.restLocalQuat.get(rightHand);
+    if (rest) {
+      rightHand.quaternion.copy(rest);
+    }
+  }
+
+  private setHipsCharPosition(x: number, y: number, z: number, blend = 1): void {
+    const hips = this.bones.Hips;
+    if (!hips || blend <= 0.001) return;
+
+    // Convert character-space offset from restHipsCharPos into Hips local space
+    const restLocal = this.restLocalPos.get(hips);
+    if (!restLocal) return;
+    const invS = 1 / this.hipsParentScale;
+    _tmpVecA.set(
+      restLocal.x + (x - this.restHipsCharPos.x) * invS,
+      restLocal.y + (y - this.restHipsCharPos.y) * invS,
+      restLocal.z + (z - this.restHipsCharPos.z) * invS
+    );
+    if (blend >= 0.999) {
+      hips.position.copy(_tmpVecA);
+    } else {
+      hips.position.lerp(_tmpVecA, blend);
+    }
+  }
+
+  private switchClip(target: 'idle' | 'walk' | 'run', fadeDuration = 0.22): void {
+    if (target === this.activeClipKey) return;
+    const next = this.clipActions.get(target) ?? this.clipActions.get('idle');
+    const prev = this.clipActions.get(this.activeClipKey);
+    if (!next) return;
+
+    next.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).play();
+    if (prev && prev !== next) {
+      prev.crossFadeTo(next, fadeDuration, false);
+    }
+    this.activeClipKey = target;
+  }
+
+  update(p: HumanoidUpdateState): void {
+    const isMoving =
+      (p.state === 'walking' || p.state === 'climbing_up' || p.state === 'climbing_down') &&
+      p.speed > 0.05;
+
+    // 1. Select & advance retargeted Mixamo base animation clip!
+    let targetClip: 'idle' | 'walk' | 'run' = 'idle';
+    if (isMoving) {
+      targetClip =
+        p.playBoost && this.clipActions.has('run') && p.state === 'walking' ? 'run' : 'walk';
+    }
+    this.switchClip(targetClip, 0.2);
+
+    const activeAction = this.clipActions.get(this.activeClipKey);
+    if (activeAction) {
+      if (targetClip === 'walk') {
+        activeAction.timeScale = THREE.MathUtils.clamp(
+          p.speed * (p.state === 'walking' ? 0.78 : 0.98),
+          0.55,
+          2.2
+        );
+      } else if (targetClip === 'run') {
+        activeAction.timeScale = THREE.MathUtils.clamp(p.speed * 0.55, 0.75, 1.85);
+      } else {
+        activeAction.timeScale = 1.0;
+      }
+    }
+
+    this.mixer.update(p.dt);
+
+    // 2. Smooth procedural Sit & Nap full-body overrides (so Kandy sits squarely on sofas/chairs/toilet & lies flat on bed!)
+    const sitK = 1 - Math.exp(-10 * p.dt);
+    const wantSit = p.state === 'sitting' && p.scenePose === 'none' ? 1 : 0;
+    const wantNap = p.state === 'napping' && p.scenePose === 'none' ? 1 : 0;
+    this.sitBlend += (wantSit - this.sitBlend) * sitK;
+    this.napBlend += (wantNap - this.napBlend) * sitK;
+    if (this.sitBlend < 0.005) this.sitBlend = 0;
+    if (this.napBlend < 0.005) this.napBlend = 0;
+
+    if (this.sitBlend > 0.01) {
+      const b = this.sitBlend;
+      const breathe = Math.sin(p.elapsed * 2.1) * 0.012;
+      this.setHipsCharPosition(0, 0.22 + breathe * 0.4, 0.02, b);
+      this.setBoneCharPose('Hips', 0, 0, 0, b);
+      this.setBoneCharPose('Spine', -0.05 + breathe, 0, 0, b);
+      this.setBoneCharPose('Spine1', -0.03, 0, 0, b);
+      this.setBoneCharPose('Spine2', -0.02, 0, 0, b);
+      this.setBoneCharPose('LeftUpLeg', -1.46, 0.05, 0.06, b);
+      this.setBoneCharPose('RightUpLeg', -1.46, -0.05, -0.06, b);
+      this.setBoneCharPose('LeftLeg', 0.06, 0, 0, b);
+      this.setBoneCharPose('RightLeg', 0.06, 0, 0, b);
+      this.setBoneCharPose('LeftFoot', 0.02, 0, 0, b);
+      this.setBoneCharPose('RightFoot', 0.02, 0, 0, b);
+      // Relaxed arms resting near lap while seated
+      this.setBoneCharPose('LeftArm', -0.34, 0, 0.14, b, true);
+      this.setBoneCharPose('LeftForeArm', -1.12, -0.25, 0.06, b, true);
+      this.setBoneCharPose('RightArm', -0.34, 0, -0.14, b, true);
+      this.setBoneCharPose('RightForeArm', -1.12, 0.25, -0.06, b, true);
+    }
+
+    if (this.napBlend > 0.01) {
+      const b = this.napBlend;
+      const breathe = Math.sin(p.elapsed * 1.8) * 0.015;
+      this.setHipsCharPosition(0, 0.22 + breathe * 0.5, -0.2, b);
+      this.setBoneCharPose('Hips', -1.52, 0, 0, b);
+      this.setBoneCharPose('Spine', -1.52 + breathe, 0, 0, b);
+      this.setBoneCharPose('Spine1', -1.50 + breathe, 0, 0, b);
+      this.setBoneCharPose('Spine2', -1.48, 0, 0, b);
+      this.setBoneCharPose('Head', -1.36, Math.sin(p.elapsed * 0.7) * 0.05, 0, b);
+      this.setBoneCharPose('LeftUpLeg', -1.50, 0, 0.05, b);
+      this.setBoneCharPose('RightUpLeg', -1.50, 0, -0.05, b);
+      this.setBoneCharPose('LeftLeg', -1.50, 0, 0.03, b);
+      this.setBoneCharPose('RightLeg', -1.50, 0, -0.03, b);
+      this.setBoneCharPose('LeftArm', -1.42, 0, 0.22, b, true);
+      this.setBoneCharPose('LeftForeArm', -1.35, 0, 0.16, b, true);
+      this.setBoneCharPose('RightArm', -1.42, 0, -0.22, b, true);
+      this.setBoneCharPose('RightForeArm', -1.35, 0, -0.16, b, true);
+    }
+
+    // 3. Stair climbing slight forward torso lean + expressive talking gestures!
+    if ((p.state === 'climbing_up' || p.state === 'climbing_down') && p.scenePose === 'none') {
+      this.addBoneCharDelta('Spine1', 0.14, 0, 0);
+    } else if (p.clip === 'talk' && p.kandyAction === 'none' && !p.isSmoking && p.scenePose === 'none' && p.mjolnirMode === 'none') {
+      const nod = Math.sin(p.elapsed * 4.2) * 0.07;
+      const look = Math.sin(p.elapsed * 2.1) * 0.11;
+      this.addBoneCharDelta('Head', nod, look, Math.cos(p.elapsed * 2.6) * 0.04);
+      const gest = 0.5 + 0.5 * Math.sin(p.elapsed * 4.6);
+      this.setBoneCharPose('RightArm', -0.28 - gest * 0.32, 0.08, -0.14, 0.75, true);
+      this.setBoneCharPose('RightForeArm', -1.15 - gest * 0.42, 0.15, -0.08, 0.75, true);
+    }
+
+    // 4. Graceful raised-knee stride when stepping cleanly over a cat or Milo!
+    if (p.stepOverProgress >= 0 && p.scenePose === 'none') {
+      const stepLift = Math.sin(p.stepOverProgress * Math.PI);
+      this.addBoneCharDelta('RightUpLeg', -0.68 * stepLift, 0, 0);
+      this.addBoneCharDelta('RightLeg', 0.58 * stepLift, 0, 0);
+      this.addBoneCharDelta('Spine1', 0.12 * stepLift, 0, 0);
+    }
+
+    // 5. Smoking cigarette VFX & smooth right-arm raise-to-mouth pose!
+    if (this.smokingGroup) {
+      this.smokingGroup.visible = p.isSmoking;
+      if (p.isSmoking) {
+        const lift = p.smokeLiftAmt;
+        const restUpperX = p.state === 'sitting' ? -0.35 : -0.18;
+        const restForeX = p.state === 'sitting' ? -1.05 : -0.72;
+        this.setBoneCharPose(
+          'RightArm',
+          THREE.MathUtils.lerp(restUpperX, -1.18, lift),
+          THREE.MathUtils.lerp(0, 0.24, lift),
+          THREE.MathUtils.lerp(-0.14, 0.18, lift),
+          1,
+          true
+        );
+        this.setBoneCharPose(
+          'RightForeArm',
+          THREE.MathUtils.lerp(restForeX, -2.35, lift),
+          THREE.MathUtils.lerp(0.1, 0.42, lift),
+          THREE.MathUtils.lerp(0, 0.35, lift),
+          1,
+          true
+        );
+        this.straightenRightWrist();
+        if (this.cigaretteEmberMat) {
+          this.cigaretteEmberMat.emissiveIntensity = p.smokeInhaling
+            ? 4.4 + Math.sin(p.elapsed * 18) * 0.45
+            : 1.85;
+        }
+        if (p.smokePhase >= 0.45 && p.smokePhase <= 0.78) {
+          const exT = Math.sin(((p.smokePhase - 0.45) / 0.33) * Math.PI);
+          this.addBoneCharDelta('Head', -exT * 0.15, 0, 0);
+        }
+        for (let i = 0; i < this.smokePuffs.length; i++) {
+          const puff = this.smokePuffs[i];
+          const pPhase = (p.elapsed * 0.62 + i / this.smokePuffs.length) % 1;
+          puff.position.set(
+            Math.sin(p.elapsed * 2.4 + i * 2) * 0.022 * pPhase,
+            0.02 + pPhase * 0.22,
+            0.088 + Math.cos(p.elapsed * 1.8 + i) * 0.018 * pPhase
+          );
+          puff.scale.setScalar(0.55 + pPhase * 1.4);
+          (puff.material as THREE.MeshBasicMaterial).opacity = Math.sin(pPhase * Math.PI) * 0.35;
+        }
+      }
+    }
+
+    // 6. Kandy Routine Props & Upper-Body Poses (Kettle, Coffee Sip, Spray Bottle, Laser Pointer, Toilet, Hand Wash, Clean TP)
+    if (this.heldToiletPaper) {
+      this.heldToiletPaper.visible = p.kandyAction === 'toilet_wipe';
+    }
+    if (this.heldKettle) {
+      this.heldKettle.visible = p.carriedItem === 'kettle';
+    }
+    if (this.heldSprayBottle) {
+      this.heldSprayBottle.visible =
+        p.carriedItem === 'spray_bottle' || p.kandyAction === 'spray_bottle';
+    }
+    if (this.heldLaserPointer) {
+      this.heldLaserPointer.visible =
+        p.carriedItem === 'laser_pointer' || p.kandyAction === 'laser_pointer';
+    }
+    if (this.heldMug) {
+      this.heldMug.visible = p.carriedItem === 'coffee_mug';
+      if (this.heldMug.visible) {
+        for (let i = 0; i < this.mugSteamPuffs.length; i++) {
+          const puff = this.mugSteamPuffs[i];
+          const phase = (p.elapsed * 0.72 + i * 0.5) % 1;
+          puff.position.set(Math.sin(p.elapsed * 2.5 + i) * 0.014, 0.1 + phase * 0.14, 0);
+          puff.scale.setScalar(0.5 + phase * 1.05);
+          (puff.material as THREE.MeshBasicMaterial).opacity = Math.sin(phase * Math.PI) * 0.32;
+        }
+      }
+    }
+
+    if (p.scenePose === 'none' && p.mjolnirMode === 'none' && !p.isSmoking) {
+      const t = p.kandyActionElapsed;
+      if (p.kandyAction === 'pull_trousers_down' || p.kandyAction === 'pull_trousers_up') {
+        const prog = Math.min(1, t / 0.78);
+        const w = p.kandyAction === 'pull_trousers_down' ? prog : 1 - prog;
+        this.addBoneCharDelta('Spine1', 0.14 + w * 0.2, 0, 0);
+        this.setBoneCharPose('LeftArm', -0.32 - w * 0.35, 0, -0.1, 1, true);
+        this.setBoneCharPose('RightArm', -0.32 - w * 0.35, 0, 0.1, 1, true);
+        this.setBoneCharPose('LeftForeArm', -0.58 - w * 0.3, 0, -0.12, 1, true);
+        this.setBoneCharPose('RightForeArm', -0.58 - w * 0.3, 0, 0.12, 1, true);
+      } else if (p.kandyAction === 'toilet_sit') {
+        this.addBoneCharDelta('Spine1', 0.12 + Math.sin(t * 1.6) * 0.03, 0, 0);
+        this.addBoneCharDelta('Head', 0.08 + Math.sin(t * 1.2) * 0.04, Math.sin(t * 0.9) * 0.16, 0);
+      } else if (p.kandyAction === 'toilet_wipe') {
+        const prog = Math.min(1, t / 1.55);
+        if (prog < 0.44) {
+          const r = Math.sin((prog / 0.44) * Math.PI * 0.5);
+          this.addBoneCharDelta('Spine1', 0.1, 0.22 * r, 0);
+          this.setBoneCharPose('LeftArm', -0.55 * r, 0, 0.75 * r, 1, true);
+          this.setBoneCharPose('LeftForeArm', -0.95 * r, 0, 0.55 * r, 1, true);
+        } else {
+          const sweep = Math.sin(((prog - 0.44) / 0.56) * Math.PI * 2);
+          this.addBoneCharDelta('Spine1', 0.24, -0.14, 0);
+          this.setBoneCharPose('LeftArm', 0.25 + sweep * 0.16, 0, 0.24, 1, true);
+          this.setBoneCharPose('LeftForeArm', -0.42 + sweep * 0.18, 0, -0.25, 1, true);
+        }
+      } else if (p.kandyAction === 'toilet_flush') {
+        const press = Math.sin(Math.min(1, t / 0.9) * Math.PI);
+        this.addBoneCharDelta('Spine1', 0.12 * press, 0, 0);
+        this.setBoneCharPose('RightArm', -0.86 * press, 0, -0.08, press, true);
+        this.setBoneCharPose('RightForeArm', -1.2 * press, 0, 0, press, true);
+      } else if (p.kandyAction === 'toilet_pee') {
+        this.addBoneCharDelta('Spine1', 0.05 + Math.sin(t * 2.2) * 0.02, 0, 0);
+        this.addBoneCharDelta('Head', 0.14, Math.sin(t * 0.9) * 0.08, 0);
+        this.setBoneCharPose('LeftArm', -0.32, 0, -0.1, 1, true);
+        this.setBoneCharPose('RightArm', -0.32, 0, 0.1, 1, true);
+        this.setBoneCharPose('LeftForeArm', -0.88, -0.22, -0.22, 1, true);
+        this.setBoneCharPose('RightForeArm', -0.88, 0.22, 0.22, 1, true);
+      } else if (p.kandyAction === 'wash_hands') {
+        this.addBoneCharDelta('Spine1', 0.14, 0, 0);
+        this.addBoneCharDelta('Head', 0.2, 0, 0);
+        const scrub = t < 0.32 ? 0 : Math.sin(t * 16.0);
+        this.setBoneCharPose('LeftArm', -0.72 + scrub * 0.08, 0, -0.18, 1, true);
+        this.setBoneCharPose('RightArm', -0.72 - scrub * 0.08, 0, 0.18, 1, true);
+        this.setBoneCharPose('LeftForeArm', -1.35 - scrub * 0.14, -0.24, -0.25, 1, true);
+        this.setBoneCharPose('RightForeArm', -1.35 + scrub * 0.14, 0.24, 0.25, 1, true);
+      } else if (p.kandyAction === 'fill_kettle') {
+        this.addBoneCharDelta('Spine1', 0.1, 0, 0);
+        this.addBoneCharDelta('Head', 0.16, 0, 0);
+        this.setBoneCharPose('RightArm', -0.82, 0.08, -0.06, 1, true);
+        this.setBoneCharPose('RightForeArm', -1.22, 0.06, 0, 1, true);
+        const tapReach = t < 0.35 ? Math.sin((t / 0.35) * Math.PI) : 0;
+        this.setBoneCharPose('LeftArm', -0.42 - tapReach * 0.5, 0, 0.08, 1, true);
+        this.setBoneCharPose('LeftForeArm', -0.92 - tapReach * 0.35, 0, 0, 1, true);
+      } else if (p.kandyAction === 'drink_coffee') {
+        const SIP_CYCLE = 2.5;
+        const phase = (t % SIP_CYCLE) / SIP_CYCLE;
+        const smooth = (x: number) => x * x * (3 - 2 * x);
+        let lift = 0;
+        if (phase < 0.34) lift = smooth(phase / 0.34);
+        else if (phase < 0.54) lift = 1;
+        else if (phase < 0.86) lift = 1 - smooth((phase - 0.54) / 0.32);
+
+        const restUpperX = p.state === 'sitting' ? -0.34 : -0.26;
+        const restForeX = p.state === 'sitting' ? -1.18 : -1.05;
+        this.setBoneCharPose(
+          'RightArm',
+          THREE.MathUtils.lerp(restUpperX, -1.12, lift),
+          THREE.MathUtils.lerp(0, 0.22, lift),
+          THREE.MathUtils.lerp(-0.12, 0.18, lift),
+          1,
+          true
+        );
+        this.setBoneCharPose(
+          'RightForeArm',
+          THREE.MathUtils.lerp(restForeX, -2.25, lift),
+          THREE.MathUtils.lerp(0.08, 0.34, lift),
+          THREE.MathUtils.lerp(0, 0.3, lift),
+          1,
+          true
+        );
+        if (lift > 0.05) {
+          this.addBoneCharDelta('Head', -0.09 * lift, 0, 0);
+        }
+      } else if (p.kandyAction === 'spray_bottle') {
+        const pump = Math.sin(t * 16.0) * 0.08;
+        this.addBoneCharDelta('Spine1', 0.12, 0, 0);
+        this.addBoneCharDelta('Head', 0.22, 0, 0);
+        this.setBoneCharPose('RightArm', -0.92 + pump, 0.08, -0.06, 1, true);
+        this.setBoneCharPose('RightForeArm', -1.25 - pump * 0.5, 0.04, 0, 1, true);
+      } else if (p.kandyAction === 'laser_pointer') {
+        this.addBoneCharDelta('Spine1', 0.08, 0, 0);
+        this.addBoneCharDelta('Head', 0.16, Math.sin(t * 2.2) * 0.22, 0);
+        this.setBoneCharPose(
+          'RightArm',
+          -0.84 + Math.sin(t * 2.1) * 0.14,
+          Math.sin(t * 2.6) * 0.32,
+          -0.08,
+          1,
+          true
+        );
+        this.setBoneCharPose(
+          'RightForeArm',
+          -1.15 + Math.cos(t * 2.8) * 0.12,
+          Math.sin(t * 2.6) * 0.38,
+          0,
+          1,
+          true
+        );
+      } else if (p.kandyAction === 'clean_tp') {
+        const sweep = Math.sin(t * 9.5);
+        this.addBoneCharDelta('Spine1', 0.36 + Math.abs(sweep) * 0.08, 0, 0);
+        this.addBoneCharDelta('Head', 0.22, sweep * 0.12, 0);
+        this.setBoneCharPose('LeftArm', -0.82 + sweep * 0.18, 0, -0.14, 1, true);
+        this.setBoneCharPose('RightArm', -0.82 - sweep * 0.18, 0, 0.14, 1, true);
+        this.setBoneCharPose('LeftForeArm', -1.12, -0.16, -0.15, 1, true);
+        this.setBoneCharPose('RightForeArm', -1.12, 0.16, 0.15, 1, true);
+      } else if (
+        p.carriedItem === 'kettle' ||
+        p.carriedItem === 'coffee_mug' ||
+        p.carriedItem === 'spray_bottle' ||
+        p.carriedItem === 'laser_pointer'
+      ) {
+        this.setBoneCharPose('RightArm', -0.32, 0.06, -0.1, 1, true);
+        this.setBoneCharPose('RightForeArm', -1.32, 0.08, 0, 1, true);
+        this.straightenRightWrist();
+      }
+    }
+
+    // Keep right wrist steady during active handheld-prop actions too
+    if (
+      p.mjolnirMode !== 'none' ||
+      p.kandyAction === 'drink_coffee' ||
+      p.kandyAction === 'fill_kettle' ||
+      p.kandyAction === 'spray_bottle' ||
+      p.kandyAction === 'laser_pointer'
+    ) {
+      this.straightenRightWrist();
+    }
+
+    // 7. Thor Costume, Billowing Crimson Cape & Mjölnir Skyward Raise!
+    if (this.thorTorsoGroup) this.thorTorsoGroup.visible = p.isThorCostume;
+    if (this.thorHeadGroup) this.thorHeadGroup.visible = p.isThorCostume;
+    if (this.thorCapePivot && p.isThorCostume) {
+      const stormBillow = p.mjolnirMode === 'raise' ? 0.38 : isMoving ? 0.24 : 0.08;
+      this.thorCapePivot.rotation.x =
+        0.12 + stormBillow + Math.sin(p.elapsed * (p.mjolnirMode === 'raise' ? 14 : 5)) * 0.09;
+      this.thorCapePivot.rotation.z =
+        Math.cos(p.elapsed * (p.mjolnirMode === 'raise' ? 11 : 3.5)) * 0.055;
+    }
+
+    if (this.mjolnirGroup) {
+      const holding = p.mjolnirMode !== 'none';
+      this.mjolnirGroup.visible = holding;
+      if (holding) {
+        const r = p.mjolnirRaiseBlend;
+        this.setBoneCharPose(
+          'RightArm',
+          THREE.MathUtils.lerp(-0.42, -2.95, r),
+          0,
+          THREE.MathUtils.lerp(-0.14, -0.12, r),
+          1,
+          true
+        );
+        this.setBoneCharPose(
+          'RightForeArm',
+          THREE.MathUtils.lerp(-1.12, -3.02, r),
+          0,
+          THREE.MathUtils.lerp(0, -0.06, r),
+          1,
+          true
+        );
+        if (r > 0.05) {
+          this.addBoneCharDelta('Head', -0.2 * r, 0, 0);
+        }
+      }
+      if (this.mjolnirAuraMat) {
+        if (p.isThorCostume && holding) {
+          this.mjolnirAuraMat.opacity =
+            p.mjolnirMode === 'raise'
+              ? 0.42 + Math.abs(Math.sin(p.elapsed * 26)) * 0.38
+              : 0.16 + Math.abs(Math.sin(p.elapsed * 10)) * 0.12;
+        } else {
+          this.mjolnirAuraMat.opacity = 0;
+        }
+      }
+    }
+
+    // 8. Set Scene Choreography Poses (superhero_knee, kiss_paw, salute, look_up, bow, bow_and_toss) + Startled!
+    if (p.scenePose === 'superhero_knee') {
+      this.setHipsCharPosition(0, 0.56, 0, 1);
+      this.setBoneCharPose('Spine', 0.36, -0.18, 0.04, 1);
+      this.setBoneCharPose('Spine1', 0.42, -0.2, 0.05, 1);
+      this.setBoneCharPose('Head', -0.1, 0.22, 0, 1);
+      this.setBoneCharPose('LeftUpLeg', -1.38, 0, 0.14, 1);
+      this.setBoneCharPose('LeftLeg', 0.04, 0, 0, 1);
+      this.setBoneCharPose('RightUpLeg', 0.34, 0, -0.12, 1);
+      this.setBoneCharPose('RightLeg', 1.68, 0, 0, 1);
+      this.setBoneCharPose('LeftArm', -0.98, 0, 0.12, 1, true);
+      this.setBoneCharPose('LeftForeArm', -0.82, 0, 0.08, 1, true);
+      this.setBoneCharPose('RightArm', 0.58, 0, -0.58, 1, true);
+      this.setBoneCharPose('RightForeArm', 0.25, 0, -0.45, 1, true);
+    } else if (p.scenePose === 'kiss_paw') {
+      const dip = 0.5 + 0.5 * Math.sin(p.elapsed * 5.2);
+      this.setHipsCharPosition(0, 0.66, 0, 1);
+      this.setBoneCharPose('Spine', 0.44 + dip * 0.1, 0, 0, 1);
+      this.setBoneCharPose('Spine1', 0.54 + dip * 0.12, 0, 0, 1);
+      this.setBoneCharPose('Head', 0.35 + dip * 0.1, 0, 0, 1);
+      this.setBoneCharPose('LeftUpLeg', -1.16, 0, 0.1, 1);
+      this.setBoneCharPose('LeftLeg', 0.04, 0, 0, 1);
+      this.setBoneCharPose('RightUpLeg', 0.3, 0, -0.1, 1);
+      this.setBoneCharPose('RightLeg', 1.52, 0, 0, 1);
+      this.setBoneCharPose('RightArm', -0.85, 0.12, -0.14, 1, true);
+      this.setBoneCharPose('RightForeArm', -1.42, 0.14, 0, 1, true);
+    } else if (p.scenePose === 'salute') {
+      this.addBoneCharDelta('Spine1', -0.04, 0, 0);
+      this.setBoneCharPose('RightArm', -1.65, -0.2, -0.58, 1, true);
+      this.setBoneCharPose('RightForeArm', -2.55, 0.25, 0.55, 1, true);
+    } else if (p.scenePose === 'look_up') {
+      this.addBoneCharDelta('Head', -0.52, Math.sin(p.elapsed * 2.5) * 0.1, 0);
+    } else if (p.scenePose === 'bow' || p.scenePose === 'bow_and_toss') {
+      const bowWave = (1 - Math.cos(p.elapsed * 3.1)) * 0.5;
+      const tossWave = Math.max(0, Math.sin(p.elapsed * 3.1 + 0.65));
+      this.addBoneCharDelta('Spine', 0.08 + bowWave * 0.28, 0, 0);
+      this.addBoneCharDelta('Spine1', 0.08 + bowWave * 0.32, 0, 0);
+      this.addBoneCharDelta('Head', 0.12 + bowWave * 0.22, 0, 0);
+      if (p.scenePose === 'bow_and_toss') {
+        this.setBoneCharPose('RightArm', -0.55 - tossWave * 1.05, 0, -0.2, 1, true);
+        this.setBoneCharPose('LeftArm', -0.45 - tossWave * 0.9, 0, 0.2, 1, true);
+        this.setBoneCharPose('RightForeArm', -1.1 - tossWave * 0.65, 0, 0, 1, true);
+        this.setBoneCharPose('LeftForeArm', -1.1 - tossWave * 0.65, 0, 0, 1, true);
+      }
+    } else if (p.isStartled && p.mjolnirMode === 'none') {
+      this.setBoneCharPose('LeftArm', -1.35, 0, 0.42, 1, true);
+      this.setBoneCharPose('RightArm', -1.35, 0, -0.42, 1, true);
+      this.setBoneCharPose('LeftForeArm', -2.25, 0, 0.25, 1, true);
+      this.setBoneCharPose('RightForeArm', -2.25, 0, -0.25, 1, true);
+    }
+
+    // 9. Expressive Facial Blendshapes (mouthOpen / mouthSmile)
+    let targetMouthOpen = 0;
+    let targetMouthSmile = 0.14 + Math.sin(p.elapsed * 0.7) * 0.04;
+    if (p.isStartled) {
+      targetMouthOpen = 0.62;
+      targetMouthSmile = 0;
+    } else if (p.clip === 'talk') {
+      targetMouthOpen =
+        0.1 + Math.abs(Math.sin(p.elapsed * 11.2)) * 0.48 * (0.55 + 0.45 * Math.sin(p.elapsed * 3.9));
+      targetMouthSmile = 0.28;
+    } else if (p.kandyAction === 'drink_coffee') {
+      targetMouthOpen = 0.14;
+      targetMouthSmile = 0.25;
+    } else if (p.isSmoking && p.smokePhase >= 0.44 && p.smokePhase <= 0.72) {
+      targetMouthOpen = 0.22;
+      targetMouthSmile = 0.08;
+    } else if (p.isThorCostume || p.isInAwe || p.playBoost) {
+      targetMouthSmile = 0.45;
+    }
+
+    const morphK = 1 - Math.exp(-14 * p.dt);
+    this.smoothMouthOpen += (targetMouthOpen - this.smoothMouthOpen) * morphK;
+    this.smoothMouthSmile += (targetMouthSmile - this.smoothMouthSmile) * morphK;
+    for (const ref of this.morphRefs) {
+      const infl = ref.mesh.morphTargetInfluences;
+      if (!infl) continue;
+      if (ref.mouthOpenIdx >= 0) infl[ref.mouthOpenIdx] = this.smoothMouthOpen;
+      if (ref.mouthSmileIdx >= 0) infl[ref.mouthSmileIdx] = this.smoothMouthSmile;
+    }
+
+    // Keep world matrices crisp for socket world-position queries
+    _tmpVecB.set(0, 0, 0);
+  }
+}

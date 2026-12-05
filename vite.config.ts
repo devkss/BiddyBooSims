@@ -3,6 +3,12 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
   base: './',
+  server: {
+    watch: {
+      // Avoid Windows EBUSY locks when dropping/updating binary .glb models live
+      ignored: ['**/public/assets/models/**'],
+    },
+  },
   build: {
     rollupOptions: {
       input: {

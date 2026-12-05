@@ -150,6 +150,7 @@ interface MorphMeshRef {
   mesh: THREE.Mesh;
   mouthOpenIdx: number;
   mouthSmileIdx: number;
+  mouthSmileRightIdx: number;
 }
 
 const _tmpQuat = new THREE.Quaternion();
@@ -209,6 +210,7 @@ export class HumanoidGlbAdapter {
   private thorCapePivot: THREE.Group | null = null;
   private thorHeadGroup: THREE.Group | null = null;
   private headwearMeshes: THREE.Object3D[] = [];
+  private hasBuiltInGlasses = false;
   private glassesGroup: THREE.Group | null = null;
 
   private smoothMouthOpen = 0;
@@ -248,14 +250,23 @@ export class HumanoidGlbAdapter {
         if (obj.name.toLowerCase().includes('headwear')) {
           this.headwearMeshes.push(obj);
         }
+        if (obj.name.toLowerCase().includes('glasses')) {
+          this.hasBuiltInGlasses = true;
+        }
 
-        // Collect facial blendshapes (mouthOpen / mouthSmile)
+        // Collect facial blendshapes (supports ReadyPlayerMe `mouthOpen`/`mouthSmile` AND ARKit `jawOpen`/`mouthSmileLeft`/`mouthSmileRight`)
         const dict = obj.morphTargetDictionary;
         if (dict && obj.morphTargetInfluences) {
-          const openIdx = dict['mouthOpen'] ?? -1;
-          const smileIdx = dict['mouthSmile'] ?? -1;
-          if (openIdx >= 0 || smileIdx >= 0) {
-            this.morphRefs.push({ mesh: obj, mouthOpenIdx: openIdx, mouthSmileIdx: smileIdx });
+          const openIdx = dict['mouthOpen'] ?? dict['jawOpen'] ?? -1;
+          const smileIdx = dict['mouthSmile'] ?? dict['mouthSmileLeft'] ?? -1;
+          const smileRightIdx = dict['mouthSmileRight'] ?? -1;
+          if (openIdx >= 0 || smileIdx >= 0 || smileRightIdx >= 0) {
+            this.morphRefs.push({
+              mesh: obj,
+              mouthOpenIdx: openIdx,
+              mouthSmileIdx: smileIdx,
+              mouthSmileRightIdx: smileRightIdx,
+            });
           }
         }
       }
@@ -635,6 +646,8 @@ export class HumanoidGlbAdapter {
       const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.006, 0.008), frameMat);
       bridge.position.set(0, eyeY + 0.005, frontZ);
       glasses.add(bridge);
+      // Skip duplicate overlay glasses automatically if the .glb already has sculpted glasses!
+      glasses.visible = !this.hasBuiltInGlasses;
       headBone.add(glasses);
       this.glassesGroup = glasses;
 
@@ -1502,6 +1515,7 @@ export class HumanoidGlbAdapter {
       if (!infl) continue;
       if (ref.mouthOpenIdx >= 0) infl[ref.mouthOpenIdx] = this.smoothMouthOpen;
       if (ref.mouthSmileIdx >= 0) infl[ref.mouthSmileIdx] = this.smoothMouthSmile;
+      if (ref.mouthSmileRightIdx >= 0) infl[ref.mouthSmileRightIdx] = this.smoothMouthSmile;
     }
 
     // Keep world matrices crisp for socket world-position queries

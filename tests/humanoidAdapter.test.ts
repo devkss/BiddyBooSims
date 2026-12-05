@@ -44,9 +44,9 @@ describe('Humanoid GLB Pilot Adapter (V2.21)', () => {
     expect(found.LeftUpLeg).toBe(leftUpLeg);
   });
 
-  it('configures Kandy pilot GLB & Mixamo animation library in assetManifest', () => {
+  it('configures Kandy Avaturn GLB & Mixamo animation library in assetManifest', () => {
     const entry = CHARACTER_ASSET_MANIFEST.kandy;
-    expect(entry.glbUrl).toBe('./assets/models/kandy_pilot.glb');
+    expect(entry.glbUrl).toBe('./assets/models/kandy_avaturn.glb');
     expect(entry.animLibraryUrl).toBe('./assets/models/mixamo_anims.glb');
     expect(entry.scale).toBe(1);
     expect(entry.yOffset).toBe(0);

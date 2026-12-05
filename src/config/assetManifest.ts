@@ -27,7 +27,7 @@ export interface FurnitureAssetEntry {
 
 export const CHARACTER_ASSET_MANIFEST: Record<string, CharacterAssetEntry> = {
   kandy: {
-    glbUrl: './assets/models/kandy_pilot.glb',
+    glbUrl: './assets/models/kandy_avaturn.glb',
     animLibraryUrl: './assets/models/mixamo_anims.glb',
     scale: 1,
     yOffset: 0,

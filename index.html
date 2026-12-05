@@ -18,7 +18,7 @@
           <div>
             <div class="brand-title-row">
               <span class="brand-title">BiddyBooSims</span>
-              <span id="app-version" class="version-tag">V2.18</span>
+              <span id="app-version" class="version-tag">V2.20</span>
             </div>
             <div class="brand-sub">Phase 2 • Set Scenes &amp; Living House</div>
           </div>
@@ -93,6 +93,47 @@
         <div id="catalog-tabs" class="catalog-tabs"></div>
         <div id="catalog-grid" class="catalog-grid"></div>
       </aside>
+
+      <!-- Clickable 60-Second Conversation Log Drawer (anchored right above Replay Bar!) -->
+      <aside id="replay-log-panel" class="replay-log-panel hidden" aria-label="Last 60 Seconds Conversation Log">
+        <div class="replay-log-header">
+          <div class="replay-log-title-row">
+            <span class="replay-log-title">💬 Last 60s Conversations</span>
+            <span class="replay-log-hint">Click any line to rewind 3D scene!</span>
+          </div>
+          <button id="btn-replay-log-close" class="replay-mini-btn" title="Close Conversation Log">✕</button>
+        </div>
+        <div id="replay-log-filters" class="replay-log-filters"></div>
+        <div id="replay-log-list" class="replay-log-list"></div>
+      </aside>
+
+      <!-- 60-Second 3D DVR Instant Replay Scrubber Bar -->
+      <section id="replay-bar" class="replay-bar" aria-label="60-Second Instant Replay">
+        <button id="btn-replay-back5" class="replay-btn" title="Jump back 5 seconds ([)">⏪ -5s</button>
+        <button id="btn-replay-play" class="replay-btn icon-only" title="Pause / Play Replay (Space)">⏸</button>
+        <button id="btn-replay-speed" class="replay-btn" title="Toggle Replay Speed (1x / 0.5x)">1×</button>
+
+        <div id="replay-track-wrap" class="replay-track-wrap">
+          <div id="replay-ticks" class="replay-ticks" aria-hidden="true"></div>
+          <input
+            id="replay-slider"
+            class="replay-slider"
+            type="range"
+            min="0"
+            max="1000"
+            value="1000"
+            aria-label="Scrub last 60 seconds"
+          />
+        </div>
+
+        <span id="replay-timecode" class="replay-timecode">● LIVE</span>
+        <button id="btn-replay-live" class="replay-btn live-btn" disabled title="Return to Live Simulation (Esc)">
+          ● Live
+        </button>
+        <button id="btn-replay-log" class="replay-btn log-btn" title="Open Clickable 60-Second Conversation Log">
+          💬 Log (0)
+        </button>
+      </section>
 
       <!-- Bottom HUD Dock -->
       <footer class="hud-bottom">

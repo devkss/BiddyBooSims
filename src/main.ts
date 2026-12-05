@@ -39,6 +39,12 @@ import {
 import { NavGrid } from './sim/NavGrid';
 import { getSlotOccupant } from './sim/Occupancy';
 import { PetBehaviorDirector } from './sim/PetBehaviorDirector';
+import {
+  ReplayRecorder,
+  type ReplayAgentSnapshot,
+  type ReplayFrame,
+  type ReplayVfxSnapshot,
+} from './sim/ReplayRecorder';
 import { SetSceneDirector, type SetSceneCallbacks } from './sim/SetSceneDirector';
 import { HAMMER_SCENES } from './sim/scenes/hammerScenes';
 import {
@@ -47,6 +53,7 @@ import {
 } from './sim/TabletopPropManager';
 import { WorldRegistry, type PlacedObject } from './sim/WorldRegistry';
 import { HudController, type TimeMode } from './ui/HudController';
+import { ReplayBarController } from './ui/ReplayBarController';
 
 // ---------- 1. Renderer & Scene Bootstrap ----------
 const versionEl = document.getElementById('app-version');
@@ -247,6 +254,40 @@ const soundEngine = new SoundEngine();
 const petDirector = new PetBehaviorDirector();
 const activityDirector = new HouseholdActivityDirector();
 const setSceneDirector = new SetSceneDirector();
+const replayRecorder = new ReplayRecorder();
+speechOverlay.onBubbleShown = (speakerId, speakerName, accentColor, text) => {
+  replayRecorder.logSpeech(speakerId, speakerName, accentColor, text);
+};
+
+// Live VFX state mirror for lossless 60-second Instant Replay capture & clean Back-to-Live restore
+const liveVfxState: ReplayVfxSnapshot = {
+  frontDoorOpen: false,
+  backDoorOpen: false,
+  catFlapDir: 0,
+  cabinetMjolnirVisible: true,
+  counterKettleVisible: true,
+  miloUnderBlanketMound: false,
+  bathTapActive: false,
+  kitchenTapActive: false,
+  toiletPeeActive: false,
+  tpMessAmount: 0,
+  tpMessFluttering: false,
+  redLaserActive: false,
+  magicMirrorGlow: 0,
+  magicMirrorLacyOpacity: 0,
+  magicMirrorPeeActive: false,
+  birdActive: false,
+  squirrelActive: false,
+  thorLightningActive: false,
+  olympusActive: false,
+  rajaSpeedActive: false,
+  rajaFlamesLevel: 0,
+  billieShieldActive: false,
+  billieRedAlert: false,
+  miloFlightActive: false,
+  miloLaserActive: false,
+  sceneTranslucent: false,
+};
 for (const sceneDef of HAMMER_SCENES) {
   setSceneDirector.registerScene(sceneDef);
 }
@@ -294,18 +335,29 @@ const activityCallbacks: ActivityCallbacks = {
     speechOverlay.showSingleBubble(speakerId, label, color, text, dur ?? 2.8);
   },
   setDoorOpen: (which, open) => {
+    if (which === 'front') liveVfxState.frontDoorOpen = open;
+    else liveVfxState.backDoorOpen = open;
     dollhouse.setDoorOpen(which, open);
   },
   setCatFlapOpen: (dir) => {
+    liveVfxState.catFlapDir = dir;
     dollhouse.setCatFlapOpen(dir);
   },
   spawnGardenFlower: (kind, x, z) => {
     dollhouse.spawnGardenFlower(kind, x, z);
   },
   setGardenBirdState: (active, pos, yaw, flapping) => {
+    liveVfxState.birdActive = active;
+    liveVfxState.birdPos = pos ? { ...pos } : undefined;
+    liveVfxState.birdYaw = yaw;
+    liveVfxState.birdFlapping = flapping;
     dollhouse.setGardenBirdState(active, pos, yaw, flapping);
   },
   setGardenSquirrelState: (active, pos, yaw, bounding) => {
+    liveVfxState.squirrelActive = active;
+    liveVfxState.squirrelPos = pos ? { ...pos } : undefined;
+    liveVfxState.squirrelYaw = yaw;
+    liveVfxState.squirrelBounding = bounding;
     dollhouse.setGardenSquirrelState(active, pos, yaw, bounding);
   },
   runTransientWorldMutation: (fn) => {
@@ -325,19 +377,30 @@ const activityCallbacks: ActivityCallbacks = {
   },
   setCabinetMjolnirVisible: (visible) => {
     cabinetMjolnirVisible = visible;
+    liveVfxState.cabinetMjolnirVisible = visible;
     applyCabinetMjolnirVisibility();
   },
   setCounterKettleVisible: (visible) => {
     counterKettleVisible = visible;
+    liveVfxState.counterKettleVisible = visible;
     applyCounterKettleVisibility();
   },
   setBathroomTapVFX: (active, sinkCenter, rot) => {
+    liveVfxState.bathTapActive = active;
+    liveVfxState.bathTapPos = sinkCenter ? { ...sinkCenter } : undefined;
+    liveVfxState.bathTapRot = rot;
     dollhouse.setBathroomTapVFX(active, sinkCenter, rot);
   },
   setKitchenTapVFX: (active, sinkCenter, rot) => {
+    liveVfxState.kitchenTapActive = active;
+    liveVfxState.kitchenTapPos = sinkCenter ? { ...sinkCenter } : undefined;
+    liveVfxState.kitchenTapRot = rot;
     dollhouse.setKitchenTapVFX(active, sinkCenter, rot);
   },
   setToiletPeeVFX: (active, toiletCenter, rot) => {
+    liveVfxState.toiletPeeActive = active;
+    liveVfxState.toiletPeePos = toiletCenter ? { ...toiletCenter } : undefined;
+    liveVfxState.toiletPeeRot = rot;
     dollhouse.setToiletPeeVFX(active, toiletCenter, rot);
   },
   triggerToiletFlushVFX: (toiletCenter, rot) => {
@@ -350,14 +413,24 @@ const activityCallbacks: ActivityCallbacks = {
     dollhouse.triggerWaterSprayVFX(origin, target);
   },
   setBathroomTPMessVFX: (amount, fluttering) => {
+    liveVfxState.tpMessAmount = amount;
+    liveVfxState.tpMessFluttering = Boolean(fluttering);
     dollhouse.setBathroomTPMessVFX(amount, fluttering);
   },
   setRedLaserDotVFX: (active, origin, dotPos) => {
     const beamOrigin =
       active && kandyRigRef ? kandyRigRef.getLaserPointerTipWorldPosition() : origin;
+    liveVfxState.redLaserActive = active;
+    liveVfxState.redLaserOrigin = beamOrigin ? { ...beamOrigin } : undefined;
+    liveVfxState.redLaserDot = dotPos ? { ...dotPos } : undefined;
     dollhouse.setRedLaserDotVFX(active, beamOrigin, dotPos);
   },
   setMagicMirrorVFX: (glow, lacyOpacity, peeActive, sinkCenter, rot) => {
+    liveVfxState.magicMirrorGlow = glow;
+    liveVfxState.magicMirrorLacyOpacity = lacyOpacity;
+    liveVfxState.magicMirrorPeeActive = peeActive;
+    if (sinkCenter) liveVfxState.magicMirrorPos = { ...sinkCenter };
+    if (rot !== undefined) liveVfxState.magicMirrorRot = rot;
     dollhouse.setMagicMirrorVFX(glow, lacyOpacity, peeActive, sinkCenter, rot);
   },
 };
@@ -411,6 +484,7 @@ const setSceneCallbacks: SetSceneCallbacks = {
   },
   setCabinetMjolnirVisible: (visible) => {
     cabinetMjolnirVisible = visible;
+    liveVfxState.cabinetMjolnirVisible = visible;
     applyCabinetMjolnirVisibility();
   },
   knockSceneProps: (surfaceDefIds) => {
@@ -835,11 +909,15 @@ const buildTool = new BuildModeTool(dollhouse.scene, worldRegistry, furnitureMes
 
 function toggleBuildMode(): void {
   const next = !buildTool.active;
+  if (next && isReplayMode) {
+    exitReplayMode();
+  }
   if (next && setSceneDirector.isSceneActive) {
     setSceneDirector.cancelActiveScene(activityAgents, setSceneCallbacks);
   }
   buildTool.setActive(next);
   dollhouse.setBuildGridVisible(next);
+  replayBar.setVisible(!next);
   hud.hideObjectMenu();
   if (next) {
     refreshCatalogPlacedCounts();
@@ -853,6 +931,10 @@ worldRegistry.onChange(() => {
   if (isTransientScriptMutation) {
     return;
   }
+  if (isReplayMode) {
+    exitReplayMode();
+  }
+  replayRecorder.clear();
   if (!isSyncingExternalLayout) {
     saveLayoutPlacements(worldRegistry.getAll());
     activityDirector.syncHomePositions(worldRegistry);
@@ -1035,6 +1117,10 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   }
 
   // Mode B: Live Sims Play Mode
+  if (isReplayMode) {
+    hud.showToast('⏪ Replay Mode active — click ● Live (or press Esc) to interact live!');
+    return;
+  }
   const activeAgent = agentById[selectedAgentId];
 
   // During a full-cast Set Scene, keep choreography uninterrupted (press Esc or Free Camera to orbit!)
@@ -1516,11 +1602,29 @@ window.addEventListener('keydown', (e) => {
   } else if (key === 'escape') {
     if (buildTool.isHoldingAnything) {
       buildTool.cancelHold();
+    } else if (isReplayMode) {
+      exitReplayMode();
+      hud.showToast('● Returned to live simulation!');
     } else if (setSceneDirector.isCameraLocked) {
       setSceneDirector.releaseCamera(setSceneCallbacks);
       hud.showToast('🎥 Camera unlocked — orbit freely while the scene plays!');
     } else {
       hud.hideObjectMenu();
+    }
+  } else if (key === ' ' && !buildTool.active) {
+    e.preventDefault();
+    toggleReplayPlayPause();
+  } else if (key === '[' && !buildTool.active) {
+    stepReplayBack5s();
+  } else if (key === ']' && !buildTool.active) {
+    const bounds = replayRecorder.getTimeBounds();
+    if (isReplayMode) {
+      const target = replayTimeSec + 5.0;
+      if (target >= bounds.maxSec - 0.15) {
+        exitReplayMode();
+      } else {
+        enterReplayAt(target, false);
+      }
     }
   } else if (key === '1') {
     dollhouse.setFloorMode('downstairs');
@@ -1541,6 +1645,269 @@ window.addEventListener('resize', () => {
   cameraRig.resize(host.clientWidth, host.clientHeight);
   renderer.setSize(host.clientWidth, host.clientHeight);
 });
+
+// ---------- 6b. 60-Second 3D DVR Instant Replay & Clickable Conversation Log ----------
+let isReplayMode = false;
+let isPlayingReplay = false;
+let replayTimeSec = 0;
+let replayPlaybackRate: 0.5 | 1 = 1;
+let sirenWasActiveBeforeReplay = false;
+
+function enterReplayAt(targetSec: number, play = false): void {
+  const bounds = replayRecorder.getTimeBounds();
+  if (bounds.durationSec <= 0.05) return;
+  if (!isReplayMode) {
+    isReplayMode = true;
+    sirenWasActiveBeforeReplay = soundEngine.isPoliceSirenActive;
+    if (sirenWasActiveBeforeReplay) {
+      soundEngine.setPoliceSirenActive(false);
+    }
+    hud.hideObjectMenu();
+    speechOverlay.enterReplayMode();
+  }
+  replayTimeSec = Math.max(bounds.minSec, Math.min(bounds.maxSec, targetSec));
+  isPlayingReplay = play;
+}
+
+function exitReplayMode(): void {
+  if (!isReplayMode) return;
+  isReplayMode = false;
+  isPlayingReplay = false;
+  speechOverlay.exitReplayMode();
+  propManager.update(0, worldRegistry);
+  applyVisualVfxSnapshot(liveVfxState);
+  if (sirenWasActiveBeforeReplay) {
+    soundEngine.setPoliceSirenActive(true);
+    sirenWasActiveBeforeReplay = false;
+  }
+}
+
+function stepReplayBack5s(): void {
+  const bounds = replayRecorder.getTimeBounds();
+  if (bounds.durationSec <= 0.05) {
+    hud.showToast('⏪ Recording 60s buffer — try again in a second!');
+    return;
+  }
+  const base = isReplayMode ? replayTimeSec : bounds.maxSec;
+  enterReplayAt(Math.max(bounds.minSec, base - 5.0), false);
+}
+
+function toggleReplayPlayPause(): void {
+  const bounds = replayRecorder.getTimeBounds();
+  if (bounds.durationSec <= 0.05) return;
+  if (!isReplayMode) {
+    enterReplayAt(bounds.maxSec, false);
+    hud.showToast('⏸ Paused for inspection — drag the slider or press Space to resume!');
+    return;
+  }
+  if (!isPlayingReplay && replayTimeSec >= bounds.maxSec - 0.12) {
+    exitReplayMode();
+    return;
+  }
+  isPlayingReplay = !isPlayingReplay;
+}
+
+const replayBar = new ReplayBarController({
+  onScrubTo: (targetSec) => enterReplayAt(targetSec, false),
+  onStepBack5s: () => stepReplayBack5s(),
+  onTogglePlayPause: () => toggleReplayPlayPause(),
+  onToggleSpeed: () => {
+    replayPlaybackRate = replayPlaybackRate === 1 ? 0.5 : 1;
+  },
+  onReturnToLive: () => exitReplayMode(),
+});
+
+function applyRigReplaySnapshot(
+  rig: CharacterRig,
+  snap: ReplayAgentSnapshot,
+  dtAnim: number,
+  floorMode: FloorViewMode
+): void {
+  rig.setCarriedItem(snap.carriedItem);
+  rig.setSmoking(snap.isSmoking);
+  rig.setKandyTrousersDown(snap.kandyTrousersDown);
+  rig.setKandyAction(snap.kandyAction);
+  rig.setMiloAction(snap.miloAction);
+  rig.setCatAction(snap.catAction);
+  rig.setCostume(snap.costume);
+  rig.setScenePose(snap.scenePose);
+  rig.setSceneAttitude(snap.scenePitch, snap.sceneRoll);
+  rig.setTargetScale(snap.targetScale);
+  rig.setMjolnirMode(snap.mjolnirMode);
+  rig.setAngry(snap.isAngry);
+  rig.setStartled(snap.isStartled);
+  rig.setInAwe(snap.isInAwe);
+  rig.setSecurityMode(snap.isSecurityMode);
+  rig.setTuckedUnderBlanket(snap.isTuckedUnderBlanket);
+  rig.setLaserEyes(snap.laserEyes);
+  rig.syncAndUpdate(
+    dtAnim,
+    snap.position,
+    snap.yaw,
+    snap.state,
+    snap.speed,
+    snap.isEnergeticZoomies,
+    snap.leapHeight,
+    snap.leapProgress,
+    snap.stepOverProgress
+  );
+  rig.root.visible =
+    snap.visible && (floorMode !== 'downstairs' || snap.floor === 0 || snap.position.y < 1.8);
+}
+
+function applyVisualVfxSnapshot(vfx: ReplayVfxSnapshot): void {
+  dollhouse.setDoorOpen('front', vfx.frontDoorOpen);
+  dollhouse.setDoorOpen('back', vfx.backDoorOpen);
+  dollhouse.setCatFlapOpen(vfx.catFlapDir);
+  dollhouse.setBathroomTapVFX(vfx.bathTapActive, vfx.bathTapPos, vfx.bathTapRot);
+  dollhouse.setKitchenTapVFX(vfx.kitchenTapActive, vfx.kitchenTapPos, vfx.kitchenTapRot);
+  dollhouse.setToiletPeeVFX(vfx.toiletPeeActive, vfx.toiletPeePos, vfx.toiletPeeRot);
+  dollhouse.setBathroomTPMessVFX(vfx.tpMessAmount, vfx.tpMessFluttering);
+  dollhouse.setRedLaserDotVFX(vfx.redLaserActive, vfx.redLaserOrigin, vfx.redLaserDot);
+  dollhouse.setMagicMirrorVFX(
+    vfx.magicMirrorGlow,
+    vfx.magicMirrorLacyOpacity,
+    vfx.magicMirrorPeeActive,
+    vfx.magicMirrorPos,
+    vfx.magicMirrorRot
+  );
+  dollhouse.setGardenBirdState(vfx.birdActive, vfx.birdPos, vfx.birdYaw, vfx.birdFlapping);
+  dollhouse.setGardenSquirrelState(
+    vfx.squirrelActive,
+    vfx.squirrelPos,
+    vfx.squirrelYaw,
+    vfx.squirrelBounding
+  );
+  dollhouse.setThorLightning(
+    vfx.thorLightningActive,
+    vfx.thorLightningActive ? rigs.get('kandy')!.getMjolnirHeadWorldPosition() : undefined
+  );
+  dollhouse.setOlympusVFX(
+    vfx.olympusActive,
+    vfx.olympusActive ? rigs.get('rani')!.root.position : undefined
+  );
+  dollhouse.setRajaSpeedVFX(
+    vfx.rajaSpeedActive,
+    vfx.rajaSpeedActive ? rigs.get('raja')!.root.position : undefined
+  );
+  dollhouse.setRajaFlamesLevel(vfx.rajaFlamesLevel);
+  dollhouse.setBillieShieldVFX(
+    vfx.billieShieldActive,
+    vfx.billieShieldActive ? setSceneDirector.getCenterStageWorld() : undefined,
+    vfx.billieRedAlert,
+    vfx.billieCapturePos
+  );
+  dollhouse.setMiloFlightVFX(
+    vfx.miloFlightActive,
+    vfx.miloFlightActive ? rigs.get('milo')!.root.position : undefined,
+    vfx.miloFlightActive ? setSceneDirector.getCenterStageWorld() : undefined
+  );
+  const miloRigNow = rigs.get('milo')!;
+  const raniRigNow = rigs.get('rani')!;
+  if (vfx.miloLaserActive) {
+    const [eyeL, eyeR] = miloRigNow.getLaserEyeWorldPositions();
+    const raniTarget = raniRigNow.getHeadWorldPosition().add(new THREE.Vector3(0, -0.22, 0));
+    dollhouse.setMiloLaserVFX(true, eyeL, eyeR, raniTarget);
+  } else {
+    dollhouse.setMiloLaserVFX(false);
+  }
+  speechOverlay.setCutsceneTranslucent(vfx.sceneTranslucent);
+
+  // Visual-only cabinet Mjölnir, counter kettle & Milo blanket mound sync
+  for (const placed of worldRegistry.getAll()) {
+    const mesh = furnitureMeshes.get(placed.instanceId);
+    if (!mesh) continue;
+    if (placed.def.defId === 'mjolnir_filing_cabinet') {
+      const h = mesh.getObjectByName('MjolnirDisplayHammer');
+      if (h) h.visible = vfx.cabinetMjolnirVisible;
+    } else if (placed.def.defId === 'kitchen_right_return') {
+      const k = mesh.getObjectByName('Prop_ElectricKettle');
+      if (k) k.visible = vfx.counterKettleVisible;
+    } else if (placed.def.defId === 'milo_blanket') {
+      const m = mesh.getObjectByName('MiloUnderBlanketMound');
+      if (m) m.visible = vfx.miloUnderBlanketMound;
+    }
+  }
+}
+
+function captureCurrentReplayFrame(timeSec: number): ReplayFrame {
+  const buildAgentSnap = (
+    agent: CharacterAgent,
+    visible: boolean
+  ): ReplayAgentSnapshot => {
+    const isEnergeticZoomies =
+      ((agent.id === 'raja' || agent.id === 'milo') &&
+        (petDirector.isPlayChaseActive || agent.speedMultiplier > 1.2)) ||
+      (agent.id === 'billie' && agent.isSecurityMode) ||
+      agent.speedMultiplier > 1.3;
+    const isTuckedUnderBlanket =
+      agent.id === 'milo' &&
+      agent.state === 'napping' &&
+      agent.getActiveSlot()?.defId === 'milo_blanket';
+    return {
+      id: agent.id as ReplayAgentSnapshot['id'],
+      visible,
+      floor: agent.floor,
+      position: { ...agent.position },
+      yaw: agent.yaw,
+      state: agent.state,
+      speed: agent.speed,
+      isEnergeticZoomies,
+      leapHeight: agent.leapHeight,
+      leapProgress: agent.leapProgress,
+      stepOverProgress: agent.stepOverProgress,
+      carriedItem: agent.carriedItem,
+      isSmoking: agent.isSmoking,
+      kandyTrousersDown: agent.kandyTrousersDown,
+      kandyAction: agent.kandyAction,
+      miloAction: agent.miloAction,
+      catAction: agent.catAction,
+      costume: agent.costume !== 'normal' ? agent.costume : agent.isThor ? 'thor' : 'normal',
+      scenePose: agent.scenePose,
+      scenePitch: agent.scenePitch,
+      sceneRoll: agent.sceneRoll,
+      targetScale: agent.targetScale,
+      mjolnirMode: agent.mjolnirMode,
+      isAngry: agent.isAngry,
+      isStartled: agent.isStartled,
+      isInAwe: agent.isInAwe,
+      isSecurityMode: agent.isSecurityMode,
+      isTuckedUnderBlanket,
+      laserEyes: agent.id === 'milo' && setSceneDirector.isMiloLaserVFXActive,
+      statusLabel: agent.statusLabel,
+    };
+  };
+
+  const gingerVisibleNow = activityDirector.isGingerVisible || setSceneDirector.isGingerSceneVisible;
+  return {
+    timeSec,
+    agents: {
+      kandy: buildAgentSnap(kandyAgent, true),
+      rani: buildAgentSnap(raniAgent, true),
+      raja: buildAgentSnap(rajaAgent, true),
+      billie: buildAgentSnap(billieAgent, true),
+      milo: buildAgentSnap(miloAgent, true),
+      ginger: buildAgentSnap(gingerAgent, gingerVisibleNow),
+    },
+    bubbles: speechOverlay.getActiveBubbleSnapshots(),
+    sleepBubbles: speechOverlay.getSleepBubbleSnapshots(),
+    props: propManager.getReplaySnapshots(),
+    vfx: {
+      ...liveVfxState,
+      bathTapPos: liveVfxState.bathTapPos ? { ...liveVfxState.bathTapPos } : undefined,
+      kitchenTapPos: liveVfxState.kitchenTapPos ? { ...liveVfxState.kitchenTapPos } : undefined,
+      toiletPeePos: liveVfxState.toiletPeePos ? { ...liveVfxState.toiletPeePos } : undefined,
+      redLaserOrigin: liveVfxState.redLaserOrigin ? { ...liveVfxState.redLaserOrigin } : undefined,
+      redLaserDot: liveVfxState.redLaserDot ? { ...liveVfxState.redLaserDot } : undefined,
+      magicMirrorPos: liveVfxState.magicMirrorPos ? { ...liveVfxState.magicMirrorPos } : undefined,
+      birdPos: liveVfxState.birdPos ? { ...liveVfxState.birdPos } : undefined,
+      squirrelPos: liveVfxState.squirrelPos ? { ...liveVfxState.squirrelPos } : undefined,
+      billieCapturePos: liveVfxState.billieCapturePos
+        ? { ...liveVfxState.billieCapturePos }
+        : undefined,
+    },
+  };
+}
 
 // ---------- 7. Kickoff Welcome Walk & Fixed-Delta Animation Loop ----------
 // Send Kandy & the pets moving right away so the whole 5-star household feels alive!
@@ -1633,6 +2000,93 @@ function animate(): void {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
   const currentTime = getUkTimeOfDay();
+
+  // ---- REPLAY MODE: Pause live simulation safely & render scrubbed 60s DVR frame with 100% free camera! ----
+  if (isReplayMode) {
+    const bounds = replayRecorder.getTimeBounds();
+    if (isPlayingReplay) {
+      replayTimeSec += dt * replayPlaybackRate;
+      if (replayTimeSec >= bounds.maxSec) {
+        exitReplayMode();
+      }
+    }
+    if (isReplayMode) {
+      const frame = replayRecorder.sampleAt(replayTimeSec);
+      const floorMode = dollhouse.getFloorMode();
+      const animDt = isPlayingReplay ? dt * replayPlaybackRate : 0.0001;
+      if (frame) {
+        for (const id of ['kandy', 'rani', 'raja', 'billie', 'milo'] as const) {
+          applyRigReplaySnapshot(rigs.get(id)!, frame.agents[id], animDt, floorMode);
+        }
+        applyRigReplaySnapshot(gingerRig, frame.agents.ginger, animDt, floorMode);
+        propManager.applyReplaySnapshots(frame.props, worldRegistry);
+        applyVisualVfxSnapshot(frame.vfx);
+        speechOverlay.applyReplaySnapshot(frame.bubbles, frame.sleepBubbles);
+        hud.updateAgentStatuses({
+          kandy: frame.agents.kandy.statusLabel,
+          rani: frame.agents.rani.statusLabel,
+          raja: frame.agents.raja.statusLabel,
+          billie: frame.agents.billie.statusLabel,
+          milo: frame.agents.milo.statusLabel,
+        });
+      }
+
+      cameraRig.update(dt);
+      dollhouse.update(isPlayingReplay ? dt * replayPlaybackRate : 0.008, cameraRig.camera);
+      furnitureCutaway.update(
+        cameraRig.camera,
+        dollhouse.getWallMode(),
+        worldRegistry.getAll(),
+        furnitureMeshes,
+        buildTool.holdingId,
+        dt
+      );
+      speechOverlay.update(dt, cameraRig.camera, host.clientWidth, host.clientHeight, {
+        getHeadWorldPos: (speakerId) => {
+          if (speakerId === 'magic_mirror') {
+            if (dollhouse.getFloorMode() === 'downstairs') return null;
+            const sinkObj = worldRegistry
+              .getAll()
+              .find((o) => o.def.defId === 'bathroom_sink' && o.floor === 1);
+            if (!sinkObj) return null;
+            const center = worldRegistry.getWorldCenter(sinkObj);
+            const rad = (-sinkObj.rotation * Math.PI) / 180;
+            return new THREE.Vector3(
+              center.x + -0.11 * Math.cos(rad) + -0.34 * Math.sin(rad),
+              center.y + 2.08,
+              center.z - -0.11 * Math.sin(rad) + -0.34 * Math.cos(rad)
+            );
+          }
+          if (speakerId === 'ginger') {
+            return gingerRig.root.visible ? gingerRig.getHeadWorldPosition() : null;
+          }
+          if (speakerId === 'milo' && frame?.agents.milo.isTuckedUnderBlanket) {
+            const p = frame.agents.milo.position;
+            const visible =
+              floorMode === 'both' ||
+              (floorMode === 'downstairs' && frame.agents.milo.floor === 0) ||
+              (floorMode === 'upstairs' && frame.agents.milo.floor === 1);
+            return visible ? new THREE.Vector3(p.x, p.y + 0.34, p.z) : null;
+          }
+          const rig = rigs.get(speakerId as HouseholdCharacterId);
+          if (!rig || !rig.root.visible) return null;
+          return rig.getHeadWorldPosition();
+        },
+      });
+      replayBar.update({
+        isReplayMode: true,
+        isPlayingReplay,
+        playbackRate: replayPlaybackRate,
+        minSec: bounds.minSec,
+        maxSec: bounds.maxSec,
+        currentSec: replayTimeSec,
+        chatLog: replayRecorder.getChatLog(),
+        chatLogVersion: replayRecorder.chatLogVersion,
+      });
+      renderer.render(dollhouse.scene, cameraRig.camera);
+      return;
+    }
+  }
 
   // 1. Simulation update + Set Scene Director + Pet & Household Activity Directors
   setSceneDirector.update(
@@ -1767,12 +2221,14 @@ function animate(): void {
 
   // Sync room-wide 3D Thor lightning bolts straight from Kandy's raised Mjölnir head!
   const kandyRigLive = rigs.get('kandy')!;
+  liveVfxState.thorLightningActive = setSceneDirector.isThorLightningActive;
   dollhouse.setThorLightning(
     setSceneDirector.isThorLightningActive,
     setSceneDirector.isThorLightningActive ? kandyRigLive.getMjolnirHeadWorldPosition() : undefined
   );
 
   // Sync Olympus golden sunbeam (follows Goddess Rani during her Paw-Kiss Promenade!) & 3D tossed petals!
+  liveVfxState.olympusActive = setSceneDirector.isOlympusVFXActive;
   dollhouse.setOlympusVFX(
     setSceneDirector.isOlympusVFXActive,
     setSceneDirector.isOlympusVFXActive ? raniAgent.position : undefined,
@@ -1782,6 +2238,17 @@ function animate(): void {
   );
 
   // Sync Raja's 3D wall/furniture Speedster ribbon + friction flames, Billie's Red-Alert Dome + Capture Cage, & Super Milo's 2m Flight + Laser Eyes!
+  liveVfxState.rajaSpeedActive = setSceneDirector.isRajaSpeedVFXActive;
+  liveVfxState.rajaFlamesLevel = setSceneDirector.rajaFlamesStage;
+  liveVfxState.sceneTranslucent = setSceneDirector.isSceneActive;
+  liveVfxState.billieShieldActive = setSceneDirector.isBillieShieldVFXActive;
+  liveVfxState.billieRedAlert = setSceneDirector.isBillieRedAlertActive;
+  liveVfxState.billieCapturePos = setSceneDirector.isBillieCaptureActive
+    ? { ...gingerAgent.position }
+    : undefined;
+  liveVfxState.miloFlightActive = setSceneDirector.isMiloFlightVFXActive;
+  liveVfxState.miloLaserActive = setSceneDirector.isMiloLaserVFXActive;
+
   dollhouse.setRajaSpeedVFX(
     setSceneDirector.isRajaSpeedVFXActive,
     setSceneDirector.isRajaSpeedVFXActive ? rajaAgent.position : undefined
@@ -1825,13 +2292,15 @@ function animate(): void {
   }
 
   // Toggle Milo's raised cozy plaid blanket mound whenever Milo burrows underneath to snooze!
+  const miloMoundNow =
+    miloAgent.state === 'napping' && miloAgent.getActiveSlot()?.defId === 'milo_blanket';
+  liveVfxState.miloUnderBlanketMound = miloMoundNow;
   const miloBlanketObj = worldRegistry.getAll().find((o) => o.def.defId === 'milo_blanket');
   if (miloBlanketObj) {
     const blanketMesh = furnitureMeshes.get(miloBlanketObj.instanceId);
     const mound = blanketMesh?.getObjectByName('MiloUnderBlanketMound');
     if (mound) {
-      mound.visible =
-        miloAgent.state === 'napping' && miloAgent.getActiveSlot()?.defId === 'milo_blanket';
+      mound.visible = miloMoundNow;
     }
   }
 
@@ -1922,7 +2391,23 @@ function animate(): void {
     },
   });
 
-  // 4. Optional A* & NavGrid live overlay
+  // 4. Record rolling 60-second Instant Replay buffer & update bottom DVR bar + chat log
+  if (!buildTool.active) {
+    replayRecorder.record(dt, (timeSec) => captureCurrentReplayFrame(timeSec));
+    const bounds = replayRecorder.getTimeBounds();
+    replayBar.update({
+      isReplayMode: false,
+      isPlayingReplay: false,
+      playbackRate: replayPlaybackRate,
+      minSec: bounds.minSec,
+      maxSec: bounds.maxSec,
+      currentSec: bounds.maxSec,
+      chatLog: replayRecorder.getChatLog(),
+      chatLogVersion: replayRecorder.chatLogVersion,
+    });
+  }
+
+  // 5. Optional A* & NavGrid live overlay
   if (navDebugVisible) {
     debugRefreshTimer -= dt;
     if (debugRefreshTimer <= 0) {

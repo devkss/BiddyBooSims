@@ -2409,4 +2409,221 @@ describe('V1.60 Household Activities: Door Service, Cat Flap, Blanket Routine, M
     ).toBe(false);
     expect(hToilet.director.getRajaLaserBlockReason(hToilet.agents)).toContain('bathroom');
   });
+
+  it('V2.19 keeps Queen Rani snout cleanly clear of closed Front & Back Doors while waiting (never poking face through door!) and makes Kandy clean up any Bathroom TP mess BEFORE using the toilet', () => {
+    // 1. Front Door & Back Door closed-door standoff clearances (cat snout extends ~0.40m along yaw!)
+    const CAT_SNOUT_REACH = 0.4;
+    const FRONT_DOOR_OUTER_X = 12.57;
+    const FRONT_DOOR_INNER_X = 12.43;
+    const BACK_DOOR_OUTER_Z = 5.07;
+    const BACK_DOOR_INNER_Z = 4.93;
+
+    // 1a. Front Door: place Rani right beside the closed Front Door inside -> she must stand clear while waiting AND clear outside on stepping stone!
+    const hFront = createHouseholdHarness();
+    hFront.agents.rani.position = { x: 12.2, y: 0, z: 1.0 }; // Right next to Front Door inside!
+    hFront.agents.kandy.position = { x: 9.75, y: 0, z: 1.25 };
+    expect(
+      hFront.director.triggerRaniDoorService(
+        hFront.grid,
+        hFront.agents,
+        hFront.allAgents,
+        hFront.callbacks,
+        'front',
+        'grass_poo'
+      )
+    ).toBe(true);
+
+    let checkedFrontInsideWait = false;
+    let checkedFrontOutsideWait = false;
+    for (let tick = 0; tick < 700; tick++) {
+      hFront.director.update(
+        0.05,
+        hFront.grid,
+        hFront.world,
+        hFront.props,
+        hFront.agents,
+        hFront.allAgents,
+        false,
+        'afternoon',
+        'clear',
+        hFront.callbacks
+      );
+      for (const a of hFront.allAgents) {
+        a.update(0.05, hFront.grid, hFront.world, hFront.allAgents, false, 'afternoon');
+      }
+      if (hFront.director.doorServicePhase === 'opening_out') {
+        checkedFrontInsideWait = true;
+        const snoutX = hFront.agents.rani.position.x + Math.sin(hFront.agents.rani.yaw) * CAT_SNOUT_REACH;
+        expect(snoutX).toBeLessThan(FRONT_DOOR_INNER_X);
+      }
+      // Move Kandy across the Living Room once Rani is outside so she genuinely waits at the closed Front Door!
+      if (hFront.director.doorServicePhase === 'rani_outside' && hFront.agents.kandy.position.x > 10.5) {
+        hFront.agents.kandy.position = { x: 7.25, y: 0, z: 4.25 };
+        hFront.agents.kandy.path = [];
+      }
+      if (
+        hFront.director.doorServicePhase === 'rani_waiting_return' &&
+        hFront.agents.rani.state === 'idle'
+      ) {
+        checkedFrontOutsideWait = true;
+        const snoutX = hFront.agents.rani.position.x + Math.sin(hFront.agents.rani.yaw) * CAT_SNOUT_REACH;
+        expect(snoutX).toBeGreaterThan(FRONT_DOOR_OUTER_X + 0.05);
+        break;
+      }
+    }
+    expect(checkedFrontInsideWait).toBe(true);
+    expect(checkedFrontOutsideWait).toBe(true);
+
+    // 1b. Back Door: verify both inside wait & outside patio wait stay strictly clear of closed Back Door!
+    const hBack = createHouseholdHarness();
+    hBack.agents.rani.position = { x: 3.55, y: 0, z: 4.75 }; // Right next to Back Door inside!
+    hBack.agents.kandy.position = { x: 3.25, y: 0, z: 3.25 };
+    expect(
+      hBack.director.triggerRaniDoorService(
+        hBack.grid,
+        hBack.agents,
+        hBack.allAgents,
+        hBack.callbacks,
+        'back',
+        'grass_poo'
+      )
+    ).toBe(true);
+
+    let checkedBackInsideWait = false;
+    let checkedBackOutsideWait = false;
+    for (let tick = 0; tick < 700; tick++) {
+      hBack.director.update(
+        0.05,
+        hBack.grid,
+        hBack.world,
+        hBack.props,
+        hBack.agents,
+        hBack.allAgents,
+        false,
+        'afternoon',
+        'clear',
+        hBack.callbacks
+      );
+      for (const a of hBack.allAgents) {
+        a.update(0.05, hBack.grid, hBack.world, hBack.allAgents, false, 'afternoon');
+      }
+      if (hBack.director.doorServicePhase === 'opening_out') {
+        checkedBackInsideWait = true;
+        const snoutZ = hBack.agents.rani.position.z + Math.cos(hBack.agents.rani.yaw) * CAT_SNOUT_REACH;
+        expect(snoutZ).toBeLessThan(BACK_DOOR_INNER_Z);
+      }
+      // Move Kandy into the Living Room once Rani is on the patio so she genuinely waits at the closed Back Door!
+      if (hBack.director.doorServicePhase === 'rani_outside' && hBack.agents.kandy.position.x < 6.0) {
+        hBack.agents.kandy.position = { x: 8.25, y: 0, z: 3.25 };
+        hBack.agents.kandy.path = [];
+      }
+      if (
+        hBack.director.doorServicePhase === 'rani_waiting_return' &&
+        hBack.agents.rani.state === 'idle'
+      ) {
+        checkedBackOutsideWait = true;
+        const snoutZ = hBack.agents.rani.position.z + Math.cos(hBack.agents.rani.yaw) * CAT_SNOUT_REACH;
+        expect(snoutZ).toBeGreaterThan(BACK_DOOR_OUTER_Z + 0.05);
+        break;
+      }
+    }
+    expect(checkedBackInsideWait).toBe(true);
+    expect(checkedBackOutsideWait).toBe(true);
+
+    // 2. Raja TP Unravel -> Kandy busy/interrupted (mess stays on Bathroom floor!) -> Kandy goes to Toilet -> cleans up TP mess FIRST, then completes full toilet routine!
+    const hTp = createHouseholdHarness();
+    hTp.agents.raja.floor = 1;
+    hTp.agents.raja.position = { x: 2.25, y: 3.0, z: 3.25 };
+    hTp.agents.kandy.floor = 0;
+    hTp.agents.kandy.position = { x: 8.75, y: 0, z: 3.25 };
+
+    expect(
+      hTp.director.triggerRajaToiletPaper(hTp.grid, hTp.world, hTp.agents, hTp.allAgents, hTp.callbacks)
+    ).toBe(true);
+
+    // Keep Kandy busy making coffee while Raja shreds the roll and leaves it in `mess_waiting`!
+    expect(
+      hTp.director.triggerKandyCoffeeRoutine(
+        hTp.grid,
+        hTp.world,
+        hTp.agents,
+        hTp.allAgents,
+        hTp.callbacks,
+        'kitchen'
+      )
+    ).toBe(true);
+
+    for (let tick = 0; tick < 300; tick++) {
+      hTp.director.update(
+        0.05,
+        hTp.grid,
+        hTp.world,
+        hTp.props,
+        hTp.agents,
+        hTp.allAgents,
+        false,
+        'afternoon',
+        'clear',
+        hTp.callbacks
+      );
+      for (const a of hTp.allAgents) {
+        a.update(0.05, hTp.grid, hTp.world, hTp.allAgents, false, 'afternoon');
+      }
+      if (hTp.director.rajaToiletPaperPhase === 'mess_waiting' && !hTp.director.isKandyMakingCoffee) {
+        break;
+      }
+    }
+    // Wait until Kandy finishes coffee or clear coffee cleanly, ensuring mess is STILL waiting on the Bathroom floor!
+    if (hTp.director.isKandyMakingCoffee) {
+      for (let tick = 0; tick < 500; tick++) {
+        hTp.director.update(0.05, hTp.grid, hTp.world, hTp.props, hTp.agents, hTp.allAgents, false, 'afternoon', 'clear', hTp.callbacks);
+        for (const a of hTp.allAgents) a.update(0.05, hTp.grid, hTp.world, hTp.allAgents, false, 'afternoon');
+        if (!hTp.director.isKandyMakingCoffee) break;
+      }
+    }
+    expect(hTp.director.bathroomTpMessAmount).toBeGreaterThan(0.5);
+
+    // Now send Kandy straight to the Toilet (even if he was already heading to clean OR still in mess_waiting!)
+    expect(
+      hTp.director.triggerKandyToilet(hTp.grid, hTp.world, hTp.agents, hTp.allAgents, hTp.callbacks, 'pee')
+    ).toBe(true);
+
+    const phaseOrder: string[] = [];
+    for (let tick = 0; tick < 800; tick++) {
+      hTp.director.update(
+        0.05,
+        hTp.grid,
+        hTp.world,
+        hTp.props,
+        hTp.agents,
+        hTp.allAgents,
+        false,
+        'afternoon',
+        'clear',
+        hTp.callbacks
+      );
+      for (const a of hTp.allAgents) {
+        a.update(0.05, hTp.grid, hTp.world, hTp.allAgents, false, 'afternoon');
+      }
+      const tp = hTp.director.kandyToiletPhase;
+      if (phaseOrder[phaseOrder.length - 1] !== tp) {
+        phaseOrder.push(tp);
+      }
+      if (phaseOrder.includes('peeing_stand') && tp === 'idle') break;
+    }
+
+    // Verify Kandy cleaned up Raja's TP mess STRICTLY BEFORE peeing, left the floor spotless, and finished the full toilet routine!
+    const cleanIdx = phaseOrder.indexOf('cleaning_tp_first');
+    const peeIdx = phaseOrder.indexOf('peeing_stand');
+    const flushIdx = phaseOrder.indexOf('flushing');
+    const washIdx = phaseOrder.indexOf('washing_hands');
+    expect(cleanIdx).toBeGreaterThan(-1);
+    expect(peeIdx).toBeGreaterThan(cleanIdx);
+    expect(flushIdx).toBeGreaterThan(peeIdx);
+    expect(washIdx).toBeGreaterThan(flushIdx);
+    expect(hTp.director.bathroomTpMessAmount).toBe(0);
+    expect(hTp.routineVfx.tpMessAmount).toBe(0);
+    expect(hTp.director.rajaToiletPaperPhase).toBe('idle');
+    expect(hTp.director.kandyToiletPhase).toBe('idle');
+  });
 });

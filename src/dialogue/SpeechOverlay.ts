@@ -1,8 +1,15 @@
 import * as THREE from 'three';
+import type {
+  ReplayBubbleSnapshot,
+  ReplaySleepBubbleSnapshot,
+} from '../sim/ReplayRecorder';
 import type { DialogueBeat, GeneratedConversation } from './types';
 
 interface ActiveBubble {
   speakerId: string;
+  speakerName: string;
+  accentColor: string;
+  text: string;
   el: HTMLDivElement;
   remainingSec: number;
 }
@@ -27,8 +34,18 @@ export class SpeechOverlay {
   private host: HTMLElement;
   private activeBubbles = new Map<string, ActiveBubble>();
   private sleepBubbles = new Map<string, ActiveSleepBubble>();
+  private replayMode = false;
+  private replayBubbles = new Map<string, ActiveBubble>();
+  private replaySleepBubbles = new Map<string, ActiveSleepBubble>();
   private queue: DialogueBeat[] = [];
   private nextBeatTimer = 0;
+  /** Optional listener invoked whenever a live speech bubble appears (feeds the 60s clickable chat log!) */
+  onBubbleShown?: (
+    speakerId: string,
+    speakerName: string,
+    accentColor: string,
+    text: string
+  ) => void;
 
   constructor(host: HTMLElement) {
     this.host = host;
@@ -77,9 +94,159 @@ export class SpeechOverlay {
 
     this.activeBubbles.set(speakerId, {
       speakerId,
+      speakerName,
+      accentColor,
+      text,
       el,
       remainingSec: durationSec,
     });
+    if (!this.replayMode) {
+      this.onBubbleShown?.(speakerId, speakerName, accentColor, text);
+    } else {
+      el.style.display = 'none';
+    }
+  }
+
+  /** Captures all currently visible live speech bubbles for the 60s DVR replay buffer. */
+  getActiveBubbleSnapshots(): ReplayBubbleSnapshot[] {
+    const out: ReplayBubbleSnapshot[] = [];
+    for (const b of this.activeBubbles.values()) {
+      out.push({
+        speakerId: b.speakerId,
+        speakerName: b.speakerName,
+        accentColor: b.accentColor,
+        text: b.text,
+      });
+    }
+    return out;
+  }
+
+  /** Captures all currently visible live sleeping/dreaming badges for the 60s DVR replay buffer. */
+  getSleepBubbleSnapshots(): ReplaySleepBubbleSnapshot[] {
+    const out: ReplaySleepBubbleSnapshot[] = [];
+    for (const s of this.sleepBubbles.values()) {
+      out.push({
+        speakerId: s.speakerId,
+        kind: s.kind,
+        text: s.text,
+      });
+    }
+    return out;
+  }
+
+  /** Freezes & hides live bubbles without deleting them so Instant Replay can render scrubbed bubbles cleanly. */
+  enterReplayMode(): void {
+    if (this.replayMode) return;
+    this.replayMode = true;
+    for (const b of this.activeBubbles.values()) {
+      b.el.style.display = 'none';
+    }
+    for (const s of this.sleepBubbles.values()) {
+      s.el.style.display = 'none';
+    }
+  }
+
+  /** Displays the exact speech & sleep/dream bubbles captured in a replayed frame (flicker-free DOM diffing!). */
+  applyReplaySnapshot(
+    bubbles: readonly ReplayBubbleSnapshot[],
+    sleepBubbles: readonly ReplaySleepBubbleSnapshot[]
+  ): void {
+    if (!this.replayMode) this.enterReplayMode();
+
+    const nextIds = new Set<string>();
+    for (const b of bubbles) {
+      nextIds.add(b.speakerId);
+      const existing = this.replayBubbles.get(b.speakerId);
+      if (
+        existing &&
+        existing.text === b.text &&
+        existing.speakerName === b.speakerName &&
+        existing.accentColor === b.accentColor
+      ) {
+        continue;
+      }
+      if (existing) {
+        existing.el.remove();
+        this.replayBubbles.delete(b.speakerId);
+      }
+
+      const el = document.createElement('div');
+      el.className = 'speech-bubble visible';
+      el.dataset.speaker = b.speakerId;
+      el.style.borderColor = b.accentColor;
+      el.style.setProperty('--bubble-accent', b.accentColor);
+
+      const header = document.createElement('span');
+      header.className = 'speech-speaker';
+      header.textContent = b.speakerName;
+
+      const body = document.createElement('span');
+      body.textContent = b.text;
+
+      el.append(header, body);
+      this.host.appendChild(el);
+      this.replayBubbles.set(b.speakerId, {
+        speakerId: b.speakerId,
+        speakerName: b.speakerName,
+        accentColor: b.accentColor,
+        text: b.text,
+        el,
+        remainingSec: 1,
+      });
+    }
+    for (const [id, old] of [...this.replayBubbles.entries()]) {
+      if (!nextIds.has(id)) {
+        old.el.remove();
+        this.replayBubbles.delete(id);
+      }
+    }
+
+    const nextSleepIds = new Set<string>();
+    for (const s of sleepBubbles) {
+      nextSleepIds.add(s.speakerId);
+      const existing = this.replaySleepBubbles.get(s.speakerId);
+      if (existing && existing.kind === s.kind && existing.text === s.text) {
+        continue;
+      }
+      if (existing) {
+        existing.kind = s.kind;
+        existing.text = s.text;
+        existing.el.classList.toggle('is-dream', s.kind === 'dream');
+        existing.el.textContent = s.text;
+        continue;
+      }
+      const el = document.createElement('div');
+      el.className = s.kind === 'dream' ? 'sleep-bubble is-dream visible' : 'sleep-bubble visible';
+      el.dataset.speaker = s.speakerId;
+      el.textContent = s.text;
+      this.host.appendChild(el);
+      this.replaySleepBubbles.set(s.speakerId, {
+        speakerId: s.speakerId,
+        kind: s.kind,
+        text: s.text,
+        el,
+      });
+    }
+    for (const [id, old] of [...this.replaySleepBubbles.entries()]) {
+      if (!nextSleepIds.has(id)) {
+        old.el.remove();
+        this.replaySleepBubbles.delete(id);
+      }
+    }
+  }
+
+  /** Clears replay bubbles and seamlessly restores the paused live bubbles! */
+  exitReplayMode(): void {
+    if (!this.replayMode) return;
+    this.replayMode = false;
+    for (const b of this.replayBubbles.values()) {
+      b.el.remove();
+    }
+    this.replayBubbles.clear();
+    for (const s of this.replaySleepBubbles.values()) {
+      s.el.remove();
+    }
+    this.replaySleepBubbles.clear();
   }
 
   /**
@@ -135,6 +302,19 @@ export class SpeechOverlay {
     viewportHeight: number,
     provider: HeadPositionProvider
   ): void {
+    // In Replay Mode, keep live queue & timers frozen while smoothly projecting scrubbed replay bubbles!
+    if (this.replayMode) {
+      this.projectBubbles(
+        this.replayBubbles,
+        this.replaySleepBubbles,
+        camera,
+        viewportWidth,
+        viewportHeight,
+        provider
+      );
+      return;
+    }
+
     // 1. Advance multi-beat conversation queue sequentially
     if (this.queue.length > 0) {
       this.nextBeatTimer -= dt;
@@ -152,19 +332,39 @@ export class SpeechOverlay {
       }
     }
 
-    // 2. Expire finished bubbles & project remaining bubbles to 2D screen space
-    const placedRects: Array<{ x: number; y: number; w: number; h: number }> = [];
-    const proj = new THREE.Vector3();
-
+    // 2. Expire finished live bubbles
     for (const [id, bubble] of [...this.activeBubbles.entries()]) {
       bubble.remainingSec -= dt;
       if (bubble.remainingSec <= 0) {
         bubble.el.classList.remove('visible');
         setTimeout(() => bubble.el.remove(), 220);
         this.activeBubbles.delete(id);
-        continue;
       }
+    }
 
+    // 3. Project live bubbles & sleep/dream badges cleanly to 2D screen space
+    this.projectBubbles(
+      this.activeBubbles,
+      this.sleepBubbles,
+      camera,
+      viewportWidth,
+      viewportHeight,
+      provider
+    );
+  }
+
+  private projectBubbles(
+    bubbleMap: Map<string, ActiveBubble>,
+    sleepMap: Map<string, ActiveSleepBubble>,
+    camera: THREE.Camera,
+    viewportWidth: number,
+    viewportHeight: number,
+    provider: HeadPositionProvider
+  ): void {
+    const placedRects: Array<{ x: number; y: number; w: number; h: number }> = [];
+    const proj = new THREE.Vector3();
+
+    for (const [id, bubble] of bubbleMap.entries()) {
       const worldPos = provider.getHeadWorldPos(id);
       if (!worldPos) {
         bubble.el.style.display = 'none';
@@ -186,7 +386,7 @@ export class SpeechOverlay {
 
       // Clamp cleanly inside screen bounds
       sx = Math.max(bw / 2 + 12, Math.min(viewportWidth - bw / 2 - 12, sx));
-      sy = Math.max(bh + 76, Math.min(viewportHeight - 90, sy));
+      sy = Math.max(bh + 76, Math.min(viewportHeight - 124, sy));
 
       // Collision-free vertical nudge if overlapping another live bubble
       for (const rect of placedRects) {
@@ -202,10 +402,8 @@ export class SpeechOverlay {
       bubble.el.style.top = `${sy.toFixed(1)}px`;
     }
 
-    // 3. Project lightweight floating sleeping/snoring emojis & nighttime personality dream bubbles
-    for (const [id, sb] of this.sleepBubbles.entries()) {
-      // Dialogue speech bubble takes priority if the character just spoke
-      if (this.activeBubbles.has(id)) {
+    for (const [id, sb] of sleepMap.entries()) {
+      if (bubbleMap.has(id)) {
         sb.el.style.display = 'none';
         continue;
       }
@@ -229,7 +427,7 @@ export class SpeechOverlay {
       const bh = sb.el.offsetHeight || 32;
 
       sx = Math.max(bw / 2 + 10, Math.min(viewportWidth - bw / 2 - 10, sx));
-      sy = Math.max(bh + 72, Math.min(viewportHeight - 86, sy));
+      sy = Math.max(bh + 72, Math.min(viewportHeight - 120, sy));
 
       for (const rect of placedRects) {
         const overlapX = Math.abs(sx - rect.x) < (bw + rect.w) * 0.5 + 6;

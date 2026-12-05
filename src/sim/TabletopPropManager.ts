@@ -11,6 +11,7 @@ import {
   buildCigarettePackMesh,
   buildCoffeeMugMesh,
 } from '../render/models/householdProps';
+import type { ReplayPropSnapshot } from './ReplayRecorder';
 import type { PlacedObject, WorldRegistry } from './WorldRegistry';
 
 export type KnockablePropKind =
@@ -362,6 +363,111 @@ export class TabletopPropManager {
     return registry.getAll().find((o) => o.def.defId === surfaceDefId);
   }
 
+  /** Captures lightweight status + fall progress for all tabletop props for the 60s replay buffer. */
+  getReplaySnapshots(): ReplayPropSnapshot[] {
+    const out: ReplayPropSnapshot[] = [];
+    for (const p of this.props.values()) {
+      out.push({
+        id: p.id,
+        status: p.status,
+        fallProgress: p.fallProgress,
+      });
+    }
+    return out;
+  }
+
+  /**
+   * Applies a visual-only replay pose to tabletop prop meshes without mutating live `status`/`fallProgress`.
+   * Exiting replay and calling `update(0, registry)` immediately restores live prop positions!
+   */
+  applyReplaySnapshots(snapshots: readonly ReplayPropSnapshot[], registry: WorldRegistry): void {
+    const parentCache = new Map<KnockableSurfaceDefId, PlacedObject | undefined>();
+    const getParent = (defId: KnockableSurfaceDefId) => {
+      if (!parentCache.has(defId)) {
+        parentCache.set(defId, this.getParentObject(registry, defId));
+      }
+      return parentCache.get(defId);
+    };
+    const byId = new Map(snapshots.map((s) => [s.id, s]));
+    for (const p of this.props.values()) {
+      const parent = getParent(p.surfaceDefId);
+      if (!parent) {
+        p.mesh.visible = false;
+        continue;
+      }
+      p.mesh.visible = true;
+      const snap = byId.get(p.id);
+      this.positionPropMesh(
+        p,
+        parent,
+        registry,
+        snap?.status ?? p.status,
+        snap?.fallProgress ?? p.fallProgress
+      );
+    }
+  }
+
+  private positionPropMesh(
+    p: KnockablePropState,
+    parent: PlacedObject,
+    registry: WorldRegistry,
+    status: KnockablePropState['status'],
+    fallProgress: number
+  ): void {
+    const center = registry.getWorldCenter(parent);
+    const restOff = rotateLocalXZ(p.restLocal, parent.rotation);
+    const knockOff = rotateLocalXZ(p.knockedLocal, parent.rotation);
+
+    const rx = center.x + restOff.x;
+    const ry = center.y + restOff.y;
+    const rz = center.z + restOff.z;
+    const kx = center.x + knockOff.x;
+    const ky = center.y + knockOff.y;
+    const kz = center.z + knockOff.z;
+    const baseYaw = (-parent.rotation * Math.PI) / 180 + (p.restYawOffset ?? 0);
+
+    const tiltTarget =
+      p.kind === 'coffee_mug'
+        ? Math.PI * 0.48
+        : p.kind === 'vr_controller'
+          ? Math.PI * 0.44
+          : p.kind === 'vr_headset'
+            ? Math.PI * 0.22
+            : p.kind === 'game_controller'
+              ? Math.PI * 0.16
+              : Math.PI * 0.12;
+    const rollTarget =
+      p.kind === 'vr_headset' ? 0.32 : p.kind === 'game_controller' ? 0.24 : 0.53;
+
+    if (status === 'on_surface') {
+      p.mesh.position.set(rx, ry, rz);
+      p.mesh.rotation.set(0, baseYaw, 0);
+    } else if (status === 'falling') {
+      const t = Math.max(0, Math.min(1, fallProgress));
+      if (t < 0.38) {
+        const s = t / 0.38;
+        p.mesh.position.set(rx + (kx - rx) * 0.45 * s, ry, rz + (kz - rz) * 0.45 * s);
+        p.mesh.rotation.set(0, baseYaw + s * 0.4, s * 0.18);
+      } else {
+        const f = (t - 0.38) / 0.62;
+        const easeY = f * f;
+        p.mesh.position.set(
+          rx + (kx - rx) * (0.45 + 0.55 * f),
+          ry + (ky - ry) * easeY,
+          rz + (kz - rz) * (0.45 + 0.55 * f)
+        );
+        p.mesh.rotation.set(
+          tiltTarget * f,
+          baseYaw + 0.4 + f * 1.1,
+          0.18 + f * (rollTarget - 0.18)
+        );
+      }
+    } else {
+      p.mesh.position.set(kx, ky, kz);
+      p.mesh.rotation.set(tiltTarget, baseYaw + 1.5, rollTarget);
+    }
+  }
+
   update(dt: number, registry: WorldRegistry): void {
     const parentCache = new Map<KnockableSurfaceDefId, PlacedObject | undefined>();
     const getParent = (defId: KnockableSurfaceDefId) => {
@@ -378,63 +484,13 @@ export class TabletopPropManager {
         continue;
       }
       p.mesh.visible = true;
-
-      const center = registry.getWorldCenter(parent);
-      const restOff = rotateLocalXZ(p.restLocal, parent.rotation);
-      const knockOff = rotateLocalXZ(p.knockedLocal, parent.rotation);
-
-      const rx = center.x + restOff.x;
-      const ry = center.y + restOff.y;
-      const rz = center.z + restOff.z;
-      const kx = center.x + knockOff.x;
-      const ky = center.y + knockOff.y;
-      const kz = center.z + knockOff.z;
-      const baseYaw = (-parent.rotation * Math.PI) / 180 + (p.restYawOffset ?? 0);
-
-      const tiltTarget =
-        p.kind === 'coffee_mug'
-          ? Math.PI * 0.48
-          : p.kind === 'vr_controller'
-            ? Math.PI * 0.44
-            : p.kind === 'vr_headset'
-              ? Math.PI * 0.22
-              : p.kind === 'game_controller'
-                ? Math.PI * 0.16
-                : Math.PI * 0.12;
-      const rollTarget = p.kind === 'vr_headset' ? 0.32 : p.kind === 'game_controller' ? 0.24 : 0.53;
-
-      if (p.status === 'on_surface') {
-        p.mesh.position.set(rx, ry, rz);
-        p.mesh.rotation.set(0, baseYaw, 0);
-      } else if (p.status === 'falling') {
+      if (p.status === 'falling') {
         p.fallProgress = Math.min(1, p.fallProgress + dt / 0.52);
-        const t = p.fallProgress;
-        // Phase 1 (0..0.38): slide across shelf/tabletop; Phase 2 (0.38..1.0): tumble down onto floor!
-        if (t < 0.38) {
-          const s = t / 0.38;
-          p.mesh.position.set(rx + (kx - rx) * 0.45 * s, ry, rz + (kz - rz) * 0.45 * s);
-          p.mesh.rotation.set(0, baseYaw + s * 0.4, s * 0.18);
-        } else {
-          const f = (t - 0.38) / 0.62;
-          const easeY = f * f;
-          p.mesh.position.set(
-            rx + (kx - rx) * (0.45 + 0.55 * f),
-            ry + (ky - ry) * easeY,
-            rz + (kz - rz) * (0.45 + 0.55 * f)
-          );
-          p.mesh.rotation.set(
-            tiltTarget * f,
-            baseYaw + 0.4 + f * 1.1,
-            0.18 + f * (rollTarget - 0.18)
-          );
-        }
         if (p.fallProgress >= 1) {
           p.status = 'knocked';
         }
-      } else {
-        p.mesh.position.set(kx, ky, kz);
-        p.mesh.rotation.set(tiltTarget, baseYaw + 1.5, rollTarget);
       }
+      this.positionPropMesh(p, parent, registry, p.status, p.fallProgress);
     }
   }
 }

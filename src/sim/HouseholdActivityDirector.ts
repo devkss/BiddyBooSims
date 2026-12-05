@@ -175,6 +175,7 @@ export type KandyToiletMode = 'poo' | 'pee';
 export type KandyToiletPhase =
   | 'idle'
   | 'to_toilet'
+  | 'cleaning_tp_first'
   | 'pulling_down'
   | 'sitting_poo'
   | 'wiping'
@@ -272,17 +273,20 @@ const DOOR_SPECS: Record<ExteriorDoorKind, DoorGeometrySpec> = {
     kandyTile: { floor: 0, x: 23, z: 1 },
     raniInTile: { floor: 0, x: 23, z: 2 },
     insidePos: { x: 11.75, y: 0, z: 1.25 },
-    thresholdOut: { x: 12.78, y: 0, z: 1.0 },
-    outsideSpot: { x: 13.35, y: 0, z: 1.05 },
+    // Centered on 1st front stepping stone (x=13.08m) so Rani's snout (+0.40m) stays >= 11cm clear of closed Front Door (x=12.57m)!
+    thresholdOut: { x: 13.08, y: -0.045, z: 1.0 },
+    outsideSpot: { x: 13.55, y: -0.045, z: 1.05 },
     waitFaceYaw: -Math.PI / 2, // Facing West back toward Front Door
     label: 'front door',
   },
   back: {
     kandyTile: { floor: 0, x: 6, z: 8 },
-    raniInTile: { floor: 0, x: 7, z: 9 },
-    insidePos: { x: 3.55, y: 0, z: 4.42 },
-    thresholdOut: { x: 3.5, y: 0, z: 5.38 },
-    outsideSpot: { x: 3.45, y: 0, z: 6.15 }, // Sunny back patio
+    // Stand safely at z=8 (4.25m) so Rani's snout (+0.40m) stays clear of closed Back Door (z=4.93m) from inside too!
+    raniInTile: { floor: 0, x: 7, z: 8 },
+    insidePos: { x: 3.55, y: 0, z: 4.3 },
+    // Stand cleanly on the back patio (z=5.62m) so Rani's snout stays >= 15cm clear of closed Back Door (z=5.07m)!
+    thresholdOut: { x: 3.5, y: -0.04, z: 5.62 },
+    outsideSpot: { x: 3.45, y: -0.04, z: 6.18 }, // Sunny back patio
     waitFaceYaw: Math.PI, // Facing North back toward Kitchen Back Door
     label: 'back door',
   },
@@ -1319,6 +1323,10 @@ export class HouseholdActivityDirector {
   ): boolean {
     if (this.toiletPhase !== 'idle') return false;
     const { kandy } = agents;
+    // If Kandy was already walking upstairs to clean Raja's TP mess, seamlessly upgrade into clean-then-toilet!
+    if (this.rajaTpPhase === 'kandy_to_mess' && !kandy.onStairs) {
+      this.pauseTpCleanupKeepMess(agents, callbacks);
+    }
     if (kandy.onStairs || kandy.inScriptOverride || kandy.isOutdoors) return false;
 
     const toilet = registry.getAll().find((o) => o.def.defId === 'toilet');
@@ -1866,8 +1874,9 @@ export class HouseholdActivityDirector {
         this.kandyTidyTimeout = 0;
         kandy.clearScriptOverride();
       }
-      if (this.rajaTpPhase !== 'idle') {
-        this.teardownRajaToiletPaper(agents, callbacks);
+      if (this.rajaTpPhase !== 'idle' && this.rajaTpPhase !== 'mess_waiting') {
+        // Release Raja/Kandy for the laser pointer, but KEEP any shredded TP mess on the Bathroom floor for Kandy to clean up later!
+        this.pauseTpCleanupKeepMess(agents, callbacks);
       }
       if (
         this.guardPhase !== 'idle' &&
@@ -2188,17 +2197,22 @@ export class HouseholdActivityDirector {
     }
 
     if (this.doorPhase === 'summoning') {
+      const raniClearOfClosedDoor =
+        door === 'front' ? rani.position.x <= 11.95 : rani.position.z <= 4.45;
       const raniHere =
         rani.floor === 0 &&
+        raniClearOfClosedDoor &&
         Math.hypot(rani.position.x - spec.insidePos.x, rani.position.z - spec.insidePos.z) < 0.85;
       const kandyHere =
         kandy.floor === 0 &&
         !kandy.onStairs &&
         Math.hypot(kandy.position.x - kandyTargetWorld.x, kandy.position.z - kandyTargetWorld.z) < 1.05;
 
-      // Re-dispatch if either agent stopped short before actually reaching the door!
+      // Re-dispatch if either agent stopped short (or too close to the closed door!) before reaching their standoff spot!
       if (!raniHere && rani.path.length === 0 && !rani.onStairs) {
-        rani.walkToTile(grid, spec.raniInTile, `Waiting at ${spec.label} 👑`, allAgents);
+        if (!rani.walkToTile(grid, spec.raniInTile, `Waiting at ${spec.label} 👑`, allAgents)) {
+          rani.position = { ...spec.insidePos };
+        }
       }
       if (!kandyHere && kandy.path.length === 0 && !kandy.onStairs) {
         kandy.walkToTile(grid, spec.kandyTile, `Heading to ${spec.label} for Rani`, allAgents);
@@ -3649,6 +3663,9 @@ export class HouseholdActivityDirector {
         this.kandyTidyingPropId = null;
         this.kandyTidyTimeout = 0;
       }
+      if (id === 'kandy' && (this.rajaTpPhase === 'kandy_to_mess' || this.rajaTpPhase === 'kandy_cleaning')) {
+        this.pauseTpCleanupKeepMess(agents, callbacks);
+      }
       if (
         (id === 'kandy' || id === 'rani') &&
         this.doorPhase === 'summoning' &&
@@ -4879,26 +4896,77 @@ export class HouseholdActivityDirector {
       kandy.floor = toilet.floor;
       kandy.speed = 0;
 
-      if (this.toiletMode === 'poo') {
-        kandy.yaw = faceAwayYaw;
-        kandy.state = 'idle';
-        kandy.kandyTrousersDown = true;
-        kandy.kandyAction = 'pull_trousers_down';
-        kandy.statusLabel = 'Pulling trousers down... 🚽';
-        this.toiletPhase = 'pulling_down';
-        this.toiletTimer = 0.85;
-        this.toiletHardTimeout = 34;
-      } else {
-        kandy.yaw = faceBowlYaw;
+      // If Raja left an uncleaned toilet-paper snowstorm in the Bathroom, Kandy ALWAYS cleans it up BEFORE using the loo!
+      if (this.rajaTpMessAmount > 0.01 && this.rajaTpPhase !== 'idle') {
+        const { raja } = agents;
+        if (
+          this.rajaTpPhase === 'to_roll' ||
+          this.rajaTpPhase === 'unraveling' ||
+          this.rajaTpPhase === 'pouncing_pile'
+        ) {
+          raja.catAction = 'none';
+          raja.clearScriptOverride();
+          raja.statusLabel = 'Caught red-pawed by Kandy! 🧻👼';
+        }
+        // Hold TP director in mess_waiting while Kandy's toilet routine handles the cleanup seamlessly!
+        this.rajaTpPhase = 'mess_waiting';
+        this.rajaTpTimer = 99;
+        kandy.faceToward({ x: 1.4, y: FLOOR_HEIGHT, z: 4.35 });
         kandy.state = 'idle';
         kandy.kandyTrousersDown = false;
-        kandy.kandyAction = 'toilet_pee';
-        kandy.statusLabel = 'Having a pee (3s) 🚽';
-        callbacks.setToiletPeeVFX?.(true, toiletCenter, toilet.rotation);
-        callbacks.playSound?.('pee_stream');
-        this.toiletPhase = 'peeing_stand';
-        this.toiletTimer = 3.0; // Exact 3-second stream of pee into bowl!
-        this.toiletHardTimeout = 28;
+        kandy.kandyAction = 'clean_tp';
+        kandy.statusLabel = 'Cleaning Raja’s toilet paper mess before loo 🧻';
+        callbacks.showBubble(
+          'kandy',
+          '👓 Kandy',
+          '#d97706',
+          'Honestly, Raja!! Have to clean up this toilet paper mess before I can even use the loo! 🧻😅',
+          3.4
+        );
+        callbacks.playSound?.('grass_rustle');
+        if (raja.floor === 1 && !raja.isOutdoors && !raja.onStairs) {
+          callbacks.showBubble('raja', '👼 Raja', '#ca8a04', pickRajaTpInnocentLine(), 3.2);
+          callbacks.playSound?.('meow_raja');
+        }
+        this.toiletPhase = 'cleaning_tp_first';
+        this.toiletTimer = 2.2;
+        this.toiletHardTimeout = 42;
+        return;
+      }
+
+      this.startKandyToiletAction(
+        kandy,
+        toiletCenter,
+        toilet.rotation,
+        standPos,
+        faceAwayYaw,
+        faceBowlYaw,
+        callbacks
+      );
+      return;
+    }
+
+    if (this.toiletPhase === 'cleaning_tp_first') {
+      this.toiletTimer -= dt;
+      this.rajaTpMessAmount = Math.max(0, this.toiletTimer / 2.2);
+      callbacks.setBathroomTPMessVFX?.(this.rajaTpMessAmount, false);
+      if (this.toiletTimer <= 0) {
+        callbacks.setBathroomTPMessVFX?.(0, false);
+        this.rajaTpMessAmount = 0;
+        this.rajaTpPhase = 'idle';
+        this.rajaTpTimer = 0;
+        this.rajaTpHardTimeout = 0;
+        this.rajaTpCooldown = 70 + Math.random() * 26;
+        kandy.kandyAction = 'none';
+        this.startKandyToiletAction(
+          kandy,
+          toiletCenter,
+          toilet.rotation,
+          standPos,
+          faceAwayYaw,
+          faceBowlYaw,
+          callbacks
+        );
       }
       return;
     }
@@ -5070,6 +5138,40 @@ export class HouseholdActivityDirector {
       if (this.toiletTimer <= 0) {
         this.finishKandyToilet(grid, agents, allAgents, callbacks);
       }
+    }
+  }
+
+  private startKandyToiletAction(
+    kandy: CharacterAgent,
+    toiletCenter: { x: number; y: number; z: number },
+    rotationDeg: number,
+    standPos: { x: number; y: number; z: number },
+    faceAwayYaw: number,
+    faceBowlYaw: number,
+    callbacks: ActivityCallbacks
+  ): void {
+    kandy.position = { ...standPos };
+    kandy.speed = 0;
+    if (this.toiletMode === 'poo') {
+      kandy.yaw = faceAwayYaw;
+      kandy.state = 'idle';
+      kandy.kandyTrousersDown = true;
+      kandy.kandyAction = 'pull_trousers_down';
+      kandy.statusLabel = 'Pulling trousers down... 🚽';
+      this.toiletPhase = 'pulling_down';
+      this.toiletTimer = 0.85;
+      this.toiletHardTimeout = 34;
+    } else {
+      kandy.yaw = faceBowlYaw;
+      kandy.state = 'idle';
+      kandy.kandyTrousersDown = false;
+      kandy.kandyAction = 'toilet_pee';
+      kandy.statusLabel = 'Having a pee (3s) 🚽';
+      callbacks.setToiletPeeVFX?.(true, toiletCenter, rotationDeg);
+      callbacks.playSound?.('pee_stream');
+      this.toiletPhase = 'peeing_stand';
+      this.toiletTimer = 3.0; // Exact 3-second stream of pee into bowl!
+      this.toiletHardTimeout = 28;
     }
   }
 
@@ -5989,6 +6091,12 @@ export class HouseholdActivityDirector {
     }
 
     if (this.rajaTpPhase === 'mess_waiting') {
+      if (this.rajaTpMessAmount <= 0.01) {
+        this.rajaTpPhase = 'idle';
+        this.rajaTpMessAmount = 0;
+        callbacks.setBathroomTPMessVFX?.(0, false);
+        return;
+      }
       this.rajaTpTimer -= dt;
       const kandyInBath = kandy.floor === 1 && kandy.currentRoom === 'bathroom';
       const kandyReadyToTidy =
@@ -5999,7 +6107,7 @@ export class HouseholdActivityDirector {
         this.toiletPhase === 'idle' &&
         this.coffeePhase === 'idle' &&
         this.laserPhase === 'idle' &&
-        this.doorPhase === 'idle';
+        !this.isKandyBusyWithDoor();
 
       if (kandyReadyToTidy && (kandyInBath || this.rajaTpTimer <= 0)) {
         if (kandy.getActiveSlot()) kandy.vacateActiveSlot(grid, allAgents);
@@ -6067,6 +6175,39 @@ export class HouseholdActivityDirector {
         this.rajaTpPhase = 'idle';
         this.rajaTpCooldown = 70 + Math.random() * 26;
       }
+    }
+  }
+
+  /**
+   * Interrupts Raja or Kandy cleanly while PRESERVING any existing Bathroom toilet-paper mess
+   * on the floor (`mess_waiting`) so Kandy will still clean it up when free or right before his next toilet trip!
+   */
+  private pauseTpCleanupKeepMess(agents: ActivityAgents, callbacks: ActivityCallbacks): void {
+    agents.raja.catAction = 'none';
+    if (
+      this.rajaTpPhase === 'to_roll' ||
+      this.rajaTpPhase === 'unraveling' ||
+      this.rajaTpPhase === 'pouncing_pile'
+    ) {
+      agents.raja.clearScriptOverride();
+    }
+    if (this.rajaTpPhase === 'kandy_to_mess' || this.rajaTpPhase === 'kandy_cleaning') {
+      agents.kandy.kandyAction = 'none';
+      agents.kandy.clearScriptOverride();
+    }
+    if (this.rajaTpMessAmount > 0.05) {
+      callbacks.setBathroomTPMessVFX?.(this.rajaTpMessAmount, false);
+      this.rajaTpPhase = 'mess_waiting';
+      this.rajaTpTimer = 3.0;
+      this.rajaTpHardTimeout = 0;
+    } else {
+      callbacks.setBathroomTPMessVFX?.(0, false);
+      this.rajaTpMessAmount = 0;
+      this.rajaTpPhase = 'idle';
+      this.rajaTpTimer = 0;
+      this.rajaTpHardTimeout = 0;
+      this.rajaTpWitnessDone = false;
+      this.rajaTpSecondRipPlayed = false;
     }
   }
 

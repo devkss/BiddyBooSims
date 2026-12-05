@@ -146,6 +146,92 @@ function stdMat(color: number, roughness = 0.72, metalness = 0.04): THREE.MeshSt
   return new THREE.MeshStandardMaterial({ color, roughness, metalness });
 }
 
+/**
+ * Calibrates imported Avaturn / ReadyPlayerMe / Mixamo PBR materials for BiddyBooSims'
+ * stylized indoor dollhouse lighting: eliminates metallic darkening on skin/fabric,
+ * softens harsh normal/AO shadows, and adds a gentle albedo-preserving bounce lift so
+ * Kandy's face, beard, hair, and clothes stay clear and vibrant from every camera angle.
+ */
+export function polishHumanoidMaterial(
+  meshName: string,
+  mat: THREE.MeshStandardMaterial
+): void {
+  const key = `${meshName} ${mat.name}`.toLowerCase();
+
+  // Keep transparent glass lenses crisp & untouched
+  if (key.includes('glasses_1') || (mat.transparent && mat.opacity < 0.6)) {
+    return;
+  }
+
+  // Dark eyeglass frames: keep crisp satin sheen without washing out
+  if (key.includes('glasses')) {
+    mat.metalness = 0.22;
+    mat.roughness = 0.34;
+    mat.needsUpdate = true;
+    return;
+  }
+
+  // Skin / Head / Body: remove metallic darkening & add warm subsurface-like bounce lift
+  if (key.includes('body') || key.includes('skin') || key.includes('head')) {
+    mat.metalness = 0.0;
+    mat.roughness = Math.min(mat.roughness, 0.72);
+    if (mat.normalScale) {
+      mat.normalScale.multiplyScalar(0.58);
+    }
+    if (mat.aoMap) {
+      mat.aoMapIntensity = 0.4;
+    }
+    if (mat.map) {
+      mat.emissiveMap = mat.map;
+      mat.emissive.setHex(0xfff1e6);
+      mat.emissiveIntensity = 0.24;
+    } else {
+      mat.color.offsetHSL(0, 0, 0.06);
+    }
+    mat.needsUpdate = true;
+    return;
+  }
+
+  // Hair & Beard: lift crushed darks so sculpted strands stay clearly readable indoors
+  if (key.includes('hair') || key.includes('beard')) {
+    mat.metalness = 0.02;
+    mat.roughness = 0.68;
+    if (mat.normalScale) {
+      mat.normalScale.multiplyScalar(0.7);
+    }
+    if (mat.map) {
+      mat.emissiveMap = mat.map;
+      mat.emissive.setHex(0xf1f5f9);
+      mat.emissiveIntensity = 0.16;
+    }
+    mat.needsUpdate = true;
+    return;
+  }
+
+  // Clothing / Hoodie / Jeans / Trainers: remove unintended high metalness & brighten AO shadows
+  if (
+    key.includes('look') ||
+    key.includes('outfit') ||
+    key.includes('shoe') ||
+    key.includes('footwear')
+  ) {
+    mat.metalness = Math.min(mat.metalness, 0.08);
+    mat.roughness = Math.min(mat.roughness, 0.82);
+    if (mat.aoMap) {
+      mat.aoMapIntensity = 0.45;
+    }
+    if (mat.normalScale) {
+      mat.normalScale.multiplyScalar(0.75);
+    }
+    if (mat.map) {
+      mat.emissiveMap = mat.map;
+      mat.emissive.setHex(0xffffff);
+      mat.emissiveIntensity = 0.12;
+    }
+    mat.needsUpdate = true;
+  }
+}
+
 interface MorphMeshRef {
   mesh: THREE.Mesh;
   mouthOpenIdx: number;
@@ -252,6 +338,14 @@ export class HumanoidGlbAdapter {
         }
         if (obj.name.toLowerCase().includes('glasses')) {
           this.hasBuiltInGlasses = true;
+        }
+
+        // Gently brighten & calibrate skin/hair/clothing PBR materials for dollhouse lighting
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) {
+          if (m instanceof THREE.MeshStandardMaterial) {
+            polishHumanoidMaterial(obj.name, m);
+          }
         }
 
         // Collect facial blendshapes (supports ReadyPlayerMe `mouthOpen`/`mouthSmile` AND ARKit `jawOpen`/`mouthSmileLeft`/`mouthSmileRight`)

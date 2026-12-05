@@ -5,6 +5,7 @@ import { CharacterRig } from '../src/render/CharacterRig';
 import {
   findStandardHumanoidBones,
   normalizeHumanoidBoneName,
+  polishHumanoidMaterial,
 } from '../src/render/HumanoidGlbAdapter';
 
 describe('Humanoid GLB Pilot Adapter (V2.21)', () => {
@@ -71,5 +72,29 @@ describe('Humanoid GLB Pilot Adapter (V2.21)', () => {
 
     rig.setGlbPilotEnabled(true);
     expect(rig.isGlbPilotEnabled).toBe(true);
+  });
+
+  it('polishes Avaturn skin, hair, and clothing PBR materials without touching glass lenses', () => {
+    const tex = new THREE.Texture();
+
+    const skinMat = new THREE.MeshStandardMaterial({ map: tex, metalness: 1, roughness: 1 });
+    skinMat.name = 'avaturn_body_material';
+    polishHumanoidMaterial('avaturn_body', skinMat);
+    expect(skinMat.metalness).toBe(0);
+    expect(skinMat.roughness).toBeLessThanOrEqual(0.75);
+    expect(skinMat.emissiveMap).toBe(tex);
+    expect(skinMat.emissiveIntensity).toBeGreaterThan(0.15);
+
+    const hairMat = new THREE.MeshStandardMaterial({ map: tex, metalness: 0.15, roughness: 0.85 });
+    hairMat.name = 'avaturn_hair_0_material';
+    polishHumanoidMaterial('avaturn_hair_0', hairMat);
+    expect(hairMat.metalness).toBeLessThan(0.05);
+    expect(hairMat.emissiveIntensity).toBeGreaterThan(0.1);
+
+    const lensMat = new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.1, roughness: 0 });
+    lensMat.name = 'avaturn_glasses_1_material';
+    polishHumanoidMaterial('avaturn_glasses_1', lensMat);
+    expect(lensMat.emissiveIntensity).toBe(1);
+    expect(lensMat.emissiveMap).toBeNull();
   });
 });

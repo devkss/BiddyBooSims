@@ -1,0 +1,515 @@
+import * as THREE from 'three';
+import type { SoundEngine } from '../audio/SoundEngine';
+import type { SpeechOverlay } from '../dialogue/SpeechOverlay';
+import type { CameraRig } from '../render/CameraRig';
+import type { CharacterRig, HouseholdCharacterId } from '../render/CharacterRig';
+import type { DollhouseScene, FloorViewMode } from '../render/DollhouseScene';
+import type { FurnitureCutawayController } from '../render/FurnitureCutaway';
+import type { BuildModeTool } from '../render/BuildModeTool';
+import type { CharacterAgent } from '../sim/CharacterAgent';
+import type { HouseholdActivityDirector } from '../sim/HouseholdActivityDirector';
+import type { PetBehaviorDirector } from '../sim/PetBehaviorDirector';
+import type {
+  ReplayAgentSnapshot,
+  ReplayFrame,
+  ReplayRecorder,
+  ReplayVfxSnapshot,
+} from '../sim/ReplayRecorder';
+import type { SetSceneCallbacks, SetSceneDirector } from '../sim/SetSceneDirector';
+import type { TabletopPropManager } from '../sim/TabletopPropManager';
+import type { WorldRegistry } from '../sim/WorldRegistry';
+import type { HudController } from '../ui/HudController';
+import { ReplayBarController } from '../ui/ReplayBarController';
+
+export interface ReplaySessionDeps {
+  host: HTMLElement;
+  renderer: THREE.WebGLRenderer;
+  dollhouse: DollhouseScene;
+  cameraRig: CameraRig;
+  furnitureCutaway: FurnitureCutawayController;
+  worldRegistry: WorldRegistry;
+  furnitureMeshes: Map<string, THREE.Group>;
+  buildTool: BuildModeTool;
+  propManager: TabletopPropManager;
+  speechOverlay: SpeechOverlay;
+  soundEngine: SoundEngine;
+  hud: HudController;
+  replayRecorder: ReplayRecorder;
+  petDirector: PetBehaviorDirector;
+  activityDirector: HouseholdActivityDirector;
+  setSceneDirector: SetSceneDirector;
+  setSceneCallbacks: SetSceneCallbacks;
+  rigs: Map<HouseholdCharacterId, CharacterRig>;
+  gingerRig: CharacterRig;
+  agentsById: Record<HouseholdCharacterId, CharacterAgent>;
+  gingerAgent: CharacterAgent;
+  liveVfxState: ReplayVfxSnapshot;
+}
+
+/**
+ * Encapsulates the 60-second 3D DVR Instant Replay state machine, snapshot capture,
+ * rig/VFX playback hydration (`instantSnap` during paused scrubs & Live resume),
+ * and ReplayBarController synchronization cleanly outside `main.ts`.
+ */
+export class ReplaySessionController {
+  readonly bar: ReplayBarController;
+
+  private readonly deps: ReplaySessionDeps;
+  private replayMode = false;
+  private playingReplay = false;
+  private replayTimeSec = 0;
+  private playbackRate: 0.5 | 1 = 1;
+  private sirenWasActiveBeforeReplay = false;
+  private replaySnapNextFrame = false;
+  private pendingLiveSnap = false;
+
+  constructor(deps: ReplaySessionDeps) {
+    this.deps = deps;
+    this.bar = new ReplayBarController({
+      onScrubTo: (targetSec) => this.enterReplayAt(targetSec, false),
+      onStepBack5s: () => this.stepBack5s(),
+      onTogglePlayPause: () => this.togglePlayPause(),
+      onToggleSpeed: () => {
+        this.playbackRate = this.playbackRate === 1 ? 0.5 : 1;
+      },
+      onReturnToLive: () => this.exitReplayMode(),
+    });
+  }
+
+  get isReplayMode(): boolean {
+    return this.replayMode;
+  }
+
+  /** Consumes the one-shot Live resume snap flag on the first Live frame after exiting Replay. */
+  consumePendingLiveSnap(): boolean {
+    const snap = this.pendingLiveSnap;
+    this.pendingLiveSnap = false;
+    return snap;
+  }
+
+  setBarVisible(visible: boolean): void {
+    this.bar.setVisible(visible);
+  }
+
+  enterReplayAt(targetSec: number, play = false): void {
+    const { replayRecorder, setSceneDirector, setSceneCallbacks, soundEngine, hud, speechOverlay } =
+      this.deps;
+    const bounds = replayRecorder.getTimeBounds();
+    if (bounds.durationSec <= 0.05) return;
+    if (!this.replayMode) {
+      this.replayMode = true;
+      // Always unlock any active Set Scene stage camera so Replay keeps 100% free orbit!
+      if (setSceneDirector.isCameraLocked) {
+        setSceneDirector.releaseCamera(setSceneCallbacks);
+      }
+      this.sirenWasActiveBeforeReplay = soundEngine.isPoliceSirenActive;
+      if (this.sirenWasActiveBeforeReplay) {
+        soundEngine.setPoliceSirenActive(false);
+      }
+      hud.hideObjectMenu();
+      speechOverlay.enterReplayMode();
+    }
+    this.replayTimeSec = Math.max(bounds.minSec, Math.min(bounds.maxSec, targetSec));
+    this.playingReplay = play;
+    this.replaySnapNextFrame = true;
+  }
+
+  exitReplayMode(): void {
+    if (!this.replayMode) return;
+    const { speechOverlay, propManager, worldRegistry, liveVfxState, activityDirector, soundEngine } =
+      this.deps;
+    this.replayMode = false;
+    this.playingReplay = false;
+    this.replaySnapNextFrame = false;
+    this.pendingLiveSnap = true;
+    speechOverlay.exitReplayMode();
+    propManager.update(0, worldRegistry);
+    this.applyVisualVfxSnapshot(liveVfxState);
+    if (this.sirenWasActiveBeforeReplay && activityDirector.isGingerIntruderActive) {
+      soundEngine.setPoliceSirenActive(true);
+    }
+    this.sirenWasActiveBeforeReplay = false;
+  }
+
+  stepBack5s(): void {
+    const bounds = this.deps.replayRecorder.getTimeBounds();
+    if (bounds.durationSec <= 0.05) {
+      this.deps.hud.showToast('⏪ Recording 60s buffer — try again in a second!');
+      return;
+    }
+    const base = this.replayMode ? this.replayTimeSec : bounds.maxSec;
+    this.enterReplayAt(Math.max(bounds.minSec, base - 5.0), false);
+  }
+
+  stepForward5s(): void {
+    if (!this.replayMode) return;
+    const bounds = this.deps.replayRecorder.getTimeBounds();
+    const target = this.replayTimeSec + 5.0;
+    if (target >= bounds.maxSec - 0.15) {
+      this.exitReplayMode();
+    } else {
+      this.enterReplayAt(target, false);
+    }
+  }
+
+  togglePlayPause(): void {
+    const bounds = this.deps.replayRecorder.getTimeBounds();
+    if (bounds.durationSec <= 0.05) return;
+    if (!this.replayMode) {
+      this.enterReplayAt(bounds.maxSec, false);
+      this.deps.hud.showToast(
+        '⏸ Paused for inspection — drag the slider or press Space to resume!'
+      );
+      return;
+    }
+    if (!this.playingReplay && this.replayTimeSec >= bounds.maxSec - 0.12) {
+      this.exitReplayMode();
+      return;
+    }
+    this.playingReplay = !this.playingReplay;
+  }
+
+  /**
+   * Steps & renders a Replay frame if Replay Mode is active.
+   * Returns `true` when Replay rendered the frame (caller should return early from `animate()`),
+   * or `false` if Live simulation should proceed.
+   */
+  renderReplayTick(dt: number): boolean {
+    if (!this.replayMode) return false;
+    const {
+      replayRecorder,
+      dollhouse,
+      rigs,
+      gingerRig,
+      propManager,
+      worldRegistry,
+      speechOverlay,
+      hud,
+      cameraRig,
+      furnitureCutaway,
+      furnitureMeshes,
+      buildTool,
+      host,
+      renderer,
+    } = this.deps;
+
+    const bounds = replayRecorder.getTimeBounds();
+    if (this.playingReplay) {
+      this.replayTimeSec += dt * this.playbackRate;
+      if (this.replayTimeSec >= bounds.maxSec) {
+        this.exitReplayMode();
+      }
+    }
+    if (!this.replayMode) return false;
+
+    const frame = replayRecorder.sampleAt(this.replayTimeSec);
+    const floorMode = dollhouse.getFloorMode();
+    const animDt = this.playingReplay ? dt * this.playbackRate : 0.0001;
+    const snapReplay = !this.playingReplay || this.replaySnapNextFrame;
+    this.replaySnapNextFrame = false;
+
+    if (frame) {
+      for (const id of ['kandy', 'rani', 'raja', 'billie', 'milo'] as const) {
+        this.applyRigReplaySnapshot(rigs.get(id)!, frame.agents[id], animDt, floorMode, snapReplay);
+      }
+      this.applyRigReplaySnapshot(gingerRig, frame.agents.ginger, animDt, floorMode, snapReplay);
+      propManager.applyReplaySnapshots(frame.props, worldRegistry);
+      this.applyVisualVfxSnapshot(frame.vfx);
+      speechOverlay.applyReplaySnapshot(frame.bubbles, frame.sleepBubbles);
+      hud.updateAgentStatuses({
+        kandy: frame.agents.kandy.statusLabel,
+        rani: frame.agents.rani.statusLabel,
+        raja: frame.agents.raja.statusLabel,
+        billie: frame.agents.billie.statusLabel,
+        milo: frame.agents.milo.statusLabel,
+      });
+    }
+
+    cameraRig.update(dt);
+    dollhouse.update(this.playingReplay ? dt * this.playbackRate : 0.008, cameraRig.camera);
+    furnitureCutaway.update(
+      cameraRig.camera,
+      dollhouse.getWallMode(),
+      worldRegistry.getAll(),
+      furnitureMeshes,
+      buildTool.holdingId,
+      dt
+    );
+    speechOverlay.update(dt, cameraRig.camera, host.clientWidth, host.clientHeight, {
+      getHeadWorldPos: (speakerId) => {
+        if (speakerId === 'magic_mirror') {
+          if (dollhouse.getFloorMode() === 'downstairs') return null;
+          const sinkObj = worldRegistry
+            .getAll()
+            .find((o) => o.def.defId === 'bathroom_sink' && o.floor === 1);
+          if (!sinkObj) return null;
+          const center = worldRegistry.getWorldCenter(sinkObj);
+          const rad = (-sinkObj.rotation * Math.PI) / 180;
+          return new THREE.Vector3(
+            center.x + -0.11 * Math.cos(rad) + -0.34 * Math.sin(rad),
+            center.y + 2.08,
+            center.z - -0.11 * Math.sin(rad) + -0.34 * Math.cos(rad)
+          );
+        }
+        if (speakerId === 'ginger') {
+          return gingerRig.root.visible ? gingerRig.getHeadWorldPosition() : null;
+        }
+        if (speakerId === 'milo' && frame?.agents.milo.isTuckedUnderBlanket) {
+          const p = frame.agents.milo.position;
+          const visible =
+            floorMode === 'both' ||
+            (floorMode === 'downstairs' && frame.agents.milo.floor === 0) ||
+            (floorMode === 'upstairs' && frame.agents.milo.floor === 1);
+          return visible ? new THREE.Vector3(p.x, p.y + 0.34, p.z) : null;
+        }
+        const rig = rigs.get(speakerId as HouseholdCharacterId);
+        if (!rig || !rig.root.visible) return null;
+        return rig.getHeadWorldPosition();
+      },
+    });
+    this.bar.update({
+      isReplayMode: true,
+      isPlayingReplay: this.playingReplay,
+      playbackRate: this.playbackRate,
+      minSec: bounds.minSec,
+      maxSec: bounds.maxSec,
+      currentSec: this.replayTimeSec,
+      chatLog: replayRecorder.getChatLog(),
+      chatLogVersion: replayRecorder.chatLogVersion,
+    });
+    renderer.render(dollhouse.scene, cameraRig.camera);
+    return true;
+  }
+
+  /** Records a live frame into the rolling 60s DVR buffer and refreshes the Replay bar HUD. */
+  recordLiveFrame(dt: number): void {
+    const { replayRecorder } = this.deps;
+    replayRecorder.record(dt, (timeSec) => this.captureCurrentReplayFrame(timeSec));
+    const bounds = replayRecorder.getTimeBounds();
+    this.bar.update({
+      isReplayMode: false,
+      isPlayingReplay: false,
+      playbackRate: this.playbackRate,
+      minSec: bounds.minSec,
+      maxSec: bounds.maxSec,
+      currentSec: bounds.maxSec,
+      chatLog: replayRecorder.getChatLog(),
+      chatLogVersion: replayRecorder.chatLogVersion,
+    });
+  }
+
+  private applyRigReplaySnapshot(
+    rig: CharacterRig,
+    snap: ReplayAgentSnapshot,
+    dtAnim: number,
+    floorMode: FloorViewMode,
+    instantSnap = false
+  ): void {
+    rig.setCarriedItem(snap.carriedItem);
+    rig.setSmoking(snap.isSmoking);
+    rig.setKandyTrousersDown(snap.kandyTrousersDown);
+    rig.setKandyAction(snap.kandyAction);
+    rig.setMiloAction(snap.miloAction);
+    rig.setCatAction(snap.catAction);
+    rig.setCostume(snap.costume);
+    rig.setScenePose(snap.scenePose);
+    rig.setSceneAttitude(snap.scenePitch, snap.sceneRoll);
+    rig.setTargetScale(snap.targetScale);
+    rig.setMjolnirMode(snap.mjolnirMode);
+    rig.setAngry(snap.isAngry);
+    rig.setStartled(snap.isStartled);
+    rig.setInAwe(snap.isInAwe);
+    rig.setSecurityMode(snap.isSecurityMode);
+    rig.setTuckedUnderBlanket(snap.isTuckedUnderBlanket);
+    rig.setLaserEyes(snap.laserEyes);
+    rig.syncAndUpdate(
+      dtAnim,
+      snap.position,
+      snap.yaw,
+      snap.state,
+      snap.speed,
+      snap.isEnergeticZoomies,
+      snap.leapHeight,
+      snap.leapProgress,
+      snap.stepOverProgress,
+      instantSnap
+    );
+    rig.root.visible =
+      snap.visible && (floorMode !== 'downstairs' || snap.floor === 0 || snap.position.y < 1.8);
+  }
+
+  private applyVisualVfxSnapshot(vfx: ReplayVfxSnapshot): void {
+    const {
+      dollhouse,
+      rigs,
+      setSceneDirector,
+      speechOverlay,
+      worldRegistry,
+      furnitureMeshes,
+    } = this.deps;
+
+    dollhouse.setDoorOpen('front', vfx.frontDoorOpen);
+    dollhouse.setDoorOpen('back', vfx.backDoorOpen);
+    dollhouse.setCatFlapOpen(vfx.catFlapDir);
+    dollhouse.setBathroomTapVFX(vfx.bathTapActive, vfx.bathTapPos, vfx.bathTapRot);
+    dollhouse.setKitchenTapVFX(vfx.kitchenTapActive, vfx.kitchenTapPos, vfx.kitchenTapRot);
+    dollhouse.setToiletPeeVFX(vfx.toiletPeeActive, vfx.toiletPeePos, vfx.toiletPeeRot);
+    dollhouse.setBathroomTPMessVFX(vfx.tpMessAmount, vfx.tpMessFluttering);
+    dollhouse.setRedLaserDotVFX(vfx.redLaserActive, vfx.redLaserOrigin, vfx.redLaserDot);
+    dollhouse.setMagicMirrorVFX(
+      vfx.magicMirrorGlow,
+      vfx.magicMirrorLacyOpacity,
+      vfx.magicMirrorPeeActive,
+      vfx.magicMirrorPos,
+      vfx.magicMirrorRot
+    );
+    dollhouse.setGardenBirdState(vfx.birdActive, vfx.birdPos, vfx.birdYaw, vfx.birdFlapping);
+    dollhouse.setGardenSquirrelState(
+      vfx.squirrelActive,
+      vfx.squirrelPos,
+      vfx.squirrelYaw,
+      vfx.squirrelBounding
+    );
+    dollhouse.setThorLightning(
+      vfx.thorLightningActive,
+      vfx.thorLightningActive ? rigs.get('kandy')!.getMjolnirHeadWorldPosition() : undefined
+    );
+    dollhouse.setOlympusVFX(
+      vfx.olympusActive,
+      vfx.olympusActive ? rigs.get('rani')!.root.position : undefined
+    );
+    dollhouse.setRajaSpeedVFX(
+      vfx.rajaSpeedActive,
+      vfx.rajaSpeedActive ? rigs.get('raja')!.root.position : undefined
+    );
+    dollhouse.setRajaFlamesLevel(vfx.rajaFlamesLevel);
+    dollhouse.setBillieShieldVFX(
+      vfx.billieShieldActive,
+      vfx.billieShieldActive ? setSceneDirector.getCenterStageWorld() : undefined,
+      vfx.billieRedAlert,
+      vfx.billieCapturePos
+    );
+    dollhouse.setMiloFlightVFX(
+      vfx.miloFlightActive,
+      vfx.miloFlightActive ? rigs.get('milo')!.root.position : undefined,
+      vfx.miloFlightActive ? setSceneDirector.getCenterStageWorld() : undefined
+    );
+    const miloRigNow = rigs.get('milo')!;
+    const raniRigNow = rigs.get('rani')!;
+    if (vfx.miloLaserActive) {
+      const [eyeL, eyeR] = miloRigNow.getLaserEyeWorldPositions();
+      const raniTarget = raniRigNow.getHeadWorldPosition().add(new THREE.Vector3(0, -0.22, 0));
+      dollhouse.setMiloLaserVFX(true, eyeL, eyeR, raniTarget);
+    } else {
+      dollhouse.setMiloLaserVFX(false);
+    }
+    speechOverlay.setCutsceneTranslucent(vfx.sceneTranslucent);
+
+    for (const placed of worldRegistry.getAll()) {
+      const mesh = furnitureMeshes.get(placed.instanceId);
+      if (!mesh) continue;
+      if (placed.def.defId === 'mjolnir_filing_cabinet') {
+        const h = mesh.getObjectByName('MjolnirDisplayHammer');
+        if (h) h.visible = vfx.cabinetMjolnirVisible;
+      } else if (placed.def.defId === 'kitchen_right_return') {
+        const k = mesh.getObjectByName('Prop_ElectricKettle');
+        if (k) k.visible = vfx.counterKettleVisible;
+      } else if (placed.def.defId === 'milo_blanket') {
+        const m = mesh.getObjectByName('MiloUnderBlanketMound');
+        if (m) m.visible = vfx.miloUnderBlanketMound;
+      }
+    }
+  }
+
+  private captureCurrentReplayFrame(timeSec: number): ReplayFrame {
+    const {
+      petDirector,
+      setSceneDirector,
+      activityDirector,
+      agentsById,
+      gingerAgent,
+      speechOverlay,
+      propManager,
+      liveVfxState,
+    } = this.deps;
+
+    const buildAgentSnap = (agent: CharacterAgent, visible: boolean): ReplayAgentSnapshot => {
+      const isEnergeticZoomies =
+        ((agent.id === 'raja' || agent.id === 'milo') &&
+          (petDirector.isPlayChaseActive || agent.speedMultiplier > 1.2)) ||
+        (agent.id === 'billie' && agent.isSecurityMode) ||
+        agent.speedMultiplier > 1.3;
+      const isTuckedUnderBlanket =
+        agent.id === 'milo' &&
+        agent.state === 'napping' &&
+        agent.getActiveSlot()?.defId === 'milo_blanket';
+      return {
+        id: agent.id as ReplayAgentSnapshot['id'],
+        visible,
+        floor: agent.floor,
+        position: { ...agent.position },
+        yaw: agent.yaw,
+        state: agent.state,
+        speed: agent.speed,
+        isEnergeticZoomies,
+        leapHeight: agent.leapHeight,
+        leapProgress: agent.leapProgress,
+        stepOverProgress: agent.stepOverProgress,
+        carriedItem: agent.carriedItem,
+        isSmoking: agent.isSmoking,
+        kandyTrousersDown: agent.kandyTrousersDown,
+        kandyAction: agent.kandyAction,
+        miloAction: agent.miloAction,
+        catAction: agent.catAction,
+        costume: agent.costume !== 'normal' ? agent.costume : agent.isThor ? 'thor' : 'normal',
+        scenePose: agent.scenePose,
+        scenePitch: agent.scenePitch,
+        sceneRoll: agent.sceneRoll,
+        targetScale: agent.targetScale,
+        mjolnirMode: agent.mjolnirMode,
+        isAngry: agent.isAngry,
+        isStartled: agent.isStartled,
+        isInAwe: agent.isInAwe,
+        isSecurityMode: agent.isSecurityMode,
+        isTuckedUnderBlanket,
+        laserEyes: agent.id === 'milo' && setSceneDirector.isMiloLaserVFXActive,
+        statusLabel: agent.statusLabel,
+      };
+    };
+
+    const gingerVisibleNow =
+      activityDirector.isGingerVisible || setSceneDirector.isGingerSceneVisible;
+    return {
+      timeSec,
+      agents: {
+        kandy: buildAgentSnap(agentsById.kandy, true),
+        rani: buildAgentSnap(agentsById.rani, true),
+        raja: buildAgentSnap(agentsById.raja, true),
+        billie: buildAgentSnap(agentsById.billie, true),
+        milo: buildAgentSnap(agentsById.milo, true),
+        ginger: buildAgentSnap(gingerAgent, gingerVisibleNow),
+      },
+      bubbles: speechOverlay.getActiveBubbleSnapshots(),
+      sleepBubbles: speechOverlay.getSleepBubbleSnapshots(),
+      props: propManager.getReplaySnapshots(),
+      vfx: {
+        ...liveVfxState,
+        bathTapPos: liveVfxState.bathTapPos ? { ...liveVfxState.bathTapPos } : undefined,
+        kitchenTapPos: liveVfxState.kitchenTapPos ? { ...liveVfxState.kitchenTapPos } : undefined,
+        toiletPeePos: liveVfxState.toiletPeePos ? { ...liveVfxState.toiletPeePos } : undefined,
+        redLaserOrigin: liveVfxState.redLaserOrigin
+          ? { ...liveVfxState.redLaserOrigin }
+          : undefined,
+        redLaserDot: liveVfxState.redLaserDot ? { ...liveVfxState.redLaserDot } : undefined,
+        magicMirrorPos: liveVfxState.magicMirrorPos
+          ? { ...liveVfxState.magicMirrorPos }
+          : undefined,
+        birdPos: liveVfxState.birdPos ? { ...liveVfxState.birdPos } : undefined,
+        squirrelPos: liveVfxState.squirrelPos ? { ...liveVfxState.squirrelPos } : undefined,
+        billieCapturePos: liveVfxState.billieCapturePos
+          ? { ...liveVfxState.billieCapturePos }
+          : undefined,
+      },
+    };
+  }
+}

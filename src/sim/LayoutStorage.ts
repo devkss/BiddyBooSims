@@ -1,11 +1,11 @@
-import type { FloorIndex } from '../config/houseLayout';
+import { isInsideHouse, type FloorIndex } from '../config/houseLayout';
 import {
   INITIAL_PLACEMENTS,
   OBJECT_CATALOG,
   type InitialPlacement,
   type RotationDeg,
 } from '../config/objectCatalog';
-import type { PlacedObject } from './WorldRegistry';
+import { getRotatedFootprint, type PlacedObject } from './WorldRegistry';
 
 export const LAYOUT_STORAGE_KEY = 'biddyboosims:furniture_layout:v1.20';
 
@@ -482,6 +482,69 @@ function isValidFloor(value: unknown): value is FloorIndex {
   return value === 0 || value === 1;
 }
 
+function placementFootprintFitsHouse(p: InitialPlacement): boolean {
+  const def = OBJECT_CATALOG[p.defId];
+  if (!def) return false;
+  const fp = getRotatedFootprint(def, p.rotation);
+  for (let dz = 0; dz < fp.h; dz++) {
+    for (let dx = 0; dx < fp.w; dx++) {
+      if (!isInsideHouse(p.x + dx, p.z + dz)) return false;
+    }
+  }
+  return true;
+}
+
+function placementsOverlap(a: InitialPlacement, b: InitialPlacement): boolean {
+  if (a.floor !== b.floor) return false;
+  const defA = OBJECT_CATALOG[a.defId];
+  const defB = OBJECT_CATALOG[b.defId];
+  if (!defA || !defB) return false;
+  // Stackable items sharing a stack (e.g. Bambu spools) or walk-over rugs/props can coexist
+  if (defA.stackable && defB.stackable && a.defId === b.defId) return false;
+  const fpA = getRotatedFootprint(defA, a.rotation);
+  const fpB = getRotatedFootprint(defB, b.rotation);
+  return (
+    a.x < b.x + fpB.w &&
+    a.x + fpA.w > b.x &&
+    a.z < b.z + fpB.h &&
+    a.z + fpA.h > b.z
+  );
+}
+
+/**
+ * If a newly migrated item collides with a custom user placement on the same floor,
+ * searches outward for the nearest unoccupied in-house tile so the migrated item
+ * never silently vanishes during WorldRegistry.loadPlacements().
+ */
+function resolveMigrationCollision(
+  candidate: InitialPlacement,
+  allPlacements: readonly InitialPlacement[]
+): void {
+  const others = allPlacements.filter((p) => p.instanceId !== candidate.instanceId);
+  const hasConflict = (x: number, z: number): boolean => {
+    const probe: InitialPlacement = { ...candidate, x, z };
+    if (!placementFootprintFitsHouse(probe)) return true;
+    return others.some((o) => placementsOverlap(probe, o));
+  };
+
+  if (!hasConflict(candidate.x, candidate.z)) return;
+
+  for (let radius = 1; radius <= 8; radius++) {
+    for (let dz = -radius; dz <= radius; dz++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        if (Math.abs(dx) !== radius && Math.abs(dz) !== radius) continue;
+        const nx = candidate.x + dx;
+        const nz = candidate.z + dz;
+        if (!hasConflict(nx, nz)) {
+          candidate.x = nx;
+          candidate.z = nz;
+          return;
+        }
+      }
+    }
+  }
+}
+
 export function serializePlacements(objects: readonly PlacedObject[]): InitialPlacement[] {
   return objects.map((obj) => ({
     instanceId: obj.instanceId,
@@ -532,7 +595,7 @@ export function loadLayoutPlacements(
     if (!raw) return null;
 
     const parsed = JSON.parse(raw) as Partial<StoredLayoutPayload>;
-    if (!parsed || !Array.isArray(parsed.placements)) return null;
+    if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.placements)) return null;
 
     const seenIds = new Set<string>();
     const valid: InitialPlacement[] = [];
@@ -547,6 +610,7 @@ export function loadLayoutPlacements(
       if (typeof x !== 'number' || !Number.isInteger(x)) continue;
       if (typeof z !== 'number' || !Number.isInteger(z)) continue;
       if (!isValidRotation(rotation)) continue;
+      if (!isInsideHouse(x, z)) continue;
 
       seenIds.add(instanceId);
       valid.push({
@@ -577,6 +641,7 @@ export function loadLayoutPlacements(
       Array.isArray(parsed.appliedMigrations) ? parsed.appliedMigrations : []
     );
     let migrated = false;
+    const newlyInjectedIds = new Set<string>();
     for (const mig of DEFAULT_MIGRATIONS) {
       if (!applied.has(mig.id)) {
         const alreadyHasDefOnFloor =
@@ -587,6 +652,7 @@ export function loadLayoutPlacements(
         if (!seenIds.has(mig.placement.instanceId) && !alreadyHasDefOnFloor) {
           seenIds.add(mig.placement.instanceId);
           valid.push({ ...mig.placement });
+          newlyInjectedIds.add(mig.placement.instanceId);
         }
         applied.add(mig.id);
         migrated = true;
@@ -599,6 +665,15 @@ export function loadLayoutPlacements(
         mig.apply(valid, seenIds);
         applied.add(mig.id);
         migrated = true;
+      }
+    }
+
+    // Guard newly migrated items against colliding with custom user furniture placements!
+    if (newlyInjectedIds.size > 0) {
+      for (const item of valid) {
+        if (newlyInjectedIds.has(item.instanceId)) {
+          resolveMigrationCollision(item, valid);
+        }
       }
     }
 

@@ -176,7 +176,19 @@ describe('Phase 1 — GPU Disposal, Grounding, Routine Isolation, SetScene & Aud
     agents.kandy.state = 'sitting';
     agents.kandy.kandyTrousersDown = true;
     agents.kandy.inScriptOverride = true;
-    (director as unknown as { toiletPhase: string }).toiletPhase = 'sitting_poo';
+    const dirState = (
+      director as unknown as {
+        state: {
+          toiletPhase: string;
+          blanketPhase: string;
+          carriedBlanketMeta: unknown;
+          doorPhase: string;
+          kandySummonedForReturn: boolean;
+          pendingBilliePraises: unknown[];
+        };
+      }
+    ).state;
+    dirState.toiletPhase = 'sitting_poo';
 
     expect(director.getUninterruptibleRoutineReason('kandy')).toContain('bathroom');
     director.cancelAll(agents, registry, callbacks, navGrid);
@@ -194,9 +206,8 @@ describe('Phase 1 — GPU Disposal, Grounding, Routine Isolation, SetScene & Aud
     // Occupy the exact home tile with a new Build Mode item
     const blocker = registry.placeNew('blocker_pot', 'terracotta_pot', 0, homeX, homeZ, 0);
     expect(blocker.valid).toBe(true);
-    (director as unknown as { blanketPhase: string; carriedBlanketMeta: unknown }).blanketPhase =
-      'carrying_up';
-    (director as unknown as { carriedBlanketMeta: unknown }).carriedBlanketMeta = {
+    dirState.blanketPhase = 'carrying_up';
+    dirState.carriedBlanketMeta = {
       instanceId: homeId,
       defId: 'milo_blanket',
       floor: 0,
@@ -215,9 +226,8 @@ describe('Phase 1 — GPU Disposal, Grounding, Routine Isolation, SetScene & Aud
     agents.kandy.inScriptOverride = true;
     agents.rani.isOutdoors = true;
     agents.rani.inScriptOverride = true;
-    (director as unknown as { doorPhase: string; kandySummonedForReturn: boolean }).doorPhase =
-      'rani_outside';
-    (director as unknown as { kandySummonedForReturn: boolean }).kandySummonedForReturn = false;
+    dirState.doorPhase = 'rani_outside';
+    dirState.kandySummonedForReturn = false;
 
     director.tidyForSetScene(['rani'], agents, registry, callbacks, navGrid);
     expect(agents.rani.isOutdoors).toBe(false);
@@ -225,11 +235,11 @@ describe('Phase 1 — GPU Disposal, Grounding, Routine Isolation, SetScene & Aud
     expect(agents.kandy.inScriptOverride).toBe(true); // Untouched because Kandy was NOT owned by door service!
 
     // 4. tidyForSetScene clears pendingBilliePraises so stale praises never fire over a Set Scene
-    (director as unknown as { pendingBilliePraises: unknown[] }).pendingBilliePraises = [
+    dirState.pendingBilliePraises = [
       { delay: 0.1, id: 'kandy', wasFleeingKitchen: true },
     ];
     director.tidyForSetScene(['kandy', 'rani', 'raja', 'billie', 'milo'], agents, registry, callbacks, navGrid);
-    expect((director as unknown as { pendingBilliePraises: unknown[] }).pendingBilliePraises.length).toBe(0);
+    expect(dirState.pendingBilliePraises.length).toBe(0);
 
     // Ensure allAgents referenced so lint stays clean
     expect(allAgents.length).toBe(5);

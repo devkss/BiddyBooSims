@@ -1,0 +1,658 @@
+import type { SoundEffectId } from '../../audio/SoundEngine';
+import {
+  FLOOR_HEIGHT,
+  type FloorIndex,
+  type TileCoord,
+} from '../../config/houseLayout';
+import type { RotationDeg } from '../../config/objectCatalog';
+import type {
+  CatWitnessId,
+  IntruderWitnessId,
+  MirrorGiggleWitnessId,
+} from '../../dialogue/routineComments';
+import type { CharacterAgent } from '../CharacterAgent';
+import type { NavGrid } from '../NavGrid';
+import type { PetBubbleCallback } from '../PetBehaviorDirector';
+import type { WorldRegistry } from '../WorldRegistry';
+
+export interface ActivityAgents {
+  kandy: CharacterAgent;
+  rani: CharacterAgent;
+  raja: CharacterAgent;
+  billie: CharacterAgent;
+  milo: CharacterAgent;
+  /** Optional visiting neighbourhood Ginger Intruder Cat (appears outside Back Door cat flap!) */
+  ginger?: CharacterAgent;
+}
+
+export type GardenFlowerKind = 'yellow_flower' | 'red_rose' | 'candy_stick';
+export type OutdoorCatActivity = 'chase_bird' | 'chase_squirrel' | 'grass_poo';
+export type CatFlapPetId = 'raja' | 'billie' | 'milo';
+
+export interface ActivityCallbacks {
+  showBubble: PetBubbleCallback;
+  setDoorOpen: (which: 'front' | 'back', open: boolean) => void;
+  /** Optional callback to swing the Kitchen Back Door cat flap outward (-1), shut (0), or inward (+1) */
+  setCatFlapOpen?: (dir: -1 | 0 | 1) => void;
+  /** Optional callback to pop up a 3D yellow flower (Raja/Billie) or small red rose (Rani!) on the grass */
+  spawnGardenFlower?: (kind: GardenFlowerKind, x: number, z: number) => void;
+  /** Optional callback to move/flap/hide the 3D outdoor garden robin chased by cats */
+  setGardenBirdState?: (
+    active: boolean,
+    pos?: { x: number; y: number; z: number },
+    yaw?: number,
+    flapping?: boolean
+  ) => void;
+  /** Optional callback to move/bound/hide the 3D cheeky outdoor garden squirrel chased by cats */
+  setGardenSquirrelState?: (
+    active: boolean,
+    pos?: { x: number; y: number; z: number },
+    yaw?: number,
+    bounding?: boolean
+  ) => void;
+  /** Runs a temporary registry mutation (pick up / drop carried item) without overwriting saved localStorage */
+  runTransientWorldMutation: (fn: () => void) => void;
+  /** Optional procedural SFX hook (meows, barks, lighter, kettle, ceramic clatter, thunderclap, etc.) */
+  playSound?: (id: SoundEffectId) => void;
+  /** Optional callback to hide/show the display Mjölnir on top of the filing cabinet while Kandy wields it */
+  setCabinetMjolnirVisible?: (visible: boolean) => void;
+  /** Optional callback to hide/show the static kitchen counter kettle while Kandy carries it to the sink */
+  setCounterKettleVisible?: (visible: boolean) => void;
+  /** Optional callback to toggle Kandy's 3D bathroom sink running tap water stream & soap bubbles */
+  setBathroomTapVFX?: (
+    active: boolean,
+    sinkCenter?: { x: number; y: number; z: number },
+    rotationDeg?: number
+  ) => void;
+  /** Optional callback to toggle Kandy's 3D kitchen sink swan-neck tap pouring water into his kettle */
+  setKitchenTapVFX?: (
+    active: boolean,
+    sinkCenter?: { x: number; y: number; z: number },
+    rotationDeg?: number
+  ) => void;
+  /** Optional callback to toggle Kandy's 3-second standing golden arched pee stream into the toilet bowl */
+  setToiletPeeVFX?: (
+    active: boolean,
+    toiletCenter?: { x: number; y: number; z: number },
+    rotationDeg?: number
+  ) => void;
+  /** Optional callback to trigger the swirling water vortex inside the toilet bowl when Kandy flushes */
+  triggerToiletFlushVFX?: (
+    toiletCenter: { x: number; y: number; z: number },
+    rotationDeg?: number
+  ) => void;
+  /** Optional callback to start/stop Billie's continuous Police Siren audio during Ginger Intruder pursuit */
+  setPoliceSiren?: (active: boolean) => void;
+  /** Optional callback to fire Kandy's 3D water spray bottle mist droplets toward Milo */
+  triggerWaterSprayVFX?: (
+    origin: { x: number; y: number; z: number },
+    target: { x: number; y: number; z: number }
+  ) => void;
+  /** Optional callback to update Raja's 3D Bathroom toilet-paper unravel ribbon & fluttering scraps (0..1) */
+  setBathroomTPMessVFX?: (amount: number, fluttering?: boolean) => void;
+  /** Optional callback to move/toggle Kandy's glowing Red Laser Pointer dot & aiming beam */
+  setRedLaserDotVFX?: (
+    active: boolean,
+    origin?: { x: number; y: number; z: number },
+    dotPos?: { x: number; y: number; z: number }
+  ) => void;
+  /** Optional callback to control Queen Rani's Enchanted Magic Bathroom Mirror glow, Lacy portrait & pee VFX */
+  setMagicMirrorVFX?: (
+    glow: number,
+    lacyOpacity: number,
+    peeActive: boolean,
+    sinkCenter?: { x: number; y: number; z: number },
+    rotationDeg?: number
+  ) => void;
+}
+
+export type DoorServicePhase =
+  | 'idle'
+  | 'summoning'
+  | 'opening_out'
+  | 'rani_stepping_out'
+  | 'rani_outside'
+  | 'closing_after_refusal'
+  | 'rani_waiting_return'
+  | 'opening_in'
+  | 'rani_stepping_in'
+  | 'closing_after_in';
+
+export type BlanketRoutinePhase =
+  | 'idle'
+  | 'to_blanket_down'
+  | 'carrying_up'
+  | 'to_blanket_up'
+  | 'carrying_down';
+
+export type MiloGuardPhase =
+  | 'idle'
+  | 'thief_approaching'
+  | 'milo_chasing'
+  | 'milo_barking'
+  | 'thief_startled'
+  | 'milo_to_dropped'
+  | 'milo_returning';
+
+export type SmokeBreakPhase = 'idle' | 'to_cigs' | 'to_seat' | 'smoking';
+
+export type KandyToiletMode = 'poo' | 'pee';
+export type KandyToiletPhase =
+  | 'idle'
+  | 'to_toilet'
+  | 'cleaning_tp_first'
+  | 'pulling_down'
+  | 'sitting_poo'
+  | 'wiping'
+  | 'pulling_up'
+  | 'peeing_stand'
+  | 'flushing'
+  | 'to_sink'
+  | 'washing_hands'
+  | 'turning_tap_off';
+
+export type KandyCoffeePhase =
+  | 'idle'
+  | 'to_kettle'
+  | 'to_sink'
+  | 'filling_kettle'
+  | 'returning_kettle'
+  | 'brewing_mug'
+  | 'to_seat'
+  | 'drinking'
+  | 'returning_mug';
+
+export type KandyCoffeeLocation = 'kitchen' | 'living_room';
+
+export type MiloTeddyPhase =
+  | 'idle'
+  | 'to_teddy'
+  | 'carrying_to_center'
+  | 'humping'
+  | 'caught_spray'
+  | 'happy_celebrate'
+  | 'returning_teddy';
+
+export type RajaTPPhase =
+  | 'idle'
+  | 'to_roll'
+  | 'unraveling'
+  | 'pouncing_pile'
+  | 'mess_waiting'
+  | 'kandy_to_mess'
+  | 'kandy_cleaning';
+
+export type RajaLaserPhase =
+  | 'idle'
+  | 'gathering'
+  | 'crouch_stalk'
+  | 'pounce_chase'
+  | 'rani_tease'
+  | 'finishing';
+
+export type RaniMirrorPhase =
+  | 'idle'
+  | 'to_sink'
+  | 'jumping_up'
+  | 'asking_mirror'
+  | 'mirror_reply_cat'
+  | 'rani_purr'
+  | 'rani_what_cat'
+  | 'mirror_reveal_lacy'
+  | 'rani_scoff'
+  | 'rani_peeing_mirror'
+  | 'jumping_down';
+
+export const LASER_DOT_SPOTS: ReadonlyArray<{ x: number; y: number; z: number }> = [
+  { x: 7.45, y: 0, z: 2.35 },
+  { x: 8.85, y: 0, z: 3.15 },
+  { x: 8.2, y: 0.46, z: 4.85 }, // Coffee table top!
+  { x: 6.95, y: 0, z: 3.65 },
+  { x: 9.55, y: 0, z: 2.15 },
+];
+
+export const LIVING_ROOM_COFFEE_SEAT_DEFS = new Set(['navy_armchair', 'navy_sofa']);
+
+export const MILO_PROTECTED_DEFS = new Set(['milo_blanket', 'milo_ball', 'milo_teddy']);
+export const SEAT_DEF_IDS = new Set([
+  'navy_sofa',
+  'navy_armchair',
+  'sihoo_office_chair',
+  'striped_yellow_chair',
+]);
+
+export type ExteriorDoorKind = 'front' | 'back';
+
+export interface DoorGeometrySpec {
+  kandyTile: TileCoord;
+  raniInTile: TileCoord;
+  insidePos: { x: number; y: number; z: number };
+  thresholdOut: { x: number; y: number; z: number };
+  outsideSpot: { x: number; y: number; z: number };
+  waitFaceYaw: number;
+  label: string;
+}
+
+export const DOOR_SPECS: Record<ExteriorDoorKind, DoorGeometrySpec> = {
+  front: {
+    kandyTile: { floor: 0, x: 23, z: 1 },
+    raniInTile: { floor: 0, x: 23, z: 2 },
+    insidePos: { x: 11.75, y: 0, z: 1.25 },
+    // Centered on 1st front stepping stone (x=13.08m) so Rani's snout (+0.40m) stays >= 11cm clear of closed Front Door (x=12.57m)!
+    thresholdOut: { x: 13.08, y: -0.045, z: 1.0 },
+    outsideSpot: { x: 13.55, y: -0.045, z: 1.05 },
+    waitFaceYaw: -Math.PI / 2, // Facing West back toward Front Door
+    label: 'front door',
+  },
+  back: {
+    kandyTile: { floor: 0, x: 6, z: 8 },
+    // Stand safely at z=8 (4.25m) so Rani's snout (+0.40m) stays clear of closed Back Door (z=4.93m) from inside too!
+    raniInTile: { floor: 0, x: 7, z: 8 },
+    insidePos: { x: 3.55, y: 0, z: 4.3 },
+    // Stand cleanly on the back patio (z=5.62m) so Rani's snout stays >= 15cm clear of closed Back Door (z=5.07m)!
+    thresholdOut: { x: 3.5, y: -0.04, z: 5.62 },
+    outsideSpot: { x: 3.45, y: -0.04, z: 6.18 }, // Sunny back patio
+    waitFaceYaw: Math.PI, // Facing North back toward Kitchen Back Door
+    label: 'back door',
+  },
+};
+
+export const CAT_FLAP_IN_TILE: TileCoord = { floor: 0, x: 7, z: 9 };
+export const CAT_FLAP_INSIDE_POS = { x: 3.5, y: 0, z: 4.52 };
+export const CAT_FLAP_OUTSIDE_POS = { x: 3.5, y: 0, z: 5.36 };
+export const GRASS_Y = -0.11;
+
+// Wide open green grass lawn chase routes (strictly clear of patio slab, bushes & house/fridge walls!)
+export const LAWN_BIRD_ROUTES: Record<ExteriorDoorKind, Array<{ x: number; z: number }>> = {
+  back: [
+    { x: 2.45, z: 7.85 },
+    { x: 5.15, z: 8.15 },
+    { x: 7.85, z: 8.35 },
+    { x: 9.85, z: 8.1 },
+    { x: 6.45, z: 9.05 },
+    { x: 3.15, z: 8.95 },
+  ],
+  front: [
+    { x: 13.75, z: 2.35 },
+    { x: 15.65, z: 3.15 },
+    { x: 14.95, z: 6.25 },
+    { x: 14.35, z: -0.55 },
+    { x: 15.75, z: 1.45 },
+    { x: 13.85, z: -1.15 },
+  ],
+};
+
+export const LAWN_SQUIRREL_ROUTES: Record<ExteriorDoorKind, Array<{ x: number; z: number }>> = {
+  back: [
+    { x: 2.55, z: 7.85 },
+    { x: 5.55, z: 8.15 },
+    { x: 8.35, z: 8.25 },
+    { x: 10.1, z: 8.85 },
+    { x: 6.75, z: 9.05 },
+    { x: 3.25, z: 8.9 },
+  ],
+  front: [
+    { x: 13.85, z: 2.25 },
+    { x: 15.65, z: 2.95 },
+    { x: 15.1, z: 5.85 },
+    { x: 14.35, z: -0.65 },
+    { x: 15.75, z: 1.55 },
+    { x: 13.9, z: -1.1 },
+  ],
+};
+
+export const LAWN_SQUIRREL_ESCAPE: Record<ExteriorDoorKind, { x: number; z: number }> = {
+  back: { x: 1.15, z: 8.05 }, // Darts straight into the SW garden hedge bush!
+  front: { x: 13.7, z: 3.85 }, // Darts straight into the East garden hedge bush!
+};
+
+// Wide spread of open green lawn spots (strictly clear of L-shaped house, fridge, patio,
+// stepping stones & remaining bushes) so yellow blooms, Queen Rani's red roses & Milo's
+// striped candy sticks visibly build up into a cheerful meadow across the garden!
+export const LAWN_POO_SPOTS: Record<ExteriorDoorKind, Array<{ x: number; z: number }>> = {
+  back: [
+    { x: 2.65, z: 7.65 },
+    { x: 3.75, z: 7.75 },
+    { x: 4.95, z: 7.95 },
+    { x: 6.05, z: 8.05 },
+    { x: 7.15, z: 8.2 },
+    { x: 8.25, z: 7.95 },
+    { x: 9.35, z: 8.25 },
+    { x: 10.45, z: 8.0 },
+    { x: 2.45, z: 8.75 },
+    { x: 3.65, z: 8.85 },
+    { x: 4.95, z: 8.85 },
+    { x: 6.55, z: 9.0 },
+    { x: 8.65, z: 8.95 },
+    { x: 0.25, z: 7.55 },
+    { x: -0.65, z: 8.0 },
+    { x: -0.85, z: 6.45 },
+  ],
+  front: [
+    { x: 13.85, z: 2.25 },
+    { x: 14.95, z: 2.45 },
+    { x: 15.8, z: 3.1 },
+    { x: 15.1, z: 4.45 },
+    { x: 14.8, z: 5.55 },
+    { x: 15.75, z: 5.2 },
+    { x: 14.9, z: 6.85 },
+    { x: 13.45, z: 7.85 },
+    { x: 13.6, z: -0.35 },
+    { x: 14.6, z: -0.65 },
+    { x: 15.5, z: -0.15 },
+    { x: 13.35, z: -1.25 },
+    { x: 14.9, z: -1.4 },
+    { x: 15.8, z: 1.55 },
+  ],
+};
+
+// Padded L-shaped house obstacle rectangles for outdoor lawn navigation so NO pet ever
+// walks through the transparent Living Room wall, Photo Fridge-Freezer, or Kitchen walls!
+export const OUTDOOR_KITCHEN_OBSTACLE = { minX: -0.42, maxX: 5.42, minZ: -0.42, maxZ: 5.2 };
+export const OUTDOOR_LIVING_OBSTACLE = { minX: 4.62, maxX: 12.7, minZ: -0.42, maxZ: 7.38 };
+export const SW_LIVING_CORNER_GATE = { x: 4.32, y: GRASS_Y, z: 7.56 };
+export const SE_LIVING_CORNER_GATE = { x: 13.08, y: GRASS_Y, z: 7.56 };
+export const NE_LIVING_CORNER_GATE = { x: 13.08, y: GRASS_Y, z: -0.58 };
+export const SW_KITCHEN_CORNER_GATE = { x: -0.58, y: GRASS_Y, z: 5.45 };
+
+
+export const GINGER_SPAWN_POS = { x: -0.85, y: GRASS_Y, z: 6.45 };
+export const GINGER_FLEE_POS = { x: -1.85, y: GRASS_Y, z: 6.85 };
+export const MIN_OUTDOOR_CHASE_SEC = 5.5;
+export const MIN_OUTDOOR_CHASE_GAP_M = 1.55; // Keeps cats/Milo >= 1.5m behind chased birds/squirrels until finale catch!
+
+export type OutdoorSubPhase =
+  | 'to_grass'
+  | 'bird_chasing'
+  | 'bird_pouncing'
+  | 'bird_caught'
+  | 'bird_fly_away'
+  | 'squirrel_chasing'
+  | 'squirrel_pouncing'
+  | 'squirrel_caught'
+  | 'squirrel_escape'
+  | 'poo_squatting'
+  | 'poo_admiring';
+
+export interface OutdoorActivityRun {
+  kind: OutdoorCatActivity;
+  door: ExteriorDoorKind;
+  subPhase: OutdoorSubPhase;
+  targetSpot: { x: number; y: number; z: number };
+  stepAsideSpot: { x: number; y: number; z: number };
+  timer: number;
+  chaseElapsed: number;
+  // Bird / Squirrel chase state
+  birdPos: { x: number; y: number; z: number };
+  birdTarget: { x: number; y: number; z: number };
+  birdYaw: number;
+  birdHopsLeft: number;
+  birdHopProgress: number;
+}
+
+export type CatFlapPhase =
+  | 'to_flap_in'
+  | 'pushing_out'
+  | 'outside_activity'
+  | 'to_flap_out'
+  | 'pushing_in';
+
+export interface CatFlapTrip {
+  catId: CatFlapPetId;
+  phase: CatFlapPhase;
+  preferredActivity?: OutdoorCatActivity;
+  outdoorRun: OutdoorActivityRun | null;
+  timer: number;
+  hardTimeout: number;
+}
+
+export type GingerIntruderPhase =
+  | 'idle'
+  | 'waiting_billie_exit'
+  | 'approaching_flap'
+  | 'entering_flap'
+  | 'to_bowls'
+  | 'eating_bowls'
+  | 'billie_sniffing'
+  | 'billie_intercepting'
+  | 'telling_off'
+  | 'escorting_to_flap'
+  | 'exiting_flap'
+  | 'fleeing_away';
+
+export interface KitchenRefugeeState {
+  spotKind: 'sofa' | 'front_door';
+  hideTile: TileCoord;
+  arrived: boolean;
+  /** Brief scared stop-in-tracks recoil for anyone walking into the Kitchen mid-alert before bolting back! */
+  recoilTimer: number;
+  walkedInDuringAlert: boolean;
+}
+
+export interface StoredItemHome {
+  instanceId: string;
+  defId: 'milo_blanket' | 'milo_ball' | 'milo_teddy';
+  floor: FloorIndex;
+  x: number;
+  z: number;
+  rotation: RotationDeg;
+}
+
+/**
+ * Shared mutable state store for all household autonomous & manual activity modules.
+ * Owned by HouseholdActivityDirector so mutual exclusion and preemption remain atomic and exact.
+ */
+export class ActivityState {
+  miloItemHomes = new Map<string, StoredItemHome>();
+
+  // 1. Queen Rani Door Service (Front Door & Kitchen Back Door — NEVER uses cat flap & NEVER enters without Kandy!)
+  doorPhase: DoorServicePhase = 'idle';
+  activeDoor: ExteriorDoorKind = 'front';
+  raniPreferredOutdoorActivity?: OutdoorCatActivity;
+  raniOutdoorRun: OutdoorActivityRun | null = null;
+  doorTimer = 0;
+  doorReminderTimer = 0;
+  doorHardTimeout = 0;
+  doorCooldown = 26;
+  kandySummonedForReturn = false;
+  /** Queued Royal Door-Out call if Queen Rani demands the door while Kandy is mid-toilet routine */
+  pendingRaniDoorOut: {
+    door?: ExteriorDoorKind;
+    activity?: OutdoorCatActivity;
+  } | null = null;
+
+  // 1b. Independent Cat Flap Trips for Raja, Billie & Milo (NEVER Queen Rani!) + shared garden critter locks
+  catFlapTrips = new Map<CatFlapPetId, CatFlapTrip>();
+  catFlapAutoCooldown = 28;
+  catFlapCloseTimer = 0;
+  birdOwnerCatId: string | null = null;
+  squirrelOwnerCatId: string | null = null;
+  spawnedFlowerSpots: Array<{ x: number; z: number }> = [];
+  lawnSpotSeq = 0;
+
+  // 1c. Visiting Ginger Intruder Cat & Billie Police-Halo Escort + Kitchen Panic Refugees!
+  gingerIntruderPhase: GingerIntruderPhase = 'idle';
+  gingerVisible = false;
+  gingerTimer = 0;
+  gingerHardTimeout = 0;
+  gingerAutoCooldown = 32;
+  billieDetectedFromOutsideKitchen = false;
+  billiePoliceDutyFinished = false;
+  kitchenRefugees = new Map<IntruderWitnessId, KitchenRefugeeState>();
+  refugeeHideSpotSeq = 0;
+  pendingBilliePraises: Array<{
+    delay: number;
+    id: IntruderWitnessId;
+    wasFleeingKitchen: boolean;
+  }> = [];
+
+  // 2. Milo Night/Morning Blanket Routine
+  blanketPhase: BlanketRoutinePhase = 'idle';
+  blanketHardTimeout = 0;
+  carriedBlanketMeta: StoredItemHome | null = null;
+  upstairsBlanketDropTile: TileCoord | null = null;
+
+  // 3. Milo Toy/Blanket Guard (Pickup -> Bark -> Drop -> Return Home)
+  guardPhase: MiloGuardPhase = 'idle';
+  guardThief: CharacterAgent | null = null;
+  guardItem: StoredItemHome | null = null;
+  guardTimer = 0;
+  guardHardTimeout = 0;
+  guardAutoCooldown = 34;
+
+  // 4. Cat Surface-Jump Knock-Off & Kandy Tidy-Up
+  catPerchTimers = new Map<string, number>();
+  tidyCooldown = 10;
+  kandyTidyingPropId: string | null = null;
+  kandyTidyTimeout = 0;
+
+  // 5. Kandy 10s Smoke Break
+  smokePhase: SmokeBreakPhase = 'idle';
+  smokeTimer = 0;
+  smokeHardTimeout = 0;
+  smokeCooldown = 38;
+
+  // 7. Kandy Toilet Routine (50/50 Sit-for-Poo vs. Stand-and-Pee — NEVER interrupted by Rani!)
+  toiletPhase: KandyToiletPhase = 'idle';
+  toiletMode: KandyToiletMode = 'poo';
+  toiletTimer = 0;
+  toiletHardTimeout = 0;
+  toiletCooldown = 58;
+  toiletCommentDone = false;
+
+  // 8. Kandy Full Coffee Routine (Kettle -> Kitchen Sink Fill -> Brew -> 5s Sip -> Return Mug!)
+  coffeePhase: KandyCoffeePhase = 'idle';
+  coffeeLocation: KandyCoffeeLocation = 'kitchen';
+  coffeeTimer = 0;
+  coffeeHardTimeout = 0;
+  coffeeCooldown = 46;
+  coffeeMakeCommentDone = false;
+  coffeeDrinkCommentDone = false;
+
+  // 9. Milo Cheeky Teddy-Bear Living Room Routine (5s hump unless caught by Kandy with water spray bottle!)
+  teddyPhase: MiloTeddyPhase = 'idle';
+  teddyHome: StoredItemHome | null = null;
+  teddyCenterTile: TileCoord = { floor: 0, x: 16, z: 6 };
+  teddyTimer = 0;
+  teddyHardTimeout = 0;
+  teddyCooldown = 54;
+  teddyCaughtByKandy = false;
+  teddyKandySprayed = false;
+  teddyDisgustedCatTimers = new Map<CatWitnessId, number>();
+
+  // 10. Raja Great Bathroom Toilet-Paper Unravel Prank & Kandy Tidy-Up!
+  rajaTpPhase: RajaTPPhase = 'idle';
+  rajaTpTimer = 0;
+  rajaTpHardTimeout = 0;
+  rajaTpCooldown = 66;
+  rajaTpMessAmount = 0;
+  rajaTpWitnessDone = false;
+  rajaTpSecondRipPlayed = false;
+
+  // 11. Raja Red Laser Pointer Frenzy (Kandy pointer + Raja butt-wiggle crouch/pounce + confused Milo + Rani secret swipe!)
+  laserPhase: RajaLaserPhase = 'idle';
+  laserTimer = 0;
+  laserHardTimeout = 0;
+  laserCooldown = 56;
+  laserStepIdx = 0;
+  laserCurrentDot: { x: number; y: number; z: number } = { ...LASER_DOT_SPOTS[0] };
+  laserKandyDispatched = false;
+  laserRajaDispatched = false;
+  laserRaniScoffDone = false;
+  laserMiloCommentDone = false;
+  laserRaniSwiped = false;
+
+  // 12. Queen Rani's Magic Bathroom Mirror Routine (Mirror reveals glowing Lacy -> Rani pees on mirror -> Bathroom witnesses giggle!)
+  raniMirrorPhase: RaniMirrorPhase = 'idle';
+  raniMirrorTimer = 0;
+  raniMirrorHardTimeout = 0;
+  raniMirrorCooldown = 62;
+  raniMirrorJumpFrom: { x: number; y: number; z: number } = { x: 0.75, y: FLOOR_HEIGHT, z: 1.25 };
+  raniMirrorJumpTo: { x: number; y: number; z: number } = { x: 0.67, y: FLOOR_HEIGHT + 0.875, z: 0.54 };
+  raniMirrorJumpProgress = 0;
+  raniMirrorGiggledIds = new Set<MirrorGiggleWitnessId>();
+
+  /**
+   * Applies staggered minimum cooldown grace periods (`baseSec`..`baseSec+7s`) across all
+   * autonomous household routines so routines resume organically one by one after a Set Scene
+   * finishes or Build Mode exits instead of firing simultaneously on frame 0!
+   */
+  applyPostSceneGrace(baseSec = 3.5): void {
+    const b = Math.max(1.5, baseSec);
+    this.tidyCooldown = Math.max(this.tidyCooldown, b);
+    this.doorCooldown = Math.max(this.doorCooldown, b + 0.6);
+    this.catFlapAutoCooldown = Math.max(this.catFlapAutoCooldown, b + 1.4);
+    this.guardAutoCooldown = Math.max(this.guardAutoCooldown, b + 2.2);
+    this.smokeCooldown = Math.max(this.smokeCooldown, b + 2.8);
+    this.coffeeCooldown = Math.max(this.coffeeCooldown, b + 3.4);
+    this.gingerAutoCooldown = Math.max(this.gingerAutoCooldown, b + 4.0);
+    this.toiletCooldown = Math.max(this.toiletCooldown, b + 4.6);
+    this.teddyCooldown = Math.max(this.teddyCooldown, b + 5.2);
+    this.rajaTpCooldown = Math.max(this.rajaTpCooldown, b + 5.8);
+    this.laserCooldown = Math.max(this.laserCooldown, b + 6.4);
+    this.raniMirrorCooldown = Math.max(this.raniMirrorCooldown, b + 7.0);
+  }
+
+  getAutoCooldownSnapshot(): Record<string, number> {
+    return {
+      tidy: this.tidyCooldown,
+      door: this.doorCooldown,
+      catFlap: this.catFlapAutoCooldown,
+      guard: this.guardAutoCooldown,
+      smoke: this.smokeCooldown,
+      coffee: this.coffeeCooldown,
+      ginger: this.gingerAutoCooldown,
+      toilet: this.toiletCooldown,
+      teddy: this.teddyCooldown,
+      rajaTp: this.rajaTpCooldown,
+      laser: this.laserCooldown,
+      raniMirror: this.raniMirrorCooldown,
+    };
+  }
+}
+
+/**
+ * Narrow cross-module coordination contract exposed by HouseholdActivityDirector to each
+ * domain module (zero circular imports between sibling modules!).
+ */
+export interface ActivityHost {
+  isKandyOwnedByDoorService(): boolean;
+  isKandyBusyWithDoor(): boolean;
+  triggerRaniDoorService(
+    grid: NavGrid,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks,
+    preferredDoor?: ExteriorDoorKind,
+    preferredActivity?: OutdoorCatActivity
+  ): boolean;
+  summonKandyToLetRaniIn(
+    grid: NavGrid,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks
+  ): boolean;
+  finishCatFlapTrip(cat: CharacterAgent, callbacks: ActivityCallbacks): void;
+  teardownBlanketRoutine(
+    agents: ActivityAgents,
+    registry: WorldRegistry,
+    callbacks: ActivityCallbacks,
+    grid?: NavGrid
+  ): void;
+  teardownMiloGuard(
+    agents: ActivityAgents,
+    registry: WorldRegistry,
+    callbacks: ActivityCallbacks,
+    grid?: NavGrid
+  ): void;
+  teardownMiloTeddyRoutine(
+    agents: ActivityAgents,
+    registry: WorldRegistry,
+    callbacks: ActivityCallbacks,
+    grid?: NavGrid
+  ): void;
+  teardownSmokeBreak(agents: ActivityAgents): void;
+  teardownKandyCoffee(agents: ActivityAgents, callbacks: ActivityCallbacks): void;
+  teardownRajaLaserFrenzy(agents: ActivityAgents, callbacks: ActivityCallbacks): void;
+  pauseTpCleanupKeepMess(agents: ActivityAgents, callbacks: ActivityCallbacks): void;
+}

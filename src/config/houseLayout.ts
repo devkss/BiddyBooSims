@@ -268,7 +268,9 @@ export const STAIRCASE: StaircaseDef = (() => {
       { floor: 1, x: 16, z: 2 },
       { floor: 1, x: 15, z: 3 },
       { floor: 1, x: 16, z: 3 },
-      // Downstairs Kitchen South Back Door (X: 6..7, Z = 9)
+      // Downstairs Kitchen South Back Door & inside approach (X: 6..7, Z: 8..9)
+      { floor: 0, x: 6, z: 8 },
+      { floor: 0, x: 7, z: 8 },
       { floor: 0, x: 6, z: 9 },
       { floor: 0, x: 7, z: 9 },
       // Downstairs East Front Door ("KANDY", X = 24, Z: 1..2)

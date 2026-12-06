@@ -74,6 +74,21 @@ export class PetBehaviorDirector {
     }
   }
 
+  /** Cancels any active pet behavior script involving `agentId` cleanly before a manual player click. */
+  cancelForAgent(
+    agentId: string,
+    billie: CharacterAgent,
+    milo: CharacterAgent,
+    raja: CharacterAgent
+  ): void {
+    if (this.playActive && (agentId === 'raja' || agentId === 'milo')) {
+      this.teardownPlayChase(raja, milo);
+    }
+    if (this.bowlGuardPhase !== 'idle' && (agentId === 'billie' || agentId === 'milo')) {
+      this.teardownBowlGuard(billie, milo);
+    }
+  }
+
   update(
     dt: number,
     grid: NavGrid,
@@ -163,8 +178,7 @@ export class PetBehaviorDirector {
         billie.floor === milo.floor && (dist <= 1.25 || billie.path.length === 0);
 
       if (arrived) {
-        billie.path = [];
-        billie.speed = 0;
+        billie.stopWalking(false);
         billie.state = 'talking';
         billie.statusLabel = 'Warning Milo off!';
         billie.faceToward(milo.position);
@@ -267,6 +281,10 @@ export class PetBehaviorDirector {
     this.bowlGuardPhase = 'idle';
     this.bowlGuardTimer = 0;
     this.bowlGuardHardTimeout = 0;
+    if (!billie.onStairs) billie.stopWalking(true);
+    if (billie.state === 'talking') billie.state = 'idle';
+    if (!milo.onStairs) milo.stopWalking(true);
+    if (milo.state === 'talking') milo.state = 'idle';
     billie.clearScriptOverride();
     milo.clearScriptOverride();
   }

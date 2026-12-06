@@ -5,6 +5,7 @@ import marvelDresserDioramaUrl from '../../assets/marvel_dresser_diorama_atlas.j
 import { PROP_ASSET_MANIFEST } from '../../config/assetManifest';
 import {
   loadSharedPhotoTexture,
+  markSharedObject3D,
   markSharedTexture,
   texMapProps,
 } from '../resourceManager';
@@ -54,6 +55,7 @@ function loadSculptedMjolnirTemplate(): Promise<THREE.Group> | null {
               }
             }
           });
+          markSharedObject3D(tpl);
           resolve(tpl);
         },
         undefined,
@@ -814,6 +816,7 @@ function buildMjolnirHammerAssembly(): THREE.Group {
   if (glbPromise) {
     void glbPromise
       .then((tpl) => {
+        if (hammerPivot.userData?.disposed) return;
         const sculpted = tpl.clone(true);
         sculpted.name = 'MjolnirSculptedGlb';
         // Raw GLB has Uru head at (-0.036, +0.34, 0) and handle along -Y;

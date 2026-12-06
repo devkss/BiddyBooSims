@@ -293,16 +293,25 @@ for (const sceneDef of HAMMER_SCENES) {
 }
 activityDirector.syncHomePositions(worldRegistry);
 
-// Unlock Web Audio context smoothly on the very first user gesture
-const unlockAudioOnce = () => {
+// Unlock Web Audio context smoothly on the first valid user gesture; keep listeners attached
+// until AudioContext actually reaches 'running' (avoids burning unlock on Shift/Tab/Esc).
+const unlockAudioUntilRunning = () => {
   soundEngine.unlock();
+  if (soundEngine.isUnlocked) {
+    window.removeEventListener('pointerdown', unlockAudioUntilRunning);
+    window.removeEventListener('keydown', unlockAudioUntilRunning);
+  }
 };
-window.addEventListener('pointerdown', unlockAudioOnce, { once: true });
-window.addEventListener('keydown', unlockAudioOnce, { once: true });
+window.addEventListener('pointerdown', unlockAudioUntilRunning);
+window.addEventListener('keydown', unlockAudioUntilRunning);
 
 const kandyRigRef = rigs.get('kandy');
 if (kandyRigRef) {
-  kandyRigRef.onSmokeExhale = () => soundEngine.play('smoke_exhale');
+  kandyRigRef.onSmokeExhale = () => {
+    if (!isReplayMode) {
+      soundEngine.play('smoke_exhale');
+    }
+  };
 }
 
 let cabinetMjolnirVisible = true;
@@ -452,7 +461,13 @@ const setSceneCallbacks: SetSceneCallbacks = {
     ) {
       petDirector.cancelAll(billieAgent, miloAgent, rajaAgent);
     }
-    activityDirector.tidyForSetScene(participants, activityAgents, worldRegistry, activityCallbacks);
+    activityDirector.tidyForSetScene(
+      participants,
+      activityAgents,
+      worldRegistry,
+      activityCallbacks,
+      navGrid
+    );
   },
   startStageShot: (shot) => {
     cameraRig.startStageShot(shot);
@@ -777,7 +792,8 @@ const hud = new HudController({
     buildTool.cancelHold();
     clearSavedLayout();
     setSceneDirector.cancelActiveScene(activityAgents, setSceneCallbacks);
-    activityDirector.cancelAll(activityAgents, worldRegistry, activityCallbacks);
+    petDirector.cancelAll(billieAgent, miloAgent, rajaAgent);
+    activityDirector.cancelAll(activityAgents, worldRegistry, activityCallbacks, navGrid);
     dollhouse.clearGardenFlowers();
     isSyncingExternalLayout = true;
     worldRegistry.loadPlacements(INITIAL_PLACEMENTS, true);
@@ -949,8 +965,14 @@ function toggleBuildMode(): void {
   if (next && isReplayMode) {
     exitReplayMode();
   }
-  if (next && setSceneDirector.isSceneActive) {
-    setSceneDirector.cancelActiveScene(activityAgents, setSceneCallbacks);
+  if (next) {
+    // Cleanly cancel active scenes & household routines before entering Build Mode so carried
+    // items (Milo's blanket/teddy/ball) are restored to the world before furniture is edited!
+    if (setSceneDirector.isSceneActive) {
+      setSceneDirector.cancelActiveScene(activityAgents, setSceneCallbacks);
+    }
+    petDirector.cancelAll(billieAgent, miloAgent, rajaAgent);
+    activityDirector.cancelAll(activityAgents, worldRegistry, activityCallbacks, navGrid);
   }
   buildTool.setActive(next);
   dollhouse.setBuildGridVisible(next);
@@ -972,15 +994,17 @@ worldRegistry.onChange(() => {
     exitReplayMode();
   }
   replayRecorder.clear();
+  // Always cancel active routines FIRST so carried items (blanket/teddy/ball) are restored
+  // to WorldRegistry BEFORE persisting to localStorage or syncing home positions!
+  setSceneDirector.cancelActiveScene(activityAgents, setSceneCallbacks);
+  petDirector.cancelAll(billieAgent, miloAgent, rajaAgent);
+  activityDirector.cancelAll(activityAgents, worldRegistry, activityCallbacks, navGrid);
   if (!isSyncingExternalLayout) {
     saveLayoutPlacements(worldRegistry.getAll());
     activityDirector.syncHomePositions(worldRegistry);
   }
-  setSceneDirector.cancelActiveScene(activityAgents, setSceneCallbacks);
-  petDirector.cancelAll(billieAgent, miloAgent, rajaAgent);
-  activityDirector.cancelAll(agentById, worldRegistry, activityCallbacks);
   for (const agent of agents) {
-    agent.handleWorldChanged(navGrid, worldRegistry);
+    agent.handleWorldChanged(navGrid, worldRegistry, agents);
   }
 });
 
@@ -990,7 +1014,8 @@ window.addEventListener('storage', (e) => {
   const latest = loadLayoutPlacements() ?? INITIAL_PLACEMENTS;
   buildTool.cancelHold();
   setSceneDirector.cancelActiveScene(activityAgents, setSceneCallbacks);
-  activityDirector.cancelAll(agentById, worldRegistry, activityCallbacks);
+  petDirector.cancelAll(billieAgent, miloAgent, rajaAgent);
+  activityDirector.cancelAll(activityAgents, worldRegistry, activityCallbacks, navGrid);
   isSyncingExternalLayout = true;
   worldRegistry.loadPlacements(latest, true);
   isSyncingExternalLayout = false;
@@ -1130,6 +1155,41 @@ renderer.domElement.addEventListener('contextmenu', (e) => {
   }
 });
 
+/**
+ * Guards manual player click commands against mid-stair, outdoor, mid-jump, or uninterruptible
+ * routines, and cleanly tears down any interruptible routine involving `agent` before moving them.
+ */
+function prepareAgentForManualCommand(agent: CharacterAgent): boolean {
+  if (agent.onStairs) {
+    hud.showToast(`🪜 Wait until ${agent.displayName} finishes climbing the stairs!`);
+    return false;
+  }
+  if (agent.isOutdoors) {
+    hud.showToast(`🌿 Wait until ${agent.displayName} comes back inside!`);
+    return false;
+  }
+  if (agent.inFreeformMotion || agent.isJumping) {
+    hud.showToast(`⏳ ${agent.displayName} is mid-motion — try again in a moment!`);
+    return false;
+  }
+  const reason = activityDirector.getUninterruptibleRoutineReason(
+    agent.id as HouseholdCharacterId
+  );
+  if (reason) {
+    hud.showToast(reason);
+    return false;
+  }
+  petDirector.cancelForAgent(agent.id, billieAgent, miloAgent, rajaAgent);
+  activityDirector.cancelInterruptibleRoutinesForAgent(
+    agent.id as HouseholdCharacterId,
+    activityAgents,
+    worldRegistry,
+    activityCallbacks,
+    navGrid
+  );
+  return true;
+}
+
 renderer.domElement.addEventListener('pointerup', (e) => {
   if (e.button !== 0) return;
   const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
@@ -1160,13 +1220,11 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   }
   const activeAgent = agentById[selectedAgentId];
 
-  // During a full-cast Set Scene, keep choreography uninterrupted (press Esc or Free Camera to orbit!)
-  if (setSceneDirector.isFullCastScene) {
+  // During an active Set Scene involving this character (or full cast), keep choreography uninterrupted!
+  if (setSceneDirector.isFullCastScene || setSceneDirector.isParticipant(activeAgent.id)) {
     hud.showToast(`🎬 ${setSceneDirector.activeSceneTitle} in progress — enjoy the show!`);
     return;
   }
-
-  petDirector.cancelPlayForUserCommand(activeAgent.id, rajaAgent, miloAgent);
 
   // If Queen Rani is waiting outside & the user clicks on Rani herself, send Kandy to open her door!
   if (activityDirector.isRaniWaitingOutside && raycastClickedRani()) {
@@ -1194,6 +1252,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
       clickedDoor === 'back' &&
       (activeAgent.id === 'raja' || activeAgent.id === 'billie' || activeAgent.id === 'milo')
     ) {
+      if (!prepareAgentForManualCommand(activeAgent)) return;
       if (activityDirector.triggerCatFlapTrip(activeAgent, navGrid, agentById, agents, activityCallbacks)) {
         hud.showToast(`🚪 ${activeAgent.displayName} is using the Back Door cat flap!`);
       }
@@ -1247,6 +1306,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
           actions.push({
             label: catSlot.label,
             onClick: () => {
+              if (!prepareAgentForManualCommand(activeAgent)) return;
               if (activeAgent.goToSlot(navGrid, catSlot, agents)) {
                 dollhouse.showMoveMarker(
                   tileToWorld(catSlot.approachTile.x, catSlot.approachTile.z, catSlot.approachTile.floor)
@@ -1385,6 +1445,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
             label: occ ? `${slot.label} (${occ.displayName})` : slot.label,
             disabled: Boolean(occ),
             onClick: () => {
+              if (!prepareAgentForManualCommand(activeAgent)) return;
               if (slot.slotId === 'grab_smoke' && activeAgent.id === 'kandy') {
                 if (
                   !activityDirector.triggerKandySmokeBreak(
@@ -1454,6 +1515,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
             label: occ ? `${slot.label} (${occ.displayName})` : slot.label,
             disabled: Boolean(occ),
             onClick: () => {
+              if (!prepareAgentForManualCommand(activeAgent)) return;
               if (activeAgent.goToSlot(navGrid, slot, agents)) {
                 dollhouse.showMoveMarker(
                   tileToWorld(slot.approachTile.x, slot.approachTile.z, slot.approachTile.floor)
@@ -1493,6 +1555,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
         (slot) => ({
           label: slot.label,
           onClick: () => {
+            if (!prepareAgentForManualCommand(activeAgent)) return;
             if (activeAgent.goToSlot(navGrid, slot, agents)) {
               dollhouse.showMoveMarker(
                 tileToWorld(slot.approachTile.x, slot.approachTile.z, slot.approachTile.floor)
@@ -1542,6 +1605,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
         );
         return;
       }
+      if (!prepareAgentForManualCommand(activeAgent)) return;
       if (slot.slotId === 'grab_smoke' && activeAgent.id === 'kandy') {
         if (!activityDirector.triggerKandySmokeBreak(navGrid, worldRegistry, propManager, agentById, agents, activityCallbacks)) {
           hud.showToast('Cigarette pack is knocked off the table or Kandy is busy!');
@@ -1620,6 +1684,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   // Click any walkable floor tile to command smooth multi-floor A* walking
   const floorHit = raycastFloor();
   if (floorHit) {
+    if (!prepareAgentForManualCommand(activeAgent)) return;
     const tile = worldToTile(floorHit.point.x, floorHit.point.z, floorHit.floor);
     if (activeAgent.walkToTile(navGrid, tile, `Walking to floor ${tile.floor + 1}`, agents)) {
       dollhouse.showMoveMarker(tileToWorld(tile.x, tile.z, tile.floor));
@@ -1713,10 +1778,10 @@ function exitReplayMode(): void {
   speechOverlay.exitReplayMode();
   propManager.update(0, worldRegistry);
   applyVisualVfxSnapshot(liveVfxState);
-  if (sirenWasActiveBeforeReplay) {
+  if (sirenWasActiveBeforeReplay && activityDirector.isGingerIntruderActive) {
     soundEngine.setPoliceSirenActive(true);
-    sirenWasActiveBeforeReplay = false;
   }
+  sirenWasActiveBeforeReplay = false;
 }
 
 function stepReplayBack5s(): void {
@@ -1949,9 +2014,16 @@ function captureCurrentReplayFrame(timeSec: number): ReplayFrame {
 // ---------- 7. Kickoff Welcome Walk & Fixed-Delta Animation Loop ----------
 // Send Kandy & the pets moving right away so the whole 5-star household feels alive!
 setTimeout(() => {
-  kandyAgent.walkToTile(navGrid, { floor: 0, x: 20, z: 6 }, 'Strolling through Living Room', agents);
-  rajaAgent.walkToTile(navGrid, { floor: 1, x: 20, z: 6 }, 'Exploring upstairs!', agents);
-  miloAgent.walkToTile(navGrid, { floor: 0, x: 6, z: 5 }, 'Checking out the Kitchen!', agents);
+  if (buildTool.active || isReplayMode || setSceneDirector.isSceneActive) return;
+  if (!kandyAgent.inScriptOverride && !kandyAgent.onStairs && !kandyAgent.isOutdoors) {
+    kandyAgent.walkToTile(navGrid, { floor: 0, x: 20, z: 6 }, 'Strolling through Living Room', agents);
+  }
+  if (!rajaAgent.inScriptOverride && !rajaAgent.onStairs && !rajaAgent.isOutdoors) {
+    rajaAgent.walkToTile(navGrid, { floor: 1, x: 20, z: 6 }, 'Exploring upstairs!', agents);
+  }
+  if (!miloAgent.inScriptOverride && !miloAgent.onStairs && !miloAgent.isOutdoors) {
+    miloAgent.walkToTile(navGrid, { floor: 0, x: 6, z: 5 }, 'Checking out the Kitchen!', agents);
+  }
   triggerHouseholdChat(['kandy', 'rani']);
 }, 900);
 
@@ -2126,21 +2198,27 @@ function animate(): void {
   }
 
   // 1. Simulation update + Set Scene Director + Pet & Household Activity Directors
-  setSceneDirector.update(
-    dt,
-    navGrid,
-    worldRegistry,
-    activityAgents,
-    agents,
-    autonomyEnabled,
-    currentTime,
-    setSceneCallbacks
-  );
+  // Pause autonomous scene/pet/household directors while Build/Move Mode is active so carried
+  // items never disappear or trigger scripts mid-edit!
+  const directorsPaused = buildTool.active;
+  if (!directorsPaused) {
+    setSceneDirector.update(
+      dt,
+      navGrid,
+      worldRegistry,
+      activityAgents,
+      agents,
+      autonomyEnabled,
+      currentTime,
+      setSceneCallbacks
+    );
+  }
 
-  const silenceOtherDirectors = setSceneDirector.isFullCastScene;
+  const silenceOtherDirectors = setSceneDirector.isFullCastScene || directorsPaused;
 
   // If Raja or Milo dashes into the Kitchen during an active Ginger Intruder raid, stop zoomies immediately so they flee scared!
   if (
+    !directorsPaused &&
     activityDirector.isGingerIntruderActive &&
     petDirector.isPlayChaseActive &&
     ((rajaAgent.floor === 0 && rajaAgent.currentRoom === 'kitchen') ||
@@ -2151,34 +2229,36 @@ function animate(): void {
     petDirector.cancelPlayChase(rajaAgent, miloAgent);
   }
 
-  petDirector.update(
-    dt,
-    navGrid,
-    worldRegistry,
-    billieAgent,
-    miloAgent,
-    rajaAgent,
-    autonomyEnabled && !silenceOtherDirectors,
-    (speakerId, label, color, text, dur) => {
-      speechOverlay.showSingleBubble(speakerId, label, color, text, dur ?? 2.6);
-    },
-    agents,
-    (id) => soundEngine.play(id)
-  );
+  if (!directorsPaused) {
+    petDirector.update(
+      dt,
+      navGrid,
+      worldRegistry,
+      billieAgent,
+      miloAgent,
+      rajaAgent,
+      autonomyEnabled && !silenceOtherDirectors,
+      (speakerId, label, color, text, dur) => {
+        speechOverlay.showSingleBubble(speakerId, label, color, text, dur ?? 2.6);
+      },
+      agents,
+      (id) => soundEngine.play(id)
+    );
 
-  activityDirector.update(
-    dt,
-    navGrid,
-    worldRegistry,
-    propManager,
-    activityAgents,
-    agents,
-    autonomyEnabled,
-    currentTime,
-    weather,
-    activityCallbacks,
-    silenceOtherDirectors
-  );
+    activityDirector.update(
+      dt,
+      navGrid,
+      worldRegistry,
+      propManager,
+      activityAgents,
+      agents,
+      autonomyEnabled,
+      currentTime,
+      weather,
+      activityCallbacks,
+      silenceOtherDirectors
+    );
+  }
 
   propManager.update(dt, worldRegistry);
 
@@ -2189,7 +2269,7 @@ function animate(): void {
       navGrid,
       worldRegistry,
       activePeers,
-      autonomyEnabled && !setSceneDirector.isParticipant(agent.id),
+      autonomyEnabled && !directorsPaused && !setSceneDirector.isParticipant(agent.id),
       currentTime
     );
     const rig = rigs.get(agent.id as HouseholdCharacterId)!;

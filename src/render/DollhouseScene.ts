@@ -2838,6 +2838,8 @@ export class DollhouseScene {
     blockedTiles: Array<{ floor: FloorIndex; x: number; z: number }>,
     activePaths: Array<{ color: number; points: Array<{ x: number; y: number; z: number }> }>
   ): void {
+    disposeObject3D(this.navDebugGroup);
+    delete this.navDebugGroup.userData.disposed;
     while (this.navDebugGroup.children.length > 0) {
       const child = this.navDebugGroup.children[0];
       this.navDebugGroup.remove(child);

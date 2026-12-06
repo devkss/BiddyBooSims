@@ -9,7 +9,7 @@ import type {
   RigClipName,
   ScenePose,
 } from './CharacterRig';
-import { markSharedTexture } from './resourceManager';
+import { markSharedObject3D, markSharedTexture } from './resourceManager';
 
 export type StandardQuadrupedBoneName =
   | 'root'
@@ -150,6 +150,7 @@ function loadSculptedTiaraTemplate(loader: GLTFLoader): Promise<THREE.Group> | n
               }
             }
           });
+          markSharedObject3D(tpl);
           resolve(tpl);
         },
         undefined,
@@ -732,6 +733,7 @@ export class QuadrupedGlbAdapter {
       const proceduralChildren = [...tiara.children].filter((c) => !(c instanceof THREE.Sprite));
       void tiaraPromise
         .then((tpl) => {
+          if (tiara.userData?.disposed) return;
           const sculpted = tpl.clone(true);
           sculpted.name = 'GlbRani_SculptedRoyalTiara';
           // Measured bounds: width 0.923, height 0.396, minY -0.197, front ruby crest facing +Z!

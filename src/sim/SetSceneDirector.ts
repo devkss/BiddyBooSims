@@ -1,5 +1,6 @@
 import type { SoundEffectId } from '../audio/SoundEngine';
 import {
+  FLOOR_HEIGHT,
   tileToWorld,
   worldToTile,
   type TileCoord,
@@ -824,8 +825,7 @@ export class SetSceneDirector {
         (dist <= 0.28 || (agent.path.length === 0 && dist <= 0.42));
 
       if (arrived) {
-        agent.path = [];
-        agent.speed = 0;
+        agent.stopWalking(false);
         if (agent.state !== 'talking') {
           agent.state = 'idle';
         }
@@ -860,7 +860,16 @@ export class SetSceneDirector {
 
     const maxGather = def.maxGatherSec ?? 20.0;
     const allReady = readyCount === this.gatherTracks.length;
+    const anyClimbingOrJumping = this.gatherTracks.some((track) => {
+      const a = agents[track.actorId];
+      return a.onStairs || a.isJumping;
+    });
     const timedOut = this.gatherTimer >= maxGather;
+
+    // Never start the show while a participant is still mid-staircase or mid-jump!
+    if (anyClimbingOrJumping) {
+      return;
+    }
 
     if (!allReady && !timedOut) {
       return;
@@ -871,11 +880,13 @@ export class SetSceneDirector {
       for (const track of this.gatherTracks) {
         if (track.ready) continue;
         const agent = agents[track.actorId];
-        if (agent.onStairs) continue;
+        if (agent.onStairs || agent.isJumping) continue;
+        if (agent.getActiveSlot()) {
+          agent.vacateActiveSlot(grid, allAgents);
+        }
+        agent.stopWalking(true);
         agent.floor = track.targetTile.floor;
         agent.position = { ...track.targetWorld };
-        agent.path = [];
-        agent.speed = 0;
         agent.state = 'idle';
         agent.faceToward(track.faceTarget);
         track.ready = true;
@@ -928,8 +939,7 @@ export class SetSceneDirector {
       agent.position.z - track.targetWorld.z
     );
     if (agent.floor === track.targetTile.floor && dist <= 0.28) {
-      agent.path = [];
-      agent.speed = 0;
+      agent.stopWalking(true);
       agent.state = 'idle';
       agent.faceToward(track.faceTarget);
       agent.statusLabel = track.readyStatus;
@@ -1044,8 +1054,7 @@ export class SetSceneDirector {
         mv.timeout <= 0;
 
       if (arrived) {
-        actor.path = [];
-        actor.speed = 0;
+        actor.stopWalking(false);
         if (actor.state === 'walking') actor.state = 'idle';
         this.activeMove = null;
         this.advanceBeats(grid, agents, allAgents, callbacks, def);
@@ -1199,8 +1208,7 @@ export class SetSceneDirector {
         for (const a of list) {
           a.scenePose = beat.pose;
           if (beat.pose !== 'none') {
-            a.path = [];
-            a.speed = 0;
+            a.stopWalking(true);
             a.state = 'idle';
           }
         }
@@ -1334,7 +1342,7 @@ export class SetSceneDirector {
         const actorId: SceneGuestId = beat.actor === 'lead' ? def.leadId : beat.actor;
         const actor = this.getGuestAgent(actorId, agents);
         if (!actor) return false;
-        actor.path = [];
+        actor.stopWalking(false);
         actor.inFreeformMotion = true;
         if (beat.kind === 'raja_wall_figure8') {
           this.rajaFigure8Phase = 0;
@@ -1669,6 +1677,7 @@ export class SetSceneDirector {
     cancelled: boolean
   ): void {
     const def = this.activeDef;
+    const gingerWasUsedByScene = this.gingerSceneVisible || def?.id === 'billie_guardian';
     this.thorLightningActive = false;
     this.olympusVFXActive = false;
     this.rajaSpeedVFXActive = false;
@@ -1697,19 +1706,25 @@ export class SetSceneDirector {
 
     for (const id of this.participants) {
       const a = agents[id];
-      // If cancelled mid-wall-run or mid-2m-flight, safely return the stunt actor to ground level at center stage!
-      if (a.inFreeformMotion || (a.position.y > 0.2 && a.floor === 0)) {
+      const expectedFloorY = a.floor * FLOOR_HEIGHT;
+      // If cancelled mid-wall-run, mid-leap, or mid-2m-flight on EITHER floor, safely return to ground level!
+      if (a.inFreeformMotion || Math.abs(a.position.y - expectedFloorY) > 0.15) {
         a.floor = this.centerStageTile.floor;
         a.position = { ...this.centerStageWorld };
       }
+      if (!a.onStairs) {
+        a.stopWalking(true);
+      }
       a.clearScriptOverride();
+      a.speed = 0;
       a.state = 'idle';
       a.statusLabel = cancelled
         ? 'Relaxing'
         : def?.postSceneStatus?.[id] ?? 'Relaxing';
     }
 
-    if (agents.ginger) {
+    if (agents.ginger && gingerWasUsedByScene) {
+      agents.ginger.stopWalking(true);
       agents.ginger.clearScriptOverride();
       agents.ginger.isOutdoors = true;
       agents.ginger.state = 'idle';

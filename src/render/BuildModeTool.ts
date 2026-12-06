@@ -174,10 +174,15 @@ export class BuildModeTool {
     const ghost = new THREE.Group();
     const mesh = buildStylizedFurnitureMesh(def.defId, def.footprint.w, def.footprint.h, colorHex);
     const makeTranslucent = (m: THREE.Material): THREE.Material => {
-      const cloned = m.clone();
-      cloned.transparent = true;
-      cloned.opacity = 0.74;
-      return cloned;
+      // Mutate freshly allocated ghost-only materials in place to avoid leaking replaced originals;
+      // only clone shared cached template materials (and mark the clone disposable for disposeGhost).
+      const target = m.userData?.sharedResource ? m.clone() : m;
+      if (target !== m) {
+        target.userData = { ...target.userData, sharedResource: false };
+      }
+      target.transparent = true;
+      target.opacity = 0.74;
+      return target;
     };
     mesh.traverse((child) => {
       if (child instanceof THREE.Mesh) {

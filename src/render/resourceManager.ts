@@ -129,6 +129,40 @@ function disposeMaterial(mat: THREE.Material): void {
 }
 
 /**
+ * Marks every BufferGeometry, Material, and Texture inside a reusable template Object3D
+ * (e.g. a cached `.glb` prop cloned across furniture & characters) as shared so
+ * `disposeObject3D()` on any individual clone never corrupts GPU resources used elsewhere.
+ */
+export function markSharedObject3D<T extends THREE.Object3D>(root: T): T {
+  root.traverse((node) => {
+    if (
+      node instanceof THREE.Mesh ||
+      node instanceof THREE.Line ||
+      node instanceof THREE.LineSegments ||
+      node instanceof THREE.Points
+    ) {
+      const geo = node.geometry;
+      if (geo instanceof THREE.BufferGeometry) {
+        geo.userData.sharedResource = true;
+      }
+      const mats = Array.isArray(node.material) ? node.material : [node.material];
+      for (const m of mats) {
+        if (!m) continue;
+        m.userData.sharedResource = true;
+        const matAny = m as unknown as Record<string, unknown>;
+        for (const slot of MATERIAL_TEXTURE_SLOTS) {
+          const tex = matAny[slot];
+          if (tex instanceof THREE.Texture) {
+            tex.userData.sharedResource = true;
+          }
+        }
+      }
+    }
+  });
+  return root;
+}
+
+/**
  * Recursively frees WebGL geometries, materials, and per-instance textures (such as an
  * individual PC monitor CanvasTexture) while strictly preserving shared cached textures.
  * Call whenever deleting furniture, resetting layouts, or clearing Build Mode previews.
@@ -140,6 +174,7 @@ export function disposeObject3D(root: THREE.Object3D | null | undefined): number
   const disposedMats = new Set<THREE.Material>();
 
   root.traverse((node) => {
+    node.userData.disposed = true;
     if (
       node instanceof THREE.Mesh ||
       node instanceof THREE.Line ||

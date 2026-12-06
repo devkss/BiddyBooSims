@@ -182,8 +182,26 @@ export class CharacterAgent {
     }
   }
 
+  stopWalking(resetToIdle = true): void {
+    this.path = [];
+    this.waypointIndex = 0;
+    this.goalTile = null;
+    this.pendingSlot = null;
+    this.speed = 0;
+    if (
+      resetToIdle &&
+      (this.state === 'walking' ||
+        this.state === 'climbing_up' ||
+        this.state === 'climbing_down')
+    ) {
+      this.state = 'idle';
+    }
+  }
+
   clearScriptOverride(): void {
     this.inScriptOverride = false;
+    this.isSmoking = false;
+    this.carriedItem = 'none';
     this.isAngry = false;
     this.isStartled = false;
     this.isInAwe = false;
@@ -202,6 +220,7 @@ export class CharacterAgent {
     this.speedMultiplier = 1.0;
     this.playLeap = null;
     this.stepOver = null;
+    this.jumpArc = null;
     this.inFreeformMotion = false;
   }
 
@@ -371,9 +390,12 @@ export class CharacterAgent {
     if (!this.activeSlot) return;
     const env = getCharacterEnvelope(this.species);
     const currTile = this.getCurrentTile();
-    // If already standing on open walkable floor beside furniture (e.g. sniffing dresser/radiator),
+    const floorBaseY = this.floor * FLOOR_HEIGHT;
+    const isAlreadyGrounded = Math.abs(this.position.y - floorBaseY) < 0.08;
+    // If already standing on open walkable floor at ground height beside furniture (e.g. sniffing dresser/radiator),
     // stay right at our safe standoff point instead of snapping closer to the furniture!
     if (
+      isAlreadyGrounded &&
       grid.isWalkable(currTile.floor, currTile.x, currTile.z) &&
       grid.isWorldPointClear(this.floor, this.position.x, this.position.z, env.bodyRadius)
     ) {
@@ -432,7 +454,9 @@ export class CharacterAgent {
     label = 'Walking',
     peers: readonly CharacterAgent[] = []
   ): boolean {
-    if (this.onStairs) return false;
+    if (this.onStairs || this.isOutdoors || this.inFreeformMotion || this.isJumping) {
+      return false;
+    }
     let validGoal = grid.isWalkable(target.floor, target.x, target.z)
       ? target
       : grid.findNearestWalkable(target, 2);
@@ -479,7 +503,9 @@ export class CharacterAgent {
     slot: ResolvedInteractionSlot,
     peers: readonly CharacterAgent[] = []
   ): boolean {
-    if (this.onStairs) return false;
+    if (this.onStairs || this.isOutdoors || this.inFreeformMotion || this.isJumping) {
+      return false;
+    }
     if (peers.length > 0 && getSlotOccupant(slot, peers, this.id, true)) {
       return false;
     }
@@ -524,8 +550,12 @@ export class CharacterAgent {
    * Ensures seated agents stand up safely if their object moved and walking
    * agents re-route dynamically around the new layout.
    */
-  handleWorldChanged(grid: NavGrid, registry: WorldRegistry): void {
-    // 1. If occupying an object that moved or rotated, safely vacate it
+  handleWorldChanged(
+    grid: NavGrid,
+    registry: WorldRegistry,
+    peers: readonly CharacterAgent[] = []
+  ): void {
+    // 1. If occupying an object that moved or rotated, safely vacate it (and cancel any stale jumpArc)
     if (this.activeSlot) {
       const obj = registry.get(this.activeSlot.objectId);
       const stillMatches =
@@ -538,47 +568,77 @@ export class CharacterAgent {
               Math.hypot(
                 s.anchorPos.x - this.activeSlot!.anchorPos.x,
                 s.anchorPos.z - this.activeSlot!.anchorPos.z
-              ) < 0.05
+              ) < 0.05 &&
+              Math.abs(s.anchorPos.y - this.activeSlot!.anchorPos.y) < 0.05
           );
       if (!stillMatches) {
-        this.releaseActiveSlot(grid);
+        this.jumpArc = null;
+        this.releaseActiveSlot(grid, peers);
         this.state = 'idle';
         this.statusLabel = 'Checking out the new layout';
         this.autonomyTimer = 1.6;
       }
     }
 
-    // 2. If currently standing on a newly occupied tile while idle, step aside cleanly
-    if (!this.onStairs && !this.activeSlot) {
+    // 2. If currently standing on a newly occupied tile (or stuck elevated without a slot), ground/step aside cleanly
+    if (!this.onStairs && !this.isOutdoors && !this.inFreeformMotion && !this.activeSlot) {
+      const floorBaseY = this.floor * FLOOR_HEIGHT;
+      if (this.jumpArc) {
+        this.jumpArc = null;
+      }
       const curr = this.getCurrentTile();
       if (!grid.isWalkable(curr.floor, curr.x, curr.z)) {
-        const safe = grid.findNearestWalkable(curr, 5);
+        const safe =
+          (peers.length > 0
+            ? findNearestUnoccupiedWalkableTile(grid, curr, peers, this.id, 5)
+            : grid.findNearestWalkable(curr, 5)) ?? grid.findNearestWalkable(curr, 5);
         if (safe) {
           this.position = tileToWorld(safe.x, safe.z, safe.floor);
           this.floor = safe.floor;
           this.lastKnownWalkableTile = safe;
         }
+      } else if (Math.abs(this.position.y - floorBaseY) > 0.08) {
+        this.position = { x: this.position.x, y: floorBaseY, z: this.position.z };
       }
     }
 
-    // 3. If walking, validate remaining path and re-route live around moved furniture
+    // 3. If walking, validate remaining path AND force re-route whenever a pendingSlot object moved or disappeared!
     if (this.path.length > 0 && this.goalTile && !this.onStairs) {
+      let pendingSlotChanged = false;
       if (this.pendingSlot) {
-        const obj = registry.get(this.pendingSlot.objectId);
+        const prevSlot = this.pendingSlot;
+        const obj = registry.get(prevSlot.objectId);
         const refreshed = obj
           ? registry
               .resolveSlots(obj, this.species)
-              .find((s) => s.slotId === this.pendingSlot!.slotId)
+              .find((s) => s.slotId === prevSlot.slotId)
           : undefined;
         if (refreshed) {
+          const moved =
+            refreshed.approachTile.floor !== prevSlot.approachTile.floor ||
+            refreshed.approachTile.x !== prevSlot.approachTile.x ||
+            refreshed.approachTile.z !== prevSlot.approachTile.z ||
+            Math.hypot(
+              refreshed.anchorPos.x - prevSlot.anchorPos.x,
+              refreshed.anchorPos.z - prevSlot.anchorPos.z
+            ) > 0.05;
           this.pendingSlot = refreshed;
           this.goalTile = refreshed.approachTile;
+          if (moved) {
+            pendingSlotChanged = true;
+          }
         } else {
-          this.pendingSlot = null;
+          // Target furniture was deleted while agent was walking to it — stop cleanly instead of teleporting!
+          this.stopWalking(true);
+          this.statusLabel = 'Checking out the new layout';
+          return;
         }
       }
 
-      if (!isPathStillValid(grid, this.path, this.waypointIndex, this.getCurrentTile())) {
+      if (
+        pendingSlotChanged ||
+        !isPathStillValid(grid, this.path, this.waypointIndex, this.getCurrentTile())
+      ) {
         const start = this.getStartTileForPathing(grid);
         const safeGoal = grid.findNearestWalkable(this.goalTile, 3);
         const newRoute = safeGoal ? findSmoothPath(grid, start, safeGoal) : null;
@@ -588,11 +648,7 @@ export class CharacterAgent {
           this.goalTile = safeGoal;
           this.statusLabel = 'Re-routing around furniture';
         } else {
-          this.path = [];
-          this.goalTile = null;
-          this.pendingSlot = null;
-          this.state = 'idle';
-          this.speed = 0;
+          this.stopWalking(true);
           this.statusLabel = 'Path blocked!';
           this.onBlocked?.(this);
         }

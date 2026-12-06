@@ -203,6 +203,8 @@ export interface SetSceneCallbacks {
   triggerThorSlamShockwave?: (pos: Vec3) => void;
   /** Fires floating pink-gold hearts burst when a subject kisses Goddess Rani's extended paw */
   triggerPawKissHeart?: (pos: Vec3) => void;
+  /** Invoked whenever a Set Scene finishes or is cancelled (e.g. to stagger post-scene cooldowns) */
+  onSceneEnded?: (cancelled: boolean) => void;
 }
 
 export type SceneAgentMap = Record<SceneParticipantId, CharacterAgent> & {
@@ -1747,6 +1749,7 @@ export class SetSceneDirector {
     this.cameraLocked = false;
     this.firedBystanders.clear();
     this.autoCooldown = 115 + Math.random() * 45;
+    callbacks.onSceneEnded?.(cancelled);
   }
 
   private tryTriggerAutonomousScene(

@@ -543,7 +543,21 @@ const setSceneCallbacks: SetSceneCallbacks = {
   triggerPawKissHeart: (pos) => {
     dollhouse.triggerPawKissHeart(pos);
   },
+  onSceneEnded: () => {
+    clearPendingChatAction();
+    activityDirector.applyPostSceneGrace();
+    petDirector.applyPostSceneGrace();
+    ambientChatCooldown = Math.max(ambientChatCooldown, 4.5);
+  },
 };
+
+let pendingChatActionTimer: number | null = null;
+function clearPendingChatAction(): void {
+  if (pendingChatActionTimer !== null) {
+    window.clearTimeout(pendingChatActionTimer);
+    pendingChatActionTimer = null;
+  }
+}
 
 let weather: WeatherKind = 'clear';
 let timeMode: TimeMode = 'auto';
@@ -601,15 +615,21 @@ function triggerHouseholdChat(forcedCast?: HouseholdCharacterId[], fromUserButto
     }
     return false;
   }
-  const indoorFree = agents.filter(
-    (a) => !a.onStairs && !a.isOutdoors && !setSceneDirector.isParticipant(a.id)
-  );
+  const isChatEligible = (a: CharacterAgent): boolean =>
+    !a.onStairs &&
+    !a.isOutdoors &&
+    !a.inScriptOverride &&
+    !a.isStartled &&
+    !a.inFreeformMotion &&
+    !setSceneDirector.isParticipant(a.id);
+
+  const indoorFree = agents.filter(isChatEligible);
 
   let speakers: HouseholdCharacterId[] | null = null;
   if (forcedCast && forcedCast.length >= 2) {
     const forcedAgents = forcedCast.map((id) => agentById[id]);
     const sameRoom =
-      forcedAgents.every((a) => !a.onStairs && !a.isOutdoors) &&
+      forcedAgents.every(isChatEligible) &&
       forcedAgents.every((a) => a.currentRoom === forcedAgents[0].currentRoom);
     if (sameRoom) {
       speakers = forcedCast;
@@ -714,19 +734,49 @@ function triggerHouseholdChat(forcedCast?: HouseholdCharacterId[], fromUserButto
   });
   speechOverlay.playConversation(conv);
 
-  // Execute the linked physical action so talk matches real behaviour!
-  if (conv.actionTrigger === 'rani_door_service') {
-    activityDirector.triggerRaniDoorService(navGrid, agentById, agents, activityCallbacks);
-  } else if (conv.actionTrigger === 'rani_go_upstairs_bed') {
-    activityDirector.triggerRaniUpstairsBed(navGrid, worldRegistry, agentById, agents);
-  } else if (conv.actionTrigger === 'kandy_make_brew') {
-    activityDirector.triggerKandyBrew(navGrid, worldRegistry, agentById, agents, activityCallbacks);
-  } else if (conv.actionTrigger === 'rani_glare_milo_sofa') {
-    activityDirector.triggerRaniGlareMiloSofa(navGrid, worldRegistry, agentById, agents);
-  } else if (conv.actionTrigger === 'raja_bap_mug') {
-    activityDirector.triggerRajaJumpAndBap(navGrid, worldRegistry, propManager, agentById, agents);
-  } else if (conv.actionTrigger === 'kandy_smoke_break') {
-    activityDirector.triggerKandySmokeBreak(navGrid, worldRegistry, propManager, agentById, agents, activityCallbacks);
+  // Schedule the linked physical action briefly after beat 0 so speech lands before characters move!
+  clearPendingChatAction();
+  const actionTrigger = conv.actionTrigger;
+  if (actionTrigger) {
+    pendingChatActionTimer = window.setTimeout(() => {
+      pendingChatActionTimer = null;
+      if (isReplayMode || buildTool.active || setSceneDirector.isSceneActive) return;
+      const canAct = (a: CharacterAgent): boolean =>
+        !a.inScriptOverride && !a.onStairs && !a.isOutdoors && !a.isStartled && !a.inFreeformMotion;
+
+      if (actionTrigger === 'rani_door_service') {
+        if (canAct(raniAgent) && canAct(kandyAgent)) {
+          activityDirector.triggerRaniDoorService(navGrid, agentById, agents, activityCallbacks);
+        }
+      } else if (actionTrigger === 'rani_go_upstairs_bed') {
+        if (canAct(raniAgent)) {
+          activityDirector.triggerRaniUpstairsBed(navGrid, worldRegistry, agentById, agents);
+        }
+      } else if (actionTrigger === 'kandy_make_brew') {
+        if (canAct(kandyAgent)) {
+          activityDirector.triggerKandyBrew(navGrid, worldRegistry, agentById, agents, activityCallbacks);
+        }
+      } else if (actionTrigger === 'rani_glare_milo_sofa') {
+        if (canAct(raniAgent) && canAct(miloAgent)) {
+          activityDirector.triggerRaniGlareMiloSofa(navGrid, worldRegistry, agentById, agents);
+        }
+      } else if (actionTrigger === 'raja_bap_mug') {
+        if (canAct(rajaAgent)) {
+          activityDirector.triggerRajaJumpAndBap(navGrid, worldRegistry, propManager, agentById, agents);
+        }
+      } else if (actionTrigger === 'kandy_smoke_break') {
+        if (canAct(kandyAgent)) {
+          activityDirector.triggerKandySmokeBreak(
+            navGrid,
+            worldRegistry,
+            propManager,
+            agentById,
+            agents,
+            activityCallbacks
+          );
+        }
+      }
+    }, 1550);
   }
 
   return true;
@@ -797,6 +847,10 @@ const hud = new HudController({
   onDeleteHeld: () => buildTool.deleteHeld(),
   onCancelHeld: () => buildTool.cancelHold(),
   onResetLayout: () => {
+    if (isReplayMode) {
+      hud.showToast('⏪ Return to Live before resetting house layout.');
+      return;
+    }
     buildTool.cancelHold();
     clearSavedLayout();
     setSceneDirector.cancelActiveScene(activityAgents, setSceneCallbacks);
@@ -828,10 +882,18 @@ const hud = new HudController({
     hud.setAutonomyUI(autonomyEnabled);
   },
   onSparkChat: () => {
+    if (isReplayMode) {
+      hud.showToast('⏪ Return to Live to spark a new household chat!');
+      return;
+    }
     triggerHouseholdChat(undefined, true);
     ambientChatCooldown = 16;
   },
   onCycleWeather: () => {
+    if (isReplayMode) {
+      hud.showToast('⏪ Return to Live to change the weather!');
+      return;
+    }
     const order: WeatherKind[] = ['clear', 'rain', 'snow'];
     weather = order[(order.indexOf(weather) + 1) % order.length];
     hud.setWeatherUI(weather);
@@ -846,6 +908,10 @@ const hud = new HudController({
     triggerHouseholdChat();
   },
   onCycleTime: () => {
+    if (isReplayMode) {
+      hud.showToast('⏪ Return to Live to change time of day!');
+      return;
+    }
     const order: TimeMode[] = ['auto', 'morning', 'afternoon', 'night'];
     timeMode = order[(order.indexOf(timeMode) + 1) % order.length];
     const resolved = getUkTimeOfDay();
@@ -972,6 +1038,7 @@ function toggleBuildMode(): void {
     exitReplayMode();
   }
   if (next) {
+    clearPendingChatAction();
     // Cleanly cancel active scenes & household routines before entering Build Mode so carried
     // items (Milo's blanket/teddy/ball) are restored to the world before furniture is edited!
     if (setSceneDirector.isSceneActive) {
@@ -979,6 +1046,11 @@ function toggleBuildMode(): void {
     }
     petDirector.cancelAll(billieAgent, miloAgent, rajaAgent);
     activityDirector.cancelAll(activityAgents, worldRegistry, activityCallbacks, navGrid);
+  } else {
+    // Stagger autonomous routines cleanly after exiting Build Mode!
+    activityDirector.applyPostSceneGrace();
+    petDirector.applyPostSceneGrace();
+    ambientChatCooldown = Math.max(ambientChatCooldown, 4.0);
   }
   buildTool.setActive(next);
   dollhouse.setBuildGridVisible(next);
@@ -1362,7 +1434,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
     if (clickedObj.def.defId === 'bathroom_sink' && activeAgent.id === 'rani') {
       hud.showActionMenu(e.clientX, e.clientY, '🪞 Magic Bathroom Mirror', [
         {
-          label: '👑 Ask Magic Mirror "Who’s the Prettiest?" (Lacy Reveal!)',
+          label: '👑 Ask Magic Mirror "Who’s the Prettiest?" (Lacey Reveal!)',
           disabled: activityDirector.isRaniMagicMirrorActive,
           onClick: () => {
             if (
@@ -1760,12 +1832,18 @@ let isPlayingReplay = false;
 let replayTimeSec = 0;
 let replayPlaybackRate: 0.5 | 1 = 1;
 let sirenWasActiveBeforeReplay = false;
+let replaySnapNextFrame = false;
+let pendingLiveSnap = false;
 
 function enterReplayAt(targetSec: number, play = false): void {
   const bounds = replayRecorder.getTimeBounds();
   if (bounds.durationSec <= 0.05) return;
   if (!isReplayMode) {
     isReplayMode = true;
+    // Always unlock any active Set Scene stage camera so Replay keeps 100% free orbit!
+    if (setSceneDirector.isCameraLocked) {
+      setSceneDirector.releaseCamera(setSceneCallbacks);
+    }
     sirenWasActiveBeforeReplay = soundEngine.isPoliceSirenActive;
     if (sirenWasActiveBeforeReplay) {
       soundEngine.setPoliceSirenActive(false);
@@ -1775,12 +1853,15 @@ function enterReplayAt(targetSec: number, play = false): void {
   }
   replayTimeSec = Math.max(bounds.minSec, Math.min(bounds.maxSec, targetSec));
   isPlayingReplay = play;
+  replaySnapNextFrame = true;
 }
 
 function exitReplayMode(): void {
   if (!isReplayMode) return;
   isReplayMode = false;
   isPlayingReplay = false;
+  replaySnapNextFrame = false;
+  pendingLiveSnap = true;
   speechOverlay.exitReplayMode();
   propManager.update(0, worldRegistry);
   applyVisualVfxSnapshot(liveVfxState);
@@ -1829,7 +1910,8 @@ function applyRigReplaySnapshot(
   rig: CharacterRig,
   snap: ReplayAgentSnapshot,
   dtAnim: number,
-  floorMode: FloorViewMode
+  floorMode: FloorViewMode,
+  instantSnap = false
 ): void {
   rig.setCarriedItem(snap.carriedItem);
   rig.setSmoking(snap.isSmoking);
@@ -1857,7 +1939,8 @@ function applyRigReplaySnapshot(
     snap.isEnergeticZoomies,
     snap.leapHeight,
     snap.leapProgress,
-    snap.stepOverProgress
+    snap.stepOverProgress,
+    instantSnap
   );
   rig.root.visible =
     snap.visible && (floorMode !== 'downstairs' || snap.floor === 0 || snap.position.y < 1.8);
@@ -2129,11 +2212,13 @@ function animate(): void {
       const frame = replayRecorder.sampleAt(replayTimeSec);
       const floorMode = dollhouse.getFloorMode();
       const animDt = isPlayingReplay ? dt * replayPlaybackRate : 0.0001;
+      const snapReplay = !isPlayingReplay || replaySnapNextFrame;
+      replaySnapNextFrame = false;
       if (frame) {
         for (const id of ['kandy', 'rani', 'raja', 'billie', 'milo'] as const) {
-          applyRigReplaySnapshot(rigs.get(id)!, frame.agents[id], animDt, floorMode);
+          applyRigReplaySnapshot(rigs.get(id)!, frame.agents[id], animDt, floorMode, snapReplay);
         }
-        applyRigReplaySnapshot(gingerRig, frame.agents.ginger, animDt, floorMode);
+        applyRigReplaySnapshot(gingerRig, frame.agents.ginger, animDt, floorMode, snapReplay);
         propManager.applyReplaySnapshots(frame.props, worldRegistry);
         applyVisualVfxSnapshot(frame.vfx);
         speechOverlay.applyReplaySnapshot(frame.bubbles, frame.sleepBubbles);
@@ -2268,6 +2353,8 @@ function animate(): void {
 
   propManager.update(dt, worldRegistry);
 
+  const snapLive = pendingLiveSnap;
+  pendingLiveSnap = false;
   const activePeers = activityDirector.isGingerVisible ? [...agents, gingerAgent] : agents;
   for (const agent of agents) {
     agent.update(
@@ -2313,7 +2400,8 @@ function animate(): void {
       isEnergeticZoomies,
       agent.leapHeight,
       agent.leapProgress,
-      agent.stepOverProgress
+      agent.stepOverProgress,
+      snapLive
     );
 
     // Hide upstairs characters cleanly when viewing Downstairs-only
@@ -2336,7 +2424,11 @@ function animate(): void {
       gingerAgent.yaw,
       gingerAgent.state,
       gingerAgent.speed,
-      false
+      false,
+      0,
+      -1,
+      -1,
+      snapLive
     );
     gingerRig.root.visible = true;
   } else {

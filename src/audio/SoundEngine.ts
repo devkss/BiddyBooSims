@@ -2,7 +2,7 @@
  * Lightweight procedural Web Audio API sound effect engine for BiddyBooSims.
  * Generates zero-asset, instant-playback stylized Foley & pet vocalizations:
  * - Distinct cat meows (Queen Rani, Raja, Billie) & gentle cat purrs
- * - Milo's cheerful Yorkie bark & EXTRA-LOUD angry guard bark
+ * - Milo's cheerful Chihuahua bark & EXTRA-LOUD angry guard bark
  * - Startled thief gasp/squeak, lighter flick & smoke exhale, kettle boil/pour
  * - Ceramic mug/prop knock-off clatter, wooden front door latch/swing, pickup/drop thumps
  * - Heavy Uru-metal Mjölnir pickup chime, epic Thor thunderclap & lightning crackle, and power-down shimmer!

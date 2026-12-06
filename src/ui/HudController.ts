@@ -50,6 +50,7 @@ export class HudController {
   private activeCategory: 'all' | SmartObjectDef['category'] = 'all';
   private searchQuery = '';
   private placedCounts: Record<string, number> = {};
+  private catalogDirty = true;
   private onSelectCatalogItem: (defId: string) => void;
 
   private autonomyBtn = document.getElementById('btn-autonomy') as HTMLButtonElement;
@@ -124,7 +125,7 @@ export class HudController {
     });
 
     this.renderCatalogTabs();
-    this.renderCatalogGrid();
+    this.catalogDirty = true;
   }
 
   private renderCatalogTabs(): void {
@@ -155,10 +156,16 @@ export class HudController {
 
   refreshCatalogCounts(counts: Record<string, number>): void {
     this.placedCounts = counts;
+    if (this.catalogDrawer.classList.contains('hidden')) {
+      this.catalogDirty = true;
+      return;
+    }
+    this.catalogDirty = false;
     this.renderCatalogGrid();
   }
 
   private renderCatalogGrid(): void {
+    this.catalogDirty = false;
     // Surface custom / newly crafted items right at the very top so they are immediately visible!
     const featuredOrder = [
       'pet_bowls',
@@ -274,6 +281,9 @@ export class HudController {
     this.buildBtn.classList.toggle('active', active);
     this.buildBanner.classList.toggle('hidden', !active);
     this.catalogDrawer.classList.toggle('hidden', !active);
+    if (active && this.catalogDirty) {
+      this.renderCatalogGrid();
+    }
     if (hint) this.buildHint.textContent = hint;
     const holdingAny = holdingExisting || holdingNew;
     this.rotateBtn.disabled = !holdingAny;

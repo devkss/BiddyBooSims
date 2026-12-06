@@ -48,6 +48,20 @@ export class PetBehaviorDirector {
   }
 
   /**
+   * Adds staggered post-scene / post-Build-Mode grace cooldowns so pet chases and bowl
+   * interceptions resume smoothly instead of firing on frame 0.
+   */
+  applyPostSceneGrace(baseSec = 3.5): void {
+    const b = Math.max(1.5, baseSec);
+    this.bowlGuardCooldown = Math.max(this.bowlGuardCooldown, b);
+    this.playCooldown = Math.max(this.playCooldown, b + 2.0);
+  }
+
+  getCooldownSnapshot(): { bowlGuard: number; play: number } {
+    return { bowlGuard: this.bowlGuardCooldown, play: this.playCooldown };
+  }
+
+  /**
    * Forces an immediate teardown of any active pet scripts (e.g., if furniture is removed
    * or a user clicks to manually command one of the pets).
    */
@@ -455,7 +469,7 @@ export class PetBehaviorDirector {
           '#0d9488',
           this.playRound % 2 === 1
             ? 'HA!! BOUNCE PASS!! Too slow, fluffy tail!! 🎀💨'
-            : 'YIP!! TAG — YOU ARE IT!! Catch the turbo Yorkie!! 🎀⚡',
+            : 'YIP!! TAG — YOU ARE IT!! Catch the turbo Chihuahua!! 🎀⚡',
           2.3
         );
         playSound?.('bark_milo');

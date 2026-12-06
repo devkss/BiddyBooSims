@@ -295,7 +295,7 @@ describe('Bio-Driven Conversation Generator & Canon Validator', () => {
         intactProps: new Set(),
         strictContext: true,
       });
-      expect(noMugConv.actionTrigger).not.toBe('raja_bap_prop');
+      expect(noMugConv.actionTrigger).not.toBe('raja_bap_mug');
       for (const beat of noMugConv.beats) {
         expect(beat.text.toLowerCase()).not.toContain('mug slide');
       }

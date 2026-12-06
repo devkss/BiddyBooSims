@@ -141,6 +141,8 @@ export interface HumanoidUpdateState {
   isStartled: boolean;
   isInAwe: boolean;
   trousersDown: boolean;
+  /** Snap smoothed blends & clip transitions immediately (used for paused Replay scrubbing & Live resume). */
+  instantSnap?: boolean;
 }
 
 function stdMat(color: number, roughness = 0.72, metalness = 0.04): THREE.MeshStandardMaterial {
@@ -1490,18 +1492,23 @@ export class HumanoidGlbAdapter {
     }
   }
 
-  private switchClip(target: HumanoidClipKey, fadeDuration = 0.22): void {
+  private switchClip(target: HumanoidClipKey, fadeDuration = 0.22): boolean {
     const resolved = this.clipActions.has(target) ? target : 'idle';
-    if (resolved === this.activeClipKey) return;
+    if (resolved === this.activeClipKey) return false;
     const next = this.clipActions.get(resolved) ?? this.clipActions.get('idle');
     const prev = this.clipActions.get(this.activeClipKey);
-    if (!next) return;
+    if (!next) return false;
 
     next.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).play();
     if (prev && prev !== next) {
-      prev.crossFadeTo(next, fadeDuration, false);
+      if (fadeDuration <= 0) {
+        prev.stop();
+      } else {
+        prev.crossFadeTo(next, fadeDuration, false);
+      }
     }
     this.activeClipKey = resolved;
+    return true;
   }
 
   update(p: HumanoidUpdateState): void {
@@ -1569,7 +1576,8 @@ export class HumanoidGlbAdapter {
       // Alternate warm wave-hello and open-hand talk gestures naturally across conversations!
       targetClip = hasWaveMocap && Math.floor(p.elapsed / 5.5) % 4 === 0 ? 'wave' : hasTalkMocap ? 'talk' : 'wave';
     }
-    this.switchClip(targetClip, 0.24);
+    const snap = Boolean(p.instantSnap);
+    const clipChanged = this.switchClip(targetClip, snap ? 0 : 0.24);
 
     const activeAction = this.clipActions.get(this.activeClipKey);
     if (activeAction) {
@@ -1586,7 +1594,7 @@ export class HumanoidGlbAdapter {
       }
     }
 
-    this.mixer.update(p.dt);
+    this.mixer.update(snap && clipChanged ? Math.max(p.dt, 0.016) : p.dt);
 
     // Smooth vertical seat alignment when playing real Meshy sitting mocap
     // (slightly higher on the porcelain toilet seat so boxers & bare thighs rest cleanly on the rim!)
@@ -1595,7 +1603,7 @@ export class HumanoidGlbAdapter {
     const onToiletSeat =
       p.trousersDown || p.kandyAction === 'toilet_sit' || p.kandyAction === 'toilet_wipe';
     const targetSitOffsetY = usingMocapSit ? (onToiletSeat ? -0.35 : -0.45) : 0;
-    const offsetK = 1 - Math.exp(-12 * p.dt);
+    const offsetK = snap ? 1 : 1 - Math.exp(-12 * p.dt);
     this.sitYOffset += (targetSitOffsetY - this.sitYOffset) * offsetK;
     if (Math.abs(this.sitYOffset - targetSitOffsetY) < 0.002) {
       this.sitYOffset = targetSitOffsetY;
@@ -1603,7 +1611,7 @@ export class HumanoidGlbAdapter {
     this.modelRoot.position.y = this.baseModelY + this.sitYOffset;
 
     // 2. Fallback procedural Sit & Nap overrides ONLY when mocap clips are not loaded!
-    const sitK = 1 - Math.exp(-10 * p.dt);
+    const sitK = snap ? 1 : 1 - Math.exp(-10 * p.dt);
     const wantSit = p.state === 'sitting' && p.scenePose === 'none' && !usingMocapSit ? 1 : 0;
     const wantNap =
       p.state === 'napping' && p.scenePose === 'none' && targetClip !== 'sleep' ? 1 : 0;
@@ -2049,7 +2057,7 @@ export class HumanoidGlbAdapter {
       targetMouthSmile = 0.45;
     }
 
-    const morphK = 1 - Math.exp(-14 * p.dt);
+    const morphK = snap ? 1 : 1 - Math.exp(-14 * p.dt);
     this.smoothMouthOpen += (targetMouthOpen - this.smoothMouthOpen) * morphK;
     this.smoothMouthSmile += (targetMouthSmile - this.smoothMouthSmile) * morphK;
     for (const ref of this.morphRefs) {

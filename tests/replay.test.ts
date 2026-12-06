@@ -154,8 +154,8 @@ describe('V2.20 60-Second 3D DVR Instant Replay & Clickable Conversation Log', (
   it('deduplicates rapid identical speech log entries and restores TabletopPropManager live positions cleanly after replay', () => {
     const rec = new ReplayRecorder(60, 15);
     rec.record(0.1, (t) => makeFrame(t, 5));
-    rec.logSpeech('magic_mirror', '🪞 Magic Mirror', '#7e22ce', 'Lacy is the prettiest of ALL!');
-    rec.logSpeech('magic_mirror', '🪞 Magic Mirror', '#7e22ce', 'Lacy is the prettiest of ALL!');
+    rec.logSpeech('magic_mirror', '🪞 Magic Mirror', '#7e22ce', 'Lacey is the prettiest of ALL!');
+    rec.logSpeech('magic_mirror', '🪞 Magic Mirror', '#7e22ce', 'Lacey is the prettiest of ALL!');
     expect(rec.getChatLog().length).toBe(1);
 
     // Verify TabletopPropManager.applyReplaySnapshots is purely visual and never mutates live status!

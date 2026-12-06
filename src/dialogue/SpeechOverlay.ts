@@ -12,6 +12,9 @@ interface ActiveBubble {
   text: string;
   el: HTMLDivElement;
   remainingSec: number;
+  lastX?: number;
+  lastY?: number;
+  lastVisible?: boolean;
 }
 
 interface ActiveSleepBubble {
@@ -19,6 +22,9 @@ interface ActiveSleepBubble {
   kind: 'sleep' | 'dream';
   text: string;
   el: HTMLDivElement;
+  lastX?: number;
+  lastY?: number;
+  lastVisible?: boolean;
 }
 
 export interface HeadPositionProvider {
@@ -26,9 +32,150 @@ export interface HeadPositionProvider {
   onSpeakerTalk?(speakerId: string, durationSec: number): void;
 }
 
+export interface BubbleLayoutItem {
+  id: string;
+  /** Desired bottom-center horizontal X in viewport px */
+  x: number;
+  /** Desired bottom-center vertical Y (bottom edge of bubble, CSS translate(-50%, -100%)) in viewport px */
+  y: number;
+  w: number;
+  h: number;
+  /** Lower priority number anchors first (0 = speech bubble, 1 = sleep/dream badge) */
+  priority?: number;
+}
+
+export interface BubbleSafeBounds {
+  minX: number;
+  maxX: number;
+  /** Minimum allowed TOP edge of a bubble (y - h >= minTop) */
+  minTop: number;
+  /** Maximum allowed BOTTOM edge of a bubble (y <= maxBottom) */
+  maxBottom: number;
+}
+
+export interface ResolvedBubblePos {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * Pure multi-pass bottom-center AABB overlap solver for projected 3D speech & sleep bubbles.
+ * Matches CSS `transform: translate(-50%, -100%)` exactly (`left = x - w/2`, `right = x + w/2`,
+ * `top = y - h`, `bottom = y`) and resolves dense Living Room clusters vertically first,
+ * falling back to horizontal side-stepping if a cluster reaches the top HUD safe-area ceiling.
+ */
+export function resolveSpeechBubbleRects(
+  items: readonly BubbleLayoutItem[],
+  bounds: BubbleSafeBounds,
+  pad = 10
+): ResolvedBubblePos[] {
+  if (items.length === 0) return [];
+
+  const clampRect = (r: { x: number; y: number; w: number; h: number }): void => {
+    const halfW = r.w * 0.5;
+    const minCenterX = bounds.minX + halfW;
+    const maxCenterX = Math.max(minCenterX, bounds.maxX - halfW);
+    r.x = Math.max(minCenterX, Math.min(maxCenterX, r.x));
+
+    const minY = bounds.minTop + r.h;
+    const maxY = Math.max(minY, bounds.maxBottom);
+    r.y = Math.max(minY, Math.min(maxY, r.y));
+  };
+
+  interface WorkingRect extends ResolvedBubblePos {
+    origIndex: number;
+    priority: number;
+  }
+
+  const rects: WorkingRect[] = items.map((item, origIndex) => {
+    const r: WorkingRect = {
+      id: item.id,
+      x: item.x,
+      y: item.y,
+      w: Math.max(24, item.w),
+      h: Math.max(18, item.h),
+      origIndex,
+      priority: item.priority ?? 0,
+    };
+    clampRect(r);
+    return r;
+  });
+
+  // Sort so higher-priority & foreground (lower-on-screen / larger y) bubbles anchor first
+  rects.sort((a, b) => {
+    if (a.priority !== b.priority) return a.priority - b.priority;
+    if (Math.abs(b.y - a.y) > 1) return b.y - a.y;
+    return a.x - b.x;
+  });
+
+  const maxPasses = 8;
+  for (let pass = 0; pass < maxPasses; pass++) {
+    let moved = false;
+
+    for (let i = 0; i < rects.length; i++) {
+      for (let j = i + 1; j < rects.length; j++) {
+        const anchor = rects[i];
+        const mover = rects[j];
+
+        const dx = mover.x - anchor.x;
+        const reqX = (anchor.w + mover.w) * 0.5 + pad;
+        const overlapX = reqX - Math.abs(dx);
+        if (overlapX <= 0) continue;
+
+        const topA = anchor.y - anchor.h;
+        const topB = mover.y - mover.h;
+        const overlapY = Math.min(anchor.y, mover.y) - Math.max(topA, topB) + pad;
+        if (overlapY <= 0) continue;
+
+        // Overlap detected! Prefer lifting `mover` cleanly above `anchor` if ceiling allows.
+        const candidateUpY = topA - pad;
+        if (candidateUpY - mover.h >= bounds.minTop) {
+          mover.y = candidateUpY;
+        } else {
+          // Ceiling-clamped: try placing `mover` horizontally beside `anchor`
+          const dir = dx < -0.5 ? -1 : dx > 0.5 ? 1 : j % 2 === 0 ? 1 : -1;
+          const minCenterX = bounds.minX + mover.w * 0.5;
+          const maxCenterX = Math.max(minCenterX, bounds.maxX - mover.w * 0.5);
+          const sideX = anchor.x + dir * reqX;
+          const oppX = anchor.x - dir * reqX;
+
+          if (sideX >= minCenterX && sideX <= maxCenterX) {
+            mover.x = sideX;
+          } else if (oppX >= minCenterX && oppX <= maxCenterX) {
+            mover.x = oppX;
+          } else if (anchor.y + mover.h + pad <= bounds.maxBottom) {
+            // Try placing `mover` cleanly below `anchor` if room exists
+            mover.y = anchor.y + mover.h + pad;
+          } else {
+            // Last resort: push both apart horizontally inside safe bounds
+            mover.x += dir * overlapX * 0.55;
+            anchor.x -= dir * overlapX * 0.45;
+          }
+        }
+
+        clampRect(anchor);
+        clampRect(mover);
+        moved = true;
+      }
+    }
+
+    if (!moved) break;
+  }
+
+  const out: ResolvedBubblePos[] = new Array(items.length);
+  for (const r of rects) {
+    out[r.origIndex] = { id: r.id, x: r.x, y: r.y, w: r.w, h: r.h };
+  }
+  return out;
+}
+
 /**
  * Projects live multi-beat speech bubbles from 3D character head sockets into
- * crisp HTML bubbles, with automatic overlap avoidance when speakers stand close.
+ * crisp HTML bubbles, with multi-pass bottom-center AABB overlap avoidance
+ * and dynamic HUD safe-area clamping.
  */
 export class SpeechOverlay {
   private host: HTMLElement;
@@ -39,6 +186,16 @@ export class SpeechOverlay {
   private replaySleepBubbles = new Map<string, ActiveSleepBubble>();
   private queue: DialogueBeat[] = [];
   private nextBeatTimer = 0;
+  private readonly projVec = new THREE.Vector3();
+  private cachedBounds: BubbleSafeBounds = {
+    minX: 12,
+    maxX: 1268,
+    minTop: 76,
+    maxBottom: 596,
+  };
+  private boundsRefreshTimer = 0;
+  private lastViewportW = 0;
+  private lastViewportH = 0;
   /** Optional listener invoked whenever a live speech bubble appears (feeds the 60s clickable chat log!) */
   onBubbleShown?: (
     speakerId: string,
@@ -99,6 +256,7 @@ export class SpeechOverlay {
       text,
       el,
       remainingSec: durationSec,
+      lastVisible: this.replayMode ? false : undefined,
     });
     if (!this.replayMode) {
       this.onBubbleShown?.(speakerId, speakerName, accentColor, text);
@@ -140,9 +298,11 @@ export class SpeechOverlay {
     this.replayMode = true;
     for (const b of this.activeBubbles.values()) {
       b.el.style.display = 'none';
+      b.lastVisible = false;
     }
     for (const s of this.sleepBubbles.values()) {
       s.el.style.display = 'none';
+      s.lastVisible = false;
     }
   }
 
@@ -304,6 +464,7 @@ export class SpeechOverlay {
   ): void {
     // In Replay Mode, keep live queue & timers frozen while smoothly projecting scrubbed replay bubbles!
     if (this.replayMode) {
+      this.refreshSafeBounds(dt, viewportWidth, viewportHeight);
       this.projectBubbles(
         this.replayBubbles,
         this.replaySleepBubbles,
@@ -342,7 +503,8 @@ export class SpeechOverlay {
       }
     }
 
-    // 3. Project live bubbles & sleep/dream badges cleanly to 2D screen space
+    // 3. Refresh cached HUD safe-area bounds (on resize or ~4 Hz) & project bubbles
+    this.refreshSafeBounds(dt, viewportWidth, viewportHeight);
     this.projectBubbles(
       this.activeBubbles,
       this.sleepBubbles,
@@ -353,6 +515,57 @@ export class SpeechOverlay {
     );
   }
 
+  private refreshSafeBounds(dt: number, viewportWidth: number, viewportHeight: number): void {
+    this.boundsRefreshTimer -= Math.max(0, dt);
+    const resized =
+      viewportWidth !== this.lastViewportW || viewportHeight !== this.lastViewportH;
+    if (!resized && this.boundsRefreshTimer > 0) return;
+
+    this.lastViewportW = viewportWidth;
+    this.lastViewportH = viewportHeight;
+    this.boundsRefreshTimer = 0.25;
+
+    let minX = 12;
+    let maxX = viewportWidth - 12;
+    let minTop = 76;
+    let maxBottom = viewportHeight - 124;
+
+    if (typeof document !== 'undefined') {
+      const topSelectors = ['.hud-top', '#scene-banner', '#build-banner'];
+      for (const sel of topSelectors) {
+        const el = document.querySelector<HTMLElement>(sel);
+        if (!el || el.classList.contains('hidden')) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.height > 0 && rect.bottom > 0) {
+          minTop = Math.max(minTop, rect.bottom + 10);
+        }
+      }
+
+      const bottomSelectors = ['.hud-bottom', '#replay-bar'];
+      for (const sel of bottomSelectors) {
+        const el = document.querySelector<HTMLElement>(sel);
+        if (!el || el.classList.contains('hidden')) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.height > 0 && rect.top < viewportHeight) {
+          maxBottom = Math.min(maxBottom, rect.top - 12);
+        }
+      }
+
+      const catalog = document.getElementById('catalog-drawer');
+      if (catalog && !catalog.classList.contains('hidden')) {
+        const rect = catalog.getBoundingClientRect();
+        if (rect.width > 0 && rect.left < viewportWidth) {
+          maxX = Math.min(maxX, rect.left - 12);
+        }
+      }
+    }
+
+    // Guarantee non-inverted safe area even on very short/narrow windows
+    maxX = Math.max(minX + 180, maxX);
+    maxBottom = Math.max(minTop + 84, maxBottom);
+    this.cachedBounds = { minX, maxX, minTop, maxBottom };
+  }
+
   private projectBubbles(
     bubbleMap: Map<string, ActiveBubble>,
     sleepMap: Map<string, ActiveSleepBubble>,
@@ -361,85 +574,125 @@ export class SpeechOverlay {
     viewportHeight: number,
     provider: HeadPositionProvider
   ): void {
-    const placedRects: Array<{ x: number; y: number; w: number; h: number }> = [];
-    const proj = new THREE.Vector3();
+    interface ProjectedEntry {
+      entry: ActiveBubble | ActiveSleepBubble;
+      id: string;
+      sx: number;
+      sy: number;
+      fallbackW: number;
+      fallbackH: number;
+      priority: number;
+    }
 
+    const visible: ProjectedEntry[] = [];
+    const proj = this.projVec;
+
+    // Pass 1: Project 3D head sockets and toggle display visibility
     for (const [id, bubble] of bubbleMap.entries()) {
       const worldPos = provider.getHeadWorldPos(id);
       if (!worldPos) {
-        bubble.el.style.display = 'none';
+        if (bubble.lastVisible !== false) {
+          bubble.el.style.display = 'none';
+          bubble.lastVisible = false;
+        }
         continue;
       }
 
       proj.copy(worldPos).project(camera);
       if (proj.z > 1) {
-        bubble.el.style.display = 'none';
+        if (bubble.lastVisible !== false) {
+          bubble.el.style.display = 'none';
+          bubble.lastVisible = false;
+        }
         continue;
       }
 
-      bubble.el.style.display = 'block';
-      let sx = (proj.x * 0.5 + 0.5) * viewportWidth;
-      let sy = (-proj.y * 0.5 + 0.5) * viewportHeight - 14;
-
-      const bw = bubble.el.offsetWidth || 180;
-      const bh = bubble.el.offsetHeight || 50;
-
-      // Clamp cleanly inside screen bounds
-      sx = Math.max(bw / 2 + 12, Math.min(viewportWidth - bw / 2 - 12, sx));
-      sy = Math.max(bh + 76, Math.min(viewportHeight - 124, sy));
-
-      // Collision-free vertical nudge if overlapping another live bubble
-      for (const rect of placedRects) {
-        const overlapX = Math.abs(sx - rect.x) < (bw + rect.w) * 0.5 + 8;
-        const overlapY = Math.abs(sy - rect.y) < (bh + rect.h) * 0.5 + 8;
-        if (overlapX && overlapY) {
-          sy = Math.max(bh + 76, rect.y - rect.h - 10);
-        }
+      if (bubble.lastVisible !== true) {
+        bubble.el.style.display = 'block';
+        bubble.lastVisible = true;
       }
-
-      placedRects.push({ x: sx, y: sy, w: bw, h: bh });
-      bubble.el.style.left = `${sx.toFixed(1)}px`;
-      bubble.el.style.top = `${sy.toFixed(1)}px`;
+      visible.push({
+        entry: bubble,
+        id: `speech:${id}`,
+        sx: (proj.x * 0.5 + 0.5) * viewportWidth,
+        sy: (-proj.y * 0.5 + 0.5) * viewportHeight - 14,
+        fallbackW: 180,
+        fallbackH: 50,
+        priority: 0,
+      });
     }
 
     for (const [id, sb] of sleepMap.entries()) {
       if (bubbleMap.has(id)) {
-        sb.el.style.display = 'none';
+        if (sb.lastVisible !== false) {
+          sb.el.style.display = 'none';
+          sb.lastVisible = false;
+        }
         continue;
       }
 
       const worldPos = provider.getHeadWorldPos(id);
       if (!worldPos) {
-        sb.el.style.display = 'none';
+        if (sb.lastVisible !== false) {
+          sb.el.style.display = 'none';
+          sb.lastVisible = false;
+        }
         continue;
       }
 
       proj.copy(worldPos).project(camera);
       if (proj.z > 1) {
-        sb.el.style.display = 'none';
+        if (sb.lastVisible !== false) {
+          sb.el.style.display = 'none';
+          sb.lastVisible = false;
+        }
         continue;
       }
 
-      sb.el.style.display = 'block';
-      let sx = (proj.x * 0.5 + 0.5) * viewportWidth;
-      let sy = (-proj.y * 0.5 + 0.5) * viewportHeight - 12;
-      const bw = sb.el.offsetWidth || (sb.kind === 'dream' ? 112 : 64);
-      const bh = sb.el.offsetHeight || 32;
-
-      sx = Math.max(bw / 2 + 10, Math.min(viewportWidth - bw / 2 - 10, sx));
-      sy = Math.max(bh + 72, Math.min(viewportHeight - 120, sy));
-
-      for (const rect of placedRects) {
-        const overlapX = Math.abs(sx - rect.x) < (bw + rect.w) * 0.5 + 6;
-        const overlapY = Math.abs(sy - rect.y) < (bh + rect.h) * 0.5 + 6;
-        if (overlapX && overlapY) {
-          sy = Math.max(bh + 72, rect.y - rect.h - 8);
-        }
+      if (sb.lastVisible !== true) {
+        sb.el.style.display = 'block';
+        sb.lastVisible = true;
       }
+      visible.push({
+        entry: sb,
+        id: `sleep:${id}`,
+        sx: (proj.x * 0.5 + 0.5) * viewportWidth,
+        sy: (-proj.y * 0.5 + 0.5) * viewportHeight - 12,
+        fallbackW: sb.kind === 'dream' ? 112 : 64,
+        fallbackH: 32,
+        priority: 1,
+      });
+    }
 
-      placedRects.push({ x: sx, y: sy, w: bw, h: bh });
-      sb.el.style.left = `${sx.toFixed(1)}px`;
-      sb.el.style.top = `${sy.toFixed(1)}px`;
+    if (visible.length === 0) return;
+
+    // Pass 2: Batch all DOM size reads BEFORE any style writes (zero layout thrashing!)
+    const layoutItems: BubbleLayoutItem[] = visible.map((v) => ({
+      id: v.id,
+      x: v.sx,
+      y: v.sy,
+      w: v.entry.el.offsetWidth || v.fallbackW,
+      h: v.entry.el.offsetHeight || v.fallbackH,
+      priority: v.priority,
+    }));
+
+    // Pass 3: Solve exact bottom-center AABB non-overlap inside dynamic HUD safe-area bounds
+    const resolved = resolveSpeechBubbleRects(layoutItems, this.cachedBounds, 10);
+
+    // Pass 4: Batch all style writes (only mutating DOM when position changed >= 0.5 px)
+    for (let i = 0; i < visible.length; i++) {
+      const target = visible[i].entry;
+      const pos = resolved[i];
+      const rx = Math.round(pos.x * 2) * 0.5;
+      const ry = Math.round(pos.y * 2) * 0.5;
+      if (target.lastX !== rx) {
+        target.el.style.left = `${rx.toFixed(1)}px`;
+        target.lastX = rx;
+      }
+      if (target.lastY !== ry) {
+        target.el.style.top = `${ry.toFixed(1)}px`;
+        target.lastY = ry;
+      }
     }
   }
 }

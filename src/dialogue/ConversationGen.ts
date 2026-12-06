@@ -301,7 +301,9 @@ export class ConversationGenerator {
         this.makeBeat(
           bioB,
           factB
-            ? `Perfect ${ROOM_LABELS[context.room]} mood for ${factB.shortHook}.`
+            ? context.room === 'bathroom'
+              ? `Always thinking about ${factB.shortHook}!`
+              : `Always up for ${factB.shortHook}!`
             : catchB
         )
       );
@@ -430,7 +432,11 @@ export class ConversationGenerator {
     if (lower.includes('ball') && context.presentObjects && !context.presentObjects.has('milo_ball')) {
       return false;
     }
-    if (lower.includes('has she gone') || lower.includes('velvet bed')) {
+    if (
+      lower.includes('has she gone') ||
+      lower.includes('velvet bed') ||
+      lower.includes('velvet throne')
+    ) {
       return false;
     }
     return true;

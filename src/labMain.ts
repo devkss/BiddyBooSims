@@ -96,9 +96,14 @@ function renderConversationCard(conv: GeneratedConversation): HTMLElement {
 
   const meta = document.createElement('div');
   meta.className = 'conv-meta';
-  meta.innerHTML = `<span class="conv-topic">${conv.topicTitle}</span><span>Source: ${
+  const topicSpan = document.createElement('span');
+  topicSpan.className = 'conv-topic';
+  topicSpan.textContent = conv.topicTitle;
+  const sourceSpan = document.createElement('span');
+  sourceSpan.textContent = `Source: ${
     conv.source === 'topic_pack' ? 'Curated Topic Pack' : 'Dynamic Bio Synthesizer'
-  } • ${conv.beats.length} beats</span>`;
+  } • ${conv.beats.length} beats`;
+  meta.append(topicSpan, sourceSpan);
   card.appendChild(meta);
 
   const list = document.createElement('div');
@@ -116,7 +121,12 @@ function renderConversationCard(conv: GeneratedConversation): HTMLElement {
     const textCol = document.createElement('div');
     textCol.className = 'beat-text';
     const wordLabel = beat.wordCount === 1 ? 'word' : 'words';
-    textCol.innerHTML = `<div>${beat.text}</div><div class="beat-words">${beat.wordCount} ${wordLabel} • ${beat.durationSec.toFixed(1)}s</div>`;
+    const textLine = document.createElement('div');
+    textLine.textContent = beat.text;
+    const wordsLine = document.createElement('div');
+    wordsLine.className = 'beat-words';
+    wordsLine.textContent = `${beat.wordCount} ${wordLabel} • ${beat.durationSec.toFixed(1)}s`;
+    textCol.append(textLine, wordsLine);
 
     row.append(badge, textCol);
     list.appendChild(row);

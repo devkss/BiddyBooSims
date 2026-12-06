@@ -651,6 +651,45 @@ export class HouseholdActivityDirector {
     return this.doorPhase !== 'idle';
   }
 
+  /**
+   * Applies staggered minimum cooldown grace periods (`baseSec`..`baseSec+7s`) across all
+   * autonomous household routines so routines resume organically one by one after a Set Scene
+   * finishes or Build Mode exits instead of firing simultaneously on frame 0!
+   */
+  applyPostSceneGrace(baseSec = 3.5): void {
+    const b = Math.max(1.5, baseSec);
+    this.tidyCooldown = Math.max(this.tidyCooldown, b);
+    this.doorCooldown = Math.max(this.doorCooldown, b + 0.6);
+    this.catFlapAutoCooldown = Math.max(this.catFlapAutoCooldown, b + 1.4);
+    this.guardAutoCooldown = Math.max(this.guardAutoCooldown, b + 2.2);
+    this.smokeCooldown = Math.max(this.smokeCooldown, b + 2.8);
+    this.coffeeCooldown = Math.max(this.coffeeCooldown, b + 3.4);
+    this.gingerAutoCooldown = Math.max(this.gingerAutoCooldown, b + 4.0);
+    this.toiletCooldown = Math.max(this.toiletCooldown, b + 4.6);
+    this.teddyCooldown = Math.max(this.teddyCooldown, b + 5.2);
+    this.rajaTpCooldown = Math.max(this.rajaTpCooldown, b + 5.8);
+    this.laserCooldown = Math.max(this.laserCooldown, b + 6.4);
+    this.raniMirrorCooldown = Math.max(this.raniMirrorCooldown, b + 7.0);
+  }
+
+  /** Returns a read-only snapshot of autonomous routine cooldowns (used by tests & diagnostics). */
+  getAutoCooldownSnapshot(): Record<string, number> {
+    return {
+      tidy: this.tidyCooldown,
+      door: this.doorCooldown,
+      catFlap: this.catFlapAutoCooldown,
+      guard: this.guardAutoCooldown,
+      smoke: this.smokeCooldown,
+      coffee: this.coffeeCooldown,
+      ginger: this.gingerAutoCooldown,
+      toilet: this.toiletCooldown,
+      teddy: this.teddyCooldown,
+      rajaTp: this.rajaTpCooldown,
+      laser: this.laserCooldown,
+      raniMirror: this.raniMirrorCooldown,
+    };
+  }
+
   get isRajaTpPrankActive(): boolean {
     return this.rajaTpPhase !== 'idle';
   }
@@ -7000,7 +7039,7 @@ export class HouseholdActivityDirector {
           'magic_mirror',
           '🪞 Magic Mirror',
           '#7e22ce',
-          '✨ Lacy is the prettiest of ALL in the street! 🪞✨',
+          '✨ Lacey is the prettiest of ALL in the street! 🪞✨',
           3.4
         );
         this.raniMirrorPhase = 'mirror_reveal_lacy';
@@ -7017,15 +7056,15 @@ export class HouseholdActivityDirector {
       const lacyFadeIn = Math.min(1, elapsed / 0.65);
       callbacks.setMagicMirrorVFX?.(1.0, lacyFadeIn, false, sinkCenter, sink.rotation);
       if (this.raniMirrorTimer <= 0) {
-        // Peak canon Lacy jealousy meltdown!
+        // Peak canon Lacey jealousy meltdown!
         rani.isAngry = true;
-        rani.statusLabel = 'Fuming with Lacy jealousy!! 👑💢';
+        rani.statusLabel = 'Fuming with Lacey jealousy!! 👑💢';
         callbacks.playSound?.('meow_rani');
         callbacks.showBubble(
           'rani',
           '👑 Queen Rani',
           '#9d174d',
-          'HA!! LACY?! HER AGAIN?! Oh, I’ll show this traitorous mirror what Royalty thinks of LACY!! 👑💢',
+          'HA!! LACEY?! HER AGAIN?! Oh, I’ll show this traitorous mirror what Royalty thinks of LACEY!! 👑💢',
           3.2
         );
         this.raniMirrorPhase = 'rani_scoff';
@@ -7049,7 +7088,7 @@ export class HouseholdActivityDirector {
           'rani',
           '👑 Queen Rani',
           '#9d174d',
-          'Take THAT, you traitorous mirror!! Let’s see Lacy sparkle through royal disapproval!! 👑😤',
+          'Take THAT, you traitorous mirror!! Let’s see Lacey sparkle through royal disapproval!! 👑😤',
           3.0
         );
         callbacks.setMagicMirrorVFX?.(0.95, 1.0, true, sinkCenter, sink.rotation);

@@ -71,6 +71,8 @@ export class CameraRig {
   releaseCameraLock(): void {
     this.stageShotActive = false;
     this.restoringShot = false;
+    this.savedPos = null;
+    this.savedTarget = null;
     this.controls.enabled = true;
   }
 

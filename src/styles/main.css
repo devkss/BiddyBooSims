@@ -63,7 +63,7 @@ body,
   font-size: 13px;
   font-weight: 600;
   line-height: 1.28;
-  transition: opacity 0.22s ease, transform 0.2s ease;
+  transition: opacity 0.22s ease;
   opacity: 0;
 }
 
@@ -978,6 +978,7 @@ body,
   gap: 8px;
   padding: 9px 12px 6px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  flex-shrink: 0;
 }
 
 .replay-log-title-row {
@@ -1015,9 +1016,11 @@ body,
 
 .replay-log-filters {
   display: flex;
+  align-items: center;
   gap: 5px;
   padding: 6px 12px;
   overflow-x: auto;
+  flex-shrink: 0;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
@@ -1040,6 +1043,8 @@ body,
 }
 
 .replay-log-list {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: 6px 8px;
   display: flex;
@@ -1135,6 +1140,7 @@ body,
   font-weight: 600;
   z-index: 35;
   box-shadow: var(--shadow-soft);
+  pointer-events: none;
 }
 
 .hud-toast.hidden {
@@ -1153,5 +1159,176 @@ body,
 
   .hud-toast {
     bottom: 180px;
+  }
+}
+
+/* Laptop & medium viewports (<= 1280px): keep top & bottom chrome compact and non-overlapping */
+@media (max-width: 1280px) {
+  .hud-top {
+    top: 10px;
+    left: 10px;
+    right: 10px;
+    gap: 6px;
+  }
+
+  .brand-pill {
+    padding: 5px 11px;
+    gap: 7px;
+  }
+
+  .brand-sub {
+    display: none;
+  }
+
+  .pill-btn {
+    padding: 6px 10px;
+    font-size: 11.5px;
+  }
+
+  .action-pill {
+    padding: 7px 12px;
+    font-size: 12px;
+  }
+
+  .scene-banner,
+  .build-banner {
+    top: 62px;
+    max-width: calc(100vw - 24px);
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .catalog-drawer {
+    top: 64px;
+    right: 10px;
+    bottom: 122px;
+    width: 252px;
+  }
+
+  .hud-bottom {
+    bottom: 10px;
+    left: 10px;
+    right: 10px;
+    gap: 6px;
+  }
+
+  .cast-card {
+    width: 142px;
+    flex: 0 0 142px;
+    padding: 6px 8px 6px 7px;
+  }
+
+  .sim-btn {
+    padding: 7px 9px;
+    font-size: 11.5px;
+  }
+
+  #btn-autonomy {
+    min-width: 108px;
+  }
+
+  #btn-weather {
+    min-width: 84px;
+  }
+
+  #btn-time {
+    min-width: 92px;
+  }
+
+  #btn-kandy-model {
+    min-width: 104px;
+  }
+
+  #btn-sound {
+    min-width: 74px;
+  }
+
+  #btn-debug-nav {
+    min-width: 104px;
+  }
+
+  .replay-bar {
+    bottom: 116px;
+  }
+
+  .replay-log-panel {
+    bottom: 166px;
+  }
+
+  .hud-toast {
+    bottom: 170px;
+  }
+}
+
+/* Narrow viewports (<= 960px): prevent horizontal clipping and banner collisions */
+@media (max-width: 960px) {
+  .hud-top {
+    justify-content: flex-start;
+  }
+
+  .scene-banner,
+  .build-banner {
+    top: 106px;
+    gap: 8px;
+    padding: 6px 11px;
+  }
+
+  .catalog-drawer {
+    top: 108px;
+    width: 228px;
+    bottom: 132px;
+    padding: 10px;
+  }
+
+  .cast-dock {
+    width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    padding-bottom: 2px;
+  }
+
+  .cast-card {
+    width: 132px;
+    flex: 0 0 132px;
+  }
+
+  .sim-controls {
+    gap: 5px;
+  }
+
+  .sim-btn {
+    padding: 6px 8px;
+    font-size: 11px;
+  }
+
+  #btn-autonomy,
+  #btn-weather,
+  #btn-time,
+  #btn-kandy-model,
+  #btn-sound,
+  #btn-debug-nav {
+    min-width: 0;
+  }
+
+  .replay-bar {
+    bottom: 134px;
+    width: calc(100vw - 20px);
+    gap: 5px;
+    padding: 5px 8px;
+  }
+
+  .replay-timecode {
+    min-width: 68px;
+    font-size: 11px;
+  }
+
+  .replay-log-panel {
+    bottom: 184px;
+    max-height: 220px;
+  }
+
+  .hud-toast {
+    bottom: 186px;
+    font-size: 12px;
   }
 }

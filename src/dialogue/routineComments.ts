@@ -91,7 +91,7 @@ const COFFEE_MAKE_COMMENTS: Readonly<Record<RoutinePetId, readonly string[]>> = 
 
 const COFFEE_DRINK_COMMENTS: Readonly<Record<RoutinePetId, readonly string[]>> = {
   rani: [
-    'Do NOT spill a single drop of coffee on my velvet throne, Kandy. 👑',
+    'Do NOT spill a single drop of coffee on this leather sofa, Kandy. 👑',
     'Sipping your brew so peacefully... you may stroke Her Majesty next. 👑',
     'A proper cuppa at last — very refined, Butler. 👑',
   ],
@@ -393,24 +393,24 @@ const MIRROR_GIGGLE_WITNESS_META: Readonly<
 
 const MIRROR_GIGGLE_LINES: Readonly<Record<MirrorGiggleWitnessId, readonly string[]>> = {
   kandy: [
-    'Haha *snigger* — oh no Rani, the mirror actually picked Lacy!! Classic!! 😂',
-    'Pfft!! *giggle* Rani’s face when Lacy popped up in the mirror — priceless!! 😂',
+    'Haha *snigger* — oh no Rani, the mirror actually picked Lacey!! Classic!! 😂',
+    'Pfft!! *giggle* Rani’s face when Lacey popped up in the mirror — priceless!! 😂',
     'Haha, don’t shoot the messenger, Your Majesty — *snigger*!! 😂🪞',
   ],
   raja: [
-    'HEHEHE!! *snigger* Even the magic mirror says Lacy’s prettier than Her Majesty!! 🤭👼',
+    'HEHEHE!! *snigger* Even the magic mirror says Lacey’s prettier than Her Majesty!! 🤭👼',
     'BWAHAHA!! *giggle* Rani just got roasted by the bathroom mirror!! 🤭👼',
-    'Pfft!! *snigger* Uh-oh, Rani’s tiara is steaming over Lacy again!! 🤭👼',
+    'Pfft!! *snigger* Uh-oh, Rani’s tiara is steaming over Lacey again!! 🤭👼',
   ],
   billie: [
     'Hmph... *snigger*... Tough break, Your Majesty. Mirror doesn’t lie. 🤭👼',
-    '*quiet chuckle* Pfft. Full royal meltdown over Lacy. Classic. 🤭👼',
+    '*quiet chuckle* Pfft. Full royal meltdown over Lacey. Classic. 🤭👼',
     'Hmph... *giggle*... Never ask a magic mirror a question you aren’t ready for. 🤭👼',
   ],
   milo: [
-    'YIP HEHE!! *giggle* The mirror showed Lacy and Rani went SO mad!! 🤭🎀',
+    'YIP HEHE!! *giggle* The mirror showed Lacey and Rani went SO mad!! 🤭🎀',
     'HEHE!! *snigger* Don’t glare at me, Rani — that was SO funny!! 🤭🎀',
-    'Pfft!! *giggle* Even the bathroom mirror loves Lacy!! Teehee!! 🤭🎀',
+    'Pfft!! *giggle* Even the bathroom mirror loves Lacey!! Teehee!! 🤭🎀',
   ],
 };
 

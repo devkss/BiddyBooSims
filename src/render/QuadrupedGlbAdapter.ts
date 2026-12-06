@@ -178,6 +178,8 @@ export interface QuadrupedUpdateState {
   isSuperdog?: boolean;
   isSecurityMode?: boolean;
   isLaserEyes?: boolean;
+  /** Snap smoothed blends & clip transitions immediately (paused Replay scrub / Live resume). */
+  instantSnap?: boolean;
 }
 
 let cachedSparkleTex: THREE.CanvasTexture | null = null;
@@ -1542,18 +1544,23 @@ export class QuadrupedGlbAdapter {
   private switchClip(
     target: 'idle' | 'idle1' | 'idle2' | 'walk' | 'run' | 'play' | 'sleep' | 'eat' | 'sit',
     fadeDuration = 0.24
-  ): void {
+  ): boolean {
     const resolvedKey = this.clipActions.has(target) ? target : 'idle';
-    if (resolvedKey === this.activeClipKey) return;
+    if (resolvedKey === this.activeClipKey) return false;
     const next = this.clipActions.get(resolvedKey);
     const prev = this.clipActions.get(this.activeClipKey);
-    if (!next) return;
+    if (!next) return false;
 
     next.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).play();
     if (prev && prev !== next) {
-      prev.crossFadeTo(next, fadeDuration, false);
+      if (fadeDuration <= 0) {
+        prev.stop();
+      } else {
+        prev.crossFadeTo(next, fadeDuration, false);
+      }
     }
     this.activeClipKey = resolvedKey;
+    return true;
   }
 
   update(p: QuadrupedUpdateState): void {
@@ -1601,7 +1608,11 @@ export class QuadrupedGlbAdapter {
       targetClip = this.currentIdleVariant;
     }
 
-    this.switchClip(targetClip, p.scenePose === 'speed_run' ? 0.0 : 0.24);
+    const snap = Boolean(p.instantSnap);
+    const clipChanged = this.switchClip(
+      targetClip,
+      snap || p.scenePose === 'speed_run' ? 0.0 : 0.24
+    );
 
     const activeAction = this.clipActions.get(this.activeClipKey);
     if (activeAction) {
@@ -1615,7 +1626,7 @@ export class QuadrupedGlbAdapter {
       }
     }
 
-    this.mixer.update(p.dt);
+    this.mixer.update(snap && clipChanged ? Math.max(p.dt, 0.016) : p.dt);
 
     // 2. Smooth body pitch/height adjustments for sitting, napping, leaps, pet actions & Set Scenes!
     let extraY = 0;
@@ -1711,7 +1722,7 @@ export class QuadrupedGlbAdapter {
 
     // 3. Movement-driven Royal Tiara sparkle & shimmer!
     if (this.tiaraGoldMat && this.tiaraGemMat && this.tiaraSparkles.length > 0) {
-      const smooth = 1 - Math.exp(-6.0 * p.dt);
+      const smooth = snap ? 1 : 1 - Math.exp(-6.0 * p.dt);
       const targetAct = isMoving || p.isGreekGoddess ? 1 : 0;
       this.tiaraActivity += (targetAct - this.tiaraActivity) * smooth;
 
@@ -1817,7 +1828,7 @@ export class QuadrupedGlbAdapter {
       this.haloAuraMesh.visible = !policeActive;
 
       if (policeActive) {
-        const fastSmooth = 1 - Math.exp(-14.0 * p.dt);
+        const fastSmooth = snap ? 1 : 1 - Math.exp(-14.0 * p.dt);
         this.haloGlowAmount += (1.8 - this.haloGlowAmount) * fastSmooth;
         this.haloSpinRate += (22.0 - this.haloSpinRate) * fastSmooth;
         this.haloSpinAngle += this.haloSpinRate * p.dt;
@@ -1844,7 +1855,7 @@ export class QuadrupedGlbAdapter {
         }
         if (this.haloGlintSprite) this.haloGlintSprite.visible = false;
       } else {
-        const smooth = 1 - Math.exp(-5.5 * p.dt);
+        const smooth = snap ? 1 : 1 - Math.exp(-5.5 * p.dt);
         const wantActive = isMoving || p.playBoost || p.isSpeedster || p.isCommander ? 1 : 0;
         this.haloGlowAmount += (wantActive - this.haloGlowAmount) * smooth;
         const targetSpin = wantActive ? (p.playBoost || p.isSpeedster ? 7.5 : 3.2) : 0.65;

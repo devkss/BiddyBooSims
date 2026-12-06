@@ -31,6 +31,7 @@ const SPEAKER_FILTERS: ReadonlyArray<{ id: string; label: string; title: string 
   { id: 'raja', label: '👼R', title: 'Filter Raja' },
   { id: 'billie', label: '👼B', title: 'Filter Billie' },
   { id: 'milo', label: '🎀', title: 'Filter Milo' },
+  { id: 'ginger', label: '🐱', title: 'Filter Ginger Intruder' },
   { id: 'magic_mirror', label: '🪞', title: 'Filter Magic Mirror' },
 ];
 
@@ -71,6 +72,17 @@ export class ReplayBarController {
   private isDraggingSlider = false;
   private activeEntryId: number | null = null;
   private lastState: ReplayBarViewState | null = null;
+  private lastIsReplay: boolean | null = null;
+  private lastSliderVal = '';
+  private lastSliderDisabled: boolean | null = null;
+  private lastPlayText = '';
+  private lastPlayTitle = '';
+  private lastSpeedText = '';
+  private lastTimecodeText = '';
+  private lastTimecodeRewound: boolean | null = null;
+  private lastLiveDisabled: boolean | null = null;
+  private lastLogToggleText = '';
+  private lastLogTsRefreshSec = -1;
 
   constructor(handlers: ReplayBarHandlers) {
     this.handlers = handlers;
@@ -92,6 +104,9 @@ export class ReplayBarController {
         this.isDraggingSlider = true;
       });
       window.addEventListener('pointerup', () => {
+        this.isDraggingSlider = false;
+      });
+      window.addEventListener('pointercancel', () => {
         this.isDraggingSlider = false;
       });
       this.sliderEl.addEventListener('input', () => {
@@ -161,49 +176,80 @@ export class ReplayBarController {
     const span = Math.max(0, state.maxSec - state.minSec);
     const offsetBack = Math.max(0, state.maxSec - state.currentSec);
 
-    if (this.barEl) {
+    if (this.barEl && this.lastIsReplay !== state.isReplayMode) {
       this.barEl.classList.toggle('is-replay', state.isReplayMode);
+      this.lastIsReplay = state.isReplayMode;
     }
 
     if (this.sliderEl && !this.isDraggingSlider) {
       const frac = span > 0.05 ? Math.max(0, Math.min(1, (state.currentSec - state.minSec) / span)) : 1;
-      this.sliderEl.value = String(Math.round(frac * 1000));
-      this.sliderEl.disabled = span < 0.25;
+      const nextVal = String(Math.round(frac * 1000));
+      if (nextVal !== this.lastSliderVal) {
+        this.sliderEl.value = nextVal;
+        this.lastSliderVal = nextVal;
+      }
+      const nextDisabled = span < 0.25;
+      if (nextDisabled !== this.lastSliderDisabled) {
+        this.sliderEl.disabled = nextDisabled;
+        this.lastSliderDisabled = nextDisabled;
+      }
     }
 
     if (this.playBtn) {
-      this.playBtn.textContent = state.isReplayMode && !state.isPlayingReplay ? '▶' : '⏸';
-      this.playBtn.title =
+      const nextPlayText = state.isReplayMode && !state.isPlayingReplay ? '▶' : '⏸';
+      if (nextPlayText !== this.lastPlayText) {
+        this.playBtn.textContent = nextPlayText;
+        this.lastPlayText = nextPlayText;
+      }
+      const nextPlayTitle =
         state.isReplayMode && !state.isPlayingReplay
           ? 'Play Replay (Space)'
           : state.isReplayMode
             ? 'Pause Replay (Space)'
             : 'Pause & Inspect Here (Space)';
-    }
-
-    if (this.speedBtn) {
-      this.speedBtn.textContent = state.playbackRate === 0.5 ? '0.5×' : '1×';
-      this.speedBtn.classList.toggle('active', state.playbackRate === 0.5);
-    }
-
-    if (this.timecodeEl) {
-      if (!state.isReplayMode) {
-        this.timecodeEl.textContent =
-          span >= 1 ? `● LIVE (${Math.min(60, Math.round(span))}s)` : '● LIVE';
-        this.timecodeEl.classList.remove('rewound');
-      } else {
-        this.timecodeEl.textContent = `⏪ ${formatRelSec(offsetBack)}`;
-        this.timecodeEl.classList.add('rewound');
+      if (nextPlayTitle !== this.lastPlayTitle) {
+        this.playBtn.title = nextPlayTitle;
+        this.lastPlayTitle = nextPlayTitle;
       }
     }
 
-    if (this.liveBtn) {
+    if (this.speedBtn) {
+      const nextSpeed = state.playbackRate === 0.5 ? '0.5×' : '1×';
+      if (nextSpeed !== this.lastSpeedText) {
+        this.speedBtn.textContent = nextSpeed;
+        this.speedBtn.classList.toggle('active', state.playbackRate === 0.5);
+        this.lastSpeedText = nextSpeed;
+      }
+    }
+
+    if (this.timecodeEl) {
+      const nextText = !state.isReplayMode
+        ? span >= 1
+          ? `● LIVE (${Math.min(60, Math.round(span))}s)`
+          : '● LIVE'
+        : `⏪ ${formatRelSec(offsetBack)}`;
+      if (nextText !== this.lastTimecodeText) {
+        this.timecodeEl.textContent = nextText;
+        this.lastTimecodeText = nextText;
+      }
+      if (this.lastTimecodeRewound !== state.isReplayMode) {
+        this.timecodeEl.classList.toggle('rewound', state.isReplayMode);
+        this.lastTimecodeRewound = state.isReplayMode;
+      }
+    }
+
+    if (this.liveBtn && this.lastLiveDisabled !== !state.isReplayMode) {
       this.liveBtn.disabled = !state.isReplayMode;
       this.liveBtn.classList.toggle('highlight', state.isReplayMode);
+      this.lastLiveDisabled = !state.isReplayMode;
     }
 
     if (this.logToggleBtn) {
-      this.logToggleBtn.textContent = `💬 Log (${state.chatLog.length})`;
+      const nextLogText = `💬 Log (${state.chatLog.length})`;
+      if (nextLogText !== this.lastLogToggleText) {
+        this.logToggleBtn.textContent = nextLogText;
+        this.lastLogToggleText = nextLogText;
+      }
     }
 
     // Re-render timeline tick marks at most ~4 Hz or whenever chatLog changes
@@ -221,8 +267,13 @@ export class ReplayBarController {
         this.speakerFilter !== this.lastRenderedFilter;
       if (logChanged) {
         this.renderLogList(state, false);
-      } else {
+        this.lastLogTsRefreshSec = state.maxSec;
+      } else if (
+        state.isReplayMode ||
+        Math.abs(state.maxSec - this.lastLogTsRefreshSec) >= 0.25
+      ) {
         this.updateLogTimestampsAndHighlight(state);
+        this.lastLogTsRefreshSec = state.maxSec;
       }
     }
 

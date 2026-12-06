@@ -154,6 +154,13 @@ function lerpOptVec3(a: Vec3 | undefined, b: Vec3 | undefined, t: number): Vec3 
   return t < 0.5 ? (a ? { ...a } : undefined) : (b ? { ...b } : undefined);
 }
 
+/** Never blends across the `-1` grounded sentinel (which would yield bogus negative arc poses). */
+function lerpSentinelProgress(a: number, b: number, t: number): number {
+  if (a < 0 && b < 0) return -1;
+  if (a < 0 || b < 0) return t < 0.5 ? a : b;
+  return lerp(a, b, t);
+}
+
 /**
  * Lightweight 60-second 3D DVR Instant Replay Ring Buffer + Clickable Conversation Log.
  *
@@ -338,8 +345,8 @@ export class ReplayRecorder {
         yaw: smoothPos ? lerpAngle(aa.yaw, ab.yaw, t) : base.yaw,
         speed: lerp(aa.speed, ab.speed, t),
         leapHeight: lerp(aa.leapHeight, ab.leapHeight, t),
-        leapProgress: lerp(aa.leapProgress, ab.leapProgress, t),
-        stepOverProgress: lerp(aa.stepOverProgress, ab.stepOverProgress, t),
+        leapProgress: lerpSentinelProgress(aa.leapProgress, ab.leapProgress, t),
+        stepOverProgress: lerpSentinelProgress(aa.stepOverProgress, ab.stepOverProgress, t),
         scenePitch: lerp(aa.scenePitch, ab.scenePitch, t),
         sceneRoll: lerp(aa.sceneRoll, ab.sceneRoll, t),
         targetScale: lerp(aa.targetScale, ab.targetScale, t),

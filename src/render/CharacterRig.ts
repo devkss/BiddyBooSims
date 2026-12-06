@@ -2912,17 +2912,22 @@ export class CharacterRig {
     }
   }
 
-  playClip(next: RigClipName, fadeDuration = 0.22): void {
-    if (next === this.currentClip) return;
+  playClip(next: RigClipName, fadeDuration = 0.22): boolean {
+    if (next === this.currentClip) return false;
     const prevAction = this.actions.get(this.currentClip);
     const nextAction = this.actions.get(next);
-    if (!nextAction) return;
+    if (!nextAction) return false;
 
     nextAction.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).play();
     if (prevAction) {
-      prevAction.crossFadeTo(nextAction, fadeDuration, false);
+      if (fadeDuration <= 0) {
+        prevAction.stop();
+      } else {
+        prevAction.crossFadeTo(nextAction, fadeDuration, false);
+      }
     }
     this.currentClip = next;
+    return true;
   }
 
   syncAndUpdate(
@@ -2934,7 +2939,8 @@ export class CharacterRig {
     playBoost = false,
     leapHeight = 0,
     leapProgress = -1,
-    stepOverProgress = -1
+    stepOverProgress = -1,
+    instantSnap = false
   ): void {
     this.root.position.set(position.x, position.y + leapHeight, position.z);
     this.root.rotation.y = yaw;
@@ -3013,7 +3019,8 @@ export class CharacterRig {
         this.kandyActionElapsed += dt;
       }
       const targetRaise = this.mjolnirMode === 'raise' ? 1 : 0;
-      this.mjolnirRaiseBlend += (targetRaise - this.mjolnirRaiseBlend) * (1 - Math.exp(-9 * dt));
+      const raiseK = instantSnap ? 1 : 1 - Math.exp(-9 * dt);
+      this.mjolnirRaiseBlend += (targetRaise - this.mjolnirRaiseBlend) * raiseK;
     } else if (this.characterId === 'milo') {
       if (this.scenePose === 'none' && this.miloAction !== 'none') {
         this.miloActionElapsed += dt;
@@ -3027,7 +3034,7 @@ export class CharacterRig {
     }
 
     // Smooth Set Scene Scale Interpolation (e.g. Goddess Rani doubling cleanly to 2.0x!)
-    const scaleK = 1 - Math.exp(-5.5 * dt);
+    const scaleK = instantSnap ? 1 : 1 - Math.exp(-5.5 * dt);
     this.currentScale += (this.targetScale - this.currentScale) * scaleK;
     if (Math.abs(this.currentScale - this.targetScale) < 0.004) {
       this.currentScale = this.targetScale;
@@ -3047,11 +3054,13 @@ export class CharacterRig {
                 ? 8.4
                 : 2.6
               : 0;
-        const spinSmooth = 1 - Math.exp(-(this.isSecurityMode ? 14.0 : 5.5) * dt);
+        const spinSmooth = instantSnap
+          ? 1
+          : 1 - Math.exp(-(this.isSecurityMode ? 14.0 : 5.5) * dt);
         this.haloSpinRate += (targetSpinRate - this.haloSpinRate) * spinSmooth;
       }
     } else {
-      this.playClip(desiredClip, 0.22);
+      const clipChanged = this.playClip(desiredClip, instantSnap ? 0 : 0.22);
 
       const activeAction = this.actions.get(this.currentClip);
       if (activeAction && (desiredClip === 'walk' || desiredClip === 'climb')) {
@@ -3060,7 +3069,7 @@ export class CharacterRig {
         activeAction.timeScale = 1;
       }
 
-      this.mixer.update(dt);
+      this.mixer.update(instantSnap && clipChanged ? Math.max(dt, 0.016) : dt);
 
       // Energetic airborne bounding arc pose during zoomie leaps & safe flat-floor cat hop-overs!
       if (leapProgress >= 0 && this.scenePose === 'none' && this.quadBody) {
@@ -3810,7 +3819,7 @@ export class CharacterRig {
       rigRotZ = Math.sin(this.elapsed * 4.5) * 0.05;
     }
 
-    const attK = 1 - Math.exp(-12.0 * dt);
+    const attK = instantSnap ? 1 : 1 - Math.exp(-12.0 * dt);
     this.smoothedPitch += (this.scenePitch - this.smoothedPitch) * attK;
     this.smoothedRoll += (this.sceneRoll - this.smoothedRoll) * attK;
 
@@ -3843,6 +3852,7 @@ export class CharacterRig {
         isStartled: this.isStartled,
         isInAwe: this.isInAwe,
         trousersDown: this.kandyTrousersDown,
+        instantSnap,
       });
     } else if (this.activeQuadGlbAdapter && this.glbPilotEnabled) {
       const quadAdapter = this.activeQuadGlbAdapter;
@@ -3866,6 +3876,7 @@ export class CharacterRig {
         isSuperdog: this.isSuperdog,
         isSecurityMode: this.isSecurityMode,
         isLaserEyes: this.isLaserEyes,
+        instantSnap,
       });
 
       // Keep carried pet toys (Milo's blanket/ball/teddy) locked right in their 3D muzzle!

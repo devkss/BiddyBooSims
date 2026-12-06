@@ -1,9 +1,15 @@
 import * as THREE from 'three';
 import { TILE_SIZE } from '../../config/houseLayout';
-import { texMapProps } from '../resourceManager';
+import { markSharedTexture, texMapProps } from '../resourceManager';
 import { buildKettleMesh, buildTeapotMesh } from './householdProps';
 
+let cachedGraniteTex: THREE.CanvasTexture | null = null;
+let cachedOakDoorTex: THREE.CanvasTexture | null = null;
+let cachedBrushedSilverTex: THREE.CanvasTexture | null = null;
+const cachedKitchenTileTex = new Map<string, THREE.CanvasTexture>();
+
 function createGraniteWorktopTexture(): THREE.CanvasTexture {
+  if (cachedGraniteTex) return cachedGraniteTex;
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 256;
@@ -35,10 +41,14 @@ function createGraniteWorktopTexture(): THREE.CanvasTexture {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(3, 1);
   tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  cachedGraniteTex = markSharedTexture(tex);
+  return cachedGraniteTex;
 }
 
 function createKitchenTileTexture(repeatX: number, repeatY: number): THREE.CanvasTexture {
+  const key = `${repeatX}x${repeatY}`;
+  const existing = cachedKitchenTileTex.get(key);
+  if (existing) return existing;
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 128;
@@ -70,10 +80,13 @@ function createKitchenTileTexture(repeatX: number, repeatY: number): THREE.Canva
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
   tex.colorSpace = THREE.SRGBColorSpace;
+  markSharedTexture(tex);
+  cachedKitchenTileTex.set(key, tex);
   return tex;
 }
 
 function createOakDoorTexture(): THREE.CanvasTexture {
+  if (cachedOakDoorTex) return cachedOakDoorTex;
   const canvas = document.createElement('canvas');
   canvas.width = 128;
   canvas.height = 128;
@@ -87,10 +100,12 @@ function createOakDoorTexture(): THREE.CanvasTexture {
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  cachedOakDoorTex = markSharedTexture(tex);
+  return cachedOakDoorTex;
 }
 
 function createBrushedSilverTexture(): THREE.CanvasTexture {
+  if (cachedBrushedSilverTex) return cachedBrushedSilverTex;
   const canvas = document.createElement('canvas');
   canvas.width = 128;
   canvas.height = 128;
@@ -115,7 +130,8 @@ function createBrushedSilverTexture(): THREE.CanvasTexture {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  cachedBrushedSilverTex = markSharedTexture(tex);
+  return cachedBrushedSilverTex;
 }
 
 /**

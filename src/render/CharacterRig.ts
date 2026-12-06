@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { CHARACTER_ASSET_MANIFEST } from '../config/assetManifest';
 import type { AgentActivityState } from '../sim/CharacterAgent';
+import { getSharedGltfLoader } from './gltfAssetPool';
 import {
   buildCoffeeMugMesh,
   buildKettleMesh,
@@ -13,6 +13,8 @@ import { buildMjolnirHandheldMesh } from './models/marvelCollectorFurniture';
 import { markSharedTexture } from './resourceManager';
 import { HumanoidGlbAdapter } from './HumanoidGlbAdapter';
 import { QuadrupedGlbAdapter } from './QuadrupedGlbAdapter';
+
+const _tmpCarryWorld = new THREE.Vector3();
 
 export type RigClipName = 'idle' | 'walk' | 'climb' | 'sit' | 'nap' | 'eat' | 'talk';
 export type HouseholdCharacterId = 'kandy' | 'rani' | 'raja' | 'billie' | 'milo';
@@ -71,7 +73,10 @@ export type ScenePose =
   | 'extend_paw'
   | 'kiss_paw';
 
-const gltfLoader = new GLTFLoader();
+export interface CharacterRigOptions {
+  /** Defer loading even the everyday base GLB until `ensureBaseGlbLoaded()` is called (used for hidden visiting Ginger). */
+  deferGlbLoad?: boolean;
+}
 
 function stdMat(color: number, roughness = 0.72, metalness = 0.04): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({ color, roughness, metalness });
@@ -188,7 +193,6 @@ export class CharacterRig {
   private policeRedMat: THREE.MeshStandardMaterial | null = null;
   private policeBlueAuraMat: THREE.MeshBasicMaterial | null = null;
   private policeRedAuraMat: THREE.MeshBasicMaterial | null = null;
-  private policeHaloLight: THREE.PointLight | null = null;
   private haloBaseY = 0;
   private haloGlowAmount = 0;
   private haloSpinRate = 0;
@@ -313,8 +317,10 @@ export class CharacterRig {
   onSmokeExhale?: () => void;
 
   private elapsed = 0;
+  private baseGlbRequested = false;
+  private costumeGlbRequested = false;
 
-  constructor(characterId: CharacterRigId) {
+  constructor(characterId: CharacterRigId, options?: CharacterRigOptions) {
     this.characterId = characterId;
     this.root.name = `Character_${characterId}`;
     this.root.add(this.rigContainer);
@@ -378,7 +384,10 @@ export class CharacterRig {
     }
 
     // Attempt hot-swap if an external Mixamo/Blender/Meshy .glb is configured in assetManifest.ts
-    this.tryLoadExternalGlb();
+    // (Hero costume GLBs & deferred visiting characters like Ginger load lazily on demand!)
+    if (!options?.deferGlbLoad) {
+      this.ensureBaseGlbLoaded();
+    }
   }
 
   private buildCharacterById(id: CharacterRigId): {
@@ -401,14 +410,22 @@ export class CharacterRig {
     }
   }
 
-  private tryLoadExternalGlb(): void {
+  /**
+   * Loads the everyday base 3D GLB model once (safe & idempotent).
+   * Hero costume GLBs are intentionally NOT fetched here — they load lazily via `preloadCostumeGlb()`
+   * when a Set Scene gathers or when `setCostume(...)` activates a hero costume!
+   */
+  ensureBaseGlbLoaded(): void {
+    if (this.baseGlbRequested) return;
     if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
     const entry = CHARACTER_ASSET_MANIFEST[this.characterId];
     if (!entry?.glbUrl) return;
+    this.baseGlbRequested = true;
+    const loader = getSharedGltfLoader();
 
-    // Humanoid GLB pilot (Kandy): load everyday Avaturn Kandy + dedicated 3D Thor Kandy + full Mixamo/Meshy mocap pack!
+    // Humanoid GLB pilot (Kandy): load everyday Avaturn Kandy + shared Mixamo/Meshy mocap pack!
     if (this.characterId === 'kandy' || entry.animLibraryUrl) {
-      void HumanoidGlbAdapter.load(gltfLoader, entry.glbUrl, entry.animLibraryUrl, {
+      void HumanoidGlbAdapter.load(loader, entry.glbUrl, entry.animLibraryUrl, {
         extraAnimLibraries: entry.extraAnimLibraries,
         scale: entry.scale ?? 1,
         yOffset: entry.yOffset ?? 0,
@@ -422,33 +439,15 @@ export class CharacterRig {
           this.onGlbPilotReady?.();
         })
         .catch((err) => {
+          this.baseGlbRequested = false;
           console.warn('[CharacterRig] Humanoid GLB pilot load failed; falling back to Classic rig:', err);
         });
-
-      if (entry.thorGlbUrl) {
-        void HumanoidGlbAdapter.load(gltfLoader, entry.thorGlbUrl, entry.animLibraryUrl, {
-          extraAnimLibraries: entry.extraAnimLibraries,
-          isFullCostumeModel: true,
-          scale: entry.scale ?? 1,
-          yOffset: entry.yOffset ?? 0,
-          targetHeight: 1.86,
-          clipMap: entry.clipMap,
-        })
-          .then((thorAdapter) => {
-            this.thorGlbAdapter = thorAdapter;
-            this.rigContainer.add(thorAdapter.root);
-            this.syncGlbPilotVisibility();
-          })
-          .catch((err) => {
-            console.warn('[CharacterRig] 3D Thor Kandy GLB load failed; using standard Thor overlay:', err);
-          });
-      }
       return;
     }
 
     // Quadruped GLB pilot (Queen Rani, Raja, Billie, Milo, Ginger): load non-destructively alongside Classic pet rig!
     const targetPetHeight = this.characterId === 'milo' ? 0.36 : 0.46;
-    void QuadrupedGlbAdapter.load(gltfLoader, this.characterId, entry.glbUrl, {
+    void QuadrupedGlbAdapter.load(loader, this.characterId, entry.glbUrl, {
       scale: entry.scale ?? 1,
       yOffset: entry.yOffset ?? 0,
       targetHeight: targetPetHeight,
@@ -460,12 +459,50 @@ export class CharacterRig {
         this.onGlbPilotReady?.();
       })
       .catch((err) => {
+        this.baseGlbRequested = false;
         console.warn(`[CharacterRig] Quadruped GLB load failed for ${this.characterId}; falling back to Classic rig:`, err);
       });
+  }
 
-    // Optional dedicated Meshy-sculpted Hero Costume GLB hot-swapped during Hammer/Thor Set Scenes!
+  /**
+   * Lazily fetches & compiles this character's dedicated Meshy-sculpted Hero Costume GLB
+   * (Thor Kandy, Goddess Rani, Speedster Raja, Commander Billie, Super Milo).
+   * Called automatically on `setCostume(...)` and preloaded during Set Scene gathering so the
+   * costume is ready before transformation without bloating cold startup!
+   */
+  preloadCostumeGlb(): void {
+    if (this.costumeGlbRequested) return;
+    if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
+    const entry = CHARACTER_ASSET_MANIFEST[this.characterId];
+    if (!entry) return;
+    const loader = getSharedGltfLoader();
+
+    if ((this.characterId === 'kandy' || entry.animLibraryUrl) && entry.thorGlbUrl) {
+      this.costumeGlbRequested = true;
+      void HumanoidGlbAdapter.load(loader, entry.thorGlbUrl, entry.animLibraryUrl, {
+        extraAnimLibraries: entry.extraAnimLibraries,
+        isFullCostumeModel: true,
+        scale: entry.scale ?? 1,
+        yOffset: entry.yOffset ?? 0,
+        targetHeight: 1.86,
+        clipMap: entry.clipMap,
+      })
+        .then((thorAdapter) => {
+          this.thorGlbAdapter = thorAdapter;
+          this.rigContainer.add(thorAdapter.root);
+          this.syncGlbPilotVisibility();
+        })
+        .catch((err) => {
+          this.costumeGlbRequested = false;
+          console.warn('[CharacterRig] 3D Thor Kandy GLB load failed; using standard Thor overlay:', err);
+        });
+      return;
+    }
+
     if (entry.costumeGlbUrl) {
-      void QuadrupedGlbAdapter.load(gltfLoader, this.characterId, entry.costumeGlbUrl, {
+      this.costumeGlbRequested = true;
+      const targetPetHeight = this.characterId === 'milo' ? 0.36 : 0.46;
+      void QuadrupedGlbAdapter.load(loader, this.characterId, entry.costumeGlbUrl, {
         scale: entry.scale ?? 1,
         yOffset: entry.yOffset ?? 0,
         targetHeight: targetPetHeight,
@@ -477,9 +514,18 @@ export class CharacterRig {
           this.syncGlbPilotVisibility();
         })
         .catch((err) => {
+          this.costumeGlbRequested = false;
           console.warn(`[CharacterRig] Costume Quadruped GLB load failed for ${this.characterId}; using overlay:`, err);
         });
     }
+  }
+
+  get isBaseGlbRequested(): boolean {
+    return this.baseGlbRequested;
+  }
+
+  get isCostumeGlbRequested(): boolean {
+    return this.costumeGlbRequested;
   }
 
   /** Zero-risk live toggle between the skinned 3D GLB pilot and Classic procedural rig */
@@ -1908,10 +1954,8 @@ export class CharacterRig {
       const redOrb = new THREE.Mesh(orbGeo, redMat);
       redOrb.position.set(0, 0.012, -0.098);
 
-      const policeLight = new THREE.PointLight(0x2563eb, 0, 4.4, 1.5);
-      policeLight.position.set(0, 0.05, 0);
-
-      policeGroup.add(blueArc, blueAura, redArc, redAura, blueOrb, redOrb, policeLight);
+      // Police strobe illumination is handled by DollhouseScene's always-visible pooled VFX light (zero shader recompiles!)
+      policeGroup.add(blueArc, blueAura, redArc, redAura, blueOrb, redOrb);
       group.add(policeGroup);
 
       this.policeHaloGroup = policeGroup;
@@ -1919,7 +1963,6 @@ export class CharacterRig {
       this.policeRedMat = redMat;
       this.policeBlueAuraMat = blueAuraMat;
       this.policeRedAuraMat = redAuraMat;
-      this.policeHaloLight = policeLight;
     }
 
     this.haloGroup = group;
@@ -2897,42 +2940,148 @@ export class CharacterRig {
     this.root.rotation.y = yaw;
 
     const desiredClip = this.mapActivityToClip(state);
-    this.playClip(desiredClip, 0.22);
-
-    const activeAction = this.actions.get(this.currentClip);
-    if (activeAction && (desiredClip === 'walk' || desiredClip === 'climb')) {
-      activeAction.timeScale = THREE.MathUtils.clamp(speed * 0.82, 0.6, 2.45);
-    } else if (activeAction) {
-      activeAction.timeScale = 1;
-    }
-
-    this.mixer.update(dt);
     this.elapsed += dt;
-
-    // Energetic airborne bounding arc pose during zoomie leaps & safe flat-floor cat hop-overs!
-    if (leapProgress >= 0 && this.scenePose === 'none' && this.quadBody) {
-      const pitch = -Math.cos(leapProgress * Math.PI) * 0.34;
-      const spread = Math.sin(leapProgress * Math.PI);
-      this.quadBody.rotation.x += pitch;
-      if (this.quadLegFL) this.quadLegFL.rotation.x = -0.78 * spread;
-      if (this.quadLegFR) this.quadLegFR.rotation.x = -0.66 * spread;
-      if (this.quadLegBL) this.quadLegBL.rotation.x = 0.72 * spread;
-      if (this.quadLegBR) this.quadLegBR.rotation.x = 0.62 * spread;
-    }
-
-    // Kandy graceful raised-knee high stride when stepping cleanly over a cat or Milo!
-    if (stepOverProgress >= 0 && this.scenePose === 'none' && this.kandyLegRThigh && this.kandyLegRShin) {
-      const stepLift = Math.sin(stepOverProgress * Math.PI);
-      this.kandyLegRThigh.rotation.x = -0.82 * stepLift;
-      this.kandyLegRShin.rotation.x = 0.72 * stepLift;
-      if (this.kandyLegLThigh) this.kandyLegLThigh.rotation.x = 0.28 * stepLift;
-      if (this.kandyTorso) this.kandyTorso.rotation.x += 0.14 * stepLift;
-      if (this.kandyHips) this.kandyHips.position.y += 0.04 * stepLift;
-    }
-
     const isMoving =
       (state === 'walking' || state === 'climbing_up' || state === 'climbing_down') &&
       speed > 0.05;
+    const glbActive = this.isGlbPilotActive;
+
+    // Shared smoking cycle state & 3D smoke rings (runs for BOTH Classic & 3D GLB Kandy!)
+    let smokePhase = 0;
+    let smokeLiftAmt = 0;
+    let smokeInhaling = false;
+    if (this.characterId === 'kandy' && this.isSmoking) {
+      const CYCLE = 3.1;
+      this.smokeCycleTimer += dt;
+      if (this.smokeCycleTimer >= CYCLE) {
+        this.smokeCycleTimer -= CYCLE;
+        this.exhaledInCycle = false;
+      }
+      const phase = this.smokeCycleTimer / CYCLE;
+      smokePhase = phase;
+      const smooth = (t: number) => t * t * (3 - 2 * t);
+      if (phase < 0.24) {
+        smokeLiftAmt = smooth(phase / 0.24);
+      } else if (phase < 0.42) {
+        smokeLiftAmt = 1;
+        smokeInhaling = true;
+      } else if (phase < 0.66) {
+        smokeLiftAmt = 1 - smooth((phase - 0.42) / 0.24);
+      }
+      if (phase >= 0.47 && !this.exhaledInCycle) {
+        this.exhaledInCycle = true;
+        this.smokeRingCount++;
+        if (this.smokeRingCount % 3 !== 2) {
+          this.spawnSmokeRing(0);
+          if (this.smokeRingCount % 3 === 1) {
+            this.spawnSmokeRing(0.18);
+          }
+        }
+        this.onSmokeExhale?.();
+      }
+    }
+
+    // Update any active floating 3D smoke rings (mounted on this.root so they float cleanly for GLB Kandy too!)
+    for (const ring of this.smokeRings) {
+      if (!ring.active) continue;
+      ring.age += dt;
+      if (ring.age < 0) {
+        ring.mesh.visible = false;
+        continue;
+      }
+      const t = ring.age / ring.maxAge;
+      if (t >= 1) {
+        ring.active = false;
+        ring.mesh.visible = false;
+        continue;
+      }
+      ring.mesh.visible = true;
+      ring.mesh.position.set(
+        ring.origin.x + ring.vel.x * ring.age + Math.sin(ring.age * 3.1) * 0.018,
+        ring.origin.y + ring.vel.y * ring.age,
+        ring.origin.z + ring.vel.z * ring.age
+      );
+      const scale = 0.72 + t * 2.95;
+      ring.mesh.scale.set(scale, scale, 0.75 + t * 0.65);
+      ring.mesh.rotation.x = -0.35 - t * 0.48;
+      ring.mat.opacity = Math.sin(Math.min(1, t) * Math.PI) * 0.56 * (1 - t * 0.35);
+    }
+
+    // Shared action elapsed timers & Mjölnir raise blend (read by BOTH Classic & GLB adapters!)
+    if (this.characterId === 'kandy') {
+      if (this.scenePose === 'none' && this.mjolnirMode === 'none' && this.kandyAction !== 'none') {
+        this.kandyActionElapsed += dt;
+      }
+      const targetRaise = this.mjolnirMode === 'raise' ? 1 : 0;
+      this.mjolnirRaiseBlend += (targetRaise - this.mjolnirRaiseBlend) * (1 - Math.exp(-9 * dt));
+    } else if (this.characterId === 'milo') {
+      if (this.scenePose === 'none' && this.miloAction !== 'none') {
+        this.miloActionElapsed += dt;
+      }
+    } else if (
+      (this.characterId === 'raja' || this.characterId === 'rani' || this.characterId === 'billie') &&
+      this.scenePose === 'none' &&
+      this.catAction !== 'none'
+    ) {
+      this.catActionElapsed += dt;
+    }
+
+    // Smooth Set Scene Scale Interpolation (e.g. Goddess Rani doubling cleanly to 2.0x!)
+    const scaleK = 1 - Math.exp(-5.5 * dt);
+    this.currentScale += (this.targetScale - this.currentScale) * scaleK;
+    if (Math.abs(this.currentScale - this.targetScale) < 0.004) {
+      this.currentScale = this.targetScale;
+    }
+    this.rigContainer.scale.setScalar(this.currentScale);
+    this.headSocket.position.y = this.baseHeadY * this.currentScale;
+
+    if (glbActive) {
+      // Skip hidden Classic AnimationMixer & ~750 lines of procedural Classic bone updates!
+      this.currentClip = desiredClip;
+      if (this.haloGroup) {
+        const targetSpinRate =
+          this.characterId === 'billie' && this.isSecurityMode
+            ? 22.0
+            : isMoving
+              ? playBoost
+                ? 8.4
+                : 2.6
+              : 0;
+        const spinSmooth = 1 - Math.exp(-(this.isSecurityMode ? 14.0 : 5.5) * dt);
+        this.haloSpinRate += (targetSpinRate - this.haloSpinRate) * spinSmooth;
+      }
+    } else {
+      this.playClip(desiredClip, 0.22);
+
+      const activeAction = this.actions.get(this.currentClip);
+      if (activeAction && (desiredClip === 'walk' || desiredClip === 'climb')) {
+        activeAction.timeScale = THREE.MathUtils.clamp(speed * 0.82, 0.6, 2.45);
+      } else if (activeAction) {
+        activeAction.timeScale = 1;
+      }
+
+      this.mixer.update(dt);
+
+      // Energetic airborne bounding arc pose during zoomie leaps & safe flat-floor cat hop-overs!
+      if (leapProgress >= 0 && this.scenePose === 'none' && this.quadBody) {
+        const pitch = -Math.cos(leapProgress * Math.PI) * 0.34;
+        const spread = Math.sin(leapProgress * Math.PI);
+        this.quadBody.rotation.x += pitch;
+        if (this.quadLegFL) this.quadLegFL.rotation.x = -0.78 * spread;
+        if (this.quadLegFR) this.quadLegFR.rotation.x = -0.66 * spread;
+        if (this.quadLegBL) this.quadLegBL.rotation.x = 0.72 * spread;
+        if (this.quadLegBR) this.quadLegBR.rotation.x = 0.62 * spread;
+      }
+
+      // Kandy graceful raised-knee high stride when stepping cleanly over a cat or Milo!
+      if (stepOverProgress >= 0 && this.scenePose === 'none' && this.kandyLegRThigh && this.kandyLegRShin) {
+        const stepLift = Math.sin(stepOverProgress * Math.PI);
+        this.kandyLegRThigh.rotation.x = -0.82 * stepLift;
+        this.kandyLegRShin.rotation.x = 0.72 * stepLift;
+        if (this.kandyLegLThigh) this.kandyLegLThigh.rotation.x = 0.28 * stepLift;
+        if (this.kandyTorso) this.kandyTorso.rotation.x += 0.14 * stepLift;
+        if (this.kandyHips) this.kandyHips.position.y += 0.04 * stepLift;
+      }
 
     // 1. Raja & Billie: calm floating gold halo when idle; glows & spins while moving;
     //    Billie's halo transforms into a blazing fast-spinning Police Red & Blue Halo in Security Mode!
@@ -2972,17 +3121,10 @@ export class CharacterRig {
           this.policeBlueAuraMat.opacity = blueHot ? 0.68 : 0.22;
           this.policeRedAuraMat.opacity = blueHot ? 0.22 : 0.68;
         }
-        if (this.policeHaloLight) {
-          this.policeHaloLight.color.setHex(blueHot ? 0x2563eb : 0xef4444);
-          this.policeHaloLight.intensity = 2.8;
-        }
         if (this.haloGlintSprite) {
           this.haloGlintSprite.visible = false;
         }
       } else {
-        if (this.policeHaloLight) {
-          this.policeHaloLight.intensity = 0;
-        }
         const smooth = 1 - Math.exp(-5.5 * dt);
         const targetGlow = isMoving ? (playBoost ? 1.25 : 0.88) : 0;
         const targetSpinRate = isMoving ? (playBoost ? 8.4 : 2.6) : 0;
@@ -3078,36 +3220,13 @@ export class CharacterRig {
       this.kandyHead.rotation.set(0, 0, 0);
     }
 
-    // 3. Kandy Animated Smoking Arm (raises cigarette to mouth & lowers back down) + Expanding 3D Smoke Rings!
-    let smokePhase = 0;
-    let smokeLiftAmt = 0;
-    let smokeInhaling = false;
+    // 3. Classic Kandy Animated Smoking Arm (uses shared smokePhase/smokeLiftAmt computed above!)
     if (this.smokingGroup && this.kandyArmRUpper && this.kandyArmRFore) {
       this.smokingGroup.visible = this.isSmoking;
       if (this.isSmoking) {
-        const CYCLE = 3.1;
-        this.smokeCycleTimer += dt;
-        if (this.smokeCycleTimer >= CYCLE) {
-          this.smokeCycleTimer -= CYCLE;
-          this.exhaledInCycle = false;
-        }
-        const phase = this.smokeCycleTimer / CYCLE;
-        smokePhase = phase;
-
-        // Smooth arm lift to mouth (0..0.24), hold drag (0.24..0.42), lower back down (0.42..0.66), relax (0.66..1.0)
-        const smooth = (t: number) => t * t * (3 - 2 * t);
-        let liftAmt = 0;
-        let inhaling = false;
-        if (phase < 0.24) {
-          liftAmt = smooth(phase / 0.24);
-        } else if (phase < 0.42) {
-          liftAmt = 1;
-          inhaling = true;
-        } else if (phase < 0.66) {
-          liftAmt = 1 - smooth((phase - 0.42) / 0.24);
-        }
-        smokeLiftAmt = liftAmt;
-        smokeInhaling = inhaling;
+        const phase = smokePhase;
+        const liftAmt = smokeLiftAmt;
+        const inhaling = smokeInhaling;
 
         // Interpolate right shoulder & elbow cleanly from relaxed rest to mouth!
         const restUpperX = state === 'sitting' ? -0.35 : -0.18;
@@ -3138,20 +3257,6 @@ export class CharacterRig {
             : 1.85;
         }
 
-        // Trigger smoke exhale + occasional smoke rings right as Kandy lowers his hand!
-        if (phase >= 0.47 && !this.exhaledInCycle) {
-          this.exhaledInCycle = true;
-          this.smokeRingCount++;
-          // Blow a crisp smoke ring on the 1st, 2nd & every alternate exhale (and a cool double-ring occasionally!)
-          if (this.smokeRingCount % 3 !== 2) {
-            this.spawnSmokeRing(0);
-            if (this.smokeRingCount % 3 === 1) {
-              this.spawnSmokeRing(0.18);
-            }
-          }
-          this.onSmokeExhale?.();
-        }
-
         // Subtle head tilt back while exhaling smoke rings (absolute assignment — returns smoothly to 0!)
         if (this.kandyHead) {
           if (phase >= 0.45 && phase <= 0.78) {
@@ -3177,38 +3282,8 @@ export class CharacterRig {
       }
     }
 
-    // Update any active floating 3D smoke rings (even for ~1.5s after Kandy finishes smoking!)
-    for (const ring of this.smokeRings) {
-      if (!ring.active) continue;
-      ring.age += dt;
-      if (ring.age < 0) {
-        ring.mesh.visible = false;
-        continue;
-      }
-      const t = ring.age / ring.maxAge;
-      if (t >= 1) {
-        ring.active = false;
-        ring.mesh.visible = false;
-        continue;
-      }
-      ring.mesh.visible = true;
-      ring.mesh.position.set(
-        ring.origin.x + ring.vel.x * ring.age + Math.sin(ring.age * 3.1) * 0.018,
-        ring.origin.y + ring.vel.y * ring.age,
-        ring.origin.z + ring.vel.z * ring.age
-      );
-      const scale = 0.72 + t * 2.95;
-      ring.mesh.scale.set(scale, scale, 0.75 + t * 0.65);
-      // Tilt slightly upward as the smoke ring floats out of Kandy's mouth
-      ring.mesh.rotation.x = -0.35 - t * 0.48;
-      ring.mat.opacity = Math.sin(Math.min(1, t) * Math.PI) * 0.56 * (1 - t * 0.35);
-    }
-
-    // 3b. Kandy Toilet, Hand-Wash, Kettle-Fill, Coffee-Sip & Sprint Animations!
+    // 3b. Classic Kandy Toilet, Hand-Wash, Kettle-Fill, Coffee-Sip & Sprint Animations!
     if (this.characterId === 'kandy' && this.scenePose === 'none' && this.mjolnirMode === 'none') {
-      if (this.kandyAction !== 'none') {
-        this.kandyActionElapsed += dt;
-      }
       if (this.kandyToiletPaperMesh) {
         this.kandyToiletPaperMesh.visible = this.kandyAction === 'toilet_wipe';
       }
@@ -3401,9 +3476,6 @@ export class CharacterRig {
 
     // 3c. Milo Cartoonish Teddy-Hump & Celebratory Happy-Prance Animations!
     if (this.characterId === 'milo' && this.scenePose === 'none' && this.quadBody && this.quadHead) {
-      if (this.miloAction !== 'none') {
-        this.miloActionElapsed += dt;
-      }
       const mt = this.miloActionElapsed;
       if (this.miloAction === 'teddy_hump') {
         // Cheeky PG slapstick dog-hugging-teddy bounce + vigorous wagging tail!
@@ -3434,9 +3506,6 @@ export class CharacterRig {
       this.quadBody &&
       this.quadHead
     ) {
-      if (this.catAction !== 'none') {
-        this.catActionElapsed += dt;
-      }
       const ct = this.catActionElapsed;
       if (this.catAction === 'tp_bat') {
         // Stands eagerly on hind legs rapidly batting the Bathroom wall toilet roll with alternating paws!
@@ -3492,8 +3561,6 @@ export class CharacterRig {
     if (this.kandyMjolnirGroup && this.kandyArmRUpper && this.kandyArmRFore) {
       const holding = this.mjolnirMode !== 'none';
       this.kandyMjolnirGroup.visible = holding;
-      const targetRaise = this.mjolnirMode === 'raise' ? 1 : 0;
-      this.mjolnirRaiseBlend += (targetRaise - this.mjolnirRaiseBlend) * (1 - Math.exp(-9 * dt));
 
       if (holding) {
         const r = this.mjolnirRaiseBlend;
@@ -3537,15 +3604,6 @@ export class CharacterRig {
       this.thorCapePivot.rotation.z =
         Math.cos(this.elapsed * (this.mjolnirMode === 'raise' ? 11 : 3.5)) * 0.055;
     }
-
-    // 4b. Smooth Set Scene Scale Interpolation (e.g. Goddess Rani doubling cleanly to 2.0x!) & Goddess Shawl shimmer!
-    const scaleK = 1 - Math.exp(-5.5 * dt);
-    this.currentScale += (this.targetScale - this.currentScale) * scaleK;
-    if (Math.abs(this.currentScale - this.targetScale) < 0.004) {
-      this.currentScale = this.targetScale;
-    }
-    this.rigContainer.scale.setScalar(this.currentScale);
-    this.headSocket.position.y = this.baseHeadY * this.currentScale;
 
     if (this.goddessShawlPivot && this.isGreekGoddess) {
       this.goddessShawlPivot.rotation.x = Math.sin(this.elapsed * 3.8) * 0.09;
@@ -3717,6 +3775,7 @@ export class CharacterRig {
         }
       }
     }
+    } // end if (!glbActive) Classic procedural rig animation block
 
     // 5. Gently bob carried item while walking & apply expressive emotion offsets (Angry / Startled / Awe / Tucked)!
     if (this.carriedItem !== 'none') {
@@ -3734,8 +3793,8 @@ export class CharacterRig {
       rigOffsetX = Math.sin(this.elapsed * 20) * 0.011;
       rigOffsetY += Math.abs(Math.sin(this.elapsed * 11)) * 0.015;
       rigRotZ = Math.sin(this.elapsed * 18) * 0.028;
-      // Kandy raises both hands slightly in mild surprise!
-      if (this.kandyArmLUpper && this.kandyArmRUpper && this.kandyArmLFore && this.kandyArmRFore && this.mjolnirMode === 'none') {
+      // Kandy raises both hands slightly in mild surprise (Classic rig only when GLB is inactive)!
+      if (!glbActive && this.kandyArmLUpper && this.kandyArmRUpper && this.kandyArmLFore && this.kandyArmRFore && this.mjolnirMode === 'none') {
         this.kandyArmLUpper.rotation.set(-1.15, 0, 0.36);
         this.kandyArmRUpper.rotation.set(-1.15, 0, -0.36);
         this.kandyArmLFore.rotation.set(-0.82, 0, 0);
@@ -3811,8 +3870,8 @@ export class CharacterRig {
 
       // Keep carried pet toys (Milo's blanket/ball/teddy) locked right in their 3D muzzle!
       if (this.carriedItem !== 'none') {
-        this.root.updateMatrixWorld(true);
-        const muzzleWorld = quadAdapter.getMuzzleWorldPosition(new THREE.Vector3());
+        this.root.updateWorldMatrix(true, false);
+        const muzzleWorld = quadAdapter.getMuzzleWorldPosition(_tmpCarryWorld);
         this.carrySocket.position.copy(this.root.worldToLocal(muzzleWorld));
       }
     }
@@ -4175,6 +4234,7 @@ export class CharacterRig {
   }
 
   setThorCostume(active: boolean): void {
+    if (active) this.preloadCostumeGlb();
     if (this.isThorCostume === active) return;
     this.isThorCostume = active;
     for (const part of this.kandyCasualParts) {
@@ -4188,6 +4248,7 @@ export class CharacterRig {
   }
 
   setGreekGoddessCostume(active: boolean): void {
+    if (active) this.preloadCostumeGlb();
     if (this.isGreekGoddess === active) return;
     this.isGreekGoddess = active;
     for (const part of this.goddessCostumeParts) {
@@ -4219,13 +4280,14 @@ export class CharacterRig {
   }
 
   getLaserEyeWorldPositions(): [THREE.Vector3, THREE.Vector3] {
-    this.root.updateMatrixWorld(true);
     const activeQuad = this.activeQuadGlbAdapter;
     if (this.isGlbPilotActive && activeQuad) {
       const glbEyes = activeQuad.getLaserEyeWorldPositions();
       if (glbEyes) return glbEyes;
     }
     if (this.miloEyeSocketL && this.miloEyeSocketR) {
+      this.miloEyeSocketL.updateWorldMatrix(true, false);
+      this.miloEyeSocketR.updateWorldMatrix(true, false);
       return [
         this.miloEyeSocketL.getWorldPosition(new THREE.Vector3()),
         this.miloEyeSocketR.getWorldPosition(new THREE.Vector3()),
@@ -4239,6 +4301,7 @@ export class CharacterRig {
   }
 
   setSpeedsterCostume(active: boolean): void {
+    if (active) this.preloadCostumeGlb();
     if (this.isSpeedster === active) return;
     this.isSpeedster = active;
     for (const part of this.speedsterCostumeParts) {
@@ -4248,6 +4311,7 @@ export class CharacterRig {
   }
 
   setCommanderCostume(active: boolean): void {
+    if (active) this.preloadCostumeGlb();
     if (this.isCommander === active) return;
     this.isCommander = active;
     for (const part of this.commanderCostumeParts) {
@@ -4257,6 +4321,7 @@ export class CharacterRig {
   }
 
   setSuperdogCostume(active: boolean): void {
+    if (active) this.preloadCostumeGlb();
     if (this.isSuperdog === active) return;
     this.isSuperdog = active;
     for (const part of this.superdogCostumeParts) {
@@ -4340,9 +4405,6 @@ export class CharacterRig {
       this.policeHaloGroup.visible = active;
       if (this.haloNormalRing) this.haloNormalRing.visible = !active;
       if (this.haloAuraMesh) this.haloAuraMesh.visible = !active;
-      if (!active && this.policeHaloLight) {
-        this.policeHaloLight.intensity = 0;
-      }
     }
   }
 
@@ -4355,7 +4417,6 @@ export class CharacterRig {
   }
 
   getHeadWorldPosition(out = new THREE.Vector3()): THREE.Vector3 {
-    this.root.updateMatrixWorld(true);
     const activeHumanoid = this.activeHumanoidAdapter;
     if (this.isGlbPilotActive && activeHumanoid) {
       return activeHumanoid.getHeadWorldPosition(out);
@@ -4364,19 +4425,21 @@ export class CharacterRig {
     if (this.isGlbPilotActive && activeQuad) {
       return activeQuad.getHeadWorldPosition(out);
     }
+    this.headSocket.updateWorldMatrix(true, false);
     return this.headSocket.getWorldPosition(out);
   }
 
   /** Returns the exact 3D world position of Mjölnir's raised Uru head (origin for lightning bolts!) */
   getMjolnirHeadWorldPosition(out = new THREE.Vector3()): THREE.Vector3 {
-    this.root.updateMatrixWorld(true);
     const activeHumanoid = this.activeHumanoidAdapter;
     if (this.isGlbPilotActive && activeHumanoid) {
       return activeHumanoid.getMjolnirHeadWorldPosition(out);
     }
     if (this.mjolnirHeadSocket) {
+      this.mjolnirHeadSocket.updateWorldMatrix(true, false);
       return this.mjolnirHeadSocket.getWorldPosition(out);
     }
+    this.headSocket.updateWorldMatrix(true, false);
     return this.headSocket.getWorldPosition(out).add(new THREE.Vector3(0.28, 0.42, 0));
   }
 }

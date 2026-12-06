@@ -64,8 +64,15 @@ export default defineConfig({
         lab: resolve(__dirname, 'lab.html'),
       },
       output: {
-        manualChunks: {
-          three: ['three'],
+        manualChunks(id) {
+          const norm = id.replace(/\\/g, '/');
+          if (norm.includes('/node_modules/three/')) {
+            return 'three';
+          }
+          if (norm.includes('/src/render/models/')) {
+            return 'furniture-models';
+          }
+          return undefined;
         },
       },
     },

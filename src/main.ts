@@ -242,7 +242,8 @@ for (const rig of rigs.values()) {
   dollhouse.scene.add(rig.root);
 }
 
-const gingerRig = new CharacterRig('ginger');
+// Lazy-load visiting Ginger Intruder's 3D GLB on first raid / Billie scene instead of at cold boot!
+const gingerRig = new CharacterRig('ginger', { deferGlbLoad: true });
 gingerRig.root.visible = false;
 dollhouse.scene.add(gingerRig.root);
 
@@ -468,6 +469,13 @@ const setSceneCallbacks: SetSceneCallbacks = {
       activityCallbacks,
       navGrid
     );
+    // Warm-preload participating hero costume GLBs & Ginger (if Billie participates) during the 4–8s gather walk!
+    for (const id of participants) {
+      rigs.get(id)?.preloadCostumeGlb();
+    }
+    if (participants.includes('billie')) {
+      gingerRig.ensureBaseGlbLoaded();
+    }
   },
   startStageShot: (shot) => {
     cameraRig.startStageShot(shot);
@@ -860,17 +868,17 @@ const hud = new HudController({
   },
   onToggleKandyModel: () => {
     const pilotIds: HouseholdCharacterId[] = ['kandy', 'rani', 'raja', 'billie', 'milo'];
-    const pilotRigs: CharacterRig[] = [
-      ...pilotIds.map((id) => rigs.get(id)).filter((r): r is CharacterRig => Boolean(r)),
-      gingerRig,
-    ];
-    if (pilotRigs.length === 0) return;
-    const next = !pilotRigs[0].isGlbPilotEnabled;
+    const coreRigs: CharacterRig[] = pilotIds
+      .map((id) => rigs.get(id))
+      .filter((r): r is CharacterRig => Boolean(r));
+    const pilotRigs: CharacterRig[] = [...coreRigs, gingerRig];
+    if (coreRigs.length === 0) return;
+    const next = !coreRigs[0].isGlbPilotEnabled;
     for (const r of pilotRigs) {
       r.setGlbPilotEnabled(next);
     }
-    const readyCount = pilotRigs.filter((r) => r.isGlbPilotReady).length;
-    hud.setKandyModelUI(next, readyCount, pilotRigs.length);
+    const readyCount = coreRigs.filter((r) => r.isGlbPilotReady).length;
+    hud.setKandyModelUI(next, readyCount, coreRigs.length);
     hud.showToast(
       next && readyCount > 0
         ? '✨ Full 3D Cast (Kandy, Rani, Raja, Billie, Milo & Ginger) active!'
@@ -904,19 +912,17 @@ refreshCatalogPlacedCounts();
 hud.setTimeUI(timeMode, getUkTimeOfDay());
 updateSkyMood();
 
-const pilotCastRigs: CharacterRig[] = [
-  ...(['kandy', 'rani', 'raja', 'billie', 'milo'] as HouseholdCharacterId[])
-    .map((id) => rigs.get(id))
-    .filter((r): r is CharacterRig => Boolean(r)),
-  gingerRig,
-];
+// Track the 5 core household residents for the HUD ready indicator (visiting Ginger lazy-loads on first raid!)
+const corePilotCastRigs: CharacterRig[] = (['kandy', 'rani', 'raja', 'billie', 'milo'] as HouseholdCharacterId[])
+  .map((id) => rigs.get(id))
+  .filter((r): r is CharacterRig => Boolean(r));
 const syncPilotCastHud = () => {
-  const enabled = pilotCastRigs[0]?.isGlbPilotEnabled ?? true;
-  const readyCount = pilotCastRigs.filter((r) => r.isGlbPilotReady).length;
-  hud.setKandyModelUI(enabled, readyCount, pilotCastRigs.length);
+  const enabled = corePilotCastRigs[0]?.isGlbPilotEnabled ?? true;
+  const readyCount = corePilotCastRigs.filter((r) => r.isGlbPilotReady).length;
+  hud.setKandyModelUI(enabled, readyCount, corePilotCastRigs.length);
 };
 syncPilotCastHud();
-for (const rig of pilotCastRigs) {
+for (const rig of corePilotCastRigs) {
   rig.onGlbPilotReady = syncPilotCastHud;
 }
 
@@ -2318,6 +2324,7 @@ function animate(): void {
   // Update & sync the visiting Ginger Intruder Cat (during either Kitchen raid OR Commander Billie's Set Scene!)
   const gingerVisible = activityDirector.isGingerVisible || setSceneDirector.isGingerSceneVisible;
   if (gingerVisible) {
+    gingerRig.ensureBaseGlbLoaded();
     if (!setSceneDirector.isGingerSceneVisible) {
       gingerAgent.update(dt, navGrid, worldRegistry, activePeers, false, currentTime);
     }
@@ -2335,6 +2342,12 @@ function animate(): void {
   } else {
     gingerRig.root.visible = false;
   }
+
+  // Sync pooled Police Halo strobe light for Officer Billie (always-visible light pool -> zero shader stalls!)
+  dollhouse.setPoliceLightState(
+    billieAgent.isSecurityMode && billieAgent.costume !== 'security_commander',
+    billieAgent.position
+  );
 
   // Sync room-wide 3D Thor lightning bolts straight from Kandy's raised Mjölnir head!
   const kandyRigLive = rigs.get('kandy')!;

@@ -1,8 +1,12 @@
 import * as THREE from 'three';
 import { TILE_SIZE } from '../../config/houseLayout';
-import { texMapProps } from '../resourceManager';
+import { markSharedTexture, texMapProps } from '../resourceManager';
+
+let cachedWalnutHeadboardTex: THREE.CanvasTexture | null = null;
+let cachedPlumDuvetTex: THREE.CanvasTexture | null = null;
 
 function createWalnutHeadboardTexture(): THREE.CanvasTexture {
+  if (cachedWalnutHeadboardTex) return cachedWalnutHeadboardTex;
   const canvas = document.createElement('canvas');
   canvas.width = 128;
   canvas.height = 128;
@@ -19,10 +23,12 @@ function createWalnutHeadboardTexture(): THREE.CanvasTexture {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  cachedWalnutHeadboardTex = markSharedTexture(tex);
+  return cachedWalnutHeadboardTex;
 }
 
 function createPlumDuvetTexture(): THREE.CanvasTexture {
+  if (cachedPlumDuvetTex) return cachedPlumDuvetTex;
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 256;
@@ -56,7 +62,8 @@ function createPlumDuvetTexture(): THREE.CanvasTexture {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  cachedPlumDuvetTex = markSharedTexture(tex);
+  return cachedPlumDuvetTex;
 }
 
 function makeBox(

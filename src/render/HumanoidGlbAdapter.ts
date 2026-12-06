@@ -9,6 +9,7 @@ import type {
   RigClipName,
   ScenePose,
 } from './CharacterRig';
+import { loadGltfShared } from './gltfAssetPool';
 import { buildCoffeeMugMesh, buildKettleMesh } from './models/householdProps';
 import { buildMjolnirHandheldMesh } from './models/marvelCollectorFurniture';
 
@@ -271,7 +272,6 @@ interface MorphMeshRef {
 }
 
 const _tmpQuat = new THREE.Quaternion();
-const _tmpQuat2 = new THREE.Quaternion();
 const _tmpParentQuat = new THREE.Quaternion();
 const _tmpDeltaQuat = new THREE.Quaternion();
 const _tmpEuler = new THREE.Euler(0, 0, 0, 'XYZ');
@@ -286,6 +286,25 @@ const _tmpVecB = new THREE.Vector3();
  * - Drives smooth skeletal `sit`, `nap`, `climb`, facial blendshapes (`mouthOpen`, `mouthSmile`),
  *   additive upper-body routine poses, and real bone-mounted handheld props + Thor costume overlays!
  */
+/**
+ * Computes `node`'s orientation in `stopRoot` local space by walking ONLY its direct
+ * ancestor chain (~4–7 quaternion multiplies) — mathematically identical to
+ * `stopRoot.worldQuat^-1 * node.worldQuat` with ZERO full-skeleton `updateMatrixWorld(true)` traversal!
+ */
+export function computeAncestorLocalQuat(
+  node: THREE.Object3D | null,
+  stopRoot: THREE.Object3D,
+  out = new THREE.Quaternion()
+): THREE.Quaternion {
+  out.identity();
+  let cur = node;
+  while (cur && cur !== stopRoot) {
+    out.premultiply(cur.quaternion);
+    cur = cur.parent;
+  }
+  return out;
+}
+
 export class HumanoidGlbAdapter {
   readonly root = new THREE.Group();
 
@@ -535,7 +554,7 @@ export class HumanoidGlbAdapter {
       clipMap?: Partial<Record<HumanoidClipKey, string>>;
     }
   ): Promise<HumanoidGlbAdapter> {
-    const loadGltf = (url: string) =>
+    const loadUniqueGltf = (url: string) =>
       new Promise<GLTF>((resolve, reject) => {
         loader.load(url, resolve, undefined, reject);
       });
@@ -545,9 +564,11 @@ export class HumanoidGlbAdapter {
       ...(options?.extraAnimLibraries ?? []),
     ];
 
+    // Fetch & parse shared animation libraries ONCE via gltfAssetPool (prevents double-downloading
+    // mixamo_anims.glb & kandy_mocap_pack.glb for everyday Kandy + lazy Thor Kandy!)
     const [charGltf, ...animGltfs] = await Promise.all([
-      loadGltf(glbUrl),
-      ...animUrls.map((u) => loadGltf(u).catch(() => null)),
+      loadUniqueGltf(glbUrl),
+      ...animUrls.map((u) => loadGltfShared(u, loader).catch(() => null)),
     ]);
 
     const modelRoot = charGltf.scene;
@@ -627,6 +648,15 @@ export class HumanoidGlbAdapter {
         const sourceHelper = new THREE.SkeletonHelper(sourceScene);
         const sourceSkeleton = new THREE.Skeleton(sourceHelper.bones);
 
+        // Snapshot shared source skeleton bind pose so caching animGltf across lazy costume
+        // loads (e.g. kandy_thor later) ALWAYS sees the exact pristine bind pose!
+        const savedSrcPos = new Map<THREE.Bone, THREE.Vector3>();
+        const savedSrcQuat = new Map<THREE.Bone, THREE.Quaternion>();
+        for (const b of sourceSkeleton.bones) {
+          savedSrcPos.set(b, b.position.clone());
+          savedSrcQuat.set(b, b.quaternion.clone());
+        }
+
         const sourceBoneByCanonical = new Map<string, THREE.Bone>();
         for (const obj of sourceSkeleton.bones) {
           const canon = normalizeHumanoidBoneName(obj.name);
@@ -696,6 +726,15 @@ export class HumanoidGlbAdapter {
           });
           retargeted[key] = new THREE.AnimationClip(key, rawRetargeted.duration, normalizedTracks);
         }
+
+        // Restore shared source skeleton bind pose cleanly for future lazy costume retargets!
+        for (const b of sourceSkeleton.bones) {
+          const p = savedSrcPos.get(b);
+          const q = savedSrcQuat.get(b);
+          if (p) b.position.copy(p);
+          if (q) b.quaternion.copy(q);
+        }
+        sourceScene.updateMatrixWorld(true);
       }
 
       // Restore clean target bind pose before constructing adapter
@@ -1322,48 +1361,45 @@ export class HumanoidGlbAdapter {
   }
 
   getHeadWorldPosition(out = new THREE.Vector3()): THREE.Vector3 {
-    this.root.updateMatrixWorld(true);
     if (this.bones.Head) {
+      this.headTopSocket.updateWorldMatrix(true, false);
       return this.headTopSocket.getWorldPosition(out);
     }
+    this.root.updateWorldMatrix(true, false);
     return this.root.getWorldPosition(out).add(new THREE.Vector3(0, 1.88, 0));
   }
 
   getMouthWorldPosition(out = new THREE.Vector3()): THREE.Vector3 {
-    this.root.updateMatrixWorld(true);
     if (this.bones.Head) {
+      this.mouthSocket.updateWorldMatrix(true, false);
       return this.mouthSocket.getWorldPosition(out);
     }
+    this.root.updateWorldMatrix(true, false);
     return this.root.getWorldPosition(out).add(new THREE.Vector3(0, 1.62, 0.14));
   }
 
   getLaserPointerTipWorldPosition(out = new THREE.Vector3()): THREE.Vector3 {
-    this.root.updateMatrixWorld(true);
     if (this.bones.RightHand) {
+      this.laserTipSocket.updateWorldMatrix(true, false);
       return this.laserTipSocket.getWorldPosition(out);
     }
     return this.getHeadWorldPosition(out).add(new THREE.Vector3(0, -0.55, 0.25));
   }
 
   getMjolnirHeadWorldPosition(out = new THREE.Vector3()): THREE.Vector3 {
-    this.root.updateMatrixWorld(true);
     if (this.mjolnirHeadSocket) {
+      this.mjolnirHeadSocket.updateWorldMatrix(true, false);
       return this.mjolnirHeadSocket.getWorldPosition(out);
     }
     return this.getHeadWorldPosition(out).add(new THREE.Vector3(-0.28, 0.42, 0));
   }
 
   /**
-   * Computes a bone's parent orientation in `this.root` character space (top-down safe).
+   * Computes a bone's parent orientation in `this.root` character space (top-down safe)
+   * without triggering a full 66-bone `updateMatrixWorld(true)` traversal.
    */
   private getParentCharQuat(bone: THREE.Bone, out: THREE.Quaternion): THREE.Quaternion {
-    this.root.updateMatrixWorld(true);
-    const rootInv = this.root.getWorldQuaternion(_tmpQuat2).invert();
-    if (bone.parent) {
-      bone.parent.getWorldQuaternion(out);
-      return out.premultiply(rootInv);
-    }
-    return out.identity();
+    return computeAncestorLocalQuat(bone.parent, this.root, out);
   }
 
   /**

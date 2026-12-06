@@ -9,7 +9,11 @@ import type {
   RigClipName,
   ScenePose,
 } from './CharacterRig';
+import { loadGltfShared } from './gltfAssetPool';
+import { computeAncestorLocalQuat } from './HumanoidGlbAdapter';
 import { markSharedObject3D, markSharedTexture } from './resourceManager';
+
+const _tmpHeadLocal = new THREE.Vector3();
 
 export type StandardQuadrupedBoneName =
   | 'root'
@@ -126,36 +130,29 @@ let sculptedTiaraPromise: Promise<THREE.Group> | null = null;
 function loadSculptedTiaraTemplate(loader: GLTFLoader): Promise<THREE.Group> | null {
   if (typeof window === 'undefined' || typeof fetch === 'undefined') return null;
   if (!sculptedTiaraPromise) {
-    sculptedTiaraPromise = new Promise<THREE.Group>((resolve, reject) => {
-      loader.load(
-        PROP_ASSET_MANIFEST.rani_tiara,
-        (gltf: GLTF) => {
-          const tpl = gltf.scene;
-          tpl.traverse((obj) => {
-            if (obj instanceof THREE.Mesh) {
-              obj.castShadow = true;
-              obj.receiveShadow = true;
-              const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-              for (const m of mats) {
-                if (m instanceof THREE.MeshStandardMaterial) {
-                  m.metalness = 0.54;
-                  m.roughness = 0.24;
-                  if (m.map) {
-                    m.emissiveMap = m.map;
-                    m.emissive.setHex(0xfef08a);
-                    m.emissiveIntensity = 0.36;
-                  }
-                  m.needsUpdate = true;
-                }
+    sculptedTiaraPromise = loadGltfShared(PROP_ASSET_MANIFEST.rani_tiara, loader).then((gltf: GLTF) => {
+      const tpl = gltf.scene;
+      tpl.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          obj.castShadow = true;
+          obj.receiveShadow = true;
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const m of mats) {
+            if (m instanceof THREE.MeshStandardMaterial) {
+              m.metalness = 0.54;
+              m.roughness = 0.24;
+              if (m.map) {
+                m.emissiveMap = m.map;
+                m.emissive.setHex(0xfef08a);
+                m.emissiveIntensity = 0.36;
               }
+              m.needsUpdate = true;
             }
-          });
-          markSharedObject3D(tpl);
-          resolve(tpl);
-        },
-        undefined,
-        reject
-      );
+          }
+        }
+      });
+      markSharedObject3D(tpl);
+      return tpl;
     });
   }
   return sculptedTiaraPromise;
@@ -228,7 +225,6 @@ function getQuadSparkleTexture(): THREE.CanvasTexture | undefined {
 }
 
 const _tmpQuat = new THREE.Quaternion();
-const _tmpQuat2 = new THREE.Quaternion();
 const _tmpParentQuat = new THREE.Quaternion();
 const _tmpDeltaQuat = new THREE.Quaternion();
 const _tmpEuler = new THREE.Euler(0, 0, 0, 'XYZ');
@@ -307,7 +303,6 @@ export class QuadrupedGlbAdapter {
   private policeRedMat: THREE.MeshStandardMaterial | null = null;
   private policeBlueAuraMat: THREE.MeshBasicMaterial | null = null;
   private policeRedAuraMat: THREE.MeshBasicMaterial | null = null;
-  private policeHaloLight: THREE.PointLight | null = null;
   private haloBaseY = 0.145;
   private haloSpinAngle = 0;
   private haloSpinRate = 0;
@@ -1089,10 +1084,8 @@ export class QuadrupedGlbAdapter {
       const redOrb = new THREE.Mesh(orbGeo, redMat);
       redOrb.position.set(0, 0.01, -0.088);
 
-      const policeLight = new THREE.PointLight(0x2563eb, 0, 4.4, 1.5);
-      policeLight.position.set(0, 0.04, 0);
-
-      policeGroup.add(blueArc, blueAura, redArc, redAura, blueOrb, redOrb, policeLight);
+      // Police strobe glow uses DollhouseScene's always-visible pooled VFX light (zero runtime shader stalls!)
+      policeGroup.add(blueArc, blueAura, redArc, redAura, blueOrb, redOrb);
       group.add(policeGroup);
 
       this.policeHaloGroup = policeGroup;
@@ -1100,7 +1093,6 @@ export class QuadrupedGlbAdapter {
       this.policeRedMat = redMat;
       this.policeBlueAuraMat = blueAuraMat;
       this.policeRedAuraMat = redAuraMat;
-      this.policeHaloLight = policeLight;
     }
 
     // Mounted directly to adapter root so the celestial halo always floats horizontally level above the head bone!
@@ -1504,24 +1496,27 @@ export class QuadrupedGlbAdapter {
   }
 
   getHeadWorldPosition(out = new THREE.Vector3()): THREE.Vector3 {
-    this.root.updateMatrixWorld(true);
     if (this.bones.head) {
+      this.headTopSocket.updateWorldMatrix(true, false);
       return this.headTopSocket.getWorldPosition(out);
     }
+    this.root.updateWorldMatrix(true, false);
     return this.root.getWorldPosition(out).add(new THREE.Vector3(0, 0.65, 0));
   }
 
   getMuzzleWorldPosition(out = new THREE.Vector3()): THREE.Vector3 {
-    this.root.updateMatrixWorld(true);
     if (this.bones.head) {
+      this.muzzleSocket.updateWorldMatrix(true, false);
       return this.muzzleSocket.getWorldPosition(out);
     }
+    this.root.updateWorldMatrix(true, false);
     return this.root.getWorldPosition(out).add(new THREE.Vector3(0, 0.22, 0.22));
   }
 
   getLaserEyeWorldPositions(): [THREE.Vector3, THREE.Vector3] | null {
     if (!this.miloEyeSocketL || !this.miloEyeSocketR) return null;
-    this.root.updateMatrixWorld(true);
+    this.miloEyeSocketL.updateWorldMatrix(true, false);
+    this.miloEyeSocketR.updateWorldMatrix(true, false);
     return [
       this.miloEyeSocketL.getWorldPosition(new THREE.Vector3()),
       this.miloEyeSocketR.getWorldPosition(new THREE.Vector3()),
@@ -1536,13 +1531,7 @@ export class QuadrupedGlbAdapter {
   ): void {
     const bone = this.bones[boneName];
     if (!bone) return;
-    this.root.updateMatrixWorld(true);
-    const rootInv = this.root.getWorldQuaternion(_tmpQuat2).invert();
-    if (bone.parent) {
-      bone.parent.getWorldQuaternion(_tmpParentQuat).premultiply(rootInv);
-    } else {
-      _tmpParentQuat.identity();
-    }
+    computeAncestorLocalQuat(bone.parent, this.root, _tmpParentQuat);
     const curCharQ = _tmpQuat.copy(_tmpParentQuat).multiply(bone.quaternion);
     _tmpEuler.set(rx, ry, rz, 'XYZ');
     _tmpDeltaQuat.setFromEuler(_tmpEuler);
@@ -1809,11 +1798,16 @@ export class QuadrupedGlbAdapter {
       let anchorY = 0.36;
       let anchorZ = 0.16;
       if (this.bones.head) {
-        this.root.updateMatrixWorld(true);
-        const headLocal = this.root.worldToLocal(this.bones.head.getWorldPosition(new THREE.Vector3()));
-        anchorX = headLocal.x;
-        anchorY = headLocal.y;
-        anchorZ = headLocal.z - 0.01;
+        // Walk ONLY head's 4-6 ancestors to adapter root (zero full-skeleton updateMatrixWorld + zero Vector3 alloc!)
+        _tmpHeadLocal.set(0, 0, 0);
+        let cur: THREE.Object3D | null = this.bones.head;
+        while (cur && cur !== this.root) {
+          _tmpHeadLocal.multiply(cur.scale).applyQuaternion(cur.quaternion).add(cur.position);
+          cur = cur.parent;
+        }
+        anchorX = _tmpHeadLocal.x;
+        anchorY = _tmpHeadLocal.y;
+        anchorZ = _tmpHeadLocal.z - 0.01;
       }
 
       const policeActive =
@@ -1848,13 +1842,8 @@ export class QuadrupedGlbAdapter {
           this.policeBlueAuraMat.opacity = strobe ? 0.65 : 0.16;
           this.policeRedAuraMat.opacity = strobe ? 0.16 : 0.65;
         }
-        if (this.policeHaloLight) {
-          this.policeHaloLight.color.setHex(strobe ? 0x2563eb : 0xef4444);
-          this.policeHaloLight.intensity = 1.9 + Math.abs(Math.sin(p.elapsed * 22.0)) * 0.9;
-        }
         if (this.haloGlintSprite) this.haloGlintSprite.visible = false;
       } else {
-        if (this.policeHaloLight) this.policeHaloLight.intensity = 0;
         const smooth = 1 - Math.exp(-5.5 * p.dt);
         const wantActive = isMoving || p.playBoost || p.isSpeedster || p.isCommander ? 1 : 0;
         this.haloGlowAmount += (wantActive - this.haloGlowAmount) * smooth;

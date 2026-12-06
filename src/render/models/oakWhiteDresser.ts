@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import { TILE_SIZE } from '../../config/houseLayout';
-import { texMapProps } from '../resourceManager';
+import { markSharedTexture, texMapProps } from '../resourceManager';
+
+let cachedOakTopTex: THREE.CanvasTexture | null = null;
 
 function createOakTopTexture(): THREE.CanvasTexture {
+  if (cachedOakTopTex) return cachedOakTopTex;
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 128;
@@ -26,7 +29,8 @@ function createOakTopTexture(): THREE.CanvasTexture {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  cachedOakTopTex = markSharedTexture(tex);
+  return cachedOakTopTex;
 }
 
 function makeBox(

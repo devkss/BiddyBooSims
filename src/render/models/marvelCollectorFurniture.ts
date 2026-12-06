@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import kandyFridgeFrontUrl from '../../assets/kandy_fridge_front.jpg';
 import marvelDresserDioramaUrl from '../../assets/marvel_dresser_diorama_atlas.jpg';
 import { PROP_ASSET_MANIFEST } from '../../config/assetManifest';
+import { loadGltfShared } from '../gltfAssetPool';
 import {
   loadSharedPhotoTexture,
   markSharedObject3D,
@@ -30,37 +31,29 @@ let sculptedMjolnirPromise: Promise<THREE.Group> | null = null;
 function loadSculptedMjolnirTemplate(): Promise<THREE.Group> | null {
   if (typeof window === 'undefined' || typeof fetch === 'undefined') return null;
   if (!sculptedMjolnirPromise) {
-    const loader = new GLTFLoader();
-    sculptedMjolnirPromise = new Promise<THREE.Group>((resolve, reject) => {
-      loader.load(
-        PROP_ASSET_MANIFEST.mjolnir,
-        (gltf: GLTF) => {
-          const tpl = gltf.scene;
-          tpl.traverse((obj) => {
-            if (obj instanceof THREE.Mesh) {
-              obj.castShadow = true;
-              obj.receiveShadow = true;
-              const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-              for (const m of mats) {
-                if (m instanceof THREE.MeshStandardMaterial) {
-                  m.metalness = 0.56;
-                  m.roughness = 0.36;
-                  if (m.map) {
-                    m.emissiveMap = m.map;
-                    m.emissive.setHex(0xdbeafe);
-                    m.emissiveIntensity = 0.3;
-                  }
-                  m.needsUpdate = true;
-                }
+    sculptedMjolnirPromise = loadGltfShared(PROP_ASSET_MANIFEST.mjolnir).then((gltf: GLTF) => {
+      const tpl = gltf.scene;
+      tpl.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          obj.castShadow = true;
+          obj.receiveShadow = true;
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const m of mats) {
+            if (m instanceof THREE.MeshStandardMaterial) {
+              m.metalness = 0.56;
+              m.roughness = 0.36;
+              if (m.map) {
+                m.emissiveMap = m.map;
+                m.emissive.setHex(0xdbeafe);
+                m.emissiveIntensity = 0.3;
               }
+              m.needsUpdate = true;
             }
-          });
-          markSharedObject3D(tpl);
-          resolve(tpl);
-        },
-        undefined,
-        reject
-      );
+          }
+        }
+      });
+      markSharedObject3D(tpl);
+      return tpl;
     });
   }
   return sculptedMjolnirPromise;

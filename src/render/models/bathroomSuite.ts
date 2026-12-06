@@ -1,8 +1,12 @@
 import * as THREE from 'three';
 import { TILE_SIZE } from '../../config/houseLayout';
-import { texMapProps } from '../resourceManager';
+import { markSharedTexture, texMapProps } from '../resourceManager';
+
+let cachedHoneyBeechTex: THREE.CanvasTexture | null = null;
+let cachedBathroomMirrorTex: THREE.CanvasTexture | null = null;
 
 function createHoneyBeechWoodTexture(): THREE.CanvasTexture {
+  if (cachedHoneyBeechTex) return cachedHoneyBeechTex;
   const canvas = document.createElement('canvas');
   canvas.width = 128;
   canvas.height = 128;
@@ -20,10 +24,12 @@ function createHoneyBeechWoodTexture(): THREE.CanvasTexture {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  cachedHoneyBeechTex = markSharedTexture(tex);
+  return cachedHoneyBeechTex;
 }
 
 function createMirrorTexture(): THREE.CanvasTexture {
+  if (cachedBathroomMirrorTex) return cachedBathroomMirrorTex;
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 320;
@@ -55,7 +61,8 @@ function createMirrorTexture(): THREE.CanvasTexture {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  cachedBathroomMirrorTex = markSharedTexture(tex);
+  return cachedBathroomMirrorTex;
 }
 
 function createBathroomMaterials() {

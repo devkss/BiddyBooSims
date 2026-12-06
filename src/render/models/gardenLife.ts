@@ -1,4 +1,35 @@
 import * as THREE from 'three';
+import { markSharedTexture } from '../resourceManager';
+
+let cachedCandyStripeTex: THREE.CanvasTexture | null = null;
+function getCandyStripeTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  if (cachedCandyStripeTex) return cachedCandyStripeTex;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.fillStyle = '#fffdf9';
+  ctx.fillRect(0, 0, 128, 256);
+  // Bold diagonal peppermint cherry-red & candy-pink spiral stripes
+  ctx.save();
+  ctx.translate(64, 128);
+  ctx.rotate(-Math.PI / 5);
+  for (let y = -260; y <= 260; y += 36) {
+    ctx.fillStyle = '#e11d48';
+    ctx.fillRect(-160, y, 320, 14);
+    ctx.fillStyle = '#fb7185';
+    ctx.fillRect(-160, y + 17, 320, 5);
+  }
+  ctx.restore();
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedCandyStripeTex = markSharedTexture(tex);
+  return cachedCandyStripeTex;
+}
 
 function stdMat(color: number, roughness = 0.65, metalness = 0.04): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({ color, roughness, metalness });
@@ -136,32 +167,7 @@ export function buildGardenCandyStickMesh(): THREE.Group {
   const g = new THREE.Group();
   g.name = 'GardenFlower_CandyStick';
 
-  let stripeTex: THREE.CanvasTexture | null = null;
-  if (typeof document !== 'undefined') {
-    const canvas = document.createElement('canvas');
-    canvas.width = 128;
-    canvas.height = 256;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.fillStyle = '#fffdf9';
-      ctx.fillRect(0, 0, 128, 256);
-      // Bold diagonal peppermint cherry-red & candy-pink spiral stripes
-      ctx.save();
-      ctx.translate(64, 128);
-      ctx.rotate(-Math.PI / 5);
-      for (let y = -260; y <= 260; y += 36) {
-        ctx.fillStyle = '#e11d48';
-        ctx.fillRect(-160, y, 320, 14);
-        ctx.fillStyle = '#fb7185';
-        ctx.fillRect(-160, y + 17, 320, 5);
-      }
-      ctx.restore();
-      stripeTex = new THREE.CanvasTexture(canvas);
-      stripeTex.wrapS = THREE.RepeatWrapping;
-      stripeTex.wrapT = THREE.RepeatWrapping;
-      stripeTex.colorSpace = THREE.SRGBColorSpace;
-    }
-  }
+  const stripeTex = getCandyStripeTexture();
 
   const candyMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,

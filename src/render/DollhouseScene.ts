@@ -20,7 +20,17 @@ import {
   buildRedRoseFlowerMesh,
   buildYellowGardenFlowerMesh,
 } from './models/gardenLife';
-import { disposeObject3D } from './resourceManager';
+import { disposeObject3D, markSharedTexture } from './resourceManager';
+
+const _tmpBeamDir = new THREE.Vector3();
+const _tmpBeamUp = new THREE.Vector3(0, 1, 0);
+const _tmpLaserL = new THREE.Vector3();
+const _tmpLaserR = new THREE.Vector3();
+const _tmpLaserTgt = new THREE.Vector3();
+const _tmpBeamOrigin = new THREE.Vector3();
+const _tmpMirrorLightWorld = new THREE.Vector3();
+const cachedBrownCarpetTex = new Map<string, THREE.CanvasTexture>();
+let cachedBrownCarpetCanvas: HTMLCanvasElement | null = null;
 
 export type FloorViewMode = 'downstairs' | 'upstairs' | 'both';
 export type GardenFlowerKind = 'yellow_flower' | 'red_rose' | 'candy_stick';
@@ -467,31 +477,39 @@ function createBathStripeTexture(wTiles: number, hTiles: number): THREE.CanvasTe
  * by the staircase, Landing, Bedroom 1, and Bedroom 2!
  */
 function createBrownCarpetTexture(repeatX = 2, repeatY = 2): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#8b7768';
-  ctx.fillRect(0, 0, 128, 128);
-  // Soft plush warm taupe-brown carpet pile stippling (matching real stairs photo!)
-  for (let y = 0; y < 128; y += 4) {
-    for (let x = 0; x < 128; x += 4) {
-      const shade = (x * 7 + y * 13) % 3;
-      ctx.fillStyle =
-        shade === 0
-          ? 'rgba(176, 154, 138, 0.42)'
-          : shade === 1
-            ? 'rgba(104, 86, 74, 0.32)'
-            : 'rgba(148, 128, 112, 0.25)';
-      ctx.fillRect(x, y, 3, 3);
+  const key = `${repeatX.toFixed(2)}x${repeatY.toFixed(2)}`;
+  const cached = cachedBrownCarpetTex.get(key);
+  if (cached) return cached;
+  if (!cachedBrownCarpetCanvas) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#8b7768';
+    ctx.fillRect(0, 0, 128, 128);
+    // Soft plush warm taupe-brown carpet pile stippling (matching real stairs photo!)
+    for (let y = 0; y < 128; y += 4) {
+      for (let x = 0; x < 128; x += 4) {
+        const shade = (x * 7 + y * 13) % 3;
+        ctx.fillStyle =
+          shade === 0
+            ? 'rgba(176, 154, 138, 0.42)'
+            : shade === 1
+              ? 'rgba(104, 86, 74, 0.32)'
+              : 'rgba(148, 128, 112, 0.25)';
+        ctx.fillRect(x, y, 3, 3);
+      }
     }
+    cachedBrownCarpetCanvas = canvas;
   }
-  const tex = new THREE.CanvasTexture(canvas);
+  const tex = new THREE.CanvasTexture(cachedBrownCarpetCanvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
   tex.anisotropy = 4;
   tex.colorSpace = THREE.SRGBColorSpace;
+  markSharedTexture(tex);
+  cachedBrownCarpetTex.set(key, tex);
   return tex;
 }
 
@@ -593,9 +611,16 @@ export class DollhouseScene {
   private targetRing: THREE.Mesh;
   private targetRingTimer = 0;
 
+  // Fixed always-visible 2-light VFX pool (intensity = 0 when idle -> ZERO WebGL NUM_POINT_LIGHTS shader recompiles!)
+  private vfxLightPrimary!: THREE.PointLight;
+  private vfxLightSecondary!: THREE.PointLight;
+  private policeLightActive = false;
+  private policeLightPos = new THREE.Vector3();
+  private policeLightBlueHot = true;
+  private policeLightElapsed = 0;
+
   // Thor's Hammer (Mjölnir) room-wide 3D lightning storm & thunder flash VFX!
   private thorLightningGroup = new THREE.Group();
-  private thorLight: THREE.PointLight;
   private thorOriginGlow: THREE.Mesh;
   private thorShockwaveRing: THREE.Mesh;
   private thorBolts: Array<{
@@ -626,7 +651,6 @@ export class DollhouseScene {
 
   // Goddess Rani Olympus VFX: warm golden sunbeam pillar, glowing floor ring & tossed 3D flower petals!
   private olympusGroup = new THREE.Group();
-  private olympusLight: THREE.PointLight;
   private olympusBeam: THREE.Mesh;
   private olympusFloorRing: THREE.Mesh;
   private olympusPetals: Array<{
@@ -647,7 +671,6 @@ export class DollhouseScene {
 
   // Raja Speedster VFX: electric gold + cyan 3D lightning ribbon trail & crackling speed sparks!
   private rajaSpeedGroup = new THREE.Group();
-  private rajaSpeedLight: THREE.PointLight;
   private rajaTrailHistory: THREE.Vector3[] = [];
   private rajaTrailOuter: THREE.Line;
   private rajaTrailOuterPos: Float32Array;
@@ -660,7 +683,6 @@ export class DollhouseScene {
 
   // Billie Supreme Security Commander VFX: translucent cobalt-cyan dome + 360° rotating radar scan beam!
   private billieShieldGroup = new THREE.Group();
-  private billieShieldLight: THREE.PointLight;
   private billieShieldDome: THREE.Mesh;
   private billieShieldWire: THREE.Mesh;
   private billieRadarSweep: THREE.Mesh;
@@ -676,7 +698,6 @@ export class DollhouseScene {
 
   // Super Milo 2m Aerial Flight VFX: sky-blue & gold stardust comet ribbon + ground launch halo!
   private miloFlightGroup = new THREE.Group();
-  private miloFlightLight: THREE.PointLight;
   private miloFlightHistory: THREE.Vector3[] = [];
   private miloFlightLine: THREE.Line;
   private miloFlightLinePos: Float32Array;
@@ -694,7 +715,7 @@ export class DollhouseScene {
   private miloLaserCoreL: THREE.Mesh;
   private miloLaserCoreR: THREE.Mesh;
   private miloLaserImpactFlare: THREE.Mesh;
-  private miloLaserLight: THREE.PointLight;
+  private miloLaserImpactPos = new THREE.Vector3();
   private miloLaserActive = false;
   private miloLaserElapsed = 0;
 
@@ -713,7 +734,6 @@ export class DollhouseScene {
 
   // Raja Speedster Friction Flames STRICTLY on Living Room Pictures & Trading Card Displays (+ per-zone steam puffs on Reverse Run!)
   private rajaFlamesGroup = new THREE.Group();
-  private rajaFlameLight: THREE.PointLight;
   private rajaFlameClusters: Array<{
     group: THREE.Group;
     outer: THREE.Mesh;
@@ -782,7 +802,7 @@ export class DollhouseScene {
   private redLaserGroup = new THREE.Group();
   private redLaserDot: THREE.Mesh | null = null;
   private redLaserHalo: THREE.Mesh | null = null;
-  private redLaserLight: THREE.PointLight | null = null;
+  private redLaserDotPos = new THREE.Vector3();
   private redLaserBeam: THREE.Line | null = null;
   private redLaserBeamPos = new Float32Array(6);
   private redLaserActive = false;
@@ -793,9 +813,9 @@ export class DollhouseScene {
   private magicMirrorBackdrop: THREE.Mesh | null = null;
   private magicMirrorBorderBars: THREE.Mesh[] = [];
   private magicMirrorLacyPlane: THREE.Mesh | null = null;
+  private magicMirrorLacyLoaded = false;
   private magicMirrorLacyHalo: THREE.Mesh | null = null;
   private magicMirrorSparkles: Array<{ mesh: THREE.Mesh; ang: number; radX: number; radY: number; speed: number }> = [];
-  private magicMirrorLight: THREE.PointLight | null = null;
   private magicMirrorPeeGroup = new THREE.Group();
   private magicMirrorPeeSplash: THREE.Mesh | null = null;
   private magicMirrorPeeDrips: Array<{ mesh: THREE.Mesh; x: number; startY: number; phase: number }> = [];
@@ -852,12 +872,9 @@ export class DollhouseScene {
     this.navDebugGroup.visible = false;
     this.scene.add(this.navDebugGroup);
 
-    // Pre-allocate Thor Mjölnir lightning bolts, thunder point light & expanding shockwave ring!
+    // Pre-allocate Thor Mjölnir lightning bolts & expanding shockwave ring (lit via pooled vfxLightPrimary)!
     this.thorLightningGroup.name = 'Thor_LightningStormVFX';
     this.thorLightningGroup.visible = false;
-
-    this.thorLight = new THREE.PointLight(0x7dd3fc, 0, 14, 1.35);
-    this.thorLightningGroup.add(this.thorLight);
 
     this.thorOriginGlow = new THREE.Mesh(
       new THREE.SphereGeometry(0.16, 12, 12),
@@ -936,9 +953,6 @@ export class DollhouseScene {
     this.olympusGroup.name = 'Olympus_GoldenVFX';
     this.olympusGroup.visible = false;
 
-    this.olympusLight = new THREE.PointLight(0xfde68a, 0, 10, 1.3);
-    this.olympusGroup.add(this.olympusLight);
-
     const beamGeo = new THREE.CylinderGeometry(0.45, 1.35, 3.6, 24, 1, true);
     const beamMat = new THREE.MeshBasicMaterial({
       color: 0xfef08a,
@@ -998,8 +1012,6 @@ export class DollhouseScene {
     // Pre-allocate Raja Speedster 3D Lightning Ribbon Trail & Sparks!
     this.rajaSpeedGroup.name = 'Raja_SpeedsterVFX';
     this.rajaSpeedGroup.visible = false;
-    this.rajaSpeedLight = new THREE.PointLight(0xfacc15, 0, 7, 1.4);
-    this.rajaSpeedGroup.add(this.rajaSpeedLight);
     const TRAIL_PTS = 32;
     this.rajaTrailOuterPos = new Float32Array(TRAIL_PTS * 3);
     this.rajaTrailInnerPos = new Float32Array(TRAIL_PTS * 3);
@@ -1048,8 +1060,6 @@ export class DollhouseScene {
     // Pre-allocate Billie Supreme Security Commander Holographic Shield Dome & Radar Sweep!
     this.billieShieldGroup.name = 'Billie_SecurityDomeVFX';
     this.billieShieldGroup.visible = false;
-    this.billieShieldLight = new THREE.PointLight(0x38bdf8, 0, 9, 1.35);
-    this.billieShieldGroup.add(this.billieShieldLight);
     const domeGeo = new THREE.SphereGeometry(2.15, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.5);
     this.billieShieldDome = new THREE.Mesh(
       domeGeo,
@@ -1167,8 +1177,6 @@ export class DollhouseScene {
     // Pre-allocate Super Milo 2m Aerial Flight Stardust Comet Ribbon & Launch Halo!
     this.miloFlightGroup.name = 'Milo_SuperFlightVFX';
     this.miloFlightGroup.visible = false;
-    this.miloFlightLight = new THREE.PointLight(0x93c5fd, 0, 8, 1.3);
-    this.miloFlightGroup.add(this.miloFlightLight);
     const FLIGHT_PTS = 28;
     this.miloFlightLinePos = new Float32Array(FLIGHT_PTS * 3);
     const flightGeo = new THREE.BufferGeometry();
@@ -1250,14 +1258,12 @@ export class DollhouseScene {
         depthWrite: false,
       })
     );
-    this.miloLaserLight = new THREE.PointLight(0xff2a44, 0, 8, 1.4);
     this.miloLaserGroup.add(
       this.miloLaserBeamL,
       this.miloLaserBeamR,
       this.miloLaserCoreL,
       this.miloLaserCoreR,
-      this.miloLaserImpactFlare,
-      this.miloLaserLight
+      this.miloLaserImpactFlare
     );
     this.scene.add(this.miloLaserGroup);
 
@@ -1321,9 +1327,6 @@ export class DollhouseScene {
     // (No blank walls or furniture — ordered cleanly along Raja's forward path so reverse run extinguishes 3 -> 2 -> 1 -> 0!)
     this.rajaFlamesGroup.name = 'Raja_FrictionFlamesVFX';
     this.rajaFlamesGroup.visible = false;
-    this.rajaFlameLight = new THREE.PointLight(0xff7a18, 0, 12, 1.35);
-    this.rajaFlameLight.position.set(8.35, 1.65, 1.4);
-    this.rajaFlamesGroup.add(this.rajaFlameLight);
 
     const flameSpecs: Array<{ pos: [number, number, number]; stage: 1 | 2 | 3 }> = [
       // Stage 1: West Wall Kraven Comic Pictures & 3 Marvel Trading Card Display Cases
@@ -1638,7 +1641,6 @@ export class DollhouseScene {
       })
     );
     haloMesh.rotation.x = -Math.PI / 2;
-    const laserLight = new THREE.PointLight(0xff1122, 0, 2.4, 1.8);
     const redLaserBeamGeo = new THREE.BufferGeometry();
     redLaserBeamGeo.setAttribute('position', new THREE.BufferAttribute(this.redLaserBeamPos, 3));
     const beamLine = new THREE.Line(
@@ -1653,9 +1655,8 @@ export class DollhouseScene {
     beamLine.frustumCulled = false;
     this.redLaserDot = dotMesh;
     this.redLaserHalo = haloMesh;
-    this.redLaserLight = laserLight;
     this.redLaserBeam = beamLine;
-    this.redLaserGroup.add(dotMesh, haloMesh, laserLight, beamLine);
+    this.redLaserGroup.add(dotMesh, haloMesh, beamLine);
     this.scene.add(this.redLaserGroup);
 
     // 8. Queen Rani Enchanted Magic Bathroom Mirror VFX (Violet/Gold Glow + High-Detail Lacy Face + Mirror Pee Stream!)
@@ -1713,34 +1714,9 @@ export class DollhouseScene {
     this.magicMirrorLacyHalo = lacyHalo;
     this.magicMirrorGroup.add(lacyHalo);
 
-    // High-Detail Transparent Feathered Lacy Face Texture (640x774 exact mirror aspect!)
-    let lacyTex: THREE.CanvasTexture | null = null;
-    if (typeof document !== 'undefined' && lacyMirrorFaceUrl) {
-      const canvas = document.createElement('canvas');
-      canvas.width = 640;
-      canvas.height = 774;
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.clearRect(0, 0, 640, 774);
-        const tex = new THREE.CanvasTexture(canvas);
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = 16;
-        tex.minFilter = THREE.LinearMipmapLinearFilter;
-        tex.magFilter = THREE.LinearFilter;
-        const img = new Image();
-        img.crossOrigin = 'anonymous';
-        img.onload = () => {
-          ctx.clearRect(0, 0, 640, 774);
-          ctx.drawImage(img, 0, 0, 640, 774);
-          tex.needsUpdate = true;
-        };
-        img.src = lacyMirrorFaceUrl;
-        lacyTex = tex;
-      }
-    }
+    // Lazy-load 1.09 MB Lacey mirror portrait on first Magic Mirror activation (saves boot download & GPU texture!)
     const lacyMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
-      ...(lacyTex ? { map: lacyTex } : {}),
       transparent: true,
       opacity: 0,
       depthWrite: false,
@@ -1774,11 +1750,6 @@ export class DollhouseScene {
         speed: 1.05 + (i % 3) * 0.38,
       });
     }
-
-    const mLight = new THREE.PointLight(0xd8b4fe, 0, 4.5, 1.6);
-    mLight.position.set(mirrorX, mirrorY, mirrorZ + 0.38);
-    this.magicMirrorLight = mLight;
-    this.magicMirrorGroup.add(mLight);
 
     // Rani's outraged arched golden pee spray directly onto the mirror glass + sliding droplets!
     this.magicMirrorPeeGroup.name = 'Rani_MirrorPeeVFX';
@@ -1863,6 +1834,15 @@ export class DollhouseScene {
     const bedroomFill = new THREE.PointLight(0xfff0d9, 0.5, 11);
     bedroomFill.position.set(8.2, 5.4, 3.5);
     this.scene.add(bedroomFill);
+
+    // Fixed always-visible 2-light VFX pool (dialed to intensity=0 when unused -> zero GLSL recompilations!)
+    this.vfxLightPrimary = new THREE.PointLight(0x7dd3fc, 0, 14, 1.35);
+    this.vfxLightPrimary.name = 'PooledVfxLight_Primary';
+    this.scene.add(this.vfxLightPrimary);
+
+    this.vfxLightSecondary = new THREE.PointLight(0x2563eb, 0, 12, 1.4);
+    this.vfxLightSecondary.name = 'PooledVfxLight_Secondary';
+    this.scene.add(this.vfxLightSecondary);
   }
 
   private buildGardenGround(): void {
@@ -2405,6 +2385,21 @@ export class DollhouseScene {
     }
   }
 
+  /** Updates Officer Billie's pooled Police Halo red/blue strobe PointLight (zero shader recompiles!). */
+  setPoliceLightState(
+    active: boolean,
+    pos?: { x: number; y: number; z: number },
+    blueHot?: boolean
+  ): void {
+    this.policeLightActive = active;
+    if (pos) {
+      this.policeLightPos.set(pos.x, pos.y + 0.52, pos.z);
+    }
+    if (blueHot !== undefined) {
+      this.policeLightBlueHot = blueHot;
+    }
+  }
+
   /**
    * Activates or stops the room-wide 3D electric lightning storm shooting from Mjölnir!
    */
@@ -2419,9 +2414,6 @@ export class DollhouseScene {
     }
     this.thorLightningActive = active;
     this.thorLightningGroup.visible = active;
-    if (!active) {
-      this.thorLight.intensity = 0;
-    }
   }
 
   /**
@@ -2444,9 +2436,6 @@ export class DollhouseScene {
     }
     this.olympusActive = active;
     this.olympusGroup.visible = active;
-    if (!active) {
-      this.olympusLight.intensity = 0;
-    }
   }
 
   /** Toggles Raja's electric gold & cyan Speedster Lightning Trail following his 3D wall/furniture run! */
@@ -2463,9 +2452,6 @@ export class DollhouseScene {
     }
     this.rajaSpeedActive = active;
     this.rajaSpeedGroup.visible = active;
-    if (!active) {
-      this.rajaSpeedLight.intensity = 0;
-    }
   }
 
   /**
@@ -2494,9 +2480,6 @@ export class DollhouseScene {
     this.billieShieldGroup.visible = active;
     this.billieCaptureCage.visible = this.billieCaptureActive;
     this.billieTractorBeam.visible = this.billieCaptureActive;
-    if (!active) {
-      this.billieShieldLight.intensity = 0;
-    }
   }
 
   /** Fires Super Milo's blazing twin crimson heat-vision laser beams straight from his two eyes onto Queen Rani! */
@@ -2509,28 +2492,27 @@ export class DollhouseScene {
     this.miloLaserActive = active;
     this.miloLaserGroup.visible = active;
     if (!active) {
-      this.miloLaserLight.intensity = 0;
       return;
     }
     if (eyeL && eyeR && target) {
-      const pL = new THREE.Vector3(eyeL.x, eyeL.y, eyeL.z);
-      const pR = new THREE.Vector3(eyeR.x, eyeR.y, eyeR.z);
-      const tgt = new THREE.Vector3(target.x, target.y, target.z);
-      this.orientBeamMesh(this.miloLaserBeamL, pL, tgt);
-      this.orientBeamMesh(this.miloLaserCoreL, pL, tgt);
-      this.orientBeamMesh(this.miloLaserBeamR, pR, tgt);
-      this.orientBeamMesh(this.miloLaserCoreR, pR, tgt);
-      this.miloLaserImpactFlare.position.copy(tgt);
-      this.miloLaserLight.position.copy(tgt).add(new THREE.Vector3(0, 0.35, 0));
+      _tmpLaserL.set(eyeL.x, eyeL.y, eyeL.z);
+      _tmpLaserR.set(eyeR.x, eyeR.y, eyeR.z);
+      _tmpLaserTgt.set(target.x, target.y, target.z);
+      this.orientBeamMesh(this.miloLaserBeamL, _tmpLaserL, _tmpLaserTgt);
+      this.orientBeamMesh(this.miloLaserCoreL, _tmpLaserL, _tmpLaserTgt);
+      this.orientBeamMesh(this.miloLaserBeamR, _tmpLaserR, _tmpLaserTgt);
+      this.orientBeamMesh(this.miloLaserCoreR, _tmpLaserR, _tmpLaserTgt);
+      this.miloLaserImpactFlare.position.copy(_tmpLaserTgt);
+      this.miloLaserImpactPos.set(_tmpLaserTgt.x, _tmpLaserTgt.y + 0.35, _tmpLaserTgt.z);
     }
   }
 
   private orientBeamMesh(mesh: THREE.Mesh, from: THREE.Vector3, to: THREE.Vector3): void {
-    const dir = new THREE.Vector3().subVectors(to, from);
-    const len = Math.max(0.05, dir.length());
-    mesh.position.copy(from).addScaledVector(dir, 0.5);
+    _tmpBeamDir.subVectors(to, from);
+    const len = Math.max(0.05, _tmpBeamDir.length());
+    mesh.position.copy(from).addScaledVector(_tmpBeamDir, 0.5);
     mesh.scale.set(1, len, 1);
-    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+    mesh.quaternion.setFromUnitVectors(_tmpBeamUp, _tmpBeamDir.normalize());
   }
 
   /** Triggers an expanding superhero one-knee impact shockwave blast along the Living Room floor! */
@@ -2593,9 +2575,6 @@ export class DollhouseScene {
       }
     }
 
-    if (level === 0) {
-      this.rajaFlameLight.intensity = 0;
-    }
     this.rajaFlamesGroup.visible = anyVisible;
   }
 
@@ -2695,14 +2674,12 @@ export class DollhouseScene {
     this.redLaserActive = active;
     this.redLaserGroup.visible = active && this.floorMode !== 'upstairs';
     if (!active) {
-      if (this.redLaserLight) this.redLaserLight.intensity = 0;
       return;
     }
-    if (dotPos && this.redLaserDot && this.redLaserHalo && this.redLaserLight) {
+    if (dotPos && this.redLaserDot && this.redLaserHalo) {
       this.redLaserDot.position.set(dotPos.x, dotPos.y + 0.022, dotPos.z);
       this.redLaserHalo.position.set(dotPos.x, dotPos.y + 0.018, dotPos.z);
-      this.redLaserLight.position.set(dotPos.x, dotPos.y + 0.14, dotPos.z);
-      this.redLaserLight.intensity = 2.2;
+      this.redLaserDotPos.set(dotPos.x, dotPos.y + 0.14, dotPos.z);
     }
     if (origin && dotPos && this.redLaserBeam) {
       this.redLaserBeamPos[0] = origin.x;
@@ -2721,6 +2698,36 @@ export class DollhouseScene {
    * - `lacyOpacity` (0..1): high-detail glowing face of Lacy fading in & out inside the mirror
    * - `peeActive`: Queen Rani's arched golden spray onto the mirror glass + sliding droplets!
    */
+  private ensureMagicMirrorPortraitLoaded(): void {
+    if (this.magicMirrorLacyLoaded || !this.magicMirrorLacyPlane) return;
+    if (typeof document === 'undefined' || !lacyMirrorFaceUrl) return;
+    this.magicMirrorLacyLoaded = true;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 640;
+    canvas.height = 774;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, 640, 774);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 16;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    const mat = this.magicMirrorLacyPlane.material as THREE.MeshBasicMaterial;
+    mat.map = tex;
+    mat.needsUpdate = true;
+
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      ctx.clearRect(0, 0, 640, 774);
+      ctx.drawImage(img, 0, 0, 640, 774);
+      tex.needsUpdate = true;
+    };
+    img.src = lacyMirrorFaceUrl;
+  }
+
   setMagicMirrorVFX(
     glow: number,
     lacyOpacity: number,
@@ -2730,6 +2737,9 @@ export class DollhouseScene {
   ): void {
     this.magicMirrorGlow = Math.max(0, Math.min(1, glow));
     this.magicMirrorLacyOpacity = Math.max(0, Math.min(1, lacyOpacity));
+    if (this.magicMirrorGlow > 0.01 || this.magicMirrorLacyOpacity > 0.01) {
+      this.ensureMagicMirrorPortraitLoaded();
+    }
     if (peeActive) {
       this.magicMirrorDripTimer = 2.6;
     }
@@ -2745,9 +2755,6 @@ export class DollhouseScene {
       this.magicMirrorDripTimer > 0;
     this.magicMirrorGroup.visible = anyActive && this.floorMode !== 'downstairs';
     this.magicMirrorPeeGroup.visible = this.magicMirrorPeeActive && this.floorMode !== 'downstairs';
-    if (!anyActive && this.magicMirrorLight) {
-      this.magicMirrorLight.intensity = 0;
-    }
   }
 
   /** Toggles Super Milo's sky-blue & gold 2m Aerial Flight Stardust Comet Trail & Launch Halo! */
@@ -2771,9 +2778,6 @@ export class DollhouseScene {
     }
     this.miloFlightActive = active;
     this.miloFlightGroup.visible = active;
-    if (!active) {
-      this.miloFlightLight.intensity = 0;
-    }
   }
 
   private regenerateThorBolts(): void {
@@ -2891,6 +2895,46 @@ export class DollhouseScene {
       }
     }
 
+    // Track active VFX light emitters for this frame (allocated onto our 2-light pool at the end of update!)
+    let primaryUsed = false;
+    let secondaryUsed = false;
+    const claimVfxLight = (
+      preferSecondary: boolean,
+      colorHex: number,
+      intensity: number,
+      distance: number,
+      decay: number,
+      x: number,
+      y: number,
+      z: number
+    ): void => {
+      if (intensity <= 0.001) return;
+      let target: THREE.PointLight | null = null;
+      if (preferSecondary) {
+        if (!secondaryUsed) {
+          secondaryUsed = true;
+          target = this.vfxLightSecondary;
+        } else if (!primaryUsed) {
+          primaryUsed = true;
+          target = this.vfxLightPrimary;
+        }
+      } else {
+        if (!primaryUsed) {
+          primaryUsed = true;
+          target = this.vfxLightPrimary;
+        } else if (!secondaryUsed) {
+          secondaryUsed = true;
+          target = this.vfxLightSecondary;
+        }
+      }
+      if (!target) return;
+      target.color.setHex(colorHex);
+      target.intensity = intensity;
+      target.distance = distance;
+      target.decay = decay;
+      target.position.set(x, y, z);
+    };
+
     if (this.thorLightningActive) {
       this.thorStormElapsed += dt;
       this.thorBoltRefreshTimer -= dt;
@@ -2898,11 +2942,19 @@ export class DollhouseScene {
         this.thorBoltRefreshTimer = 0.065;
         this.regenerateThorBolts();
       }
-      this.thorLight.position.copy(this.thorOrigin);
       this.thorOriginGlow.position.copy(this.thorOrigin);
       const initialBlast = Math.max(0, 1 - this.thorStormElapsed / 0.45);
       const flicker = 0.6 + Math.random() * 0.85;
-      this.thorLight.intensity = 10 * flicker + initialBlast * 20;
+      claimVfxLight(
+        false,
+        0x7dd3fc,
+        10 * flicker + initialBlast * 20,
+        14,
+        1.35,
+        this.thorOrigin.x,
+        this.thorOrigin.y,
+        this.thorOrigin.z
+      );
       const glowScale = 0.9 + Math.random() * 0.65 + initialBlast * 1.4;
       this.thorOriginGlow.scale.setScalar(glowScale);
 
@@ -2971,8 +3023,16 @@ export class DollhouseScene {
       const ringPulse = 1 + Math.sin(this.olympusElapsed * 3.2) * 0.09;
       this.olympusFloorRing.scale.setScalar(ringPulse);
 
-      this.olympusLight.position.set(cx, 2.35, cz);
-      this.olympusLight.intensity = 5.5 + Math.sin(this.olympusElapsed * 4.5) * 1.4;
+      claimVfxLight(
+        false,
+        0xfde68a,
+        5.5 + Math.sin(this.olympusElapsed * 4.5) * 1.4,
+        10,
+        1.3,
+        cx,
+        2.35,
+        cz
+      );
 
       const throwerCount = this.olympusThrowers.length;
       for (let i = 0; i < this.olympusPetals.length; i++) {
@@ -3025,8 +3085,16 @@ export class DollhouseScene {
       (this.rajaTrailOuter.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
       (this.rajaTrailInner.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
 
-      this.rajaSpeedLight.position.copy(this.rajaSpeedPos);
-      this.rajaSpeedLight.intensity = 4.8 + Math.random() * 2.4;
+      claimVfxLight(
+        false,
+        0xfacc15,
+        4.8 + Math.random() * 2.4,
+        7,
+        1.4,
+        this.rajaSpeedPos.x,
+        this.rajaSpeedPos.y,
+        this.rajaSpeedPos.z
+      );
 
       for (let i = 0; i < this.rajaSpeedSparks.length; i++) {
         const sp = this.rajaSpeedSparks[i];
@@ -3060,7 +3128,6 @@ export class DollhouseScene {
         this.billieRedAlert ? 0xf97316 : 0x22d3ee
       );
       (this.billieRadarRing.material as THREE.MeshBasicMaterial).color.setHex(wireColor);
-      this.billieShieldLight.color.setHex(domeColor);
 
       this.billieShieldDome.position.set(cx, 0.02, cz);
       this.billieShieldDome.scale.setScalar(pulse);
@@ -3077,9 +3144,16 @@ export class DollhouseScene {
       (this.billieRadarRing.material as THREE.MeshBasicMaterial).opacity =
         Math.sin(wave * Math.PI) * 0.62;
 
-      this.billieShieldLight.position.set(cx, 1.55, cz);
-      this.billieShieldLight.intensity =
-        (this.billieRedAlert ? 6.5 : 4.6) + Math.sin(this.billieShieldElapsed * 5.2) * 1.4;
+      claimVfxLight(
+        false,
+        domeColor,
+        (this.billieRedAlert ? 6.5 : 4.6) + Math.sin(this.billieShieldElapsed * 5.2) * 1.4,
+        9,
+        1.35,
+        cx,
+        1.55,
+        cz
+      );
 
       if (this.billieCaptureActive) {
         this.billieCaptureCage.position.copy(this.billieCapturePos);
@@ -3090,8 +3164,8 @@ export class DollhouseScene {
         );
         const cScale = 1 + Math.sin(this.billieShieldElapsed * 8) * 0.05;
         this.billieCaptureCage.scale.setScalar(cScale);
-        const beamOrigin = new THREE.Vector3(cx, 0.48, cz);
-        this.orientBeamMesh(this.billieTractorBeam, beamOrigin, this.billieCapturePos);
+        _tmpBeamOrigin.set(cx, 0.48, cz);
+        this.orientBeamMesh(this.billieTractorBeam, _tmpBeamOrigin, this.billieCapturePos);
       }
     }
 
@@ -3105,7 +3179,16 @@ export class DollhouseScene {
         this.miloLaserElapsed * 15,
         0
       );
-      this.miloLaserLight.intensity = 9.0 + Math.random() * 5.0;
+      claimVfxLight(
+        false,
+        0xff2a44,
+        9.0 + Math.random() * 5.0,
+        8,
+        1.4,
+        this.miloLaserImpactPos.x,
+        this.miloLaserImpactPos.y,
+        this.miloLaserImpactPos.z
+      );
     }
 
     // Animate Kandy's Superhero One-Knee Slam expanding shockwave & sparks!
@@ -3168,8 +3251,16 @@ export class DollhouseScene {
       }
       (this.miloFlightLine.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
 
-      this.miloFlightLight.position.copy(this.miloFlightPos);
-      this.miloFlightLight.intensity = 5.2 + Math.sin(this.miloFlightElapsed * 6.5) * 1.1;
+      claimVfxLight(
+        this.miloLaserActive,
+        0x93c5fd,
+        5.2 + Math.sin(this.miloFlightElapsed * 6.5) * 1.1,
+        8,
+        1.3,
+        this.miloFlightPos.x,
+        this.miloFlightPos.y,
+        this.miloFlightPos.z
+      );
 
       this.miloLaunchRing.position.set(this.miloFlightCenter.x, 0.045, this.miloFlightCenter.z);
       const rScale = 1.0 + Math.sin(this.miloFlightElapsed * 3.8) * 0.14;
@@ -3196,9 +3287,16 @@ export class DollhouseScene {
       this.rajaFlamesElapsed += dt;
       if (this.rajaFlamesLevel > 0) {
         const baseGlow = this.rajaFlamesLevel === 3 ? 4.4 : this.rajaFlamesLevel === 2 ? 3.2 : 2.2;
-        this.rajaFlameLight.intensity = baseGlow + Math.sin(this.rajaFlamesElapsed * 19.0) * 0.75;
-      } else {
-        this.rajaFlameLight.intensity = 0;
+        claimVfxLight(
+          true,
+          0xff7a18,
+          baseGlow + Math.sin(this.rajaFlamesElapsed * 19.0) * 0.75,
+          12,
+          1.35,
+          8.35,
+          1.65,
+          1.4
+        );
       }
 
       let anyActive = false;
@@ -3416,9 +3514,20 @@ export class DollhouseScene {
           l * (0.38 + Math.sin(t * 5.0) * 0.12);
         this.magicMirrorLacyHalo.scale.setScalar(0.95 + Math.sin(t * 3.8) * 0.08);
       }
-      if (this.magicMirrorLight) {
-        this.magicMirrorLight.color.setHex(l > 0.15 ? 0xfde68a : 0xd8b4fe);
-        this.magicMirrorLight.intensity = g * (2.6 + l * 1.8 + Math.sin(t * 5.2) * 0.45);
+      if (g > 0.01) {
+        this.magicMirrorGroup.updateWorldMatrix(true, false);
+        _tmpMirrorLightWorld.set(-0.11, 1.47, 0.004);
+        this.magicMirrorGroup.localToWorld(_tmpMirrorLightWorld);
+        claimVfxLight(
+          false,
+          l > 0.15 ? 0xfde68a : 0xd8b4fe,
+          g * (2.6 + l * 1.8 + Math.sin(t * 5.2) * 0.45),
+          4.5,
+          1.6,
+          _tmpMirrorLightWorld.x,
+          _tmpMirrorLightWorld.y,
+          _tmpMirrorLightWorld.z
+        );
       }
       for (let i = 0; i < this.magicMirrorSparkles.length; i++) {
         const sp = this.magicMirrorSparkles[i];
@@ -3453,5 +3562,40 @@ export class DollhouseScene {
         }
       }
     }
+
+    // Secondary/ambient VFX light emitters (Red Laser Dot + Officer Billie Police Halo Strobe)
+    if (this.redLaserActive && this.redLaserGroup.visible) {
+      claimVfxLight(
+        false,
+        0xff1122,
+        2.2,
+        2.4,
+        1.8,
+        this.redLaserDotPos.x,
+        this.redLaserDotPos.y,
+        this.redLaserDotPos.z
+      );
+    }
+    if (this.policeLightActive) {
+      this.policeLightElapsed += dt;
+      const blueHot =
+        this.policeLightElapsed > 0
+          ? Math.sin(this.policeLightElapsed * 22.0) >= 0
+          : this.policeLightBlueHot;
+      claimVfxLight(
+        true,
+        blueHot ? 0x2563eb : 0xef4444,
+        2.0 + Math.abs(Math.sin(this.policeLightElapsed * 22.0)) * 0.9,
+        4.4,
+        1.5,
+        this.policeLightPos.x,
+        this.policeLightPos.y,
+        this.policeLightPos.z
+      );
+    }
+
+    // Silence unused pooled lights cleanly without toggling `.visible` (prevents shader recompiles!)
+    if (!primaryUsed) this.vfxLightPrimary.intensity = 0;
+    if (!secondaryUsed) this.vfxLightSecondary.intensity = 0;
   }
 }

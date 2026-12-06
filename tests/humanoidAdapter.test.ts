@@ -7,6 +7,11 @@ import {
   normalizeHumanoidBoneName,
   polishHumanoidMaterial,
 } from '../src/render/HumanoidGlbAdapter';
+import {
+  findStandardQuadrupedBones,
+  normalizeQuadrupedBoneName,
+  polishQuadrupedFurMaterial,
+} from '../src/render/QuadrupedGlbAdapter';
 
 describe('Humanoid GLB Pilot Adapter (V2.21)', () => {
   it('normalizes Mixamo, ReadyPlayerMe, and Blender/Armature bone names cleanly', () => {
@@ -45,12 +50,22 @@ describe('Humanoid GLB Pilot Adapter (V2.21)', () => {
     expect(found.LeftUpLeg).toBe(leftUpLeg);
   });
 
-  it('configures Kandy Avaturn GLB & Mixamo animation library in assetManifest', () => {
+  it('configures Kandy Avaturn GLB, Thor costume GLB, and Mixamo + Meshy mocap packs in assetManifest', () => {
     const entry = CHARACTER_ASSET_MANIFEST.kandy;
     expect(entry.glbUrl).toBe('./assets/models/kandy_avaturn.glb');
     expect(entry.animLibraryUrl).toBe('./assets/models/mixamo_anims.glb');
+    expect(entry.extraAnimLibraries).toEqual(['./assets/models/kandy_mocap_pack.glb']);
+    expect(entry.thorGlbUrl).toBe('./assets/models/kandy_thor.glb');
     expect(entry.scale).toBe(1);
     expect(entry.yOffset).toBe(0);
+
+    const thorTex = new THREE.Texture();
+    const thorMat = new THREE.MeshStandardMaterial({ map: thorTex, metalness: 1, roughness: 1 });
+    thorMat.name = 'Material_0';
+    polishHumanoidMaterial('mesh_0', thorMat);
+    expect(thorMat.metalness).toBeLessThanOrEqual(0.25);
+    expect(thorMat.emissiveMap).toBe(thorTex);
+    expect(thorMat.emissiveIntensity).toBeGreaterThan(0.15);
   });
 
   it('keeps zero-risk Classic Kandy fallback & 1-click pilot toggle safe in headless Node', () => {
@@ -96,5 +111,52 @@ describe('Humanoid GLB Pilot Adapter (V2.21)', () => {
     polishHumanoidMaterial('avaturn_glasses_1', lensMat);
     expect(lensMat.emissiveIntensity).toBe(1);
     expect(lensMat.emissiveMap).toBeNull();
+  });
+
+  it('normalizes Meshy & Blender quadruped bones and configures Queen Rani 3D GLB cleanly', () => {
+    expect(normalizeQuadrupedBoneName('hips')).toBe('hips');
+    expect(normalizeQuadrupedBoneName('chest')).toBe('chest');
+    expect(normalizeQuadrupedBoneName('spine_03')).toBe('spineUpper');
+    expect(normalizeQuadrupedBoneName('neck2')).toBe('neck');
+    expect(normalizeQuadrupedBoneName('head')).toBe('head');
+    expect(normalizeQuadrupedBoneName('tail_01')).toBe('tailBase');
+    expect(normalizeQuadrupedBoneName('frontUprL')).toBe('frontLegL');
+    expect(normalizeQuadrupedBoneName('rearLegR_01')).toBe('rearLegR');
+
+    const root = new THREE.Group();
+    const hips = new THREE.Bone();
+    hips.name = 'hips';
+    const chest = new THREE.Bone();
+    chest.name = 'chest';
+    const head = new THREE.Bone();
+    head.name = 'head';
+    const frontL = new THREE.Bone();
+    frontL.name = 'frontUprL';
+    hips.add(chest);
+    chest.add(head, frontL);
+    root.add(hips);
+
+    const found = findStandardQuadrupedBones(root);
+    expect(found.hips).toBe(hips);
+    expect(found.chest).toBe(chest);
+    expect(found.head).toBe(head);
+    expect(found.frontLegL).toBe(frontL);
+
+    expect(CHARACTER_ASSET_MANIFEST.rani.glbUrl).toBe('./assets/models/rani_meshy.glb');
+
+    const furTex = new THREE.Texture();
+    const furMat = new THREE.MeshStandardMaterial({ map: furTex, metalness: 1, roughness: 1 });
+    polishQuadrupedFurMaterial(furMat);
+    expect(furMat.metalness).toBe(0);
+    expect(furMat.roughness).toBeLessThanOrEqual(0.85);
+    expect(furMat.emissiveMap).toBe(furTex);
+    expect(furMat.emissiveIntensity).toBeGreaterThan(0.1);
+
+    const raniRig = new CharacterRig('rani');
+    expect(raniRig.isGlbPilotEnabled).toBe(true);
+    expect(raniRig.isGlbPilotReady).toBe(false);
+    raniRig.setGlbPilotEnabled(false);
+    raniRig.syncAndUpdate(0.016, { x: 1, y: 0, z: 2 }, 0, 'walking', 1.1);
+    expect(raniRig.getHeadWorldPosition().y).toBeGreaterThan(0.4);
   });
 });

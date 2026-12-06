@@ -229,8 +229,34 @@ export function polishHumanoidMaterial(
       mat.emissiveIntensity = 0.12;
     }
     mat.needsUpdate = true;
+    return;
+  }
+
+  // Generic baked single-atlas Meshy character/armor material (e.g. sculpted 3D Thor Kandy)
+  if (key.includes('material_0') || key.includes('baked')) {
+    mat.metalness = Math.min(mat.metalness, 0.24);
+    mat.roughness = Math.min(mat.roughness, 0.72);
+    if (mat.normalScale) {
+      mat.normalScale.multiplyScalar(0.65);
+    }
+    if (mat.map) {
+      mat.emissiveMap = mat.map;
+      mat.emissive.setHex(0xf4f8ff);
+      mat.emissiveIntensity = 0.22;
+    }
+    mat.needsUpdate = true;
   }
 }
+
+export type HumanoidClipKey =
+  | 'idle'
+  | 'walk'
+  | 'run'
+  | 'sit'
+  | 'talk'
+  | 'stand_drink'
+  | 'sit_drink'
+  | 'sleep';
 
 interface MorphMeshRef {
   mesh: THREE.Mesh;
@@ -260,8 +286,11 @@ export class HumanoidGlbAdapter {
 
   private readonly modelRoot: THREE.Object3D;
   private readonly mixer: THREE.AnimationMixer;
-  private readonly clipActions = new Map<'idle' | 'walk' | 'run', THREE.AnimationAction>();
-  private activeClipKey: 'idle' | 'walk' | 'run' = 'idle';
+  private readonly clipActions = new Map<HumanoidClipKey, THREE.AnimationAction>();
+  private activeClipKey: HumanoidClipKey = 'idle';
+  private readonly isFullCostumeModel: boolean;
+  private readonly baseModelY: number;
+  private sitYOffset = 0;
 
   private readonly bones: Partial<Record<StandardHumanoidBoneName, THREE.Bone>>;
   private readonly restLocalPos = new Map<THREE.Bone, THREE.Vector3>();
@@ -307,14 +336,16 @@ export class HumanoidGlbAdapter {
   private constructor(
     modelRoot: THREE.Object3D,
     bones: Partial<Record<StandardHumanoidBoneName, THREE.Bone>>,
-    retargetedClips: Partial<Record<'idle' | 'walk' | 'run', THREE.AnimationClip>>,
+    retargetedClips: Partial<Record<HumanoidClipKey, THREE.AnimationClip>>,
     targetHeight = 1.80,
     extraScale = 1,
-    yOffset = 0
+    yOffset = 0,
+    isFullCostumeModel = false
   ) {
-    this.root.name = 'HumanoidGlbAdapterRoot';
+    this.root.name = isFullCostumeModel ? 'HumanoidGlbThorRoot' : 'HumanoidGlbAdapterRoot';
     this.modelRoot = modelRoot;
     this.bones = bones;
+    this.isFullCostumeModel = isFullCostumeModel;
 
     // Normalize ground contact (minY = 0) & height (~1.80m matching classic Kandy!)
     this.modelRoot.updateMatrixWorld(true);
@@ -322,7 +353,8 @@ export class HumanoidGlbAdapter {
     const rawHeight = Math.max(0.2, box.max.y - box.min.y);
     const normScale = (targetHeight / rawHeight) * extraScale;
     this.modelRoot.scale.multiplyScalar(normScale);
-    this.modelRoot.position.y = -box.min.y * normScale + yOffset;
+    this.baseModelY = -box.min.y * normScale + yOffset;
+    this.modelRoot.position.y = this.baseModelY;
     this.root.add(this.modelRoot);
     this.root.updateMatrixWorld(true);
 
@@ -402,9 +434,19 @@ export class HumanoidGlbAdapter {
     // Attach real bone-mounted props, glasses, mouth/head sockets & Thor costume overlays
     this.attachSocketsAndProps();
 
-    // Set up AnimationMixer on modelRoot using retargeted Mixamo clips
+    // Set up AnimationMixer on modelRoot using retargeted Mixamo + Meshy mocap clips
     this.mixer = new THREE.AnimationMixer(this.modelRoot);
-    for (const key of ['idle', 'walk', 'run'] as const) {
+    const allClipKeys: HumanoidClipKey[] = [
+      'idle',
+      'walk',
+      'run',
+      'sit',
+      'talk',
+      'stand_drink',
+      'sit_drink',
+      'sleep',
+    ];
+    for (const key of allClipKeys) {
       const clip = retargetedClips[key];
       if (clip) {
         const action = this.mixer.clipAction(clip);
@@ -459,10 +501,12 @@ export class HumanoidGlbAdapter {
     glbUrl: string,
     animLibraryUrl?: string | null,
     options?: {
+      extraAnimLibraries?: string[];
+      isFullCostumeModel?: boolean;
       scale?: number;
       yOffset?: number;
       targetHeight?: number;
-      clipMap?: Partial<Record<'idle' | 'walk' | 'run', string>>;
+      clipMap?: Partial<Record<HumanoidClipKey, string>>;
     }
   ): Promise<HumanoidGlbAdapter> {
     const loadGltf = (url: string) =>
@@ -470,9 +514,14 @@ export class HumanoidGlbAdapter {
         loader.load(url, resolve, undefined, reject);
       });
 
-    const [charGltf, animGltf] = await Promise.all([
+    const animUrls = [
+      ...(animLibraryUrl ? [animLibraryUrl] : []),
+      ...(options?.extraAnimLibraries ?? []),
+    ];
+
+    const [charGltf, ...animGltfs] = await Promise.all([
       loadGltf(glbUrl),
-      animLibraryUrl ? loadGltf(animLibraryUrl).catch(() => null) : Promise.resolve(null),
+      ...animUrls.map((u) => loadGltf(u).catch(() => null)),
     ]);
 
     const modelRoot = charGltf.scene;
@@ -490,11 +539,16 @@ export class HumanoidGlbAdapter {
       }
     });
 
-    const retargeted: Partial<Record<'idle' | 'walk' | 'run', THREE.AnimationClip>> = {};
-    const clipTargets: Array<{ key: 'idle' | 'walk' | 'run'; candidates: string[] }> = [
+    const retargeted: Partial<Record<HumanoidClipKey, THREE.AnimationClip>> = {};
+    const clipTargets: Array<{ key: HumanoidClipKey; candidates: string[] }> = [
       { key: 'idle', candidates: [options?.clipMap?.idle ?? '', 'idle', 'standing', 'breathe'] },
       { key: 'walk', candidates: [options?.clipMap?.walk ?? '', 'walk', 'walking'] },
       { key: 'run', candidates: [options?.clipMap?.run ?? '', 'run', 'running', 'sprint'] },
+      { key: 'sit', candidates: [options?.clipMap?.sit ?? '', 'sit', 'chair_sit'] },
+      { key: 'talk', candidates: [options?.clipMap?.talk ?? '', 'talk', 'talking'] },
+      { key: 'stand_drink', candidates: ['stand_drink', 'stand_and_drink'] },
+      { key: 'sit_drink', candidates: ['sit_drink', 'sit_and_drink'] },
+      { key: 'sleep', candidates: ['sleep', 'sleep_normally', 'nap'] },
     ];
 
     const findClipByCandidates = (
@@ -506,23 +560,27 @@ export class HumanoidGlbAdapter {
         const lower = cand.toLowerCase();
         const exact = clips.find((c) => c.name.toLowerCase() === lower);
         if (exact) return exact;
+      }
+      for (const cand of candidates) {
+        if (!cand) continue;
+        const lower = cand.toLowerCase();
         const partial = clips.find((c) => c.name.toLowerCase().includes(lower));
         if (partial) return partial;
       }
       return undefined;
     };
 
-    if (charGltf.animations.length > 0 && !animGltf) {
+    const validAnimGltfs = animGltfs.filter(
+      (g): g is GLTF => g !== null && g.animations.length > 0
+    );
+
+    if (charGltf.animations.length > 0 && validAnimGltfs.length === 0) {
       for (const { key, candidates } of clipTargets) {
         const found = findClipByCandidates(charGltf.animations, candidates);
         if (found) retargeted[key] = found;
       }
-    } else if (animGltf && animGltf.animations.length > 0 && primarySkin) {
+    } else if (validAnimGltfs.length > 0 && primarySkin) {
       const targetSkin = primarySkin as THREE.SkinnedMesh;
-      const sourceScene = animGltf.scene;
-      sourceScene.updateMatrixWorld(true);
-      const sourceHelper = new THREE.SkeletonHelper(sourceScene);
-      const sourceSkeleton = new THREE.Skeleton(sourceHelper.bones);
 
       // Snapshot target bind pose so we can restore cleanly after retargetClip mutates bones
       const savedPos = new Map<THREE.Bone, THREE.Vector3>();
@@ -532,67 +590,81 @@ export class HumanoidGlbAdapter {
         savedQuat.set(b, b.quaternion.clone());
       }
 
-      // Build source bone lookup by canonical name (handles both `mixamorigHips` and `mixamorig:Hips`!)
-      const sourceBoneByCanonical = new Map<string, THREE.Bone>();
-      for (const obj of sourceSkeleton.bones) {
-        const canon = normalizeHumanoidBoneName(obj.name);
-        if (!sourceBoneByCanonical.has(canon)) {
-          sourceBoneByCanonical.set(canon, obj);
+      for (const animGltf of validAnimGltfs) {
+        const sourceScene = animGltf.scene;
+        sourceScene.updateMatrixWorld(true);
+        const sourceHelper = new THREE.SkeletonHelper(sourceScene);
+        const sourceSkeleton = new THREE.Skeleton(sourceHelper.bones);
+
+        const sourceBoneByCanonical = new Map<string, THREE.Bone>();
+        for (const obj of sourceSkeleton.bones) {
+          const canon = normalizeHumanoidBoneName(obj.name);
+          if (!sourceBoneByCanonical.has(canon)) {
+            sourceBoneByCanonical.set(canon, obj);
+          }
         }
-      }
+        if (sourceBoneByCanonical.size === 0) continue;
 
-      const sourceHip = sourceBoneByCanonical.get('Hips');
-      const targetHip = bones.Hips;
-      const sourceHipWorldY = sourceHip
-        ? sourceHip.getWorldPosition(new THREE.Vector3()).y
-        : 1.0;
-      const targetHipWorldY = targetHip
-        ? targetHip.getWorldPosition(new THREE.Vector3()).y
-        : 1.0;
-      const retargetScale =
-        sourceHipWorldY > 0.01 ? targetHipWorldY / sourceHipWorldY : 1.0;
+        const sourceHip = sourceBoneByCanonical.get('Hips');
+        const targetHip = bones.Hips;
+        const sourceHipWorldY = sourceHip
+          ? sourceHip.getWorldPosition(new THREE.Vector3()).y
+          : 1.0;
+        const targetHipWorldY = targetHip
+          ? targetHip.getWorldPosition(new THREE.Vector3()).y
+          : 1.0;
+        const retargetScale =
+          sourceHipWorldY > 0.01 ? targetHipWorldY / sourceHipWorldY : 1.0;
 
-      // Compute A-pose <-> T-pose alignment localOffsets so arms hang naturally (zero torso clipping!)
-      const localOffsets = HumanoidGlbAdapter.computeLocalOffsets(
-        targetSkin,
-        bones,
-        sourceBoneByCanonical
-      );
+        // Restore clean bind pose before computing offsets against each animation library
+        for (const b of targetSkin.skeleton.bones) {
+          const p = savedPos.get(b);
+          const q = savedQuat.get(b);
+          if (p) b.position.copy(p);
+          if (q) b.quaternion.copy(q);
+        }
+        modelRoot.updateMatrixWorld(true);
 
-      const retargetOptions: ExtendedRetargetClipOptions = {
-        hip: sourceHip?.name ?? 'mixamorigHips',
-        hipInfluence: new THREE.Vector3(0, 1, 0),
-        scale: retargetScale,
-        fps: 30,
-        preserveBonePositions: true,
-        localOffsets,
-        getBoneName: (bone: THREE.Bone) => {
-          const canon = normalizeHumanoidBoneName(bone.name);
-          return sourceBoneByCanonical.get(canon)?.name ?? bone.name;
-        },
-      };
-
-      for (const { key, candidates } of clipTargets) {
-        const srcClip = findClipByCandidates(animGltf.animations, candidates);
-        if (!srcClip || srcClip.duration <= 0) continue;
-
-        const rawRetargeted = SkeletonUtils.retargetClip(
+        const localOffsets = HumanoidGlbAdapter.computeLocalOffsets(
           targetSkin,
-          sourceSkeleton,
-          srcClip,
-          retargetOptions
+          bones,
+          sourceBoneByCanonical
         );
 
-        // Rewrite `.bones[BoneName].prop` -> `BoneName.prop` so AnimationMixer on `modelRoot`
-        // drives ALL sibling SkinnedMeshes sharing this skeleton in perfect unison!
-        const normalizedTracks = rawRetargeted.tracks.map((track) => {
-          const match = /^\.bones\[(.+?)\]\.(.+)$/.exec(track.name);
-          if (match) {
-            track.name = `${match[1]}.${match[2]}`;
-          }
-          return track;
-        });
-        retargeted[key] = new THREE.AnimationClip(key, rawRetargeted.duration, normalizedTracks);
+        const retargetOptions: ExtendedRetargetClipOptions = {
+          hip: sourceHip?.name ?? 'mixamorigHips',
+          hipInfluence: new THREE.Vector3(0, 1, 0),
+          scale: retargetScale,
+          fps: 30,
+          preserveBonePositions: true,
+          localOffsets,
+          getBoneName: (bone: THREE.Bone) => {
+            const canon = normalizeHumanoidBoneName(bone.name);
+            return sourceBoneByCanonical.get(canon)?.name ?? bone.name;
+          },
+        };
+
+        for (const { key, candidates } of clipTargets) {
+          if (retargeted[key]) continue;
+          const srcClip = findClipByCandidates(animGltf.animations, candidates);
+          if (!srcClip || srcClip.duration <= 0) continue;
+
+          const rawRetargeted = SkeletonUtils.retargetClip(
+            targetSkin,
+            sourceSkeleton,
+            srcClip,
+            retargetOptions
+          );
+
+          const normalizedTracks = rawRetargeted.tracks.map((track) => {
+            const match = /^\.bones\[(.+?)\]\.(.+)$/.exec(track.name);
+            if (match) {
+              track.name = `${match[1]}.${match[2]}`;
+            }
+            return track;
+          });
+          retargeted[key] = new THREE.AnimationClip(key, rawRetargeted.duration, normalizedTracks);
+        }
       }
 
       // Restore clean target bind pose before constructing adapter
@@ -611,7 +683,8 @@ export class HumanoidGlbAdapter {
       retargeted,
       options?.targetHeight ?? 1.80,
       options?.scale ?? 1,
-      options?.yOffset ?? 0
+      options?.yOffset ?? 0,
+      options?.isFullCostumeModel ?? false
     );
   }
 
@@ -702,7 +775,7 @@ export class HumanoidGlbAdapter {
     const headBone = this.bones.Head;
     if (headBone) {
       this.headTopSocket.name = 'GlbKandy_HeadTopSocket';
-      this.headTopSocket.position.set(0, 0.25, 0);
+      this.headTopSocket.position.set(0, this.isFullCostumeModel ? 0.36 : 0.25, 0);
       headBone.add(this.headTopSocket);
 
       this.mouthSocket.name = 'GlbKandy_MouthSocket';
@@ -740,8 +813,8 @@ export class HumanoidGlbAdapter {
       const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.006, 0.008), frameMat);
       bridge.position.set(0, eyeY + 0.005, frontZ);
       glasses.add(bridge);
-      // Skip duplicate overlay glasses automatically if the .glb already has sculpted glasses!
-      glasses.visible = !this.hasBuiltInGlasses;
+      // Skip duplicate overlay glasses automatically if the .glb already has sculpted glasses OR is full Thor costume!
+      glasses.visible = !this.hasBuiltInGlasses && !this.isFullCostumeModel;
       headBone.add(glasses);
       this.glassesGroup = glasses;
 
@@ -779,9 +852,9 @@ export class HumanoidGlbAdapter {
       this.thorHeadGroup = thorHead;
     }
 
-    // ---- SPINE2 THOR CAPE, PAULDRONS & GLOWING DISCS ----
+    // ---- SPINE2 THOR CAPE, PAULDRONS & GLOWING DISCS (skip on dedicated sculpted 3D Thor GLB!) ----
     const spine2 = this.bones.Spine2 ?? this.bones.Spine1 ?? this.bones.Spine;
-    if (spine2) {
+    if (spine2 && !this.isFullCostumeModel) {
       const thorSilverMat = stdMat(0xdbe4ee, 0.22, 0.84);
       const thorGoldMat = stdMat(0xeab308, 0.25, 0.8);
       const thorDiscMat = new THREE.MeshStandardMaterial({
@@ -838,17 +911,35 @@ export class HumanoidGlbAdapter {
     // ---- RIGHT HAND PROP ANCHOR (Cigarette, Kettle, Mug, Spray Bottle, Laser Pointer, Mjölnir!) ----
     const rightHand = this.bones.RightHand;
     if (rightHand) {
-      // Calibrated local frame inside RightHand:
-      // +X_anchor = +Z_hand (palm-inward), +Y_anchor = +X_hand (thumb/up), +Z_anchor = +Y_hand (along fingers/forward!)
+      // Model-agnostic local palm anchor: aligns anchor (+X=inward, +Y=forward/thumb, +Z=along-fingers/down)
+      // identically in hanging-arm pose across both Avaturn and Meshy Mixamo rigs!
       const anchor = new THREE.Group();
       anchor.name = 'GlbKandy_RightHandPropAnchor';
-      anchor.position.set(0.015, 0.078, 0.032);
-      const basis = new THREE.Matrix4().makeBasis(
-        new THREE.Vector3(0, 0, 1),
-        new THREE.Vector3(1, 0, 0),
-        new THREE.Vector3(0, 1, 0)
+      anchor.position.set(
+        this.isFullCostumeModel ? 0.006 : 0.008,
+        this.isFullCostumeModel ? 0.084 : 0.070,
+        this.isFullCostumeModel ? 0.012 : 0.018
       );
-      anchor.quaternion.setFromRotationMatrix(basis);
+      const hangingFore = this.hangingCharQuat.get('RightForeArm');
+      const restHandLocal = this.restLocalQuat.get(rightHand);
+      if (hangingFore && restHandLocal) {
+        const handHangingCharQuat = hangingFore.clone().multiply(restHandLocal);
+        const targetHangingAnchor = new THREE.Quaternion().setFromRotationMatrix(
+          new THREE.Matrix4().makeBasis(
+            new THREE.Vector3(1, 0, 0),
+            new THREE.Vector3(0, 0, 1),
+            new THREE.Vector3(0, -1, 0)
+          )
+        );
+        anchor.quaternion.copy(handHangingCharQuat.invert().multiply(targetHangingAnchor));
+      } else {
+        const basis = new THREE.Matrix4().makeBasis(
+          new THREE.Vector3(0, 0, 1),
+          new THREE.Vector3(1, 0, 0),
+          new THREE.Vector3(0, 1, 0)
+        );
+        anchor.quaternion.setFromRotationMatrix(basis);
+      }
       rightHand.add(anchor);
 
       // 1. Lit Cigarette + Ember + Smoke Puffs
@@ -979,7 +1070,7 @@ export class HumanoidGlbAdapter {
       // 6. Handheld Mjölnir (Thor's Hammer + live head lightning socket!)
       const mjolnir = buildMjolnirHandheldMesh();
       mjolnir.name = 'GlbKandy_Mjolnir';
-      mjolnir.position.set(0, 0.02, 0.02);
+      mjolnir.position.set(0, 0.005, 0);
       mjolnir.visible = false;
       anchor.add(mjolnir);
       this.mjolnirGroup = mjolnir;
@@ -1155,9 +1246,10 @@ export class HumanoidGlbAdapter {
     }
   }
 
-  private switchClip(target: 'idle' | 'walk' | 'run', fadeDuration = 0.22): void {
-    if (target === this.activeClipKey) return;
-    const next = this.clipActions.get(target) ?? this.clipActions.get('idle');
+  private switchClip(target: HumanoidClipKey, fadeDuration = 0.22): void {
+    const resolved = this.clipActions.has(target) ? target : 'idle';
+    if (resolved === this.activeClipKey) return;
+    const next = this.clipActions.get(resolved) ?? this.clipActions.get('idle');
     const prev = this.clipActions.get(this.activeClipKey);
     if (!next) return;
 
@@ -1165,7 +1257,7 @@ export class HumanoidGlbAdapter {
     if (prev && prev !== next) {
       prev.crossFadeTo(next, fadeDuration, false);
     }
-    this.activeClipKey = target;
+    this.activeClipKey = resolved;
   }
 
   update(p: HumanoidUpdateState): void {
@@ -1173,13 +1265,36 @@ export class HumanoidGlbAdapter {
       (p.state === 'walking' || p.state === 'climbing_up' || p.state === 'climbing_down') &&
       p.speed > 0.05;
 
-    // 1. Select & advance retargeted Mixamo base animation clip!
-    let targetClip: 'idle' | 'walk' | 'run' = 'idle';
-    if (isMoving) {
+    // 1. Select & advance retargeted Mixamo + Meshy Daily-Life mocap animation clip!
+    let targetClip: HumanoidClipKey = 'idle';
+    const hasSitMocap = this.clipActions.has('sit');
+    const hasSleepMocap = this.clipActions.has('sleep');
+    const hasTalkMocap = this.clipActions.has('talk');
+    const hasStandDrinkMocap = this.clipActions.has('stand_drink');
+    const hasSitDrinkMocap = this.clipActions.has('sit_drink');
+
+    if (p.scenePose !== 'none') {
+      targetClip = 'idle';
+    } else if (isMoving) {
       targetClip =
         p.playBoost && this.clipActions.has('run') && p.state === 'walking' ? 'run' : 'walk';
+    } else if (p.state === 'napping' && hasSleepMocap) {
+      targetClip = 'sleep';
+    } else if (p.state === 'sitting' && hasSitMocap) {
+      targetClip =
+        p.kandyAction === 'drink_coffee' && !p.isSmoking && hasSitDrinkMocap ? 'sit_drink' : 'sit';
+    } else if (p.kandyAction === 'drink_coffee' && !p.isSmoking && hasStandDrinkMocap) {
+      targetClip = 'stand_drink';
+    } else if (
+      p.clip === 'talk' &&
+      p.kandyAction === 'none' &&
+      !p.isSmoking &&
+      p.mjolnirMode === 'none' &&
+      hasTalkMocap
+    ) {
+      targetClip = 'talk';
     }
-    this.switchClip(targetClip, 0.2);
+    this.switchClip(targetClip, 0.24);
 
     const activeAction = this.clipActions.get(this.activeClipKey);
     if (activeAction) {
@@ -1198,10 +1313,21 @@ export class HumanoidGlbAdapter {
 
     this.mixer.update(p.dt);
 
-    // 2. Smooth procedural Sit & Nap full-body overrides (so Kandy sits squarely on sofas/chairs/toilet & lies flat on bed!)
+    // Smooth vertical seat alignment when playing real Meshy sitting mocap (feet planted flat at y=0, thighs on 0.45m cushion!)
+    const usingMocapSit = targetClip === 'sit' || targetClip === 'sit_drink';
+    const targetSitOffsetY = usingMocapSit ? -0.45 : 0;
+    const offsetK = 1 - Math.exp(-12 * p.dt);
+    this.sitYOffset += (targetSitOffsetY - this.sitYOffset) * offsetK;
+    if (Math.abs(this.sitYOffset - targetSitOffsetY) < 0.002) {
+      this.sitYOffset = targetSitOffsetY;
+    }
+    this.modelRoot.position.y = this.baseModelY + this.sitYOffset;
+
+    // 2. Fallback procedural Sit & Nap overrides ONLY when mocap clips are not loaded!
     const sitK = 1 - Math.exp(-10 * p.dt);
-    const wantSit = p.state === 'sitting' && p.scenePose === 'none' ? 1 : 0;
-    const wantNap = p.state === 'napping' && p.scenePose === 'none' ? 1 : 0;
+    const wantSit = p.state === 'sitting' && p.scenePose === 'none' && !usingMocapSit ? 1 : 0;
+    const wantNap =
+      p.state === 'napping' && p.scenePose === 'none' && targetClip !== 'sleep' ? 1 : 0;
     this.sitBlend += (wantSit - this.sitBlend) * sitK;
     this.napBlend += (wantNap - this.napBlend) * sitK;
     if (this.sitBlend < 0.005) this.sitBlend = 0;
@@ -1247,10 +1373,17 @@ export class HumanoidGlbAdapter {
       this.setBoneCharPose('RightForeArm', -1.35, 0, -0.16, b, true);
     }
 
-    // 3. Stair climbing slight forward torso lean + expressive talking gestures!
+    // 3. Stair climbing slight forward torso lean + fallback talking gestures (when real Talk mocap isn't playing!)
     if ((p.state === 'climbing_up' || p.state === 'climbing_down') && p.scenePose === 'none') {
       this.addBoneCharDelta('Spine1', 0.14, 0, 0);
-    } else if (p.clip === 'talk' && p.kandyAction === 'none' && !p.isSmoking && p.scenePose === 'none' && p.mjolnirMode === 'none') {
+    } else if (
+      p.clip === 'talk' &&
+      targetClip !== 'talk' &&
+      p.kandyAction === 'none' &&
+      !p.isSmoking &&
+      p.scenePose === 'none' &&
+      p.mjolnirMode === 'none'
+    ) {
       const nod = Math.sin(p.elapsed * 4.2) * 0.07;
       const look = Math.sin(p.elapsed * 2.1) * 0.11;
       this.addBoneCharDelta('Head', nod, look, Math.cos(p.elapsed * 2.6) * 0.04);
@@ -1396,7 +1529,11 @@ export class HumanoidGlbAdapter {
         const tapReach = t < 0.35 ? Math.sin((t / 0.35) * Math.PI) : 0;
         this.setBoneCharPose('LeftArm', -0.42 - tapReach * 0.5, 0, 0.08, 1, true);
         this.setBoneCharPose('LeftForeArm', -0.92 - tapReach * 0.35, 0, 0, 1, true);
-      } else if (p.kandyAction === 'drink_coffee') {
+      } else if (
+        p.kandyAction === 'drink_coffee' &&
+        targetClip !== 'stand_drink' &&
+        targetClip !== 'sit_drink'
+      ) {
         const SIP_CYCLE = 2.5;
         const phase = (t % SIP_CYCLE) / SIP_CYCLE;
         const smooth = (x: number) => x * x * (3 - 2 * x);
@@ -1482,9 +1619,13 @@ export class HumanoidGlbAdapter {
       this.straightenRightWrist();
     }
 
-    // 7. Thor Costume, Billowing Crimson Cape & Mjölnir Skyward Raise!
-    if (this.thorTorsoGroup) this.thorTorsoGroup.visible = p.isThorCostume;
-    if (this.thorHeadGroup) this.thorHeadGroup.visible = p.isThorCostume;
+    // 7. Thor Costume overlays (only on non-costume everyday model; sculpted 3D Thor GLB already has full helmet & cape!)
+    if (this.thorTorsoGroup) {
+      this.thorTorsoGroup.visible = p.isThorCostume && !this.isFullCostumeModel;
+    }
+    if (this.thorHeadGroup) {
+      this.thorHeadGroup.visible = p.isThorCostume && !this.isFullCostumeModel;
+    }
     if (this.thorCapePivot && p.isThorCostume) {
       const stormBillow = p.mjolnirMode === 'raise' ? 0.38 : isMoving ? 0.24 : 0.08;
       this.thorCapePivot.rotation.x =

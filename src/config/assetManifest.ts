@@ -12,6 +12,10 @@ export interface CharacterAssetEntry {
   glbUrl: string | null;
   /** Optional external Mixamo/Xbot animation library GLB to retarget onto `glbUrl` */
   animLibraryUrl?: string | null;
+  /** Optional additional external animation library GLBs (e.g. Meshy daily-life mocap pack) */
+  extraAnimLibraries?: string[];
+  /** Optional dedicated full-costume GLB (e.g. sculpted 3D Thor Kandy) hot-swapped during costume mode */
+  thorGlbUrl?: string | null;
   scale?: number;
   yOffset?: number;
   /** Optional animation clip name map if external GLB uses custom names */
@@ -29,11 +33,13 @@ export const CHARACTER_ASSET_MANIFEST: Record<string, CharacterAssetEntry> = {
   kandy: {
     glbUrl: './assets/models/kandy_avaturn.glb',
     animLibraryUrl: './assets/models/mixamo_anims.glb',
+    extraAnimLibraries: ['./assets/models/kandy_mocap_pack.glb'],
+    thorGlbUrl: './assets/models/kandy_thor.glb',
     scale: 1,
     yOffset: 0,
   },
   rani: {
-    glbUrl: null,
+    glbUrl: './assets/models/rani_meshy.glb',
     scale: 1,
     yOffset: 0,
   },

@@ -1,12 +1,47 @@
+import fs from 'node:fs';
 import { resolve } from 'node:path';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
+
+/**
+ * Serves `public/assets/models/*` directly from disk in dev mode so newly added or updated
+ * binary `.glb` files work immediately even while `public/assets/models/**` is excluded from
+ * chokidar watching (avoiding Windows EBUSY file locks and stale Vite `publicFiles` cache).
+ */
+function servePublicModelsPlugin(): Plugin {
+  const modelsDir = resolve(__dirname, 'public/assets/models');
+  return {
+    name: 'serve-public-models-fresh',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const cleanUrl = req.url?.split('?')[0];
+        if (!cleanUrl || !cleanUrl.startsWith('/assets/models/')) {
+          return next();
+        }
+        const rel = decodeURIComponent(cleanUrl.slice('/assets/models/'.length));
+        if (!rel || rel.includes('..') || rel.includes('/') || rel.includes('\\')) {
+          return next();
+        }
+        const filePath = resolve(modelsDir, rel);
+        if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+          return next();
+        }
+        if (rel.toLowerCase().endsWith('.glb')) {
+          res.setHeader('Content-Type', 'model/gltf-binary');
+        }
+        res.setHeader('Cache-Control', 'no-cache');
+        fs.createReadStream(filePath).pipe(res);
+      });
+    },
+  };
+}
 
 export default defineConfig({
   base: './',
+  plugins: [servePublicModelsPlugin()],
   server: {
     watch: {
-      // Avoid Windows EBUSY locks when dropping/updating binary .glb models live
-      ignored: ['**/public/assets/models/**'],
+      // Avoid Windows EBUSY locks when dropping/updating binary .glb models or images live
+      ignored: ['**/public/assets/models/**', '**/src/assets/**'],
     },
   },
   build: {

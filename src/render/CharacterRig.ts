@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { CHARACTER_ASSET_MANIFEST } from '../config/assetManifest';
 import type { AgentActivityState } from '../sim/CharacterAgent';
 import {
@@ -13,6 +12,7 @@ import {
 import { buildMjolnirHandheldMesh } from './models/marvelCollectorFurniture';
 import { markSharedTexture } from './resourceManager';
 import { HumanoidGlbAdapter } from './HumanoidGlbAdapter';
+import { QuadrupedGlbAdapter } from './QuadrupedGlbAdapter';
 
 export type RigClipName = 'idle' | 'walk' | 'climb' | 'sit' | 'nap' | 'eat' | 'talk';
 export type HouseholdCharacterId = 'kandy' | 'rani' | 'raja' | 'billie' | 'milo';
@@ -164,6 +164,8 @@ export class CharacterRig {
   private rigContainer = new THREE.Group();
   private classicVisualMesh: THREE.Group | null = null;
   private glbAdapter: HumanoidGlbAdapter | null = null;
+  private thorGlbAdapter: HumanoidGlbAdapter | null = null;
+  private quadGlbAdapter: QuadrupedGlbAdapter | null = null;
   private glbPilotEnabled = true;
   private mixer: THREE.AnimationMixer;
   private actions = new Map<RigClipName, THREE.AnimationAction>();
@@ -404,9 +406,10 @@ export class CharacterRig {
     const entry = CHARACTER_ASSET_MANIFEST[this.characterId];
     if (!entry?.glbUrl) return;
 
-    // Humanoid GLB pilot (Kandy): load non-destructively alongside Classic Kandy for 1-click zero-risk toggle!
+    // Humanoid GLB pilot (Kandy): load everyday Avaturn Kandy + dedicated 3D Thor Kandy + full Mixamo/Meshy mocap pack!
     if (this.characterId === 'kandy' || entry.animLibraryUrl) {
       void HumanoidGlbAdapter.load(gltfLoader, entry.glbUrl, entry.animLibraryUrl, {
+        extraAnimLibraries: entry.extraAnimLibraries,
         scale: entry.scale ?? 1,
         yOffset: entry.yOffset ?? 0,
         targetHeight: 1.80,
@@ -420,49 +423,44 @@ export class CharacterRig {
         })
         .catch((err) => {
           console.warn('[CharacterRig] Humanoid GLB pilot load failed; falling back to Classic rig:', err);
-          // Zero-risk fallback: keep Classic procedural Kandy active seamlessly
         });
+
+      if (entry.thorGlbUrl) {
+        void HumanoidGlbAdapter.load(gltfLoader, entry.thorGlbUrl, entry.animLibraryUrl, {
+          extraAnimLibraries: entry.extraAnimLibraries,
+          isFullCostumeModel: true,
+          scale: entry.scale ?? 1,
+          yOffset: entry.yOffset ?? 0,
+          targetHeight: 1.86,
+          clipMap: entry.clipMap,
+        })
+          .then((thorAdapter) => {
+            this.thorGlbAdapter = thorAdapter;
+            this.rigContainer.add(thorAdapter.root);
+            this.syncGlbPilotVisibility();
+          })
+          .catch((err) => {
+            console.warn('[CharacterRig] 3D Thor Kandy GLB load failed; using standard Thor overlay:', err);
+          });
+      }
       return;
     }
 
-    gltfLoader.load(
-      entry.glbUrl,
-      (gltf) => {
-        const cloned = SkeletonUtils.clone(gltf.scene);
-        const s = entry.scale ?? 1;
-        cloned.scale.setScalar(s);
-        cloned.position.y = entry.yOffset ?? 0;
-        cloned.traverse((obj) => {
-          if (obj instanceof THREE.Mesh) {
-            obj.castShadow = true;
-            obj.receiveShadow = true;
-          }
-        });
-
-        this.rigContainer.clear();
-        this.rigContainer.add(cloned);
-
-        this.mixer = new THREE.AnimationMixer(cloned);
-        this.actions.clear();
-
-        const clipNames: RigClipName[] = ['idle', 'walk', 'climb', 'sit', 'nap', 'eat', 'talk'];
-        for (const key of clipNames) {
-          const mappedName = entry.clipMap?.[key as keyof typeof entry.clipMap] ?? key;
-          const found =
-            gltf.animations.find((c) => c.name.toLowerCase().includes(mappedName.toLowerCase())) ??
-            gltf.animations[0];
-          if (found) {
-            this.actions.set(key, this.mixer.clipAction(found));
-          }
-        }
-        const start = this.actions.get(this.currentClip) ?? this.actions.get('idle');
-        start?.play();
-      },
-      undefined,
-      () => {
-        // Keep stylized built-in articulated rig seamlessly
-      }
-    );
+    // Quadruped GLB pilot (Queen Rani, Raja, Billie, Milo): load non-destructively alongside Classic pet rig!
+    void QuadrupedGlbAdapter.load(gltfLoader, this.characterId, entry.glbUrl, {
+      scale: entry.scale ?? 1,
+      yOffset: entry.yOffset ?? 0,
+      targetHeight: this.characterId === 'milo' ? 0.36 : 0.46,
+    })
+      .then((adapter) => {
+        this.quadGlbAdapter = adapter;
+        this.rigContainer.add(adapter.root);
+        this.syncGlbPilotVisibility();
+        this.onGlbPilotReady?.();
+      })
+      .catch((err) => {
+        console.warn(`[CharacterRig] Quadruped GLB load failed for ${this.characterId}; falling back to Classic rig:`, err);
+      });
   }
 
   /** Zero-risk live toggle between the skinned 3D GLB pilot and Classic procedural rig */
@@ -476,20 +474,34 @@ export class CharacterRig {
   }
 
   get isGlbPilotReady(): boolean {
-    return this.glbAdapter !== null;
+    return this.glbAdapter !== null || this.quadGlbAdapter !== null;
   }
 
   get isGlbPilotActive(): boolean {
-    return this.glbPilotEnabled && this.glbAdapter !== null;
+    return this.glbPilotEnabled && (this.glbAdapter !== null || this.quadGlbAdapter !== null);
+  }
+
+  private get activeHumanoidAdapter(): HumanoidGlbAdapter | null {
+    if (this.isThorCostume && this.thorGlbAdapter) {
+      return this.thorGlbAdapter;
+    }
+    return this.glbAdapter;
   }
 
   private syncGlbPilotVisibility(): void {
     const active = this.isGlbPilotActive;
+    const useThorGlb = active && this.isThorCostume && this.thorGlbAdapter !== null;
     if (this.classicVisualMesh) {
       this.classicVisualMesh.visible = !active;
     }
     if (this.glbAdapter) {
-      this.glbAdapter.setVisible(active);
+      this.glbAdapter.setVisible(active && !useThorGlb);
+    }
+    if (this.thorGlbAdapter) {
+      this.thorGlbAdapter.setVisible(useThorGlb);
+    }
+    if (this.quadGlbAdapter) {
+      this.quadGlbAdapter.setVisible(active);
     }
   }
 
@@ -3702,9 +3714,10 @@ export class CharacterRig {
     this.rigContainer.rotation.x = this.smoothedPitch;
     this.rigContainer.rotation.z = rigRotZ + this.smoothedRoll;
 
-    // 5b. Sync skinned 3D GLB pilot adapter when loaded (drives retargeted Mixamo clips, props, blendshapes & poses!)
-    if (this.glbAdapter && this.glbPilotEnabled) {
-      this.glbAdapter.update({
+    // 5b. Sync active skinned 3D GLB adapter (everyday Kandy, sculpted 3D Thor Kandy, or 3D Queen Rani!)
+    const activeHumanoid = this.activeHumanoidAdapter;
+    if (activeHumanoid && this.glbPilotEnabled) {
+      activeHumanoid.update({
         dt,
         elapsed: this.elapsed,
         state,
@@ -3726,6 +3739,23 @@ export class CharacterRig {
         isStartled: this.isStartled,
         isInAwe: this.isInAwe,
         trousersDown: this.kandyTrousersDown,
+      });
+    } else if (this.quadGlbAdapter && this.glbPilotEnabled) {
+      this.quadGlbAdapter.update({
+        dt,
+        elapsed: this.elapsed,
+        state,
+        clip: this.currentClip,
+        speed,
+        playBoost,
+        leapProgress,
+        catAction: this.catAction,
+        catActionElapsed: this.catActionElapsed,
+        miloAction: this.miloAction,
+        miloActionElapsed: this.miloActionElapsed,
+        scenePose: this.scenePose,
+        isGreekGoddess: this.isGreekGoddess,
+        isToastedCrisp: this.isToastedCrisp,
       });
     }
 
@@ -3779,9 +3809,10 @@ export class CharacterRig {
 
     // Position right in front of Kandy's mouth in this.root local coordinates
     const origin = new THREE.Vector3(0, 1.05, 0.2);
-    if (this.isGlbPilotActive && this.glbAdapter) {
+    const activeHumanoid = this.activeHumanoidAdapter;
+    if (this.isGlbPilotActive && activeHumanoid) {
       this.root.updateMatrixWorld(true);
-      const mouthWorld = this.glbAdapter.getMouthWorldPosition(new THREE.Vector3());
+      const mouthWorld = activeHumanoid.getMouthWorldPosition(new THREE.Vector3());
       origin.copy(this.root.worldToLocal(mouthWorld));
       origin.z += 0.07;
     } else if (this.kandyMouthSocket) {
@@ -4041,8 +4072,9 @@ export class CharacterRig {
 
   getLaserPointerTipWorldPosition(out = new THREE.Vector3()): THREE.Vector3 {
     this.root.updateMatrixWorld(true);
-    if (this.isGlbPilotActive && this.glbAdapter) {
-      return this.glbAdapter.getLaserPointerTipWorldPosition(out);
+    const activeHumanoid = this.activeHumanoidAdapter;
+    if (this.isGlbPilotActive && activeHumanoid) {
+      return activeHumanoid.getLaserPointerTipWorldPosition(out);
     }
     if (this.kandyLaserTipSocket) {
       return this.kandyLaserTipSocket.getWorldPosition(out);
@@ -4094,6 +4126,7 @@ export class CharacterRig {
       part.visible = active;
     }
     this.syncKandyLegVisibility();
+    this.syncGlbPilotVisibility();
   }
 
   setGreekGoddessCostume(active: boolean): void {
@@ -4256,8 +4289,12 @@ export class CharacterRig {
 
   getHeadWorldPosition(out = new THREE.Vector3()): THREE.Vector3 {
     this.root.updateMatrixWorld(true);
-    if (this.isGlbPilotActive && this.glbAdapter) {
-      return this.glbAdapter.getHeadWorldPosition(out);
+    const activeHumanoid = this.activeHumanoidAdapter;
+    if (this.isGlbPilotActive && activeHumanoid) {
+      return activeHumanoid.getHeadWorldPosition(out);
+    }
+    if (this.isGlbPilotActive && this.quadGlbAdapter) {
+      return this.quadGlbAdapter.getHeadWorldPosition(out);
     }
     return this.headSocket.getWorldPosition(out);
   }
@@ -4265,8 +4302,9 @@ export class CharacterRig {
   /** Returns the exact 3D world position of Mjölnir's raised Uru head (origin for lightning bolts!) */
   getMjolnirHeadWorldPosition(out = new THREE.Vector3()): THREE.Vector3 {
     this.root.updateMatrixWorld(true);
-    if (this.isGlbPilotActive && this.glbAdapter) {
-      return this.glbAdapter.getMjolnirHeadWorldPosition(out);
+    const activeHumanoid = this.activeHumanoidAdapter;
+    if (this.isGlbPilotActive && activeHumanoid) {
+      return activeHumanoid.getMjolnirHeadWorldPosition(out);
     }
     if (this.mjolnirHeadSocket) {
       return this.mjolnirHeadSocket.getWorldPosition(out);

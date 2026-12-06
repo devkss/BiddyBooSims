@@ -331,16 +331,18 @@ export class HudController {
     this.soundBtn.textContent = muted ? '🔇 Muted' : '🔊 Sound';
   }
 
-  setKandyModelUI(pilotEnabled: boolean, pilotReady: boolean): void {
+  setKandyModelUI(pilotEnabled: boolean, readyCount: number, totalCount = 1): void {
     if (!this.kandyModelBtn) return;
-    const showingPilot = pilotEnabled && pilotReady;
+    const showingPilot = pilotEnabled && readyCount > 0;
     this.kandyModelBtn.classList.toggle('active', showingPilot);
     if (!pilotEnabled) {
-      this.kandyModelBtn.textContent = '🧱 Kandy: Classic';
-    } else if (pilotReady) {
-      this.kandyModelBtn.textContent = '🧑 Kandy: 3D';
+      this.kandyModelBtn.textContent = '🧱 Classic Cast';
+    } else if (readyCount >= totalCount) {
+      this.kandyModelBtn.textContent = '✨ 3D Cast';
+    } else if (readyCount > 0) {
+      this.kandyModelBtn.textContent = `⏳ 3D (${readyCount}/${totalCount})`;
     } else {
-      this.kandyModelBtn.textContent = '⏳ Kandy: Loading…';
+      this.kandyModelBtn.textContent = '⏳ Loading 3D…';
     }
   }
 

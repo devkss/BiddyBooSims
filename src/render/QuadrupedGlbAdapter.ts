@@ -1,0 +1,1060 @@
+import * as THREE from 'three';
+import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { AgentActivityState } from '../sim/CharacterAgent';
+import type {
+  CatRoutineAction,
+  CharacterRigId,
+  MiloRoutineAction,
+  RigClipName,
+  ScenePose,
+} from './CharacterRig';
+import { markSharedTexture } from './resourceManager';
+
+export type StandardQuadrupedBoneName =
+  | 'root'
+  | 'hips'
+  | 'spine'
+  | 'spineUpper'
+  | 'chest'
+  | 'neck'
+  | 'head'
+  | 'tailBase'
+  | 'tailTip'
+  | 'frontLegL'
+  | 'frontLegR'
+  | 'rearLegL'
+  | 'rearLegR';
+
+/**
+ * Normalizes Meshy Quadruped, Blender Rigify, or Sketchfab bone names onto
+ * canonical quadruped slots used by `QuadrupedGlbAdapter`.
+ */
+export function normalizeQuadrupedBoneName(raw: string): StandardQuadrupedBoneName | null {
+  const s = raw.trim().toLowerCase().replace(/^def[-_.]/, '');
+  if (s === 'root' || s === 'armature_root') return 'root';
+  if (s === 'hips' || s === 'pelvis' || s === 'hip') return 'hips';
+  if (s === 'chest' || s === 'thorax' || s === 'upperchest') return 'chest';
+  if (s === 'spine_03' || s === 'spine3' || s === 'spine_upper') return 'spineUpper';
+  if (s === 'spine2' || s === 'spine1' || s === 'spine' || s === 'spine_01' || s === 'spine_02') {
+    return 'spine';
+  }
+  if (s === 'neck2' || s === 'neck1' || s === 'neck') return 'neck';
+  if (s === 'head' || s === 'skull') return 'head';
+  if (s === 'tail_01' || s === 'tail1' || s === 'tail_base' || s === 'tailbase') return 'tailBase';
+  if (s === 'tail_06' || s === 'tail6' || s === 'tail_tip' || s === 'tailtip') return 'tailTip';
+  if (s === 'frontuprl' || s === 'frontleg.l' || s === 'front_leg_l' || s === 'leftfrontleg') {
+    return 'frontLegL';
+  }
+  if (s === 'frontuprr' || s === 'frontleg.r' || s === 'front_leg_r' || s === 'rightfrontleg') {
+    return 'frontLegR';
+  }
+  if (
+    s === 'rearlegl_01' ||
+    s === 'rearleg.l_01' ||
+    s === 'rearleg.l' ||
+    s === 'back_leg_l' ||
+    s === 'leftbackleg'
+  ) {
+    return 'rearLegL';
+  }
+  if (
+    s === 'rearlegr_01' ||
+    s === 'rearleg.r_01' ||
+    s === 'rearleg.r' ||
+    s === 'back_leg_r' ||
+    s === 'rightbackleg'
+  ) {
+    return 'rearLegR';
+  }
+  return null;
+}
+
+/**
+ * Traverses a loaded quadruped GLB scene and collects canonical bone references.
+ */
+export function findStandardQuadrupedBones(
+  root: THREE.Object3D
+): Partial<Record<StandardQuadrupedBoneName, THREE.Bone>> {
+  const found: Partial<Record<StandardQuadrupedBoneName, THREE.Bone>> = {};
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Bone)) return;
+    const canon = normalizeQuadrupedBoneName(obj.name);
+    if (!canon) return;
+    // Prefer `neck2` over `neck1` for head pivot proximity, and `tail_01` over `tail1`
+    if (!found[canon] || obj.name.toLowerCase() === 'neck2' || obj.name.toLowerCase() === 'tail_01') {
+      found[canon] = obj;
+    }
+  });
+  return found;
+}
+
+/**
+ * Calibrates Meshy / Blender PBR animal fur materials for BiddyBooSims' warm
+ * indoor dollhouse lighting: clears glTF default `metalness: 1` darkening,
+ * softens harsh normal shadow crush, and adds a subtle albedo-preserving bounce lift.
+ */
+export function polishQuadrupedFurMaterial(mat: THREE.MeshStandardMaterial): void {
+  mat.metalness = 0.0;
+  mat.roughness = Math.min(mat.roughness, 0.84);
+  if (mat.normalScale) {
+    mat.normalScale.multiplyScalar(0.62);
+  }
+  if (mat.aoMap) {
+    mat.aoMapIntensity = 0.42;
+  }
+  if (mat.map) {
+    mat.emissiveMap = mat.map;
+    mat.emissive.setHex(0xfff6ec);
+    mat.emissiveIntensity = 0.24;
+  }
+  mat.needsUpdate = true;
+}
+
+export interface QuadrupedUpdateState {
+  dt: number;
+  elapsed: number;
+  state: AgentActivityState;
+  clip: RigClipName;
+  speed: number;
+  playBoost: boolean;
+  leapProgress: number;
+  catAction: CatRoutineAction;
+  catActionElapsed: number;
+  miloAction: MiloRoutineAction;
+  miloActionElapsed: number;
+  scenePose: ScenePose;
+  isGreekGoddess: boolean;
+  isToastedCrisp: boolean;
+}
+
+let cachedSparkleTex: THREE.CanvasTexture | null = null;
+function getQuadSparkleTexture(): THREE.CanvasTexture | undefined {
+  if (typeof document === 'undefined') return undefined;
+  if (cachedSparkleTex) return cachedSparkleTex;
+  const size = 64;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  if (!ctx) return undefined;
+  const mid = size / 2;
+  const core = ctx.createRadialGradient(mid, mid, 0, mid, mid, mid * 0.65);
+  core.addColorStop(0, 'rgba(255, 255, 255, 1.0)');
+  core.addColorStop(0.28, 'rgba(255, 248, 210, 0.88)');
+  core.addColorStop(0.65, 'rgba(253, 224, 71, 0.25)');
+  core.addColorStop(1, 'rgba(253, 224, 71, 0)');
+  ctx.fillStyle = core;
+  ctx.fillRect(0, 0, size, size);
+
+  ctx.save();
+  ctx.translate(mid, mid);
+  for (let i = 0; i < 2; i++) {
+    ctx.rotate(i * (Math.PI / 2));
+    const ray = ctx.createLinearGradient(-mid, 0, mid, 0);
+    ray.addColorStop(0, 'rgba(255,255,255,0)');
+    ray.addColorStop(0.42, 'rgba(255,252,235,0.72)');
+    ray.addColorStop(0.5, 'rgba(255,255,255,1)');
+    ray.addColorStop(0.58, 'rgba(255,252,235,0.72)');
+    ray.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = ray;
+    ctx.beginPath();
+    ctx.moveTo(-mid + 2, 0);
+    ctx.quadraticCurveTo(0, -3.2, mid - 2, 0);
+    ctx.quadraticCurveTo(0, 3.2, -mid + 2, 0);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedSparkleTex = markSharedTexture(tex);
+  return tex;
+}
+
+const _tmpQuat = new THREE.Quaternion();
+const _tmpQuat2 = new THREE.Quaternion();
+const _tmpParentQuat = new THREE.Quaternion();
+const _tmpDeltaQuat = new THREE.Quaternion();
+const _tmpEuler = new THREE.Euler(0, 0, 0, 'XYZ');
+
+/**
+ * Reusable 3D Quadruped GLB Adapter (Meshy / Blender / Sketchfab rigged cats & dogs):
+ * - Auto-detects the `hips → chest` forward vector and aligns the model cleanly to `+Z`
+ * - Grounds paws at `y = 0` and normalizes to realistic household pet scale
+ * - Plays embedded quadruped clips (`idle`, `idleAlt`, `walk`, `run`, `sleep`, `play`) with smooth crossfades
+ * - Mounts Queen Rani's upgraded curved filigree gold Royal Tiara, draped silk Greek Goddess outfit,
+ *   laurel crown + sunburst halo, and Toasted Crisp smoke directly onto real 3D skeleton bones!
+ */
+export class QuadrupedGlbAdapter {
+  readonly root = new THREE.Group();
+
+  private readonly characterId: CharacterRigId;
+  private readonly modelPivot = new THREE.Group();
+  private readonly modelRoot: THREE.Object3D;
+  private readonly mixer: THREE.AnimationMixer;
+  private readonly bones: Partial<Record<StandardQuadrupedBoneName, THREE.Bone>>;
+  private readonly furMaterials: Array<{
+    mat: THREE.MeshStandardMaterial;
+    baseColor: THREE.Color;
+    baseEmissiveIntensity: number;
+  }> = [];
+
+  private readonly clipActions = new Map<
+    'idle' | 'idle1' | 'idle2' | 'walk' | 'run' | 'play' | 'sleep',
+    THREE.AnimationAction
+  >();
+  private activeClipKey: 'idle' | 'idle1' | 'idle2' | 'walk' | 'run' | 'play' | 'sleep' = 'idle';
+  private idleVariantTimer = 0;
+  private currentIdleVariant: 'idle' | 'idle1' | 'idle2' = 'idle';
+
+  private readonly headTopSocket = new THREE.Object3D();
+  private tiaraGroup: THREE.Group | null = null;
+  private tiaraGoldMat: THREE.MeshStandardMaterial | null = null;
+  private tiaraGemMat: THREE.MeshStandardMaterial | null = null;
+  private tiaraSparkles: THREE.Sprite[] = [];
+  private tiaraActivity = 0;
+  private tiaraPhase = 0;
+
+  private goddessBodyGroup: THREE.Group | null = null;
+  private goddessShawlPivot: THREE.Group | null = null;
+  private goddessCrownGroup: THREE.Group | null = null;
+  private goddessHaloRing: THREE.Group | null = null;
+
+  private crispSmokeGroup: THREE.Group | null = null;
+  private crispSmokePuffs: THREE.Mesh[] = [];
+  private lastCrispState = false;
+
+  private basePivotY = 0;
+  private basePivotZ = 0;
+
+  private constructor(
+    characterId: CharacterRigId,
+    gltf: GLTF,
+    targetHeight: number,
+    extraScale = 1,
+    yOffset = 0
+  ) {
+    this.characterId = characterId;
+    this.root.name = `QuadrupedGlbAdapter_${characterId}`;
+    this.modelRoot = gltf.scene;
+    this.bones = findStandardQuadrupedBones(this.modelRoot);
+
+    // 1. Set up AnimationMixer & register embedded quadruped animations
+    this.mixer = new THREE.AnimationMixer(this.modelRoot);
+    const findClip = (patterns: string[]): THREE.AnimationClip | undefined => {
+      for (const pat of patterns) {
+        const lower = pat.toLowerCase();
+        const exact = gltf.animations.find((c) => c.name.toLowerCase() === lower);
+        if (exact) return exact;
+      }
+      for (const pat of patterns) {
+        const lower = pat.toLowerCase();
+        const partial = gltf.animations.find((c) => c.name.toLowerCase().includes(lower));
+        if (partial) return partial;
+      }
+      return undefined;
+    };
+
+    const mapped: Array<
+      ['idle' | 'idle1' | 'idle2' | 'walk' | 'run' | 'play' | 'sleep', string[]]
+    > = [
+      ['idle', ['cat_idle', 'dog_idle01', 'idle']],
+      ['idle1', ['cat_idle1', 'dog_idle02']],
+      ['idle2', ['cat_idle2', 'dog_idle03', 'sniff']],
+      ['walk', ['cat_walk', 'dog_walk', 'walk']],
+      ['run', ['cat_run', 'dog_run', 'run']],
+      ['play', ['cat_sajiao', 'sajiao', 'play', 'wag']],
+      ['sleep', ['cat_shuijiao', 'shuijiao', 'sleep', 'lie', 'nap']],
+    ];
+    for (const [key, pats] of mapped) {
+      const clip = findClip(pats);
+      if (clip) {
+        const action = this.mixer.clipAction(clip);
+        action.loop = THREE.LoopRepeat;
+        this.clipActions.set(key, action);
+      }
+    }
+
+    // Play idle for one tiny tick so bones sit in their clean standing pose while measuring alignment!
+    const idleAction = this.clipActions.get('idle') ?? this.clipActions.values().next().value;
+    if (idleAction) {
+      idleAction.play();
+      this.mixer.update(0.05);
+    }
+
+    // 2. Enable shadows, disable frustum culling on skinned mesh, and polish fur PBR materials
+    this.modelRoot.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+        obj.frustumCulled = false;
+
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) {
+          if (m instanceof THREE.MeshStandardMaterial) {
+            polishQuadrupedFurMaterial(m);
+            this.furMaterials.push({
+              mat: m,
+              baseColor: m.color.clone(),
+              baseEmissiveIntensity: m.emissiveIntensity,
+            });
+          }
+        }
+      }
+    });
+
+    // 3. Auto-align facing axis onto +Z using hips → chest horizontal spine direction!
+    this.modelRoot.updateMatrixWorld(true);
+    let yawOffset = 0;
+    if (this.bones.hips && (this.bones.chest || this.bones.head)) {
+      const pHips = this.bones.hips.getWorldPosition(new THREE.Vector3());
+      const pFront = (this.bones.chest ?? this.bones.head)!.getWorldPosition(new THREE.Vector3());
+      const fwd = pFront.sub(pHips);
+      fwd.y = 0;
+      if (fwd.lengthSq() > 0.0001) {
+        fwd.normalize();
+        yawOffset = -Math.atan2(fwd.x, fwd.z);
+      }
+    }
+
+    this.modelPivot.name = `QuadrupedPivot_${characterId}`;
+    this.modelPivot.rotation.y = yawOffset;
+    this.modelPivot.add(this.modelRoot);
+    this.root.add(this.modelPivot);
+    this.root.updateMatrixWorld(true);
+
+    // 4. Scale to exact realistic house-pet height, center XZ on spine midpoint, ground paws at y = 0!
+    const rawBox = new THREE.Box3().setFromObject(this.modelPivot);
+    const rawHeight = Math.max(0.15, rawBox.max.y - rawBox.min.y);
+    const normScale = (targetHeight / rawHeight) * extraScale;
+    this.modelPivot.scale.setScalar(normScale);
+    this.root.updateMatrixWorld(true);
+
+    const scaledBox = new THREE.Box3().setFromObject(this.modelPivot);
+    let centerX = (scaledBox.min.x + scaledBox.max.x) * 0.5;
+    let centerZ = (scaledBox.min.z + scaledBox.max.z) * 0.5;
+    if (this.bones.hips && this.bones.chest) {
+      const ph = this.bones.hips.getWorldPosition(new THREE.Vector3());
+      const pc = this.bones.chest.getWorldPosition(new THREE.Vector3());
+      centerX = (ph.x + pc.x) * 0.5;
+      centerZ = (ph.z + pc.z) * 0.5;
+    }
+
+    this.basePivotY = -scaledBox.min.y + yOffset;
+    this.basePivotZ = -centerZ;
+    this.modelPivot.position.set(-centerX, this.basePivotY, this.basePivotZ);
+    this.root.updateMatrixWorld(true);
+
+    // 5. Attach real-scale bone-mounted head socket, Royal Tiara, Silk Greek Goddess Dress & Crisp Smoke!
+    this.attachSocketsAndAccessories(normScale);
+  }
+
+  static async load(
+    loader: GLTFLoader,
+    characterId: CharacterRigId,
+    glbUrl: string,
+    options?: { scale?: number; yOffset?: number; targetHeight?: number }
+  ): Promise<QuadrupedGlbAdapter> {
+    const gltf = await new Promise<GLTF>((resolve, reject) => {
+      loader.load(glbUrl, resolve, undefined, reject);
+    });
+    const defaultHeight = characterId === 'milo' ? 0.36 : 0.46;
+    return new QuadrupedGlbAdapter(
+      characterId,
+      gltf,
+      options?.targetHeight ?? defaultHeight,
+      options?.scale ?? 1,
+      options?.yOffset ?? 0
+    );
+  }
+
+  /**
+   * Creates a real-world-meter anchor child on a bone, oriented to match character-root space
+   * (`+X` = left, `+Y` = up, `+Z` = forward) regardless of the GLB's native bone/export angle!
+   */
+  private createMeterAnchorOnBone(bone: THREE.Bone, normScale: number, name: string): THREE.Group {
+    this.root.updateMatrixWorld(true);
+    const rootQInv = this.root.getWorldQuaternion(new THREE.Quaternion()).invert();
+    const boneCharQ = rootQInv.multiply(bone.getWorldQuaternion(new THREE.Quaternion()));
+
+    const anchor = new THREE.Group();
+    anchor.name = name;
+    anchor.quaternion.copy(boneCharQ).invert();
+    anchor.scale.setScalar(1 / Math.max(0.001, normScale));
+    bone.add(anchor);
+    return anchor;
+  }
+
+  private attachSocketsAndAccessories(normScale: number): void {
+    const headBone = this.bones.head;
+    const chestBone = this.bones.chest ?? this.bones.spineUpper ?? this.bones.spine ?? this.bones.hips;
+
+    if (headBone) {
+      const headAnchor = this.createMeterAnchorOnBone(headBone, normScale, `${this.characterId}_HeadAnchor`);
+
+      // Floating speech-bubble anchor cleanly above Queen Rani's ears & tiara!
+      this.headTopSocket.name = `${this.characterId}_GlbHeadTopSocket`;
+      this.headTopSocket.position.set(0, 0.28, 0.02);
+      headAnchor.add(this.headTopSocket);
+
+      if (this.characterId === 'rani') {
+        this.buildSmoothRoyalTiara(headAnchor);
+        this.buildSmoothGoddessCrown(headAnchor);
+      }
+    }
+
+    if (chestBone && this.characterId === 'rani') {
+      const bodyAnchor = this.createMeterAnchorOnBone(chestBone, normScale, 'Rani_BodyAnchor');
+      this.buildSmoothGreekGoddessDress(bodyAnchor);
+      this.buildToastedCrispSmoke(bodyAnchor);
+    }
+  }
+
+  /**
+   * Upgraded high-detail filigreed 24k gold Royal Tiara contoured smoothly to sit
+   * cleanly between 3D Queen Rani's sculpted cat ears!
+   */
+  private buildSmoothRoyalTiara(headAnchor: THREE.Group): void {
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xfad24d,
+      metalness: 0.78,
+      roughness: 0.18,
+      emissive: 0xb87400,
+      emissiveIntensity: 0.24,
+    });
+    const roseRubyMat = new THREE.MeshStandardMaterial({
+      color: 0xf43f8e,
+      metalness: 0.22,
+      roughness: 0.1,
+      emissive: 0xec4899,
+      emissiveIntensity: 0.36,
+    });
+    const diamondMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      metalness: 0.18,
+      roughness: 0.08,
+      emissive: 0xfef9c3,
+      emissiveIntensity: 0.3,
+    });
+    const pearlMat = new THREE.MeshStandardMaterial({
+      color: 0xfffbeb,
+      metalness: 0.14,
+      roughness: 0.22,
+      emissive: 0xfef3c7,
+      emissiveIntensity: 0.16,
+    });
+    const emeraldMat = new THREE.MeshStandardMaterial({
+      color: 0x6ee7b7,
+      metalness: 0.25,
+      roughness: 0.12,
+      emissive: 0x34d399,
+      emissiveIntensity: 0.26,
+    });
+    this.tiaraGoldMat = goldMat;
+    this.tiaraGemMat = roseRubyMat;
+
+    const tiara = new THREE.Group();
+    tiara.name = 'GlbRani_SmoothRoyalTiara';
+    // Seated flush on 3D Rani's skull crown (+0.022m above head bone) nestled cleanly between her ears!
+    tiara.position.set(0, 0.024, -0.022);
+    tiara.rotation.x = -0.1;
+
+    const R = 0.037;
+    // 1. Curved smooth base circlet arc (filigree lower & beaded upper rim)
+    const arcPts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 16; i++) {
+      const a = THREE.MathUtils.lerp(-Math.PI * 0.52, Math.PI * 0.52, i / 16);
+      arcPts.push(new THREE.Vector3(Math.sin(a) * R, 0, Math.cos(a) * R - R * 0.45));
+    }
+    const baseCurve = new THREE.CatmullRomCurve3(arcPts);
+    const baseBand = new THREE.Mesh(new THREE.TubeGeometry(baseCurve, 24, 0.0046, 10, false), goldMat);
+    baseBand.castShadow = true;
+    tiara.add(baseBand);
+
+    // 2. Sculpted curved filigree double-arch rising gracefully to the central peak!
+    const archPts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 16; i++) {
+      const u = i / 16;
+      const a = THREE.MathUtils.lerp(-Math.PI * 0.46, Math.PI * 0.46, u);
+      const lift = Math.pow(Math.cos(a * 1.05), 1.6) * 0.036;
+      archPts.push(new THREE.Vector3(Math.sin(a) * (R * 0.98), 0.005 + lift, Math.cos(a) * (R * 0.98) - R * 0.45));
+    }
+    const filigreeArch = new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(archPts), 24, 0.0032, 8, false),
+      goldMat
+    );
+    tiara.add(filigreeArch);
+
+    // 3. Delicate twin scrollwork curls flanking the center crest
+    for (const side of [-1, 1]) {
+      const scrollPts = [
+        new THREE.Vector3(side * 0.005, 0.007, R * 0.54),
+        new THREE.Vector3(side * 0.015, 0.026, R * 0.46),
+        new THREE.Vector3(side * 0.025, 0.02, R * 0.32),
+        new THREE.Vector3(side * 0.031, 0.005, R * 0.16),
+      ];
+      const scroll = new THREE.Mesh(
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(scrollPts), 16, 0.002, 8, false),
+        goldMat
+      );
+      tiara.add(scroll);
+    }
+
+    // 4. Five tapered smooth spires crowned with lustrous pearls!
+    const spires: Array<{ a: number; h: number; pearlR: number }> = [
+      { a: 0, h: 0.046, pearlR: 0.0052 },
+      { a: -0.44, h: 0.034, pearlR: 0.004 },
+      { a: 0.44, h: 0.034, pearlR: 0.004 },
+      { a: -0.84, h: 0.022, pearlR: 0.003 },
+      { a: 0.84, h: 0.022, pearlR: 0.003 },
+    ];
+    for (const sp of spires) {
+      const sx = Math.sin(sp.a) * (R * 0.96);
+      const sz = Math.cos(sp.a) * (R * 0.96) - R * 0.45;
+      const rod = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.0012, 0.0032, sp.h, 10),
+        goldMat
+      );
+      rod.position.set(sx, sp.h * 0.5 + 0.002, sz);
+      rod.rotation.z = -sp.a * 0.16;
+      const pearl = new THREE.Mesh(new THREE.SphereGeometry(sp.pearlR, 12, 10), pearlMat);
+      pearl.position.set(sx - Math.sin(sp.a) * 0.002, sp.h + sp.pearlR * 0.55, sz);
+      tiara.add(rod, pearl);
+    }
+
+    // 5. Center faceted rose-ruby gem in a gold bezel + twin diamond & sage-emerald accent gems
+    const centerBezel = new THREE.Mesh(new THREE.TorusGeometry(0.0088, 0.0019, 8, 18), goldMat);
+    centerBezel.position.set(0, 0.019, R * 0.56);
+    const centerGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.0088, 1), roseRubyMat);
+    centerGem.scale.set(0.95, 1.15, 0.6);
+    centerGem.position.set(0, 0.019, R * 0.58);
+    tiara.add(centerBezel, centerGem);
+
+    for (const side of [-1, 1]) {
+      const sideDiamond = new THREE.Mesh(new THREE.OctahedronGeometry(0.0056, 1), diamondMat);
+      sideDiamond.scale.set(0.9, 1.1, 0.6);
+      sideDiamond.position.set(side * 0.017, 0.014, R * 0.47);
+      sideDiamond.rotation.y = side * 0.42;
+
+      const sideEmerald = new THREE.Mesh(new THREE.OctahedronGeometry(0.0042, 1), emeraldMat);
+      sideEmerald.position.set(side * 0.029, 0.009, R * 0.24);
+      sideEmerald.rotation.y = side * 0.8;
+      tiara.add(sideDiamond, sideEmerald);
+    }
+
+    // 6. Movement-driven 4-point star sparkle sprites!
+    const sparkleTex = getQuadSparkleTexture();
+    const sparkleAnchors = [
+      new THREE.Vector3(0, 0.064, R * 0.58),
+      new THREE.Vector3(-0.022, 0.048, R * 0.48),
+      new THREE.Vector3(0.022, 0.048, R * 0.48),
+    ];
+    for (const anchorPos of sparkleAnchors) {
+      const sMat = new THREE.SpriteMaterial({
+        ...(sparkleTex ? { map: sparkleTex } : {}),
+        color: 0xfff8dc,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const sp = new THREE.Sprite(sMat);
+      sp.position.copy(anchorPos);
+      sp.scale.set(0.001, 0.001, 1);
+      sp.visible = false;
+      tiara.add(sp);
+      this.tiaraSparkles.push(sp);
+    }
+
+    headAnchor.add(tiara);
+    this.tiaraGroup = tiara;
+  }
+
+  /**
+   * Sculpted 24k Gold Olive-Leaf Laurel Wreath + Luminous Sunburst Halo behind Goddess Rani's head!
+   */
+  private buildSmoothGoddessCrown(headAnchor: THREE.Group): void {
+    const olympusGoldMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.42,
+      roughness: 0.2,
+      metalness: 0.84,
+    });
+    const haloGlowMat = new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+    });
+
+    const crown = new THREE.Group();
+    crown.name = 'GlbRani_SmoothGoddessCrown';
+    // Hugs the crown of Rani's head around her ears/tiara (not out over her brow!)
+    crown.position.set(0, 0.022, -0.022);
+    crown.visible = false;
+
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.056, 0.0038, 10, 28), olympusGoldMat);
+    band.rotation.x = Math.PI / 2 - 0.14;
+    crown.add(band);
+
+    // 14 delicately tapered gold olive laurel leaves curving smoothly along the wreath
+    for (let i = 0; i < 14; i++) {
+      const side = i < 7 ? -1 : 1;
+      const idx = i % 7;
+      const ang = (idx / 6) * Math.PI * 0.78 - Math.PI * 0.24;
+      const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.012, 10, 8), olympusGoldMat);
+      leaf.scale.set(0.45, 1.5, 0.25);
+      leaf.position.set(
+        side * Math.cos(ang * 0.55) * 0.058,
+        0.006 + idx * 0.0055,
+        Math.sin(ang) * 0.05
+      );
+      leaf.rotation.z = -side * (0.48 + idx * 0.08);
+      leaf.rotation.y = side * 0.36;
+      crown.add(leaf);
+    }
+
+    // Radiant spinning double-ring sunburst halo cleanly behind & above Goddess Rani's ears
+    const haloGroup = new THREE.Group();
+    haloGroup.position.set(0, 0.072, -0.058);
+    const outerRing = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.006, 10, 36), olympusGoldMat);
+    const innerRing = new THREE.Mesh(new THREE.TorusGeometry(0.086, 0.0035, 8, 28), haloGlowMat);
+    haloGroup.add(outerRing, innerRing);
+    for (let r = 0; r < 12; r++) {
+      const a = (r / 12) * Math.PI * 2;
+      const ray = new THREE.Mesh(new THREE.ConeGeometry(0.006, 0.038, 6), olympusGoldMat);
+      ray.position.set(Math.cos(a) * 0.128, Math.sin(a) * 0.128, 0);
+      ray.rotation.z = a - Math.PI / 2;
+      haloGroup.add(ray);
+    }
+    crown.add(haloGroup);
+
+    headAnchor.add(crown);
+    this.goddessCrownGroup = crown;
+    this.goddessHaloRing = haloGroup;
+  }
+
+  /**
+   * Upgraded smoothly contoured Ivory-Silk Greek Goddess Chiton Saddle Drape,
+   * 24k Gold Collar Necklace, Curved Waist Belt & Undulating Flowing Olympian Shawl!
+   */
+  private buildSmoothGreekGoddessDress(bodyAnchor: THREE.Group): void {
+    const chitonSilkMat = new THREE.MeshStandardMaterial({
+      color: 0xfffbeb,
+      emissive: 0xfef3c7,
+      emissiveIntensity: 0.18,
+      roughness: 0.42,
+      metalness: 0.06,
+      side: THREE.DoubleSide,
+    });
+    const olympusGoldMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.38,
+      roughness: 0.2,
+      metalness: 0.84,
+    });
+    const flowingShawlMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0xfef08a,
+      emissiveIntensity: 0.24,
+      roughness: 0.3,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+    });
+
+    const dress = new THREE.Group();
+    dress.name = 'GlbRani_SmoothGreekGoddessDress';
+    // Centered directly on 3D Rani's torso centerline (y=0.238m, chest bone at y=0.302m -> delta -0.064m!)
+    dress.position.set(0, -0.064, -0.095);
+    dress.visible = false;
+
+    // 1. Smooth curved silk mantle arching snugly over Rani's back (y=0.319m) & draping down both flanks!
+    const mantleGeo = new THREE.CylinderGeometry(
+      0.077,
+      0.082,
+      0.215,
+      24,
+      6,
+      true,
+      -Math.PI * 0.68,
+      Math.PI * 1.36
+    );
+    // Subtle vertical pleat ripple along the draped flanks for sculpted cloth folds!
+    const pos = mantleGeo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const vx = pos.getX(i);
+      const vy = pos.getY(i);
+      const vz = pos.getZ(i);
+      const ang = Math.atan2(vx, vz);
+      const pleat = Math.sin(vy * 44 + ang * 2) * 0.003;
+      const r = Math.hypot(vx, vz) + pleat;
+      pos.setX(i, Math.sin(ang) * r);
+      pos.setZ(i, Math.cos(ang) * r);
+    }
+    mantleGeo.computeVertexNormals();
+    const mantle = new THREE.Mesh(mantleGeo, chitonSilkMat);
+    // Rx(-PI/2) places open-arc apex (theta=0, +Z) strictly UP (+Y) over her spine & drapes down both flanks!
+    mantle.rotation.x = -Math.PI / 2;
+    mantle.scale.set(1.0, 1.0, 0.94);
+    mantle.castShadow = true;
+    dress.add(mantle);
+
+    // 2. Sculpted 24k gold trim edging along both lower silk skirt hems & shoulder brooches
+    for (const side of [-1, 1]) {
+      const hemPts: THREE.Vector3[] = [];
+      for (let i = 0; i <= 10; i++) {
+        const u = i / 10;
+        const z = THREE.MathUtils.lerp(-0.106, 0.106, u);
+        const wave = Math.sin(u * Math.PI * 3) * 0.0035;
+        hemPts.push(new THREE.Vector3(side * 0.069, -0.042 + wave, z));
+      }
+      const hemTrim = new THREE.Mesh(
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(hemPts), 20, 0.004, 8, false),
+        olympusGoldMat
+      );
+      dress.add(hemTrim);
+
+      // Golden Olympian shoulder brooches/clasps resting snugly on her shoulders
+      const clasp = new THREE.Mesh(new THREE.SphereGeometry(0.011, 12, 10), olympusGoldMat);
+      clasp.scale.set(1, 0.65, 1.15);
+      clasp.position.set(side * 0.048, 0.062, 0.082);
+      dress.add(clasp);
+    }
+
+    // 3. Curved 24k gold waist girdle cincture & Olympian jeweled neck collar hugging her torso!
+    const beltArch = new THREE.Mesh(
+      new THREE.TorusGeometry(0.081, 0.0055, 10, 28, Math.PI * 1.32),
+      olympusGoldMat
+    );
+    beltArch.rotation.z = -Math.PI * 0.16;
+    beltArch.position.set(0, 0, 0.004);
+    dress.add(beltArch);
+
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.064, 0.006, 10, 26), olympusGoldMat);
+    collar.rotation.x = Math.PI / 2 - 0.36;
+    collar.position.set(0, 0.036, 0.105);
+    const chestMedallion = new THREE.Mesh(new THREE.OctahedronGeometry(0.013, 1), olympusGoldMat);
+    chestMedallion.scale.set(0.9, 1.15, 0.45);
+    chestMedallion.position.set(0, -0.004, 0.158);
+    dress.add(collar, chestMedallion);
+
+    // 4. Contoured translucent silk Olympian cape/shawl resting right on her shoulders & curving down her back!
+    const shawlPivot = new THREE.Group();
+    shawlPivot.name = 'GlbRani_GoddessShawlPivot';
+    shawlPivot.position.set(0, 0.079, 0.068);
+
+    const shawlGeo = new THREE.PlaneGeometry(0.165, 0.25, 14, 16);
+    const sPos = shawlGeo.attributes.position;
+    for (let i = 0; i < sPos.count; i++) {
+      const px = sPos.getX(i);
+      const py = sPos.getY(i); // Under Rx(-PI/2): py=-0.125 maps to +Z (shoulders), py=+0.125 maps to -Z (haunches)!
+      const t = (py + 0.125) / 0.25; // 0 at shoulders -> 1 at trailing hem
+      const widthScale = 0.7 + t * 0.4;
+      // Curves smoothly DOWN over her rounded spine & hindquarters instead of sticking up like a board!
+      const archDrop = -(px * px) * 4.2 - t * t * 0.038;
+      const flutter = Math.sin(t * Math.PI * 2.4) * 0.005 * t;
+      sPos.setX(i, px * widthScale);
+      sPos.setZ(i, archDrop + flutter);
+    }
+    shawlGeo.computeVertexNormals();
+    const shawlMesh = new THREE.Mesh(shawlGeo, flowingShawlMat);
+    shawlMesh.rotation.x = -Math.PI / 2;
+    shawlMesh.position.set(0, 0.004, -0.125);
+    shawlPivot.add(shawlMesh);
+
+    const hemBarPts = [
+      new THREE.Vector3(-0.088, -0.066, -0.246),
+      new THREE.Vector3(0, -0.036, -0.25),
+      new THREE.Vector3(0.088, -0.066, -0.246),
+    ];
+    const shawlGoldTrim = new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(hemBarPts), 16, 0.0038, 8, false),
+      olympusGoldMat
+    );
+    shawlPivot.add(shawlGoldTrim);
+
+    dress.add(shawlPivot);
+    bodyAnchor.add(dress);
+    this.goddessBodyGroup = dress;
+    this.goddessShawlPivot = shawlPivot;
+  }
+
+  private buildToastedCrispSmoke(bodyAnchor: THREE.Group): void {
+    const group = new THREE.Group();
+    group.name = 'GlbRani_CrispSmoke';
+    group.visible = false;
+    const puffGeo = new THREE.SphereGeometry(0.042, 8, 8);
+    for (let i = 0; i < 5; i++) {
+      const puff = new THREE.Mesh(
+        puffGeo,
+        new THREE.MeshBasicMaterial({
+          color: i % 2 === 0 ? 0x334155 : 0x64748b,
+          transparent: true,
+          opacity: 0.5,
+          depthWrite: false,
+        })
+      );
+      group.add(puff);
+      this.crispSmokePuffs.push(puff);
+    }
+    bodyAnchor.add(group);
+    this.crispSmokeGroup = group;
+  }
+
+  setVisible(visible: boolean): void {
+    this.root.visible = visible;
+  }
+
+  getHeadWorldPosition(out = new THREE.Vector3()): THREE.Vector3 {
+    this.root.updateMatrixWorld(true);
+    if (this.bones.head) {
+      return this.headTopSocket.getWorldPosition(out);
+    }
+    return this.root.getWorldPosition(out).add(new THREE.Vector3(0, 0.65, 0));
+  }
+
+  private addBoneCharDelta(
+    boneName: StandardQuadrupedBoneName,
+    rx: number,
+    ry: number,
+    rz: number
+  ): void {
+    const bone = this.bones[boneName];
+    if (!bone) return;
+    this.root.updateMatrixWorld(true);
+    const rootInv = this.root.getWorldQuaternion(_tmpQuat2).invert();
+    if (bone.parent) {
+      bone.parent.getWorldQuaternion(_tmpParentQuat).premultiply(rootInv);
+    } else {
+      _tmpParentQuat.identity();
+    }
+    const curCharQ = _tmpQuat.copy(_tmpParentQuat).multiply(bone.quaternion);
+    _tmpEuler.set(rx, ry, rz, 'XYZ');
+    _tmpDeltaQuat.setFromEuler(_tmpEuler);
+    curCharQ.premultiply(_tmpDeltaQuat);
+    bone.quaternion.copy(_tmpParentQuat.invert().multiply(curCharQ));
+  }
+
+  private switchClip(
+    target: 'idle' | 'idle1' | 'idle2' | 'walk' | 'run' | 'play' | 'sleep',
+    fadeDuration = 0.24
+  ): void {
+    const resolvedKey = this.clipActions.has(target) ? target : 'idle';
+    if (resolvedKey === this.activeClipKey) return;
+    const next = this.clipActions.get(resolvedKey);
+    const prev = this.clipActions.get(this.activeClipKey);
+    if (!next) return;
+
+    next.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).play();
+    if (prev && prev !== next) {
+      prev.crossFadeTo(next, fadeDuration, false);
+    }
+    this.activeClipKey = resolvedKey;
+  }
+
+  update(p: QuadrupedUpdateState): void {
+    const isMoving =
+      (p.state === 'walking' || p.state === 'climbing_up' || p.state === 'climbing_down') &&
+      p.speed > 0.05;
+
+    // 1. Choose & advance the best embedded Meshy quadruped animation clip!
+    let targetClip: 'idle' | 'idle1' | 'idle2' | 'walk' | 'run' | 'play' | 'sleep' = 'idle';
+    if (p.state === 'napping' && p.scenePose === 'none') {
+      targetClip = this.clipActions.has('sleep') ? 'sleep' : 'idle';
+    } else if (isMoving || p.scenePose === 'speed_run') {
+      const wantRun = p.playBoost || p.speed > 1.65 || p.scenePose === 'speed_run';
+      targetClip = wantRun && this.clipActions.has('run') ? 'run' : 'walk';
+    } else if (p.clip === 'talk' || p.catAction === 'mirror_admire') {
+      targetClip = this.clipActions.has('play') ? 'play' : 'idle';
+    } else if (p.clip === 'eat') {
+      targetClip = this.clipActions.has('idle2') ? 'idle2' : 'idle';
+    } else {
+      // Gently vary between cat_idle / cat_idle1 / cat_idle2 when relaxing so Rani feels genuinely alive!
+      this.idleVariantTimer += p.dt;
+      if (this.idleVariantTimer > 8.0) {
+        this.idleVariantTimer = 0;
+        const variants: Array<'idle' | 'idle1' | 'idle2'> = ['idle', 'idle1', 'idle2'].filter(
+          (k) => this.clipActions.has(k as 'idle' | 'idle1' | 'idle2')
+        ) as Array<'idle' | 'idle1' | 'idle2'>;
+        if (variants.length > 1) {
+          const nextIdx = (variants.indexOf(this.currentIdleVariant) + 1) % variants.length;
+          this.currentIdleVariant = variants[nextIdx];
+        }
+      }
+      targetClip = this.currentIdleVariant;
+    }
+
+    this.switchClip(targetClip, 0.24);
+
+    const activeAction = this.clipActions.get(this.activeClipKey);
+    if (activeAction) {
+      if (targetClip === 'walk') {
+        activeAction.timeScale = THREE.MathUtils.clamp(p.speed * 1.15, 0.65, 2.35);
+      } else if (targetClip === 'run') {
+        activeAction.timeScale = THREE.MathUtils.clamp(p.speed * 0.72, 0.85, 2.2);
+      } else {
+        activeAction.timeScale = 1.0;
+      }
+    }
+
+    this.mixer.update(p.dt);
+
+    // 2. Smooth body pitch/height adjustments for sitting, napping, leaps, cat actions & Set Scenes!
+    let extraY = 0;
+    let extraPitch = 0;
+    let extraRoll = 0;
+
+    if (p.state === 'sitting' && p.scenePose === 'none' && p.catAction === 'none') {
+      extraY = -0.045;
+      extraPitch = -0.18;
+    } else if (p.state === 'napping' && p.scenePose === 'none') {
+      extraY = -0.025;
+    }
+
+    if (p.leapProgress >= 0 && p.scenePose === 'none') {
+      extraPitch += -Math.cos(p.leapProgress * Math.PI) * 0.28;
+    }
+
+    if (p.scenePose === 'none') {
+      const ct = p.catActionElapsed;
+      if (p.catAction === 'mirror_admire') {
+        extraPitch = -0.22;
+        this.addBoneCharDelta(
+          'head',
+          0.14 + Math.sin(ct * 2.1) * 0.06,
+          Math.sin(ct * 1.8) * 0.24,
+          Math.cos(ct * 1.8) * 0.14
+        );
+      } else if (p.catAction === 'mirror_pee') {
+        extraPitch = 0.18;
+        extraRoll = Math.sin(ct * 18) * 0.03;
+        this.addBoneCharDelta('head', -0.16, Math.sin(ct * 3.5) * 0.2, 0);
+      } else if (p.catAction === 'paw_swipe') {
+        const swipe = Math.sin(Math.min(1, ct / 0.48) * Math.PI);
+        extraPitch = 0.12 * swipe;
+        this.addBoneCharDelta('frontLegL', -0.85 * swipe, 0, -0.16 * swipe);
+        this.addBoneCharDelta('head', 0.22 * swipe, 0, 0);
+      } else if (p.catAction === 'laser_crouch') {
+        const wiggle = Math.sin(ct * 24.0);
+        extraY = -0.055;
+        extraPitch = 0.16;
+        extraRoll = wiggle * 0.14;
+        this.addBoneCharDelta('head', -0.22, -wiggle * 0.08, 0);
+      } else if (p.clip === 'eat') {
+        this.addBoneCharDelta('neck', 0.32, 0, 0);
+        this.addBoneCharDelta('head', 0.34 + Math.sin(p.elapsed * 6.5) * 0.08, 0, 0);
+      }
+    } else if (p.scenePose === 'extend_paw') {
+      extraPitch = -0.14;
+      this.addBoneCharDelta('frontLegL', -0.95 + Math.sin(p.elapsed * 3.8) * 0.06, 0, 0.06);
+      this.addBoneCharDelta('head', 0.06, 0, Math.sin(p.elapsed * 2.2) * 0.04);
+    } else if (p.scenePose === 'bipedal_touch') {
+      extraY = 0.14;
+      extraPitch = -0.95;
+      this.addBoneCharDelta('head', 0.72, 0, Math.sin(p.elapsed * 2.8) * 0.05);
+      this.addBoneCharDelta('frontLegL', -0.35 + Math.sin(p.elapsed * 7.2) * 0.14, 0, 0);
+    } else if (p.scenePose === 'bow' || p.scenePose === 'bow_and_toss') {
+      const bowWave = (1 - Math.cos(p.elapsed * 3.1)) * 0.5;
+      extraPitch = 0.08 + bowWave * 0.32;
+      extraY = -bowWave * 0.035;
+      this.addBoneCharDelta('head', 0.12 + bowWave * 0.2, 0, 0);
+    } else if (p.scenePose === 'kiss_paw') {
+      const dip = 0.5 + 0.5 * Math.sin(p.elapsed * 5.2);
+      extraPitch = 0.18 + dip * 0.1;
+      this.addBoneCharDelta('head', 0.24 + dip * 0.12, 0, 0);
+    } else if (p.scenePose === 'look_up') {
+      extraPitch = -0.14;
+      this.addBoneCharDelta('head', -0.46, Math.sin(p.elapsed * 2.8) * 0.1, 0);
+    }
+
+    this.modelPivot.position.y = this.basePivotY + extraY;
+    this.modelPivot.position.z = this.basePivotZ;
+    this.root.rotation.x = extraPitch;
+    this.root.rotation.z = extraRoll;
+
+    // 3. Movement-driven Royal Tiara sparkle & shimmer!
+    if (this.tiaraGoldMat && this.tiaraGemMat && this.tiaraSparkles.length > 0) {
+      const smooth = 1 - Math.exp(-6.0 * p.dt);
+      const targetAct = isMoving || p.isGreekGoddess ? 1 : 0;
+      this.tiaraActivity += (targetAct - this.tiaraActivity) * smooth;
+
+      let shimmerPeak = 0;
+      if (this.tiaraActivity > 0.02) {
+        this.tiaraPhase += p.dt * 2.1;
+        for (let i = 0; i < this.tiaraSparkles.length; i++) {
+          const sp = this.tiaraSparkles[i];
+          const mat = sp.material as THREE.SpriteMaterial;
+          const wave = Math.sin(this.tiaraPhase + i * ((Math.PI * 2) / 3));
+          const env = wave > 0 ? Math.pow(wave, 2.2) * this.tiaraActivity : 0;
+          if (env > shimmerPeak) shimmerPeak = env;
+          if (env > 0.03) {
+            sp.visible = true;
+            const sz = 0.018 + env * 0.095;
+            sp.scale.set(sz, sz, 1);
+            mat.opacity = env * 0.94;
+            mat.rotation = this.tiaraPhase * 0.6 + i;
+          } else {
+            sp.visible = false;
+            mat.opacity = 0;
+          }
+        }
+      } else {
+        for (const sp of this.tiaraSparkles) {
+          sp.visible = false;
+          (sp.material as THREE.SpriteMaterial).opacity = 0;
+        }
+      }
+      this.tiaraGoldMat.emissiveIntensity = 0.24 + this.tiaraActivity * 0.22 + shimmerPeak * 0.34;
+      this.tiaraGemMat.emissiveIntensity = 0.34 + this.tiaraActivity * 0.28 + shimmerPeak * 0.62;
+    }
+
+    if (this.tiaraGroup) {
+      this.tiaraGroup.rotation.z = p.isToastedCrisp ? 0.38 : 0;
+    }
+
+    // 4. Greek Goddess Silk Dress, Billowing Shawl & Spinning Sunburst Halo!
+    if (this.goddessBodyGroup) this.goddessBodyGroup.visible = p.isGreekGoddess;
+    if (this.goddessCrownGroup) this.goddessCrownGroup.visible = p.isGreekGoddess;
+    if (this.goddessShawlPivot && p.isGreekGoddess) {
+      this.goddessShawlPivot.rotation.x = Math.sin(p.elapsed * 3.8) * 0.09;
+      this.goddessShawlPivot.rotation.z = Math.cos(p.elapsed * 2.6) * 0.06;
+    }
+    if (this.goddessHaloRing && p.isGreekGoddess) {
+      this.goddessHaloRing.rotation.z = p.elapsed * 0.85;
+      this.goddessHaloRing.scale.setScalar(1 + Math.sin(p.elapsed * 4.2) * 0.05);
+    }
+
+    // 5. Toasted Crisp Soot Tint + Rising Wispy Smoke Puffs (when Super Milo lasers Rani!)
+    if (this.lastCrispState !== p.isToastedCrisp) {
+      this.lastCrispState = p.isToastedCrisp;
+      for (const entry of this.furMaterials) {
+        if (p.isToastedCrisp) {
+          entry.mat.color.setHex(0x282422);
+          entry.mat.emissiveIntensity = 0.02;
+        } else {
+          entry.mat.color.copy(entry.baseColor);
+          entry.mat.emissiveIntensity = entry.baseEmissiveIntensity;
+        }
+      }
+    }
+    if (this.crispSmokeGroup) {
+      this.crispSmokeGroup.visible = p.isToastedCrisp;
+      if (p.isToastedCrisp) {
+        for (let i = 0; i < this.crispSmokePuffs.length; i++) {
+          const puff = this.crispSmokePuffs[i];
+          const phase = (p.elapsed * 0.72 + i * 0.2) % 1;
+          puff.position.set(
+            Math.sin(p.elapsed * 2.5 + i * 1.4) * 0.065,
+            0.08 + phase * 0.42,
+            -0.06 + (i % 2 === 0 ? 0.08 : -0.06) + Math.cos(p.elapsed * 2.1 + i) * 0.035
+          );
+          puff.scale.setScalar(0.45 + phase * 1.15);
+          (puff.material as THREE.MeshBasicMaterial).opacity = (1 - phase) * 0.54;
+        }
+      }
+    }
+  }
+}

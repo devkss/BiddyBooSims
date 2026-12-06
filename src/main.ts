@@ -843,17 +843,23 @@ const hud = new HudController({
     hud.showToast(muted ? '🔇 Sound effects muted' : '🔊 Sound effects ON!');
   },
   onToggleKandyModel: () => {
-    const kandyRig = rigs.get('kandy');
-    if (!kandyRig) return;
-    const next = !kandyRig.isGlbPilotEnabled;
-    kandyRig.setGlbPilotEnabled(next);
-    hud.setKandyModelUI(kandyRig.isGlbPilotEnabled, kandyRig.isGlbPilotReady);
+    const pilotIds: HouseholdCharacterId[] = ['kandy', 'rani'];
+    const pilotRigs = pilotIds
+      .map((id) => rigs.get(id))
+      .filter((r): r is CharacterRig => Boolean(r));
+    if (pilotRigs.length === 0) return;
+    const next = !pilotRigs[0].isGlbPilotEnabled;
+    for (const r of pilotRigs) {
+      r.setGlbPilotEnabled(next);
+    }
+    const readyCount = pilotRigs.filter((r) => r.isGlbPilotReady).length;
+    hud.setKandyModelUI(next, readyCount, pilotRigs.length);
     hud.showToast(
-      kandyRig.isGlbPilotActive
-        ? '🧑 Kandy: Stylized 3D Skinned Pilot (.glb + Mixamo) active!'
+      next && readyCount > 0
+        ? '✨ 3D Cast (Kandy & Queen Rani .glb) active!'
         : next
-          ? '⏳ Loading Kandy 3D Pilot model…'
-          : '🧱 Kandy: Classic procedural rig restored!'
+          ? '⏳ Loading 3D Cast models…'
+          : '🧱 Classic procedural rigs restored!'
     );
   },
   onReleaseSceneCamera: () => {
@@ -881,12 +887,17 @@ refreshCatalogPlacedCounts();
 hud.setTimeUI(timeMode, getUkTimeOfDay());
 updateSkyMood();
 
-const kandyPilotRig = rigs.get('kandy');
-if (kandyPilotRig) {
-  hud.setKandyModelUI(kandyPilotRig.isGlbPilotEnabled, kandyPilotRig.isGlbPilotReady);
-  kandyPilotRig.onGlbPilotReady = () => {
-    hud.setKandyModelUI(kandyPilotRig.isGlbPilotEnabled, kandyPilotRig.isGlbPilotReady);
-  };
+const pilotCastRigs = (['kandy', 'rani'] as HouseholdCharacterId[])
+  .map((id) => rigs.get(id))
+  .filter((r): r is CharacterRig => Boolean(r));
+const syncPilotCastHud = () => {
+  const enabled = pilotCastRigs[0]?.isGlbPilotEnabled ?? true;
+  const readyCount = pilotCastRigs.filter((r) => r.isGlbPilotReady).length;
+  hud.setKandyModelUI(enabled, readyCount, pilotCastRigs.length);
+};
+syncPilotCastHud();
+for (const rig of pilotCastRigs) {
+  rig.onGlbPilotReady = syncPilotCastHud;
 }
 
 const buildTool = new BuildModeTool(dollhouse.scene, worldRegistry, furnitureMeshes, {

@@ -167,6 +167,11 @@ const DEFAULT_MIGRATIONS: ReadonlyArray<DefaultPlacementMigration> = [
     skipIfDefExistsOnFloor: true,
   },
   {
+    id: 'v2.33_living_milo_tug_rope',
+    placement: { instanceId: 'milo_tug_rope_1', defId: 'milo_tug_rope', floor: 0, x: 15, z: 0, rotation: 0 },
+    skipIfDefExistsOnFloor: true,
+  },
+  {
     id: 'v1.58_bedroom_raja_bed',
     placement: { instanceId: 'raja_cat_bed_1', defId: 'raja_cat_bed', floor: 1, x: 19, z: 0, rotation: 0 },
     skipIfDefExistsOnFloor: true,

@@ -49,7 +49,7 @@ export class DoorAndIntruderModule {
   /** Returns true when Royal Door Service currently owns Kandy's script override. */
   isKandyOwnedByDoorService(): boolean {
     return (
-      this.state.doorPhase === 'summoning' ||
+      (this.state.doorPhase === 'summoning' && this.state.kandySummonedForOut) ||
       this.state.doorPhase === 'opening_out' ||
       this.state.doorPhase === 'rani_stepping_out' ||
       this.state.doorPhase === 'closing_after_refusal' ||
@@ -63,15 +63,76 @@ export class DoorAndIntruderModule {
 
   /**
    * True only while Kandy is actively summoned/opening/closing a door for Queen Rani —
-   * NOT while Rani is simply playing outdoors on the lawn and Kandy is completely free!
+   * NOT while Rani is still walking downstairs to the door OR simply playing outdoors on the lawn!
    */
   isKandyBusyWithDoor(): boolean {
-    if (this.state.doorPhase === 'idle' || this.state.doorPhase === 'rani_outside') {
+    if (
+      this.state.doorPhase === 'idle' ||
+      this.state.doorPhase === 'rani_approaching_out' ||
+      this.state.doorPhase === 'rani_outside'
+    ) {
       return false;
+    }
+    if (this.state.doorPhase === 'summoning') {
+      return this.state.kandySummonedForOut;
     }
     if (this.state.doorPhase === 'rani_waiting_return') {
       return this.state.kandySummonedForReturn;
     }
+    return true;
+  }
+
+  private isRaniWaitingInsideAtDoor(rani: CharacterAgent, door: ExteriorDoorKind): boolean {
+    const spec = DOOR_SPECS[door];
+    const raniClearOfClosedDoor =
+      door === 'front' ? rani.position.x <= 11.95 : rani.position.z <= 4.45;
+    return (
+      rani.floor === 0 &&
+      !rani.onStairs &&
+      !rani.isOutdoors &&
+      raniClearOfClosedDoor &&
+      Math.hypot(rani.position.x - spec.insidePos.x, rani.position.z - spec.insidePos.z) < 0.85
+    );
+  }
+
+  private dispatchKandyToOpenDoorOut(
+    grid: NavGrid,
+    kandy: CharacterAgent,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks
+  ): boolean {
+    if (this.state.toiletPhase !== 'idle') return false;
+    if (kandy.onStairs || kandy.isOutdoors || kandy.inScriptOverride) return false;
+
+    const door = this.state.activeDoor;
+    const spec = DOOR_SPECS[door];
+    const kandyStartsUpstairs = kandy.floor === 1;
+    if (kandy.getActiveSlot()) kandy.vacateActiveSlot(grid, allAgents);
+
+    const kandyOk = kandy.walkToTile(
+      grid,
+      spec.kandyTile,
+      kandyStartsUpstairs
+        ? `Running downstairs for Queen Rani! 🏃👑`
+        : `Answering Queen Rani at the ${spec.label}`,
+      allAgents
+    );
+    if (!kandyOk) return false;
+
+    kandy.inScriptOverride = true;
+    kandy.speedMultiplier = kandyStartsUpstairs ? 1.68 : 1.0;
+    this.state.kandySummonedForOut = true;
+    callbacks.showBubble(
+      'kandy',
+      '👓 Kandy',
+      '#d97706',
+      kandyStartsUpstairs
+        ? `Coming, Your Majesty — running downstairs to the ${spec.label}! 🏃`
+        : door === 'back'
+          ? 'Too grand for the cat flap, eh? Coming to open the back door!'
+          : 'Right away, Your Majesty! Coming!',
+      3.2
+    );
     return true;
   }
 
@@ -118,7 +179,7 @@ export class DoorAndIntruderModule {
       return false;
     }
 
-    if (rani.onStairs || kandy.onStairs || rani.inScriptOverride || kandy.inScriptOverride) {
+    if (rani.onStairs || rani.inScriptOverride || rani.isOutdoors) {
       return false;
     }
 
@@ -126,36 +187,39 @@ export class DoorAndIntruderModule {
       preferredDoor ??
       (rani.currentRoom === 'kitchen' ? 'back' : Math.random() < 0.5 ? 'back' : 'front');
     const spec = DOOR_SPECS[door];
-    const kandyStartsUpstairs = kandy.floor === 1;
 
     if (rani.getActiveSlot()) rani.vacateActiveSlot(grid, allAgents);
-    if (kandy.getActiveSlot()) kandy.vacateActiveSlot(grid, allAgents);
 
-    const raniOk = rani.walkToTile(
-      grid,
-      spec.raniInTile,
-      door === 'back' ? 'Refusing cat flap — demanding back door! 👑' : 'Demanding front door service! 👑',
-      allAgents
-    );
-    const kandyOk = kandy.walkToTile(
-      grid,
-      spec.kandyTile,
-      kandyStartsUpstairs
-        ? `Running downstairs for Queen Rani! 🏃👑`
-        : `Answering Queen Rani at the ${spec.label}`,
-      allAgents
-    );
-    if (!raniOk || !kandyOk) return false;
+    const raniAlreadyHere = this.isRaniWaitingInsideAtDoor(rani, door);
+    if (!raniAlreadyHere) {
+      const raniOk = rani.walkToTile(
+        grid,
+        spec.raniInTile,
+        door === 'back'
+          ? 'Heading to back door (refusing cat flap!) 👑'
+          : 'Heading to front door! 👑',
+        allAgents
+      );
+      if (!raniOk) return false;
+    } else {
+      rani.stopWalking(true);
+      rani.faceToward(spec.thresholdOut);
+      rani.statusLabel =
+        door === 'back'
+          ? 'Waiting at back door for Kandy! 👑'
+          : 'Waiting at front door for Kandy! 👑';
+    }
 
     this.state.activeDoor = door;
     this.state.raniPreferredOutdoorActivity = preferredOutdoorActivity;
     this.state.raniOutdoorRun = null;
-    this.state.doorPhase = 'summoning';
-    this.state.doorHardTimeout = 36;
+    this.state.kandySummonedForOut = false;
+    this.state.kandySummonedForReturn = false;
+    this.state.kandyRequestedForReturn = false;
+    this.state.raniAnnouncedReturnAtDoor = false;
+    this.state.doorHardTimeout = 44;
     this.state.doorReminderTimer = 7.0;
     rani.inScriptOverride = true;
-    kandy.inScriptOverride = true;
-    kandy.speedMultiplier = kandyStartsUpstairs ? 1.68 : 1.0;
 
     callbacks.showBubble(
       'rani',
@@ -167,17 +231,14 @@ export class DoorAndIntruderModule {
       3.4
     );
     callbacks.playSound?.('meow_rani');
-    callbacks.showBubble(
-      'kandy',
-      '👓 Kandy',
-      '#d97706',
-      kandyStartsUpstairs
-        ? `Coming, Your Majesty — running downstairs to the ${spec.label}! 🏃`
-        : door === 'back'
-          ? 'Too grand for the cat flap, eh? Coming to open the back door!'
-          : 'Right away, Your Majesty! Coming!',
-      3.2
-    );
+
+    // STRICT RULE: Kandy ONLY runs/walks to the door once Queen Rani is ALREADY waiting at the door!
+    if (raniAlreadyHere) {
+      this.state.doorPhase = 'summoning';
+      this.dispatchKandyToOpenDoorOut(grid, kandy, allAgents, callbacks);
+    } else {
+      this.state.doorPhase = 'rani_approaching_out';
+    }
     return true;
   }
 
@@ -220,14 +281,24 @@ export class DoorAndIntruderModule {
 
     if (kandy.onStairs) return false;
 
-    // If Rani was still wandering outside, bring her immediately to the outside threshold
+    // If Rani was still wandering outside, bring her to the outside threshold first!
+    const spec = DOOR_SPECS[this.state.activeDoor];
     if (this.state.doorPhase === 'rani_outside') {
       this.outdoor.releaseOutdoorCrittersFor('rani', callbacks);
       this.state.raniOutdoorRun = null;
       this.state.doorPhase = 'rani_waiting_return';
       this.state.doorReminderTimer = 8.0;
+      this.state.raniAnnouncedReturnAtDoor = false;
       rani.state = 'walking';
-      rani.statusLabel = `Waiting for Kandy at ${DOOR_SPECS[this.state.activeDoor].label}! 👑`;
+      rani.statusLabel = `Heading back to ${spec.label}! 👑`;
+    }
+
+    const raniAlreadyAtDoor =
+      Math.hypot(rani.position.x - spec.thresholdOut.x, rani.position.z - spec.thresholdOut.z) < 0.85;
+    // STRICT RULE: Kandy ONLY heads to the door once Rani is actually AT the outside threshold waiting!
+    if (!raniAlreadyAtDoor) {
+      this.state.kandyRequestedForReturn = true;
+      return true;
     }
 
     if (this.state.smokePhase !== 'idle') this.host.teardownSmokeBreak(agents);
@@ -236,7 +307,6 @@ export class DoorAndIntruderModule {
     if (kandy.getActiveSlot()) kandy.vacateActiveSlot(grid, allAgents);
 
     const kandyStartsUpstairs = kandy.floor === 1;
-    const spec = DOOR_SPECS[this.state.activeDoor];
     const ok = kandy.walkToTile(
       grid,
       spec.kandyTile,
@@ -250,6 +320,7 @@ export class DoorAndIntruderModule {
     kandy.inScriptOverride = true;
     kandy.speedMultiplier = kandyStartsUpstairs ? 1.68 : 1.0;
     this.state.kandySummonedForReturn = true;
+    this.state.kandyRequestedForReturn = false;
     callbacks.showBubble(
       'kandy',
       '👓 Kandy',
@@ -481,30 +552,68 @@ export class DoorAndIntruderModule {
       }
     }
 
+    if (this.state.doorPhase === 'rani_approaching_out') {
+      // Rani walks downstairs / across the room to the door FIRST — Kandy stays completely free until she arrives!
+      const raniHere = this.isRaniWaitingInsideAtDoor(rani, door);
+      if (!raniHere && rani.path.length === 0 && !rani.onStairs) {
+        if (!rani.walkToTile(grid, spec.raniInTile, `Heading to ${spec.label} 👑`, allAgents)) {
+          rani.position = { ...spec.insidePos };
+        }
+      }
+      if (raniHere) {
+        rani.stopWalking(true);
+        rani.faceToward(spec.thresholdOut);
+        rani.statusLabel = `Waiting at ${spec.label} for Kandy! 👑`;
+        this.state.doorPhase = 'summoning';
+        this.state.doorHardTimeout = 36;
+        this.state.doorReminderTimer = 7.5;
+        this.dispatchKandyToOpenDoorOut(grid, kandy, allAgents, callbacks);
+      }
+      return;
+    }
+
     if (this.state.doorPhase === 'summoning') {
-      const raniClearOfClosedDoor =
-        door === 'front' ? rani.position.x <= 11.95 : rani.position.z <= 4.45;
-      const raniHere =
-        rani.floor === 0 &&
-        raniClearOfClosedDoor &&
-        Math.hypot(rani.position.x - spec.insidePos.x, rani.position.z - spec.insidePos.z) < 0.85;
+      const raniHere = this.isRaniWaitingInsideAtDoor(rani, door);
       const kandyHere =
+        this.state.kandySummonedForOut &&
         kandy.floor === 0 &&
         !kandy.onStairs &&
         Math.hypot(kandy.position.x - kandyTargetWorld.x, kandy.position.z - kandyTargetWorld.z) < 1.05;
 
-      // Re-dispatch if either agent stopped short (or too close to the closed door!) before reaching their standoff spot!
+      // Re-dispatch Rani if she nudged away before reaching her standoff spot!
       if (!raniHere && rani.path.length === 0 && !rani.onStairs) {
         if (!rani.walkToTile(grid, spec.raniInTile, `Waiting at ${spec.label} 👑`, allAgents)) {
           rani.position = { ...spec.insidePos };
         }
       }
-      if (!kandyHere && kandy.path.length === 0 && !kandy.onStairs) {
+
+      // Now that Rani IS waiting at the door, summon Kandy as soon as he is free (never interrupting toilet/stairs!)
+      if (raniHere && !this.state.kandySummonedForOut) {
+        if (!this.dispatchKandyToOpenDoorOut(grid, kandy, allAgents, callbacks)) {
+          this.state.doorReminderTimer -= dt;
+          if (this.state.doorReminderTimer <= 0) {
+            this.state.doorReminderTimer = 8.0;
+            callbacks.showBubble(
+              'rani',
+              '👑 Queen Rani',
+              '#9d174d',
+              `Kandy!! Still waiting here at the ${spec.label}! 👑`,
+              3.0
+            );
+            callbacks.playSound?.('meow_rani');
+          }
+          // Refresh hard timeout gently while waiting for Kandy to finish stairs/toilet!
+          if (this.state.toiletPhase !== 'idle' || kandy.onStairs) {
+            this.state.doorHardTimeout = Math.max(this.state.doorHardTimeout, 20);
+          }
+        }
+      } else if (this.state.kandySummonedForOut && !kandyHere && kandy.path.length === 0 && !kandy.onStairs) {
         kandy.walkToTile(grid, spec.kandyTile, `Heading to ${spec.label} for Rani`, allAgents);
       }
 
       // STRICT RULE: Door ONLY opens when BOTH Rani AND Kandy are physically AT the door!
       if (raniHere && kandyHere) {
+        this.state.kandySummonedForOut = false;
         rani.stopWalking(true);
         kandy.stopWalking(true);
         kandy.speedMultiplier = 1.0;
@@ -610,8 +719,29 @@ export class DoorAndIntruderModule {
         this.state.doorPhase = 'rani_waiting_return';
         this.state.doorHardTimeout = 42;
         this.state.doorReminderTimer = 8.5;
+        this.state.raniAnnouncedReturnAtDoor = false;
+        this.state.kandyRequestedForReturn = false;
         rani.state = 'walking';
-        rani.statusLabel = `Waiting for Kandy to open ${spec.label}! 👑`;
+        rani.statusLabel = `Heading back to ${spec.label}! 👑`;
+        // Do NOT summon Kandy yet while Rani is still walking across the lawn — Kandy heads to the door ONLY once Rani reaches the threshold!
+      }
+      return;
+    }
+
+    if (this.state.doorPhase === 'rani_waiting_return') {
+      const raniAtDoor = glideOutdoorAroundHouse(rani, spec.thresholdOut, 1.35, dt);
+      if (!raniAtDoor) {
+        // Rani is still strolling back across the garden toward the door — keep Kandy completely undisturbed!
+        return;
+      }
+
+      rani.state = 'idle';
+      rani.yaw = spec.waitFaceYaw;
+      rani.statusLabel = `Waiting for Kandy at ${spec.label}! 👑`;
+
+      if (!this.state.raniAnnouncedReturnAtDoor) {
+        this.state.raniAnnouncedReturnAtDoor = true;
+        this.state.doorReminderTimer = 8.5;
         callbacks.showBubble(
           'rani',
           '👑 Queen Rani',
@@ -622,43 +752,6 @@ export class DoorAndIntruderModule {
           3.4
         );
         callbacks.playSound?.('meow_rani');
-        // If Autonomy is ON and Kandy is free (NEVER interrupting toilet!), Kandy automatically goes to let Her Majesty back in!
-        if (autonomyEnabled && this.state.toiletPhase === 'idle' && !kandy.onStairs && !kandy.inScriptOverride) {
-          if (kandy.getActiveSlot()) kandy.vacateActiveSlot(grid, allAgents);
-          const kandyStartsUpstairs = kandy.floor === 1;
-          const walked = kandy.walkToTile(
-            grid,
-            spec.kandyTile,
-            kandyStartsUpstairs
-              ? 'Running downstairs for Queen Rani! 🏃👑'
-              : `Letting Queen Rani in (${spec.label})`,
-            allAgents
-          );
-          if (walked) {
-            kandy.inScriptOverride = true;
-            kandy.speedMultiplier = kandyStartsUpstairs ? 1.68 : 1.0;
-            this.state.kandySummonedForReturn = true;
-            if (kandyStartsUpstairs) {
-              callbacks.showBubble(
-                'kandy',
-                '👓 Kandy',
-                '#d97706',
-                `Running downstairs to open the ${spec.label}, Your Majesty! 🏃`,
-                2.6
-              );
-            }
-          }
-        }
-      }
-      return;
-    }
-
-    if (this.state.doorPhase === 'rani_waiting_return') {
-      const raniAtDoor = glideOutdoorAroundHouse(rani, spec.thresholdOut, 1.35, dt);
-      if (raniAtDoor) {
-        rani.state = 'idle';
-        rani.yaw = spec.waitFaceYaw;
-        rani.statusLabel = `Waiting for Kandy at ${spec.label}! 👑`;
       }
 
       // Periodic royal meow reminder while waiting outside for Kandy to open the door!
@@ -677,14 +770,15 @@ export class DoorAndIntruderModule {
         callbacks.playSound?.('meow_rani');
       }
 
-      // If Autonomy is ON and Kandy is free, guide Kandy to the exact door (NEVER interrupting toilet/Thor/smoke!).
+      // NOW that Rani IS physically waiting at the outside threshold, dispatch Kandy (if Autonomy is ON or manually requested!)
       const kandyAtDoor =
         kandy.floor === 0 &&
         !kandy.onStairs &&
         Math.hypot(kandy.position.x - kandyTargetWorld.x, kandy.position.z - kandyTargetWorld.z) < 1.15;
 
       if (!kandyAtDoor && !kandy.onStairs && this.state.toiletPhase === 'idle') {
-        if (autonomyEnabled && !kandy.inScriptOverride) {
+        const shouldDispatch = autonomyEnabled || this.state.kandyRequestedForReturn;
+        if (shouldDispatch && !kandy.inScriptOverride) {
           if (kandy.getActiveSlot()) kandy.vacateActiveSlot(grid, allAgents);
           const kandyStartsUpstairs = kandy.floor === 1;
           const walked = kandy.walkToTile(
@@ -699,6 +793,7 @@ export class DoorAndIntruderModule {
             kandy.inScriptOverride = true;
             kandy.speedMultiplier = kandyStartsUpstairs ? 1.68 : 1.0;
             this.state.kandySummonedForReturn = true;
+            this.state.kandyRequestedForReturn = false;
             if (kandyStartsUpstairs) {
               callbacks.showBubble(
                 'kandy',
@@ -816,7 +911,10 @@ export class DoorAndIntruderModule {
     this.state.doorTimer = 0;
     this.state.doorReminderTimer = 0;
     this.state.doorHardTimeout = 0;
+    this.state.kandySummonedForOut = false;
     this.state.kandySummonedForReturn = false;
+    this.state.kandyRequestedForReturn = false;
+    this.state.raniAnnouncedReturnAtDoor = false;
   }
 
   updateCatFlapTrips(

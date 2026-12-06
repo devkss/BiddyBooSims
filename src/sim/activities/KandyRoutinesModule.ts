@@ -118,6 +118,7 @@ export class KandyRoutinesModule {
     this.state.toiletTimer = 0;
     this.state.toiletHardTimeout = 48;
     this.state.toiletCommentDone = false;
+    this.state.toiletSinkWaitBubbleShown = false;
     kandy.inScriptOverride = true;
     kandy.speedMultiplier = 1.0;
 
@@ -463,14 +464,14 @@ export class KandyRoutinesModule {
         kandy.kandyAction = 'toilet_sit';
         kandy.statusLabel = 'Sitting on the loo 🚽';
         this.state.toiletPhase = 'sitting_poo';
-        this.state.toiletTimer = 3.2;
+        this.state.toiletTimer = 2.0; // Sit for 2 seconds before wiping!
       }
       return;
     }
 
     if (this.state.toiletPhase === 'sitting_poo') {
       this.state.toiletTimer -= dt;
-      if (!this.state.toiletCommentDone && this.state.toiletTimer <= 2.65) {
+      if (!this.state.toiletCommentDone && this.state.toiletTimer <= 1.55) {
         if (maybeTriggerPetRoutineComment('bathroom', toilet.floor, 'toilet_poo', agents, callbacks)) {
           this.state.toiletCommentDone = true;
         }
@@ -549,12 +550,19 @@ export class KandyRoutinesModule {
             registry.resolveSlots(sink, 'human')[0]
           : undefined;
         if (sink && sinkSlot) {
-          const approach =
-            findNearestUnoccupiedWalkableTile(grid, sinkSlot.approachTile, allAgents, kandy.id, 2) ??
-            sinkSlot.approachTile;
-          if (kandy.walkToTile(grid, approach, 'Walking to sink to wash hands 🧼', allAgents)) {
+          const sinkCenter = registry.getWorldCenter(sink);
+          const sinkOccupied = this.isBathroomSinkOccupiedByOther(sink.instanceId, sink.floor, sinkCenter, allAgents);
+          const targetTile: TileCoord = sinkOccupied
+            ? findNearestUnoccupiedWalkableTile(grid, { floor: 1, x: 3, z: 4 }, allAgents, kandy.id, 3) ??
+              { floor: 1, x: 3, z: 4 }
+            : findNearestUnoccupiedWalkableTile(grid, sinkSlot.approachTile, allAgents, kandy.id, 2) ??
+              sinkSlot.approachTile;
+          const walkLabel = sinkOccupied
+            ? 'Waiting for bathroom sink to clear 🧼'
+            : 'Walking to sink to wash hands 🧼';
+          if (kandy.walkToTile(grid, targetTile, walkLabel, allAgents)) {
             this.state.toiletPhase = 'to_sink';
-            this.state.toiletHardTimeout = 20;
+            this.state.toiletHardTimeout = 28;
             return;
           }
         }
@@ -577,6 +585,60 @@ export class KandyRoutinesModule {
       }
 
       const sinkCenter = registry.getWorldCenter(sink);
+
+      // STRICT RULE: If Queen Rani (e.g. Magic Mirror!) or anyone else is currently in/on the Bathroom sink,
+      // Kandy waits politely nearby until they leave the sink before stepping up to wash his hands!
+      if (this.isBathroomSinkOccupiedByOther(sink.instanceId, sink.floor, sinkCenter, allAgents)) {
+        const distToSink = Math.hypot(
+          kandy.position.x - sinkSlot.anchorPos.x,
+          kandy.position.z - sinkSlot.anchorPos.z
+        );
+        if (distToSink < 0.72) {
+          const waitTile =
+            findNearestUnoccupiedWalkableTile(grid, { floor: 1, x: 3, z: 4 }, allAgents, kandy.id, 3) ??
+            { floor: 1 as const, x: 3, z: 4 };
+          kandy.walkToTile(grid, waitTile, 'Stepping back while sink is occupied 🧼', allAgents);
+        } else {
+          kandy.state = 'idle';
+          kandy.speed = 0;
+          kandy.kandyAction = 'none';
+          kandy.faceToward(sinkCenter);
+          kandy.statusLabel =
+            this.state.raniMirrorPhase !== 'idle'
+              ? 'Waiting for Queen Rani to get off the sink... 🪞🧼'
+              : 'Waiting for bathroom sink to clear... 🧼';
+        }
+        if (!this.state.toiletSinkWaitBubbleShown) {
+          this.state.toiletSinkWaitBubbleShown = true;
+          callbacks.showBubble(
+            'kandy',
+            '👓 Kandy',
+            '#d97706',
+            this.state.raniMirrorPhase !== 'idle'
+              ? 'Take your time with the mirror, Your Majesty — I’ll wait to wash my hands! 🧼😅'
+              : 'Waiting my turn at the bathroom sink! 🧼',
+            3.2
+          );
+        }
+        // Keep hard timeout refreshed while politely waiting so Kandy never skips washing hands!
+        this.state.toiletHardTimeout = Math.max(this.state.toiletHardTimeout, 24);
+        return;
+      }
+
+      // Sink is clear! If Kandy stood back waiting, walk up cleanly to the sink first before turning on the tap!
+      const distToAnchor = Math.hypot(
+        kandy.position.x - sinkSlot.anchorPos.x,
+        kandy.position.z - sinkSlot.anchorPos.z
+      );
+      if (distToAnchor > 0.85) {
+        const approach =
+          findNearestUnoccupiedWalkableTile(grid, sinkSlot.approachTile, allAgents, kandy.id, 2) ??
+          sinkSlot.approachTile;
+        if (kandy.walkToTile(grid, approach, 'Walking to sink to wash hands 🧼', allAgents)) {
+          return;
+        }
+      }
+
       kandy.position = { ...sinkSlot.anchorPos };
       kandy.yaw = sinkSlot.facingYaw;
       kandy.state = 'idle';
@@ -614,6 +676,26 @@ export class KandyRoutinesModule {
         this.finishKandyToilet(grid, agents, allAgents, callbacks);
       }
     }
+  }
+
+  private isBathroomSinkOccupiedByOther(
+    sinkInstanceId: string,
+    sinkFloor: number,
+    sinkCenter: { x: number; y: number; z: number },
+    allAgents: readonly CharacterAgent[]
+  ): boolean {
+    if (this.state.raniMirrorPhase !== 'idle') return true;
+    return allAgents.some((a) => {
+      if (a.id === 'kandy') return false;
+      if (a.getActiveSlot()?.objectId === sinkInstanceId) return true;
+      if (a.getPendingSlot()?.objectId === sinkInstanceId) return true;
+      if (a.floor !== sinkFloor || a.isOutdoors || a.onStairs) return false;
+      const dist = Math.hypot(a.position.x - sinkCenter.x, a.position.z - sinkCenter.z);
+      // Standing literally inside the sink basin footprint OR perched up on top of the vanity deck!
+      if (dist < 0.52) return true;
+      if (dist < 1.1 && a.position.y > sinkFloor * FLOOR_HEIGHT + 0.35) return true;
+      return false;
+    });
   }
 
   private startKandyToiletAction(
@@ -718,6 +800,7 @@ export class KandyRoutinesModule {
     this.state.toiletTimer = 0;
     this.state.toiletHardTimeout = 0;
     this.state.toiletCommentDone = false;
+    this.state.toiletSinkWaitBubbleShown = false;
   }
 
   // ==================== 7. KANDY FULL COFFEE ROUTINE (KETTLE -> SINK FILL -> BREW -> 5s SIP -> RETURN MUG!) ====================

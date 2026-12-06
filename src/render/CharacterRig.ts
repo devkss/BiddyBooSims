@@ -14,6 +14,7 @@ import {
   buildMiloBallMesh,
   buildMiloBlanketMesh,
   buildMiloTeddyMesh,
+  buildMiloTugRopeMesh,
 } from './models/householdProps';
 import { HumanoidGlbAdapter } from './HumanoidGlbAdapter';
 import { QuadrupedGlbAdapter } from './QuadrupedGlbAdapter';
@@ -28,6 +29,7 @@ export type CarriedPropKind =
   | 'milo_blanket'
   | 'milo_ball'
   | 'milo_teddy'
+  | 'milo_tug_rope'
   | 'coffee_mug'
   | 'kettle'
   | 'spray_bottle'
@@ -45,8 +47,18 @@ export type KandyRoutineAction =
   | 'drink_coffee'
   | 'spray_bottle'
   | 'laser_pointer'
-  | 'clean_tp';
-export type MiloRoutineAction = 'none' | 'teddy_hump' | 'happy_prance';
+  | 'clean_tp'
+  | 'belly_rub';
+export type MiloRoutineAction =
+  | 'none'
+  | 'teddy_hump'
+  | 'happy_prance'
+  | 'belly_roll'
+  | 'belly_roll_bliss'
+  | 'affection_nuzzle'
+  | 'tug_pull'
+  | 'tug_dragged_upside_down'
+  | 'sulk';
 export type CatRoutineAction =
   | 'none'
   | 'tp_bat'
@@ -54,7 +66,11 @@ export type CatRoutineAction =
   | 'laser_crouch'
   | 'paw_swipe'
   | 'mirror_admire'
-  | 'mirror_pee';
+  | 'mirror_pee'
+  | 'belly_roll'
+  | 'belly_roll_bliss'
+  | 'affection_nuzzle'
+  | 'tug_pull';
 export type MjolnirMode = 'none' | 'carry' | 'raise';
 export type CostumeKind =
   | 'normal'
@@ -74,6 +90,9 @@ export type ScenePose =
   | 'super_fly'
   | 'look_up'
   | 'superhero_knee'
+  | 'thor_crouch'
+  | 'thor_flight'
+  | 'thor_hover_spin'
   | 'extend_paw'
   | 'kiss_paw';
 
@@ -411,7 +430,8 @@ export class CharacterRig {
     }
 
     // Quadruped GLB pilot (Queen Rani, Raja, Billie, Milo, Ginger): load non-destructively alongside Classic pet rig!
-    const targetPetHeight = this.characterId === 'milo' ? 0.36 : 0.46;
+    // Milo stands at 95% of the cats' height (0.437m vs 0.46m -> 0.524m vs 0.552m at 1.2x scale!)
+    const targetPetHeight = this.characterId === 'milo' ? 0.437 : 0.46;
     void QuadrupedGlbAdapter.load(loader, this.characterId, entry.glbUrl, {
       scale: entry.scale ?? 1,
       yOffset: entry.yOffset ?? 0,
@@ -466,7 +486,7 @@ export class CharacterRig {
 
     if (entry.costumeGlbUrl) {
       this.costumeGlbRequested = true;
-      const targetPetHeight = this.characterId === 'milo' ? 0.36 : 0.46;
+      const targetPetHeight = this.characterId === 'milo' ? 0.437 : 0.46;
       void QuadrupedGlbAdapter.load(loader, this.characterId, entry.costumeGlbUrl, {
         scale: entry.scale ?? 1,
         yOffset: entry.yOffset ?? 0,
@@ -672,7 +692,7 @@ export class CharacterRig {
       );
       const scale = 0.72 + t * 2.95;
       ring.mesh.scale.set(scale, scale, 0.75 + t * 0.65);
-      ring.mesh.rotation.x = -0.35 - t * 0.48;
+      ring.mesh.rotation.x = -0.52 - t * 0.42;
       ring.mat.opacity = Math.sin(Math.min(1, t) * Math.PI) * 0.56 * (1 - t * 0.35);
     }
 
@@ -807,32 +827,31 @@ export class CharacterRig {
 
         const glow = this.haloGlowAmount;
         const tiltStrength = Math.min(1, this.haloSpinRate / 4.2);
-        const wobbleX = Math.sin(this.haloSpinAngle) * 0.14 * tiltStrength;
-        const wobbleZ = Math.cos(this.haloSpinAngle) * 0.11 * tiltStrength;
+        const wobbleX = Math.sin(this.haloSpinAngle) * 0.085 * tiltStrength;
+        const wobbleZ = Math.cos(this.haloSpinAngle) * 0.065 * tiltStrength;
 
         this.haloGroup.position.y =
-          this.haloBaseY + Math.sin(this.elapsed * 2.4) * 0.014 + glow * 0.015;
+          this.haloBaseY + Math.sin(this.elapsed * 2.4) * 0.01 + glow * 0.008;
         this.haloGroup.rotation.set(wobbleX, this.haloSpinAngle, wobbleZ);
 
-        // Serene steady gold when idle; warm glowing bloom while moving/chasing
-        this.haloMat.emissiveIntensity = 0.65 + glow * 0.85;
-        this.haloAuraMat.opacity = glow > 0.02 ? 0.06 + glow * 0.28 : 0;
-        const auraScale = 1 + glow * 0.12;
-        this.haloAuraMesh.scale.set(auraScale, auraScale, 1 + glow * 0.22);
+        // Subtle realistic gold halo: soft gentle glow while standing, same slim size spinning & lightly tilting while moving!
+        this.haloMat.emissiveIntensity = 0.34 + glow * 0.28;
+        this.haloAuraMat.opacity = 0.06 + glow * 0.1;
+        this.haloAuraMesh.scale.set(1, 1, 1);
 
         if (this.haloGlintSprite) {
           const gMat = this.haloGlintSprite.material as THREE.SpriteMaterial;
-          if (glow > 0.04) {
+          if (glow > 0.08) {
             this.haloGlintSprite.visible = true;
             const rimAngle = this.haloSpinAngle * 1.4;
             this.haloGlintSprite.position.set(
-              Math.cos(rimAngle) * 0.092,
-              0.01,
-              Math.sin(rimAngle) * 0.092
+              Math.cos(rimAngle) * 0.086,
+              0.008,
+              Math.sin(rimAngle) * 0.086
             );
-            const s = 0.028 + Math.min(1.2, glow) * 0.075;
+            const s = 0.018 + Math.min(1.0, glow) * 0.032;
             this.haloGlintSprite.scale.set(s, s, 1);
-            gMat.opacity = Math.min(1, glow * 0.88);
+            gMat.opacity = Math.min(0.5, glow * 0.45);
             gMat.rotation = this.haloSpinAngle * 0.5;
           } else {
             this.haloGlintSprite.visible = false;
@@ -929,14 +948,16 @@ export class CharacterRig {
             : 1.85;
         }
 
-        // Subtle head tilt back while exhaling smoke rings (absolute assignment — returns smoothly to 0!)
+        // Relaxed upright/reclined back + gentle upward head tilt back while blowing smoke rings!
+        const exT =
+          phase >= 0.44 && phase <= 0.82
+            ? Math.sin(((phase - 0.44) / 0.38) * Math.PI)
+            : 0;
+        if (this.kandyTorso) {
+          this.kandyTorso.rotation.x = -0.06 - exT * 0.06;
+        }
         if (this.kandyHead) {
-          if (phase >= 0.45 && phase <= 0.78) {
-            const exT = Math.sin(((phase - 0.45) / 0.33) * Math.PI);
-            this.kandyHead.rotation.x = -exT * 0.16;
-          } else {
-            this.kandyHead.rotation.x = 0;
-          }
+          this.kandyHead.rotation.x = -exT * 0.2;
         }
 
         // Continuous wispy ember smoke puffs rising from the lit cigarette tip
@@ -1024,12 +1045,13 @@ export class CharacterRig {
           } else {
             const w = (p - 0.44) / 0.56;
             const sweep = Math.sin(w * Math.PI * 2);
-            if (this.kandyTorso) this.kandyTorso.rotation.set(0.28, 0.16, -0.12);
-            if (this.kandyHead) this.kandyHead.rotation.set(0.16, 0.08, 0);
-            this.kandyArmLUpper.rotation.set(0.32 + sweep * 0.18, 0, -0.32);
-            this.kandyArmLFore.rotation.set(-0.78 + sweep * 0.16, 0, 0.36);
-            this.kandyArmRUpper.rotation.set(-0.58, 0, -0.08);
-            this.kandyArmRFore.rotation.set(-0.52, 0, 0.1);
+            // Gentle slight forward lean with wiping hand kept cleanly at seated knee/lap level (never down at feet!)
+            if (this.kandyTorso) this.kandyTorso.rotation.set(0.16, 0.08, -0.06);
+            if (this.kandyHead) this.kandyHead.rotation.set(0.14, 0.06, 0);
+            this.kandyArmLUpper.rotation.set(-0.76 + sweep * 0.14, 0.12, 0.14);
+            this.kandyArmLFore.rotation.set(-0.68 + sweep * 0.14, 0, -0.16);
+            this.kandyArmRUpper.rotation.set(-0.56, 0, -0.1);
+            this.kandyArmRFore.rotation.set(-0.56, 0, 0.1);
           }
         } else if (this.kandyAction === 'toilet_flush') {
           const press = Math.sin(Math.min(1, t / 0.9) * Math.PI);
@@ -1128,6 +1150,20 @@ export class CharacterRig {
           this.kandyArmRUpper.rotation.set(-0.82 - sweep * 0.18, 0, -0.22);
           this.kandyArmLFore.rotation.set(-0.42, 0, -0.18);
           this.kandyArmRFore.rotation.set(-0.42, 0, 0.18);
+        } else if (this.kandyAction === 'belly_rub') {
+          // Kneeling warmly beside a belly-up pet giving extra-affectionate two-handed tummy scritches!
+          const rub = Math.sin(t * 14.0);
+          if (this.kandyHips) this.kandyHips.position.set(0, 0.5, 0);
+          if (this.kandyTorso) this.kandyTorso.rotation.set(0.54 + Math.sin(t * 4.5) * 0.04, 0, 0);
+          if (this.kandyHead) this.kandyHead.rotation.set(0.32, Math.sin(t * 3.2) * 0.1, 0);
+          if (this.kandyLegLThigh) this.kandyLegLThigh.rotation.set(-1.28, 0, 0.12);
+          if (this.kandyLegLShin) this.kandyLegLShin.rotation.set(1.32, 0, 0);
+          if (this.kandyLegRThigh) this.kandyLegRThigh.rotation.set(0.36, 0, -0.12);
+          if (this.kandyLegRShin) this.kandyLegRShin.rotation.set(1.42, 0, 0);
+          this.kandyArmLUpper.rotation.set(-0.56 + rub * 0.12, 0, 0.16);
+          this.kandyArmRUpper.rotation.set(-0.56 - rub * 0.12, 0, -0.16);
+          this.kandyArmLFore.rotation.set(-0.34 - rub * 0.14, 0, -0.14);
+          this.kandyArmRFore.rotation.set(-0.34 + rub * 0.14, 0, 0.14);
         } else if (
           this.carriedItem === 'kettle' ||
           this.carriedItem === 'coffee_mug' ||
@@ -1168,6 +1204,43 @@ export class CharacterRig {
         this.quadHead.rotation.set(-0.24, Math.sin(mt * 7.5) * 0.16, 0);
         if (this.quadLegFL) this.quadLegFL.rotation.set(-0.55 * hop, 0, 0);
         if (this.quadLegFR) this.quadLegFR.rotation.set(0.45 * hop, 0, 0);
+      } else if (this.miloAction === 'belly_roll' || this.miloAction === 'belly_roll_bliss') {
+        // Rolled adorably belly-up on the floor begging for rubs (with happy hind-leg thump in bliss!)
+        const bliss = this.miloAction === 'belly_roll_bliss';
+        const rock = Math.sin(mt * (bliss ? 9.5 : 4.2)) * (bliss ? 0.24 : 0.15);
+        this.quadBody.position.y = 0.16;
+        this.quadBody.rotation.set(0, 0, Math.PI + rock);
+        this.quadHead.rotation.set(0.22, Math.sin(mt * 3.5) * 0.18, 0);
+        if (this.quadLegFL) this.quadLegFL.rotation.set(-0.45 + Math.sin(mt * 7) * 0.18, 0, 0.22);
+        if (this.quadLegFR) this.quadLegFR.rotation.set(-0.45 - Math.sin(mt * 7) * 0.18, 0, -0.22);
+        const kick = bliss ? Math.sin(mt * 22.0) * 0.55 : Math.sin(mt * 4.5) * 0.14;
+        if (this.quadLegBL) this.quadLegBL.rotation.set(0.32 + kick, 0, 0.18);
+        if (this.quadLegBR) this.quadLegBR.rotation.set(0.32 - kick * 0.5, 0, -0.18);
+      } else if (this.miloAction === 'affection_nuzzle') {
+        const nuz = Math.sin(mt * 7.5);
+        this.quadBody.position.y -= 0.04;
+        this.quadBody.rotation.set(0.18, nuz * 0.1, 0);
+        this.quadHead.rotation.set(0.28 + Math.abs(nuz) * 0.12, nuz * 0.26, 0);
+      } else if (this.miloAction === 'tug_pull') {
+        const yank = Math.sin(mt * 16.0);
+        this.quadBody.position.y -= 0.05;
+        this.quadBody.rotation.set(-0.22, yank * 0.14, yank * 0.1);
+        this.quadHead.rotation.set(0.12, yank * 0.32, yank * 0.16);
+        if (this.quadLegFL) this.quadLegFL.rotation.set(-0.42, 0, 0.12);
+        if (this.quadLegFR) this.quadLegFR.rotation.set(-0.42, 0, -0.12);
+      } else if (this.miloAction === 'tug_dragged_upside_down') {
+        const wob = Math.sin(mt * 11.0) * 0.16;
+        this.quadBody.position.y = 0.15;
+        this.quadBody.rotation.set(0.05, 0, Math.PI + wob);
+        this.quadHead.rotation.set(0.25, Math.sin(mt * 8) * 0.2, 0);
+        if (this.quadLegFL) this.quadLegFL.rotation.set(-0.6 + Math.sin(mt * 14) * 0.3, 0, 0.25);
+        if (this.quadLegFR) this.quadLegFR.rotation.set(-0.6 - Math.sin(mt * 14) * 0.3, 0, -0.25);
+        if (this.quadLegBL) this.quadLegBL.rotation.set(0.5 + Math.cos(mt * 14) * 0.25, 0, 0.2);
+        if (this.quadLegBR) this.quadLegBR.rotation.set(0.5 - Math.cos(mt * 14) * 0.25, 0, -0.2);
+      } else if (this.miloAction === 'sulk') {
+        this.quadBody.position.y -= 0.07;
+        this.quadBody.rotation.set(0.14, 0, 0);
+        this.quadHead.rotation.set(0.38, Math.sin(mt * 1.4) * 0.08, 0.12);
       }
     }
 
@@ -1226,6 +1299,29 @@ export class CharacterRig {
         this.quadHead.rotation.set(-0.18, Math.sin(ct * 3.5) * 0.22, 0);
         if (this.quadLegBL) this.quadLegBL.rotation.set(-0.28, 0, 0);
         if (this.quadLegBR) this.quadLegBR.rotation.set(-0.28, 0, 0);
+      } else if (this.catAction === 'belly_roll' || this.catAction === 'belly_roll_bliss') {
+        const bliss = this.catAction === 'belly_roll_bliss';
+        const rock = Math.sin(ct * (bliss ? 8.5 : 3.6)) * (bliss ? 0.22 : 0.14);
+        this.quadBody.position.y = 0.18;
+        this.quadBody.rotation.set(0, 0, Math.PI + rock);
+        this.quadHead.rotation.set(0.2, Math.sin(ct * 3.0) * 0.16, 0);
+        if (this.quadLegFL) this.quadLegFL.rotation.set(-0.52 + Math.sin(ct * 6.5) * 0.16, 0, 0.22);
+        if (this.quadLegFR) this.quadLegFR.rotation.set(-0.52 - Math.sin(ct * 6.5) * 0.16, 0, -0.22);
+        const kick = bliss ? Math.sin(ct * 18.0) * 0.42 : Math.sin(ct * 4.0) * 0.12;
+        if (this.quadLegBL) this.quadLegBL.rotation.set(0.32 + kick, 0, 0.18);
+        if (this.quadLegBR) this.quadLegBR.rotation.set(0.32 - kick * 0.6, 0, -0.18);
+      } else if (this.catAction === 'affection_nuzzle') {
+        const nuz = Math.sin(ct * 6.5);
+        this.quadBody.position.y -= 0.045;
+        this.quadBody.rotation.set(0.18, nuz * 0.1, 0);
+        this.quadHead.rotation.set(0.28 + Math.abs(nuz) * 0.12, nuz * 0.25, 0);
+      } else if (this.catAction === 'tug_pull') {
+        const yank = Math.sin(ct * 15.0);
+        this.quadBody.position.y -= 0.055;
+        this.quadBody.rotation.set(-0.2, yank * 0.14, yank * 0.1);
+        this.quadHead.rotation.set(0.1, yank * 0.3, yank * 0.15);
+        if (this.quadLegFL) this.quadLegFL.rotation.set(-0.42, 0, 0.12);
+        if (this.quadLegFR) this.quadLegFR.rotation.set(-0.42, 0, -0.12);
       }
     }
 
@@ -1236,33 +1332,51 @@ export class CharacterRig {
 
       if (holding) {
         const r = this.mjolnirRaiseBlend;
-        // Carry pose at side/front -> Thrust straight UP skyward overhead!
-        this.kandyArmRUpper.rotation.set(
-          THREE.MathUtils.lerp(-0.42, -3.02, r),
-          0,
-          THREE.MathUtils.lerp(-0.14, -0.1, r)
-        );
-        this.kandyArmRFore.rotation.set(
-          THREE.MathUtils.lerp(-0.5, -0.06, r),
-          0,
-          0
-        );
-        // Hold Mjölnir upright with hammer head above fist (slightly off-center forward/outward), cocking skyward on raise!
-        this.kandyMjolnirGroup.rotation.set(
-          THREE.MathUtils.lerp(-Math.PI * 0.58, 0, r),
-          0,
-          THREE.MathUtils.lerp(-0.16, -0.06, r)
-        );
-        if (this.kandyHead && r > 0.05) {
-          this.kandyHead.rotation.x = -0.2 * r;
+        if (this.scenePose === 'thor_crouch') {
+          // Coiled low & back before leaping skyward — hammer held steady (NOT spinning!)
+          this.kandyArmRUpper.rotation.set(0.45, 0, -0.34);
+          this.kandyArmRFore.rotation.set(-0.52, 0, 0);
+          this.kandyMjolnirGroup.rotation.set(-Math.PI * 0.45, 0, -0.18);
+        } else if (this.scenePose === 'thor_hover_spin') {
+          // Floating at the top: arm held high/out to the side whipping Mjölnir in a blazing whirlwind spin!
+          const spinAng = this.elapsed * 22.0;
+          this.kandyArmRUpper.rotation.set(-2.15 + Math.sin(spinAng) * 0.06, 0.14, -0.42);
+          this.kandyArmRFore.rotation.set(-0.28 + Math.cos(spinAng) * 0.08, 0, -0.14);
+          this.kandyMjolnirGroup.rotation.set(spinAng, 0.14, -0.18);
+          if (this.kandyHead) {
+            this.kandyHead.rotation.x = -0.18;
+          }
+        } else {
+          // Carry pose at side/front -> Thrust straight UP skyward overhead (static, NO spin!)
+          this.kandyArmRUpper.rotation.set(
+            THREE.MathUtils.lerp(-0.42, -3.02, r),
+            0,
+            THREE.MathUtils.lerp(-0.14, -0.1, r)
+          );
+          this.kandyArmRFore.rotation.set(
+            THREE.MathUtils.lerp(-0.5, -0.06, r),
+            0,
+            0
+          );
+          // Hold Mjölnir upright with hammer head above fist (slightly off-center forward/outward), cocking skyward on raise!
+          this.kandyMjolnirGroup.rotation.set(
+            THREE.MathUtils.lerp(-Math.PI * 0.58, 0, r),
+            0,
+            THREE.MathUtils.lerp(-0.16, -0.06, r)
+          );
+          if (this.kandyHead && r > 0.05) {
+            this.kandyHead.rotation.x = -0.2 * r;
+          }
         }
       }
       if (this.mjolnirAuraMat) {
         if (this.isThorCostume && holding) {
           this.mjolnirAuraMat.opacity =
-            this.mjolnirMode === 'raise'
-              ? 0.42 + Math.abs(Math.sin(this.elapsed * 26)) * 0.38
-              : 0.16 + Math.abs(Math.sin(this.elapsed * 10)) * 0.12;
+            this.scenePose === 'thor_hover_spin'
+              ? 0.58 + Math.abs(Math.sin(this.elapsed * 32)) * 0.4
+              : this.mjolnirMode === 'raise'
+                ? 0.42 + Math.abs(Math.sin(this.elapsed * 26)) * 0.38
+                : 0.16 + Math.abs(Math.sin(this.elapsed * 10)) * 0.12;
         } else {
           this.mjolnirAuraMat.opacity = 0;
         }
@@ -1270,11 +1384,12 @@ export class CharacterRig {
     }
 
     if (this.thorCapePivot && this.isThorCostume) {
-      const stormBillow = this.mjolnirMode === 'raise' ? 0.38 : isMoving ? 0.24 : 0.08;
+      const airborne = this.scenePose === 'thor_flight' || this.scenePose === 'thor_hover_spin';
+      const stormBillow = airborne ? 0.52 : this.mjolnirMode === 'raise' ? 0.38 : isMoving ? 0.24 : 0.08;
       this.thorCapePivot.rotation.x =
-        0.1 + stormBillow + Math.sin(this.elapsed * (this.mjolnirMode === 'raise' ? 14 : 5)) * 0.09;
+        0.1 + stormBillow + Math.sin(this.elapsed * (airborne || this.mjolnirMode === 'raise' ? 16 : 5)) * 0.1;
       this.thorCapePivot.rotation.z =
-        Math.cos(this.elapsed * (this.mjolnirMode === 'raise' ? 11 : 3.5)) * 0.055;
+        Math.cos(this.elapsed * (airborne || this.mjolnirMode === 'raise' ? 12 : 3.5)) * 0.065;
     }
 
     if (this.goddessShawlPivot && this.isGreekGoddess) {
@@ -1319,7 +1434,35 @@ export class CharacterRig {
     }
 
     // 4c. Procedural Set Scene Choreography Poses (bipedal paw-tap, bows, knee slam, paw kiss, salute, speed_run, super_fly, look_up!)
-    if (this.scenePose === 'superhero_knee' && this.characterId === 'kandy' && this.kandyHips && this.kandyTorso) {
+    if (this.scenePose === 'thor_crouch' && this.characterId === 'kandy' && this.kandyHips && this.kandyTorso) {
+      // Deep coiled superhero anticipation crouch right before rocketing skyward!
+      this.kandyHips.position.set(0, 0.6, 0);
+      this.kandyTorso.rotation.set(0.38, -0.1, 0);
+      if (this.kandyHead) this.kandyHead.rotation.set(-0.36, 0.08, 0);
+      if (this.kandyLegLThigh) this.kandyLegLThigh.rotation.set(-0.96, 0, 0.12);
+      if (this.kandyLegLShin) this.kandyLegLShin.rotation.set(1.42, 0, 0);
+      if (this.kandyLegRThigh) this.kandyLegRThigh.rotation.set(-0.88, 0, -0.12);
+      if (this.kandyLegRShin) this.kandyLegRShin.rotation.set(1.36, 0, 0);
+      if (this.kandyArmLUpper) this.kandyArmLUpper.rotation.set(0.34, 0, 0.42);
+      if (this.kandyArmLFore) this.kandyArmLFore.rotation.set(-0.46, 0, 0);
+    } else if (
+      (this.scenePose === 'thor_flight' || this.scenePose === 'thor_hover_spin') &&
+      this.characterId === 'kandy' &&
+      this.kandyHips &&
+      this.kandyTorso
+    ) {
+      // Iconic superhero flight pose: left knee bent heroically forward/up, right leg extended trailing back!
+      const sway = this.scenePose === 'thor_hover_spin' ? Math.sin(this.elapsed * 4.6) * 0.06 : 0;
+      this.kandyHips.position.set(0, 0.9, 0);
+      this.kandyTorso.rotation.set(-0.12, 0, 0);
+      if (this.kandyHead) this.kandyHead.rotation.set(-0.18, 0, 0);
+      if (this.kandyLegLThigh) this.kandyLegLThigh.rotation.set(-1.05 + sway, 0, 0.12);
+      if (this.kandyLegLShin) this.kandyLegLShin.rotation.set(1.35 + sway * 0.4, 0, 0);
+      if (this.kandyLegRThigh) this.kandyLegRThigh.rotation.set(0.32 - sway * 0.4, 0, -0.08);
+      if (this.kandyLegRShin) this.kandyLegRShin.rotation.set(0.28, 0, 0);
+      if (this.kandyArmLUpper) this.kandyArmLUpper.rotation.set(0.36, 0, 0.36);
+      if (this.kandyArmLFore) this.kandyArmLFore.rotation.set(-0.32, 0, 0);
+    } else if (this.scenePose === 'superhero_knee' && this.characterId === 'kandy' && this.kandyHips && this.kandyTorso) {
       // Classic iconic Thor / Iron Man Three-Point Superhero One-Knee Slam Landing!
       this.kandyHips.position.set(0, 0.5, 0);
       this.kandyTorso.rotation.set(0.46, -0.22, 0.05);
@@ -1614,7 +1757,7 @@ export class CharacterRig {
     }
 
     slot.origin.copy(origin);
-    slot.vel.set((Math.random() - 0.5) * 0.03, 0.18 + Math.random() * 0.04, 0.24 + Math.random() * 0.05);
+    slot.vel.set((Math.random() - 0.5) * 0.03, 0.25 + Math.random() * 0.05, 0.21 + Math.random() * 0.04);
     slot.age = -delaySec;
     slot.maxAge = 1.85;
     slot.active = true;
@@ -1805,17 +1948,21 @@ export class CharacterRig {
             ? buildMiloBallMesh()
             : item === 'milo_teddy'
               ? buildMiloTeddyMesh()
-              : item === 'kettle'
-                ? buildKettleMesh()
-                : buildCoffeeMugMesh(0xd97706);
+              : item === 'milo_tug_rope'
+                ? buildMiloTugRopeMesh()
+                : item === 'kettle'
+                  ? buildKettleMesh()
+                  : buildCoffeeMugMesh(0xd97706);
       const scale =
         item === 'milo_blanket'
           ? 0.62
           : item === 'milo_teddy'
-            ? 0.82
-            : item === 'coffee_mug' || item === 'kettle'
-              ? 1.0
-              : 0.92;
+            ? 0.62
+            : item === 'milo_tug_rope'
+              ? 0.85
+              : item === 'coffee_mug' || item === 'kettle'
+                ? 1.0
+                : 0.92;
       mesh.scale.setScalar(scale);
       this.carriedMeshes[item] = mesh;
       this.carrySocket.add(mesh);

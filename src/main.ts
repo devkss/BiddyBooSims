@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SoundEngine } from './audio/SoundEngine';
+import { ManualActionQueue } from './app/ManualActionQueue';
 import { ReplaySessionController } from './app/ReplaySessionController';
 import { SleepBubbleController } from './app/SleepBubbleController';
 import { WorldInteractionController } from './app/WorldInteractionController';
@@ -436,6 +437,9 @@ const activityCallbacks: ActivityCallbacks = {
     if (rot !== undefined) liveVfxState.magicMirrorRot = rot;
     dollhouse.setMagicMirrorVFX(glow, lacyOpacity, peeActive, sinkCenter, rot);
   },
+  setTugRopeVFX: (active, posA, posB) => {
+    dollhouse.setTugRopeVFX(active, posA, posB);
+  },
 };
 
 let preSceneFloorMode: FloorViewMode | null = null;
@@ -846,6 +850,7 @@ const hud = new HudController({
     }
     buildTool.cancelHold();
     clearSavedLayout();
+    manualActionQueue.clear();
     setSceneDirector.cancelActiveScene(activityAgents, setSceneCallbacks);
     petDirector.cancelAll(billieAgent, miloAgent, rajaAgent);
     activityDirector.cancelAll(activityAgents, worldRegistry, activityCallbacks, navGrid);
@@ -1034,6 +1039,7 @@ function toggleBuildMode(): void {
     clearPendingChatAction();
     // Cleanly cancel active scenes & household routines before entering Build Mode so carried
     // items (Milo's blanket/teddy/ball) are restored to the world before furniture is edited!
+    manualActionQueue.clear();
     if (setSceneDirector.isSceneActive) {
       setSceneDirector.cancelActiveScene(activityAgents, setSceneCallbacks);
     }
@@ -1098,6 +1104,8 @@ window.addEventListener('storage', (e) => {
 });
 
 // ---------- 6. Instant Replay Session & World Pointer/Keyboard Controllers ----------
+const manualActionQueue = new ManualActionQueue();
+
 replaySession = new ReplaySessionController({
   host,
   renderer,
@@ -1145,6 +1153,7 @@ new WorldInteractionController({
   setSceneDirector,
   setSceneCallbacks,
   replaySession,
+  manualActionQueue,
   getSelectedAgentId: () => selectedAgentId,
   toggleBuildMode,
 });
@@ -1198,13 +1207,16 @@ function animate(): void {
   // items never disappear or trigger scripts mid-edit!
   const directorsPaused = buildTool.active;
   if (!directorsPaused) {
+    // 0. Drain any queued manual user commands FIRST so player requests always beat autonomous wandering!
+    manualActionQueue.update(dt);
+
     setSceneDirector.update(
       dt,
       navGrid,
       worldRegistry,
       activityAgents,
       agents,
-      autonomyEnabled,
+      autonomyEnabled && !manualActionQueue.hasPendingChannel('scene'),
       currentTime,
       setSceneCallbacks
     );
@@ -1266,7 +1278,10 @@ function animate(): void {
       navGrid,
       worldRegistry,
       activePeers,
-      autonomyEnabled && !directorsPaused && !setSceneDirector.isParticipant(agent.id),
+      autonomyEnabled &&
+        !directorsPaused &&
+        !setSceneDirector.isParticipant(agent.id) &&
+        !manualActionQueue.hasPendingFor(agent.id as HouseholdCharacterId),
       currentTime
     );
     const rig = rigs.get(agent.id as HouseholdCharacterId)!;

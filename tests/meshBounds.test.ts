@@ -59,6 +59,7 @@ import {
   buildMiloBlanketMesh,
   buildMiloBowlsStationMesh,
   buildMiloTeddyMesh,
+  buildMiloTugRopeMesh,
   buildTeapotMesh,
 } from '../src/render/models/householdProps';
 import { buildOakWhiteDresserMesh } from '../src/render/models/oakWhiteDresser';
@@ -428,6 +429,7 @@ describe('3D Mesh Bounds, Skirting Clearance, GPU Disposal & Low-FPS Monitor', (
       ['milo_blanket', buildMiloBlanketMesh()],
       ['milo_ball', buildMiloBallMesh()],
       ['milo_teddy', buildMiloTeddyMesh()],
+      ['milo_tug_rope', buildMiloTugRopeMesh()],
     ] as const) {
       const b = new THREE.Box3().setFromObject(group);
       expect(b.min.y, label).toBeGreaterThanOrEqual(-0.001);

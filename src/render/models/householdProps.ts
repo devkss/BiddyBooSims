@@ -356,6 +356,12 @@ export function buildMiloTeddyMesh(): THREE.Group {
   const g = new THREE.Group();
   g.name = 'MiloTeddy_Standalone';
 
+  // Twice as large (2.0x) plush bear, cleanly centered to clear wall skirting & tile bounds!
+  const inner = new THREE.Group();
+  inner.scale.setScalar(2.0);
+  inner.position.set(0, 0, 0.025);
+  g.add(inner);
+
   const furMat = stdMat(0x8b5a2b, 0.94, 0.01);
   const snoutMat = stdMat(0xc49562, 0.9, 0.01);
   const buttonMat = stdMat(0x18181b, 0.3, 0.1);
@@ -367,13 +373,13 @@ export function buildMiloTeddyMesh(): THREE.Group {
   torso.position.set(0, 0.076, 0);
   torso.castShadow = true;
   torso.receiveShadow = true;
-  g.add(torso);
+  inner.add(torso);
 
   // Round head + ears + snout + button eyes/nose
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.056, 14, 12), furMat);
   head.position.set(0, 0.168, 0.01);
   head.castShadow = true;
-  g.add(head);
+  inner.add(head);
 
   for (const sx of [-1, 1]) {
     const ear = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 10), furMat);
@@ -386,7 +392,7 @@ export function buildMiloTeddyMesh(): THREE.Group {
     leg.position.set(sx * 0.045, 0.026, 0.058);
     const eye = new THREE.Mesh(new THREE.SphereGeometry(0.007, 8, 8), buttonMat);
     eye.position.set(sx * 0.02, 0.178, 0.06);
-    g.add(ear, arm, leg, eye);
+    inner.add(ear, arm, leg, eye);
   }
 
   const snout = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 10), snoutMat);
@@ -396,7 +402,76 @@ export function buildMiloTeddyMesh(): THREE.Group {
   nose.position.set(0, 0.164, 0.075);
   const bow = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.018, 0.018), ribbonMat);
   bow.position.set(0, 0.124, 0.052);
-  g.add(snout, nose, bow);
+  inner.add(snout, nose, bow);
+
+  return g;
+}
+
+/**
+ * Milo's Standalone Movable & Pickupable Rainbow Braided Tug Rope Toy (`milo_tug_rope`, `1 x 1` tile).
+ * Vibrant 6-colour twisted cotton rope with chunky braided end knots & colorful splayed tassels!
+ * Strictly clears wall skirting (`min.z >= -0.1675m`, `|x| <= 0.21m`, `min.y >= 0`).
+ */
+export function buildMiloTugRopeMesh(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'MiloTugRope_Standalone';
+
+  const rainbowHex = [0xef4444, 0xf97316, 0xfacc15, 0x22c55e, 0x3b82f6, 0xa855f7];
+  const rainbowMats = rainbowHex.map((c) => stdMat(c, 0.88, 0.02));
+  const baseZ = 0.022;
+  const ropeY = 0.028;
+
+  // Braided rainbow central shaft: 12 overlapping twisted cylindrical segments with slight spiral weave!
+  const segCount = 12;
+  const span = 0.25;
+  for (let i = 0; i < segCount; i++) {
+    const t = i / (segCount - 1);
+    const x = -span / 2 + t * span;
+    const mat = rainbowMats[i % rainbowMats.length];
+    const twistY = Math.sin(t * Math.PI * 4) * 0.004;
+    const twistZ = Math.cos(t * Math.PI * 4) * 0.008;
+    const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.032, 10), mat);
+    seg.rotation.z = Math.PI / 2;
+    seg.rotation.y = Math.sin(t * Math.PI * 4) * 0.22;
+    seg.position.set(x, ropeY + twistY, baseZ + twistZ);
+    seg.castShadow = true;
+    seg.receiveShadow = true;
+    g.add(seg);
+  }
+
+  // Two chunky braided rainbow end knots + splayed colorful tassel strands!
+  for (const side of [-1, 1] as const) {
+    const knotX = side * (span / 2 + 0.018);
+    const knotMatA = side < 0 ? rainbowMats[0] : rainbowMats[4];
+    const knotMatB = side < 0 ? rainbowMats[1] : rainbowMats[5];
+
+    const knotCore = new THREE.Mesh(new THREE.SphereGeometry(0.027, 12, 10), knotMatA);
+    knotCore.scale.set(0.95, 0.92, 1.05);
+    knotCore.position.set(knotX, ropeY + 0.002, baseZ);
+    knotCore.castShadow = true;
+    g.add(knotCore);
+
+    const knotWrap = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.0085, 8, 16), knotMatB);
+    knotWrap.position.set(knotX, ropeY + 0.002, baseZ);
+    knotWrap.rotation.y = Math.PI / 2;
+    knotWrap.castShadow = true;
+    g.add(knotWrap);
+
+    // 4 playful colorful cotton tassels fanning outward from each knot
+    for (let f = 0; f < 4; f++) {
+      const spread = (f - 1.5) * 0.26;
+      const tasselMat = rainbowMats[(side < 0 ? f : f + 2) % rainbowMats.length];
+      const tassel = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.006, 0.052, 6), tasselMat);
+      tassel.rotation.z = Math.PI / 2 + side * (0.14 + (f % 2) * 0.14);
+      tassel.rotation.y = spread;
+      tassel.position.set(
+        knotX + side * 0.036,
+        ropeY - 0.005 + (f % 2) * 0.008,
+        baseZ + Math.sin(spread) * 0.026
+      );
+      g.add(tassel);
+    }
+  }
 
   return g;
 }

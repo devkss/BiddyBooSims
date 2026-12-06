@@ -762,6 +762,14 @@ export class DollhouseScene {
     this.vfx.setMiloFlightVFX(active, pos, center);
   }
 
+  setTugRopeVFX(
+    active: boolean,
+    posA?: { x: number; y: number; z: number },
+    posB?: { x: number; y: number; z: number }
+  ): void {
+    this.vfx.setTugRopeVFX(active, posA, posB);
+  }
+
   showMoveMarker(worldPos: { x: number; y: number; z: number }): void {
     this.targetRing.position.set(worldPos.x, worldPos.y + 0.04, worldPos.z);
     this.targetRing.scale.setScalar(1);

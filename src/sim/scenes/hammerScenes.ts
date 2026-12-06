@@ -23,8 +23,8 @@ export const WIDE_SPECTATOR_TILES: readonly [TileCoord, TileCoord, TileCoord, Ti
  * never for small everyday household behaviours!).
  */
 export const LIVING_ROOM_THOR_SHOT: StageCameraShot = {
-  position: { x: 8.75, y: 5.7, z: 13.05 },
-  target: { x: 8.75, y: 1.38, z: 2.95 },
+  position: { x: 8.75, y: 6.1, z: 14.25 },
+  target: { x: 8.75, y: 1.55, z: 2.95 },
   lockControls: true,
 };
 
@@ -212,11 +212,10 @@ export const KANDY_THOR_SCENE: SetSceneDef = {
     },
     { type: 'wait', durationSec: 0.9 },
 
-    // ---- NEW +5s ACTION EXTENSION: THOR SKY-LEAP & SUPERHERO ONE-KNEE SLAM LANDING! ----
-    { type: 'play_sfx', sfx: 'super_takeoff' },
-    { type: 'start_motion', actor: 'kandy', kind: 'kandy_thor_leap' },
-    { type: 'set_pose', actor: 'audience', pose: 'look_up' },
-    { type: 'set_status', actor: 'kandy', label: 'Soaring skyward with Mjölnir! ⚡🔨' },
+    // ---- ACTION EXTENSION: ANTICIPATION CROUCH -> SUPERHERO SKY-LEAP -> HOVER & SPIN MJÖLNIR -> ONE-KNEE SLAM! ----
+    { type: 'set_pose', actor: 'kandy', pose: 'thor_crouch' },
+    { type: 'set_mjolnir', actor: 'kandy', mode: 'carry' },
+    { type: 'set_status', actor: 'kandy', label: 'Bending down to launch skyward! ⚡' },
     {
       type: 'say_pool',
       actor: 'kandy',
@@ -225,11 +224,19 @@ export const KANDY_THOR_SCENE: SetSceneDef = {
         'BY THE POWER OF ASGARD — INCOMING SUPERHERO LANDING!! ⚡🔨',
         'HOLD ONTO YOUR WHISKERS — THUNDER DROP!! ⚡🔨',
       ],
-      durationSec: 2.5,
+      durationSec: 1.45,
       accentOverride: '#0284c7',
       faceTarget: 'camera',
     },
-    { type: 'wait', durationSec: 2.15 },
+    { type: 'wait', durationSec: 0.6 },
+
+    { type: 'play_sfx', sfx: 'super_takeoff' },
+    { type: 'set_mjolnir', actor: 'kandy', mode: 'raise' },
+    { type: 'set_pose', actor: 'kandy', pose: 'thor_flight' },
+    { type: 'start_motion', actor: 'kandy', kind: 'kandy_thor_leap' },
+    { type: 'set_pose', actor: 'audience', pose: 'look_up' },
+    { type: 'set_status', actor: 'kandy', label: 'Soaring skyward in superhero pose! ⚡🔨' },
+    { type: 'wait', durationSec: 3.05 },
 
     // SLAM STRAIGHT DOWN INTO ICONIC THREE-POINT ONE-KNEE SUPERHERO LANDING + SHOCKWAVE!
     {

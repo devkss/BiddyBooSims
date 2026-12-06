@@ -563,7 +563,7 @@ export class PetPranksAndMirrorModule {
       milo.carriedItem = 'none';
       callbacks.playSound?.('item_drop');
       milo.floor = 0;
-      milo.position = { x: teddyWorld.x - 0.24, y: 0, z: teddyWorld.z };
+      milo.position = { x: teddyWorld.x - 0.3, y: 0, z: teddyWorld.z };
       milo.yaw = Math.PI / 2; // Side-profile facing East directly onto Mr. Teddy!
       milo.state = 'idle';
       milo.speed = 0;
@@ -992,13 +992,14 @@ export class PetPranksAndMirrorModule {
     if (this.state.rajaTpPhase === 'pouncing_pile') {
       this.state.rajaTpTimer -= dt;
       if (this.state.rajaTpTimer <= 0) {
-        // Prank finished — leave the 3D ribbon & shredded tissue mess on the Bathroom floor for Kandy to discover!
+        // Prank finished — leave the 3D ribbon & shredded tissue mess on the Bathroom floor!
+        // Kandy is NOT summoned as part of Raja's prank; he cleans it up FIRST whenever he next enters the Bathroom!
         raja.catAction = 'none';
         raja.clearScriptOverride();
         raja.statusLabel = 'Left a toilet-paper snowstorm! 🧻👼';
         callbacks.setBathroomTPMessVFX?.(1, false);
         this.state.rajaTpPhase = 'mess_waiting';
-        this.state.rajaTpTimer = 4.5;
+        this.state.rajaTpTimer = 0;
       }
       return;
     }
@@ -1010,20 +1011,35 @@ export class PetPranksAndMirrorModule {
         callbacks.setBathroomTPMessVFX?.(0, false);
         return;
       }
-      this.state.rajaTpTimer -= dt;
-      const kandyInBath = kandy.floor === 1 && kandy.currentRoom === 'bathroom';
-      const kandyReadyToTidy =
+      // STRICT RULE: Kandy ONLY cleans Raja's toilet paper mess when Kandy actually walks into the Bathroom
+      // (either for his Toilet routine — handled directly by KandyRoutinesModule — or randomly/manually!)
+      // Save whatever Bathroom slot/destination Kandy came in for so he carries right on after cleaning up!
+      const kandyInBath =
+        kandy.floor === 1 &&
+        kandy.currentRoom === 'bathroom' &&
         !kandy.onStairs &&
+        !kandy.isOutdoors;
+      const kandyReadyToTidy =
+        kandyInBath &&
         !kandy.inScriptOverride &&
-        !kandy.isOutdoors &&
         kandy.state !== 'napping' &&
         this.state.toiletPhase === 'idle' &&
         this.state.coffeePhase === 'idle' &&
         this.state.laserPhase === 'idle' &&
         !this.host.isKandyBusyWithDoor();
 
-      if (kandyReadyToTidy && (kandyInBath || this.state.rajaTpTimer <= 0)) {
-        if (kandy.getActiveSlot()) kandy.vacateActiveSlot(grid, allAgents);
+      if (kandyReadyToTidy) {
+        const pendingSlot = kandy.getPendingSlot();
+        const activeSlot = kandy.getActiveSlot();
+        const goalTile = kandy.getGoalTile();
+        this.state.rajaTpResumeSlot = pendingSlot ?? activeSlot ?? null;
+        this.state.rajaTpResumeTile =
+          !this.state.rajaTpResumeSlot && goalTile && goalTile.floor === 1
+            ? { ...goalTile }
+            : null;
+        this.state.rajaTpResumeLabel = kandy.statusLabel;
+
+        if (activeSlot) kandy.vacateActiveSlot(grid, allAgents);
         const tidyTile =
           findNearestUnoccupiedWalkableTile(
             grid,
@@ -1032,10 +1048,10 @@ export class PetPranksAndMirrorModule {
             kandy.id,
             2
           ) ?? { floor: 1 as const, x: 3, z: 8 };
-        if (kandy.walkToTile(grid, tidyTile, 'Going upstairs to clean up Raja’s loo roll! 🧻', allAgents)) {
+        if (kandy.walkToTile(grid, tidyTile, 'Spotted Raja’s loo roll mess — cleaning first! 🧻', allAgents)) {
           kandy.inScriptOverride = true;
           this.state.rajaTpPhase = 'kandy_to_mess';
-          this.state.rajaTpHardTimeout = 44;
+          this.state.rajaTpHardTimeout = 28;
         }
       }
       return;
@@ -1083,17 +1099,47 @@ export class PetPranksAndMirrorModule {
         callbacks.setBathroomTPMessVFX?.(0, false);
         kandy.kandyAction = 'none';
         kandy.clearScriptOverride();
-        kandy.statusLabel = 'Bathroom spotless again 🧻';
         this.state.rajaTpMessAmount = 0;
         this.state.rajaTpPhase = 'idle';
         this.state.rajaTpCooldown = 70 + Math.random() * 26;
+
+        // Carry right on with whatever Bathroom behavior Kandy originally walked in for!
+        const resumeSlot = this.state.rajaTpResumeSlot;
+        const resumeTile = this.state.rajaTpResumeTile;
+        const resumeLabel = this.state.rajaTpResumeLabel;
+        this.state.rajaTpResumeSlot = null;
+        this.state.rajaTpResumeTile = null;
+        this.state.rajaTpResumeLabel = '';
+
+        let resumed = false;
+        if (resumeSlot) {
+          const freshObj = registry.get(resumeSlot.objectId);
+          const freshSlot = freshObj
+            ? registry
+                .resolveSlots(freshObj, kandy.species)
+                .find((s) => s.slotId === resumeSlot.slotId)
+            : undefined;
+          if (freshSlot) {
+            resumed = kandy.goToSlot(grid, freshSlot, allAgents);
+          }
+        } else if (resumeTile) {
+          resumed = kandy.walkToTile(
+            grid,
+            resumeTile,
+            resumeLabel || 'Carrying on in the Bathroom',
+            allAgents
+          );
+        }
+        if (!resumed) {
+          kandy.statusLabel = 'Bathroom spotless again 🧻';
+        }
       }
     }
   }
 
   /**
    * Interrupts Raja or Kandy cleanly while PRESERVING any existing Bathroom toilet-paper mess
-   * on the floor (`mess_waiting`) so Kandy will still clean it up when free or right before his next toilet trip!
+   * on the floor (`mess_waiting`) so Kandy will still clean it up when he next enters the Bathroom!
    */
   pauseTpCleanupKeepMess(agents: ActivityAgents, callbacks: ActivityCallbacks): void {
     agents.raja.catAction = 'none';
@@ -1108,10 +1154,13 @@ export class PetPranksAndMirrorModule {
       agents.kandy.kandyAction = 'none';
       agents.kandy.clearScriptOverride();
     }
+    this.state.rajaTpResumeSlot = null;
+    this.state.rajaTpResumeTile = null;
+    this.state.rajaTpResumeLabel = '';
     if (this.state.rajaTpMessAmount > 0.05) {
       callbacks.setBathroomTPMessVFX?.(this.state.rajaTpMessAmount, false);
       this.state.rajaTpPhase = 'mess_waiting';
-      this.state.rajaTpTimer = 3.0;
+      this.state.rajaTpTimer = 0;
       this.state.rajaTpHardTimeout = 0;
     } else {
       callbacks.setBathroomTPMessVFX?.(0, false);
@@ -1144,6 +1193,9 @@ export class PetPranksAndMirrorModule {
     this.state.rajaTpHardTimeout = 0;
     this.state.rajaTpWitnessDone = false;
     this.state.rajaTpSecondRipPlayed = false;
+    this.state.rajaTpResumeSlot = null;
+    this.state.rajaTpResumeTile = null;
+    this.state.rajaTpResumeLabel = '';
   }
 
   // ==================== 10. RAJA & KANDY RED LASER POINTER FRENZY (+ CONFUSED MILO & RANI SECRET SWIPE!) ====================
@@ -1565,6 +1617,26 @@ export class PetPranksAndMirrorModule {
         return;
       }
 
+      // Never leap onto the Bathroom sink while Kandy (or anyone else) is actively washing hands there!
+      const sinkBusyByOther =
+        this.state.toiletPhase === 'washing_hands' ||
+        this.state.toiletPhase === 'turning_tap_off' ||
+        allAgents.some(
+          (a) =>
+            a.id !== rani.id &&
+            (a.getActiveSlot()?.objectId === sink.instanceId ||
+              (a.floor === sink.floor &&
+                Math.hypot(a.position.x - sinkCenter.x, a.position.z - sinkCenter.z) < 0.72))
+        );
+      if (sinkBusyByOther) {
+        rani.state = 'idle';
+        rani.speed = 0;
+        rani.faceToward(sinkCenter);
+        rani.statusLabel = 'Waiting for Kandy to finish at the sink... 👑🪞';
+        this.state.raniMirrorHardTimeout = Math.max(this.state.raniMirrorHardTimeout, 26);
+        return;
+      }
+
       // Leap gracefully up onto the ceramic vanity deck!
       this.state.raniMirrorJumpFrom = { ...rani.position };
       this.state.raniMirrorJumpTo = { ...perchPos };
@@ -1804,6 +1876,13 @@ export class PetPranksAndMirrorModule {
         this.state.raniMirrorTimer = 0;
         this.state.raniMirrorHardTimeout = 0;
         this.state.raniMirrorCooldown = 78 + Math.random() * 26;
+        // Strut a couple tiles clear of the vanity sink so anyone waiting to wash hands has clean access!
+        const clearTile =
+          findNearestUnoccupiedWalkableTile(grid, { floor: sink.floor, x: 4, z: 3 }, allAgents, rani.id, 3) ??
+          null;
+        if (clearTile) {
+          rani.walkToTile(grid, clearTile, 'Storming off disgusted! 👑😤', allAgents);
+        }
       }
     }
   }

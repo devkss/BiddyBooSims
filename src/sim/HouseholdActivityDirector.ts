@@ -1,3 +1,8 @@
+import type {
+  AffectionHelperId,
+  AffectionPetId,
+  TugCatId,
+} from '../dialogue/petAffectionAndTug';
 import {
   INTRUDER_WITNESS_META,
   pickBilliePraiseLine,
@@ -5,6 +10,7 @@ import {
   type MirrorGiggleWitnessId,
 } from '../dialogue/routineComments';
 import type { TimeOfDay, WeatherKind } from '../dialogue/types';
+import { BellyAndTugModule } from './activities/BellyAndTugModule';
 import { DoorAndIntruderModule } from './activities/DoorAndIntruderModule';
 import { KandyRoutinesModule } from './activities/KandyRoutinesModule';
 import { MiloAndTidyModule } from './activities/MiloAndTidyModule';
@@ -16,6 +22,7 @@ import {
   type ActivityAgents,
   type ActivityCallbacks,
   type ActivityHost,
+  type BellyRubPhase,
   type CatFlapPetId,
   type DoorServicePhase,
   type ExteriorDoorKind,
@@ -28,6 +35,8 @@ import {
   type KitchenRefugeeState,
   type MiloGuardPhase,
   type MiloTeddyPhase,
+  type MiloTugOptions,
+  type MiloTugPhase,
   type OutdoorCatActivity,
   type RajaLaserPhase,
   type RajaTPPhase,
@@ -46,6 +55,7 @@ export { THOR_INSCRIPTION_QUOTE };
 export type {
   ActivityAgents,
   ActivityCallbacks,
+  BellyRubPhase,
   ExteriorDoorKind,
   GardenFlowerKind,
   GingerIntruderPhase,
@@ -55,6 +65,8 @@ export type {
   KandyToiletPhase,
   KitchenRefugeeState,
   MiloTeddyPhase,
+  MiloTugOptions,
+  MiloTugPhase,
   OutdoorCatActivity,
   RajaLaserPhase,
   RajaTPPhase,
@@ -75,6 +87,7 @@ export class HouseholdActivityDirector {
   private readonly kandy: KandyRoutinesModule;
   private readonly miloAndTidy: MiloAndTidyModule;
   private readonly pranks: PetPranksAndMirrorModule;
+  private readonly bellyAndTug: BellyAndTugModule;
 
   constructor() {
     const host: ActivityHost = {
@@ -103,6 +116,7 @@ export class HouseholdActivityDirector {
     this.kandy = new KandyRoutinesModule(this.state, host);
     this.miloAndTidy = new MiloAndTidyModule(this.state);
     this.pranks = new PetPranksAndMirrorModule(this.state, this.outdoor, host);
+    this.bellyAndTug = new BellyAndTugModule(this.state);
   }
 
   // ==================== STATUS & DIAGNOSTIC GETTERS ====================
@@ -250,6 +264,50 @@ export class HouseholdActivityDirector {
     return this.state.guardPhase;
   }
 
+  get isBellyRollActive(): boolean {
+    return this.state.bellyPhase !== 'idle';
+  }
+
+  get bellyRollPhase(): BellyRubPhase {
+    return this.state.bellyPhase;
+  }
+
+  get bellyRollPetId(): AffectionPetId | null {
+    return this.state.bellyPetId;
+  }
+
+  get bellyRollHelperId(): AffectionHelperId | null {
+    return this.state.bellyHelperId;
+  }
+
+  get didRaniMockBelly(): boolean {
+    return this.state.bellyRaniMocked;
+  }
+
+  get isMiloTugActive(): boolean {
+    return this.state.tugPhase !== 'idle';
+  }
+
+  get miloTugPhase(): MiloTugPhase {
+    return this.state.tugPhase;
+  }
+
+  get miloTugPartnerId(): TugCatId | null {
+    return this.state.tugPartnerId;
+  }
+
+  get miloTugCandidates(): readonly TugCatId[] {
+    return this.state.tugCandidates;
+  }
+
+  get miloTugScore(): { milo: number; cat: number; round: number } {
+    return {
+      milo: this.state.tugMiloWins,
+      cat: this.state.tugCatWins,
+      round: this.state.tugRound,
+    };
+  }
+
   // ==================== HOME POSITIONS, TEARDOWNS & SET SCENE COORDINATION ====================
   syncHomePositions(registry: WorldRegistry): void {
     for (const obj of registry.getAll()) {
@@ -292,6 +350,8 @@ export class HouseholdActivityDirector {
     this.kandy.teardownSmokeBreak(agents);
     this.kandy.teardownKandyToilet(agents, callbacks, registry, grid);
     this.kandy.teardownKandyCoffee(agents, callbacks);
+    this.bellyAndTug.teardownBellyRoll(agents);
+    this.bellyAndTug.teardownMiloTugRope(agents, registry, callbacks, grid);
     this.state.pendingRaniDoorOut = null;
     this.state.pendingBilliePraises = [];
     this.state.kandyTidyingPropId = null;
@@ -334,6 +394,19 @@ export class HouseholdActivityDirector {
     callbacks: ActivityCallbacks,
     grid?: NavGrid
   ): void {
+    if (
+      this.state.bellyPhase !== 'idle' &&
+      (this.state.bellyPetId === agentId || this.state.bellyHelperId === agentId)
+    ) {
+      this.bellyAndTug.teardownBellyRoll(agents);
+    }
+    if (
+      this.state.tugPhase !== 'idle' &&
+      (agentId === 'milo' || this.state.tugPartnerId === agentId)
+    ) {
+      this.bellyAndTug.teardownMiloTugRope(agents, registry, callbacks, grid);
+    }
+
     if (agentId === 'kandy') {
       if (this.state.smokePhase !== 'idle') this.kandy.teardownSmokeBreak(agents);
       if (this.state.coffeePhase !== 'idle') this.kandy.teardownKandyCoffee(agents, callbacks);
@@ -472,6 +545,22 @@ export class HouseholdActivityDirector {
         (this.state.guardThief && involved.has(this.state.guardThief.id as SceneParticipantId)))
     ) {
       this.miloAndTidy.teardownMiloGuard(agents, registry, callbacks, grid);
+    }
+
+    if (
+      this.state.bellyPhase !== 'idle' &&
+      ((this.state.bellyPetId && involved.has(this.state.bellyPetId)) ||
+        (this.state.bellyHelperId && involved.has(this.state.bellyHelperId)))
+    ) {
+      this.bellyAndTug.teardownBellyRoll(agents);
+    }
+
+    if (
+      this.state.tugPhase !== 'idle' &&
+      (involved.has('milo') ||
+        (this.state.tugPartnerId && involved.has(this.state.tugPartnerId)))
+    ) {
+      this.bellyAndTug.teardownMiloTugRope(agents, registry, callbacks, grid);
     }
   }
 
@@ -700,6 +789,42 @@ export class HouseholdActivityDirector {
     return this.pranks.triggerRaniMagicMirror(grid, registry, agents, allAgents, callbacks);
   }
 
+  triggerPetBellyRoll(
+    petId: AffectionPetId,
+    grid: NavGrid,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks,
+    preferredHelperId?: AffectionHelperId
+  ): boolean {
+    return this.bellyAndTug.triggerPetBellyRoll(
+      petId,
+      grid,
+      agents,
+      allAgents,
+      callbacks,
+      preferredHelperId
+    );
+  }
+
+  triggerMiloTugRope(
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks,
+    options?: MiloTugOptions
+  ): boolean {
+    return this.bellyAndTug.triggerMiloTugRope(
+      grid,
+      registry,
+      agents,
+      allAgents,
+      callbacks,
+      options
+    );
+  }
+
   // ==================== FIXED-STEP UPDATE ====================
   update(
     dt: number,
@@ -729,6 +854,8 @@ export class HouseholdActivityDirector {
     if (s.rajaTpCooldown > 0) s.rajaTpCooldown -= dt;
     if (s.laserCooldown > 0) s.laserCooldown -= dt;
     if (s.raniMirrorCooldown > 0) s.raniMirrorCooldown -= dt;
+    if (s.bellyCooldown > 0) s.bellyCooldown -= dt;
+    if (s.tugCooldown > 0) s.tugCooldown -= dt;
     if (s.catFlapCloseTimer > 0) {
       s.catFlapCloseTimer -= dt;
       if (s.catFlapCloseTimer <= 0) {
@@ -849,6 +976,25 @@ export class HouseholdActivityDirector {
       callbacks
     );
     this.pranks.updateRaniMagicMirror(
+      dt,
+      grid,
+      registry,
+      agents,
+      allAgents,
+      allowAuto,
+      timeOfDay,
+      callbacks
+    );
+    this.bellyAndTug.updateBellyRoll(
+      dt,
+      grid,
+      agents,
+      allAgents,
+      allowAuto,
+      timeOfDay,
+      callbacks
+    );
+    this.bellyAndTug.updateMiloTugRope(
       dt,
       grid,
       registry,

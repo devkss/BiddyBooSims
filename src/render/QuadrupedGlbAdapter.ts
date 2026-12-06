@@ -470,7 +470,7 @@ export class QuadrupedGlbAdapter {
     const gltf = await new Promise<GLTF>((resolve, reject) => {
       loader.load(glbUrl, resolve, undefined, reject);
     });
-    const defaultHeight = characterId === 'milo' ? 0.36 : 0.46;
+    const defaultHeight = characterId === 'milo' ? 0.437 : 0.46;
     return new QuadrupedGlbAdapter(
       loader,
       characterId,
@@ -511,7 +511,7 @@ export class QuadrupedGlbAdapter {
       this.headTopSocket.name = `${this.characterId}_GlbHeadTopSocket`;
       this.headTopSocket.position.set(
         0,
-        this.characterId === 'milo' ? 0.22 : 0.28,
+        this.characterId === 'milo' ? 0.265 : 0.28,
         0.02
       );
       headAnchor.add(this.headTopSocket);
@@ -998,22 +998,24 @@ export class QuadrupedGlbAdapter {
     const haloMat = new THREE.MeshStandardMaterial({
       color: 0xfde047,
       emissive: 0xf59e0b,
-      emissiveIntensity: 0.72,
-      metalness: 0.48,
-      roughness: 0.22,
+      emissiveIntensity: 0.34,
+      metalness: 0.55,
+      roughness: 0.24,
     });
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.082, 0.012, 12, 32), haloMat);
+    // Slim, refined golden halo sized to match realistic 3D pet fur cleanly!
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.078, 0.0072, 12, 32), haloMat);
     ring.rotation.x = Math.PI / 2;
     group.add(ring);
 
+    // Subtle whisper-thin soft glow sheath (same slim silhouette whether standing OR spinning!)
     const auraMat = new THREE.MeshBasicMaterial({
       color: 0xfef08a,
       transparent: true,
-      opacity: 0.26,
+      opacity: 0.08,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    const aura = new THREE.Mesh(new THREE.TorusGeometry(0.082, 0.024, 10, 28), auraMat);
+    const aura = new THREE.Mesh(new THREE.TorusGeometry(0.078, 0.0112, 10, 28), auraMat);
     aura.rotation.x = Math.PI / 2;
     group.add(aura);
 
@@ -1027,7 +1029,7 @@ export class QuadrupedGlbAdapter {
       depthWrite: false,
     });
     const glint = new THREE.Sprite(glintMat);
-    glint.position.set(0.082, 0.008, 0);
+    glint.position.set(0.078, 0.006, 0);
     glint.scale.set(0.001, 0.001, 1);
     glint.visible = false;
     group.add(glint);
@@ -1493,6 +1495,8 @@ export class QuadrupedGlbAdapter {
     this.superdogCapePivot = capePivot;
   }
 
+  private isCurrentlyUpsideDown = false;
+
   setVisible(visible: boolean): void {
     this.root.visible = visible;
   }
@@ -1500,7 +1504,13 @@ export class QuadrupedGlbAdapter {
   getHeadWorldPosition(out = new THREE.Vector3()): THREE.Vector3 {
     if (this.bones.head) {
       this.headTopSocket.updateWorldMatrix(true, false);
-      return this.headTopSocket.getWorldPosition(out);
+      this.headTopSocket.getWorldPosition(out);
+      if (this.isCurrentlyUpsideDown) {
+        this.root.updateWorldMatrix(true, false);
+        const rootY = this.root.getWorldPosition(_tmpHeadLocal).y;
+        out.y = Math.max(out.y, rootY + 0.32);
+      }
+      return out;
     }
     this.root.updateWorldMatrix(true, false);
     return this.root.getWorldPosition(out).add(new THREE.Vector3(0, 0.65, 0));
@@ -1632,6 +1642,8 @@ export class QuadrupedGlbAdapter {
     let extraY = 0;
     let extraPitch = 0;
     let extraRoll = 0;
+    let rootLiftY = 0;
+    let upsideDown = false;
 
     if (p.state === 'sitting' && p.scenePose === 'none' && p.catAction === 'none' && targetClip !== 'sit') {
       extraY = -0.045;
@@ -1657,6 +1669,56 @@ export class QuadrupedGlbAdapter {
         extraY += hop * 0.075;
         extraPitch = -0.1 + Math.sin(mt * 11.5) * 0.07;
         extraRoll = Math.sin(mt * 6) * 0.08;
+      } else if (
+        p.miloAction === 'belly_roll' ||
+        p.miloAction === 'belly_roll_bliss' ||
+        p.catAction === 'belly_roll' ||
+        p.catAction === 'belly_roll_bliss'
+      ) {
+        const t = this.characterId === 'milo' ? mt : ct;
+        const bliss = p.miloAction === 'belly_roll_bliss' || p.catAction === 'belly_roll_bliss';
+        const rock = Math.sin(t * (bliss ? 9.0 : 3.8)) * (bliss ? 0.22 : 0.14);
+        upsideDown = true;
+        // Lift pivot cleanly by torso height so rolled back rests flush ON y = 0 & belly/paws face UP!
+        rootLiftY = this.characterId === 'milo' ? 0.34 : 0.37;
+        extraRoll = Math.PI + rock;
+        this.addBoneCharDelta('head', 0.3, Math.sin(t * 3.0) * 0.16, 0);
+        this.addBoneCharDelta('frontLegL', -0.48 + Math.sin(t * 6.5) * 0.16, 0, 0.22);
+        this.addBoneCharDelta('frontLegR', -0.48 - Math.sin(t * 6.5) * 0.16, 0, -0.22);
+        const kick = bliss ? Math.sin(t * 20.0) * 0.45 : Math.sin(t * 4.0) * 0.12;
+        this.addBoneCharDelta('rearLegL', 0.32 + kick, 0, 0.18);
+        this.addBoneCharDelta('rearLegR', 0.32 - kick * 0.5, 0, -0.18);
+      } else if (p.miloAction === 'tug_dragged_upside_down') {
+        upsideDown = true;
+        rootLiftY = 0.34;
+        extraRoll = Math.PI + Math.sin(mt * 11.0) * 0.16;
+        extraPitch = 0.04;
+        this.addBoneCharDelta('head', 0.28, Math.sin(mt * 8.0) * 0.18, 0);
+        this.addBoneCharDelta('frontLegL', -0.55 + Math.sin(mt * 14.0) * 0.28, 0, 0.22);
+        this.addBoneCharDelta('frontLegR', -0.55 - Math.sin(mt * 14.0) * 0.28, 0, -0.22);
+        this.addBoneCharDelta('rearLegL', 0.45 + Math.cos(mt * 14.0) * 0.22, 0, 0.18);
+        this.addBoneCharDelta('rearLegR', 0.45 - Math.cos(mt * 14.0) * 0.22, 0, -0.18);
+      } else if (p.miloAction === 'affection_nuzzle' || p.catAction === 'affection_nuzzle') {
+        const t = this.characterId === 'milo' ? mt : ct;
+        const nuz = Math.sin(t * 6.8);
+        extraY = -0.04;
+        extraPitch = 0.18;
+        this.addBoneCharDelta('neck', 0.22, nuz * 0.16, 0);
+        this.addBoneCharDelta('head', 0.26 + Math.abs(nuz) * 0.1, nuz * 0.22, 0);
+      } else if (p.miloAction === 'tug_pull' || p.catAction === 'tug_pull') {
+        const t = this.characterId === 'milo' ? mt : ct;
+        const yank = Math.sin(t * 15.5);
+        extraY = -0.045;
+        extraPitch = -0.16;
+        extraRoll = yank * 0.09;
+        this.addBoneCharDelta('head', 0.12, yank * 0.26, yank * 0.12);
+        this.addBoneCharDelta('frontLegL', -0.35, 0, 0.1);
+        this.addBoneCharDelta('frontLegR', -0.35, 0, -0.1);
+      } else if (p.miloAction === 'sulk') {
+        extraY = -0.065;
+        extraPitch = 0.12;
+        this.addBoneCharDelta('neck', 0.28, 0, 0);
+        this.addBoneCharDelta('head', 0.34, Math.sin(mt * 1.4) * 0.08, 0.1);
       } else if (p.catAction === 'mirror_admire') {
         extraPitch = -0.22;
         this.addBoneCharDelta(
@@ -1715,8 +1777,10 @@ export class QuadrupedGlbAdapter {
       this.addBoneCharDelta('head', -0.46, Math.sin(p.elapsed * 2.8) * 0.1, 0);
     }
 
+    this.isCurrentlyUpsideDown = upsideDown;
     this.modelPivot.position.y = this.basePivotY + extraY;
     this.modelPivot.position.z = this.basePivotZ;
+    this.root.position.y = rootLiftY;
     this.root.rotation.x = extraPitch;
     this.root.rotation.z = extraRoll;
 
@@ -1862,26 +1926,28 @@ export class QuadrupedGlbAdapter {
         this.haloSpinRate += (targetSpin - this.haloSpinRate) * smooth;
         this.haloSpinAngle += this.haloSpinRate * p.dt;
 
-        this.haloGroup.position.set(
-          anchorX,
-          anchorY + this.haloBaseY + Math.sin(p.elapsed * 2.6) * 0.012 + this.haloGlowAmount * 0.01,
-          anchorZ
-        );
+        const haloY = upsideDown
+          ? rootLiftY - 0.52 + Math.sin(p.elapsed * 2.6) * 0.008
+          : anchorY + this.haloBaseY + Math.sin(p.elapsed * 2.6) * 0.009 + this.haloGlowAmount * 0.006;
+        this.haloGroup.position.set(anchorX, haloY, anchorZ);
+        // Same slim size when spinning/running — just gentle spin + light tilt matching realistic pet skins!
+        const tilt = 0.03 + this.haloGlowAmount * 0.075;
         this.haloGroup.rotation.set(
-          Math.sin(p.elapsed * 1.9) * 0.05,
+          Math.sin(p.elapsed * 2.3) * tilt,
           this.haloSpinAngle,
-          Math.cos(p.elapsed * 1.6) * 0.04
+          (upsideDown ? Math.PI : 0) + Math.cos(p.elapsed * 1.9) * tilt * 0.85
         );
-        this.haloMat.emissiveIntensity = 0.68 + this.haloGlowAmount * 0.85;
-        this.haloAuraMat.opacity = 0.24 + this.haloGlowAmount * 0.34;
+        this.haloMat.emissiveIntensity = 0.34 + this.haloGlowAmount * 0.28;
+        this.haloAuraMat.opacity = 0.07 + this.haloGlowAmount * 0.1;
+        this.haloAuraMesh.scale.set(1, 1, 1);
         if (this.haloGlintSprite) {
-          const showGlint = this.haloGlowAmount > 0.12;
+          const showGlint = this.haloGlowAmount > 0.16;
           this.haloGlintSprite.visible = showGlint;
           if (showGlint) {
-            const sz = 0.03 + this.haloGlowAmount * 0.065;
+            const sz = 0.018 + this.haloGlowAmount * 0.032;
             this.haloGlintSprite.scale.set(sz, sz, 1);
             (this.haloGlintSprite.material as THREE.SpriteMaterial).opacity =
-              this.haloGlowAmount * 0.9;
+              this.haloGlowAmount * 0.45;
           }
         }
       }

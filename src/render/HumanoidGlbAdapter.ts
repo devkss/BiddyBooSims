@@ -1165,10 +1165,8 @@ export class HumanoidGlbAdapter {
       this.heldToiletPaper = tp;
     }
 
-    // ---- MODEST BOXER SHORTS, BARE 3D LEGS & BUNCHED ANKLE TROUSER CUFFS (Toilet Trousers-Down on 3D Avaturn Kandy!) ----
+    // ---- SKIN-MATCHED UNDERWEAR, BARE 3D LEGS & BUNCHED ANKLE TROUSER CUFFS (Toilet Trousers-Down on 3D Avaturn Kandy!) ----
     if (!this.isFullCostumeModel) {
-      const boxerMat = stdMat(0x1e293b, 0.85, 0.02);
-      const waistbandMat = stdMat(0x334155, 0.78, 0.04);
       const denimMat = stdMat(0x38597a, 0.84, 0.04);
       const denimFoldMat = stdMat(0x2b4560, 0.88, 0.04);
       const bareSkinMat = new THREE.MeshStandardMaterial({
@@ -1178,6 +1176,9 @@ export class HumanoidGlbAdapter {
         emissive: 0x8f502d,
         emissiveIntensity: 0.16,
       });
+      // Exact same material & color as Kandy's bare legs so underwear blends seamlessly!
+      const boxerMat = bareSkinMat;
+      const waistbandMat = bareSkinMat;
 
       if (this.bones.Hips) {
         const boxers = new THREE.Group();
@@ -1698,17 +1699,17 @@ export class HumanoidGlbAdapter {
         const restForeX = p.state === 'sitting' ? -1.05 : -0.72;
         this.setBoneCharPose(
           'RightArm',
-          THREE.MathUtils.lerp(restUpperX, -1.18, lift),
-          THREE.MathUtils.lerp(0, 0.24, lift),
-          THREE.MathUtils.lerp(-0.14, 0.18, lift),
+          THREE.MathUtils.lerp(restUpperX, -0.92, lift),
+          THREE.MathUtils.lerp(0, -0.12, lift),
+          THREE.MathUtils.lerp(-0.14, -0.22, lift),
           1,
           true
         );
         this.setBoneCharPose(
           'RightForeArm',
-          THREE.MathUtils.lerp(restForeX, -2.35, lift),
-          THREE.MathUtils.lerp(0.1, 0.42, lift),
-          THREE.MathUtils.lerp(0, 0.35, lift),
+          THREE.MathUtils.lerp(restForeX, -3.68, lift),
+          0,
+          THREE.MathUtils.lerp(0.08, 0.42, lift),
           1,
           true
         );
@@ -1718,10 +1719,18 @@ export class HumanoidGlbAdapter {
             ? 4.4 + Math.sin(p.elapsed * 18) * 0.45
             : 1.85;
         }
-        if (p.smokePhase >= 0.45 && p.smokePhase <= 0.78) {
-          const exT = Math.sin(((p.smokePhase - 0.45) / 0.33) * Math.PI);
-          this.addBoneCharDelta('Head', -exT * 0.15, 0, 0);
-        }
+        // Keep upper torso relaxed & upright (eliminates any forward slump from the sit mocap clip!),
+        // and tilt head smoothly BACK looking slightly upward while exhaling smoke rings!
+        const exT =
+          p.smokePhase >= 0.44 && p.smokePhase <= 0.84
+            ? Math.sin(((p.smokePhase - 0.44) / 0.4) * Math.PI)
+            : 0;
+        const smokeSitRecline = p.state === 'sitting' ? -0.06 : -0.02;
+        this.setBoneCharPose('Spine', smokeSitRecline, 0, 0, 0.85);
+        this.setBoneCharPose('Spine1', smokeSitRecline - exT * 0.07, 0, 0, 0.85);
+        this.setBoneCharPose('Spine2', -0.03 - exT * 0.05, 0, 0, 0.85);
+        this.setBoneCharPose('Neck', -0.04 - exT * 0.14, 0, 0, 0.9);
+        this.setBoneCharPose('Head', -0.05 - exT * 0.28, 0, 0, 0.92);
         for (let i = 0; i < this.smokePuffs.length; i++) {
           const puff = this.smokePuffs[i];
           const pPhase = (p.elapsed * 0.62 + i / this.smokePuffs.length) % 1;
@@ -1779,16 +1788,25 @@ export class HumanoidGlbAdapter {
         this.addBoneCharDelta('Head', 0.08 + Math.sin(t * 1.2) * 0.04, Math.sin(t * 0.9) * 0.16, 0);
       } else if (p.kandyAction === 'toilet_wipe') {
         const prog = Math.min(1, t / 1.55);
-        if (prog < 0.44) {
-          const r = Math.sin((prog / 0.44) * Math.PI * 0.5);
-          this.addBoneCharDelta('Spine1', 0.1, 0.22 * r, 0);
-          this.setBoneCharPose('LeftArm', -0.55 * r, 0, 0.75 * r, 1, true);
-          this.setBoneCharPose('LeftForeArm', -0.95 * r, 0, 0.55 * r, 1, true);
+        if (prog < 0.42) {
+          // Phase 1: gentle turn & reach at waist level to pull toilet paper from the wall holder
+          const r = Math.sin((prog / 0.42) * Math.PI * 0.5);
+          this.setBoneCharPose('Spine', 0.05, 0.08 * r, 0, 0.85);
+          this.setBoneCharPose('Spine1', 0.08, 0.18 * r, 0.04 * r, 0.85);
+          this.setBoneCharPose('Head', 0.08, 0.24 * r, 0, 0.85);
+          this.setBoneCharPose('LeftArm', -0.46 * r, 0, 0.64 * r, 1, true);
+          this.setBoneCharPose('LeftForeArm', -0.96 * r, 0, 0.44 * r, 1, true);
         } else {
-          const sweep = Math.sin(((prog - 0.44) / 0.56) * Math.PI * 2);
-          this.addBoneCharDelta('Spine1', 0.24, -0.14, 0);
-          this.setBoneCharPose('LeftArm', 0.25 + sweep * 0.16, 0, 0.24, 1, true);
-          this.setBoneCharPose('LeftForeArm', -0.42 + sweep * 0.18, 0, -0.25, 1, true);
+          // Phase 2: gentle slight forward bend (never hunched down to feet!) with wiping hand strictly at seated knee/lap level!
+          const sweep = Math.sin(((prog - 0.42) / 0.58) * Math.PI * 2);
+          this.setBoneCharPose('Spine', 0.08, -0.04, 0, 0.88);
+          this.setBoneCharPose('Spine1', 0.14, -0.08, -0.03, 0.88);
+          this.setBoneCharPose('Spine2', 0.14, -0.08, -0.03, 0.88);
+          this.setBoneCharPose('Head', 0.16, 0.06, 0, 0.88);
+          this.setBoneCharPose('LeftArm', -0.82 + sweep * 0.1, -0.1, 0.16, 1, true);
+          this.setBoneCharPose('LeftForeArm', -1.24 + sweep * 0.14, -0.22, -0.18, 1, true);
+          this.setBoneCharPose('RightArm', -0.62, 0.06, -0.12, 1, true);
+          this.setBoneCharPose('RightForeArm', -1.32, 0.18, 0.14, 1, true);
         }
       } else if (p.kandyAction === 'toilet_flush') {
         const press = Math.sin(Math.min(1, t / 0.9) * Math.PI);
@@ -1885,6 +1903,22 @@ export class HumanoidGlbAdapter {
         this.setBoneCharPose('RightArm', -0.82 - sweep * 0.18, 0, 0.14, 1, true);
         this.setBoneCharPose('LeftForeArm', -1.12, -0.16, -0.15, 1, true);
         this.setBoneCharPose('RightForeArm', -1.12, 0.16, 0.15, 1, true);
+      } else if (p.kandyAction === 'belly_rub') {
+        // Kneeling warmly beside a belly-up pet (front shoe & knee flush on floor, hands reaching right down to tummy!)
+        const rub = Math.sin(t * 14.0);
+        const sway = Math.sin(t * 3.8);
+        this.setHipsCharPosition(0, 0.56, 0, 1);
+        this.setBoneCharPose('Spine', 0.56, sway * 0.04, 0, 1);
+        this.setBoneCharPose('Spine1', 0.66, sway * 0.05, 0, 1);
+        this.setBoneCharPose('Head', 0.44, sway * 0.08, 0, 1);
+        this.setBoneCharPose('LeftUpLeg', -1.32, 0, 0.16, 1);
+        this.setBoneCharPose('LeftLeg', 0.04, 0, 0, 1);
+        this.setBoneCharPose('RightUpLeg', 0.34, 0, -0.14, 1);
+        this.setBoneCharPose('RightLeg', 1.62, 0, 0, 1);
+        this.setBoneCharPose('LeftArm', -0.24 + rub * 0.1, 0.14, -0.14, 1, true);
+        this.setBoneCharPose('RightArm', -0.24 - rub * 0.1, -0.14, 0.14, 1, true);
+        this.setBoneCharPose('LeftForeArm', -0.34 - rub * 0.14, -0.18, -0.12, 1, true);
+        this.setBoneCharPose('RightForeArm', -0.34 + rub * 0.14, 0.18, 0.12, 1, true);
       } else if (
         p.carriedItem === 'kettle' ||
         p.carriedItem === 'coffee_mug' ||
@@ -1933,11 +1967,12 @@ export class HumanoidGlbAdapter {
       this.thorHeadGroup.visible = p.isThorCostume && !this.isFullCostumeModel;
     }
     if (this.thorCapePivot && p.isThorCostume) {
-      const stormBillow = p.mjolnirMode === 'raise' ? 0.38 : isMoving ? 0.24 : 0.08;
+      const airborne = p.scenePose === 'thor_flight' || p.scenePose === 'thor_hover_spin';
+      const stormBillow = airborne ? 0.52 : p.mjolnirMode === 'raise' ? 0.38 : isMoving ? 0.24 : 0.08;
       this.thorCapePivot.rotation.x =
-        0.12 + stormBillow + Math.sin(p.elapsed * (p.mjolnirMode === 'raise' ? 14 : 5)) * 0.09;
+        0.12 + stormBillow + Math.sin(p.elapsed * (airborne || p.mjolnirMode === 'raise' ? 16 : 5)) * 0.1;
       this.thorCapePivot.rotation.z =
-        Math.cos(p.elapsed * (p.mjolnirMode === 'raise' ? 11 : 3.5)) * 0.055;
+        Math.cos(p.elapsed * (airborne || p.mjolnirMode === 'raise' ? 12 : 3.5)) * 0.065;
     }
 
     if (this.mjolnirGroup) {
@@ -1945,47 +1980,104 @@ export class HumanoidGlbAdapter {
       this.mjolnirGroup.visible = holding;
       if (holding) {
         const r = p.mjolnirRaiseBlend;
-        this.setBoneCharPose(
-          'RightArm',
-          THREE.MathUtils.lerp(-0.42, -2.95, r),
-          0,
-          THREE.MathUtils.lerp(-0.14, -0.12, r),
-          1,
-          true
-        );
-        this.setBoneCharPose(
-          'RightForeArm',
-          THREE.MathUtils.lerp(-1.12, -3.02, r),
-          0,
-          THREE.MathUtils.lerp(0, -0.06, r),
-          1,
-          true
-        );
-        // Hold Mjölnir heroically UPRIGHT with the Uru hammer head ABOVE Kandy's fist,
-        // angled slightly off-center (~20° forward & ~10° outward), smoothly cocking skyward on raise!
-        this.mjolnirGroup.rotation.set(
-          THREE.MathUtils.lerp(Math.PI - 0.10, Math.PI * 1.5 - 0.06, r),
-          0,
-          THREE.MathUtils.lerp(-0.18, -0.08, r)
-        );
-        if (r > 0.05) {
-          this.addBoneCharDelta('Head', -0.2 * r, 0, 0);
+        if (p.scenePose === 'thor_crouch') {
+          // Coiled anticipation stance right before jumping — Mjölnir held low/back, NOT spinning!
+          this.setBoneCharPose('RightArm', 0.42, 0, -0.34, 1, true);
+          this.setBoneCharPose('RightForeArm', -0.45, 0, -0.18, 1, true);
+          this.mjolnirGroup.rotation.set(Math.PI - 0.22, 0, -0.2);
+        } else if (p.scenePose === 'thor_hover_spin') {
+          // Floating at the apex: hold arm proudly out beside shoulder & spin Mjölnir furiously ONLY at the top!
+          const spinAng = p.elapsed * 22.0;
+          this.setBoneCharPose(
+            'RightArm',
+            -2.18 + Math.sin(spinAng) * 0.06,
+            0.12,
+            -0.62 + Math.cos(spinAng) * 0.04,
+            1,
+            true
+          );
+          this.setBoneCharPose(
+            'RightForeArm',
+            -2.36 + Math.cos(spinAng) * 0.08,
+            0.08,
+            -0.42 + Math.sin(spinAng) * 0.06,
+            1,
+            true
+          );
+          this.mjolnirGroup.rotation.set(spinAng, 0.16, -0.22);
+        } else {
+          this.setBoneCharPose(
+            'RightArm',
+            THREE.MathUtils.lerp(-0.42, -2.95, r),
+            0,
+            THREE.MathUtils.lerp(-0.14, -0.12, r),
+            1,
+            true
+          );
+          this.setBoneCharPose(
+            'RightForeArm',
+            THREE.MathUtils.lerp(-1.12, -3.02, r),
+            0,
+            THREE.MathUtils.lerp(0, -0.06, r),
+            1,
+            true
+          );
+          // Hold Mjölnir heroically UPRIGHT with the Uru hammer head ABOVE Kandy's fist,
+          // angled slightly off-center (~20° forward & ~10° outward), smoothly cocking skyward on raise (NO spin!)
+          this.mjolnirGroup.rotation.set(
+            THREE.MathUtils.lerp(Math.PI - 0.1, Math.PI * 1.5 - 0.06, r),
+            0,
+            THREE.MathUtils.lerp(-0.18, -0.08, r)
+          );
+          if (r > 0.05) {
+            this.addBoneCharDelta('Head', -0.2 * r, 0, 0);
+          }
         }
       }
       if (this.mjolnirAuraMat) {
         if (p.isThorCostume && holding) {
           this.mjolnirAuraMat.opacity =
-            p.mjolnirMode === 'raise'
-              ? 0.42 + Math.abs(Math.sin(p.elapsed * 26)) * 0.38
-              : 0.16 + Math.abs(Math.sin(p.elapsed * 10)) * 0.12;
+            p.scenePose === 'thor_hover_spin'
+              ? 0.58 + Math.abs(Math.sin(p.elapsed * 32)) * 0.4
+              : p.mjolnirMode === 'raise'
+                ? 0.42 + Math.abs(Math.sin(p.elapsed * 26)) * 0.38
+                : 0.16 + Math.abs(Math.sin(p.elapsed * 10)) * 0.12;
         } else {
           this.mjolnirAuraMat.opacity = 0;
         }
       }
     }
 
-    // 8. Set Scene Choreography Poses (superhero_knee, kiss_paw, salute, look_up, bow, bow_and_toss) + Startled!
-    if (p.scenePose === 'superhero_knee') {
+    // 8. Set Scene Choreography Poses (thor_crouch, thor_flight, thor_hover_spin, superhero_knee, kiss_paw, salute, look_up, bow, bow_and_toss) + Startled!
+    if (p.scenePose === 'thor_crouch') {
+      // Deep knee-bend anticipation crouch before rocketing upward into Thor flight!
+      this.setHipsCharPosition(0, 0.64, 0, 1);
+      this.setBoneCharPose('Spine', 0.32, -0.08, 0, 1);
+      this.setBoneCharPose('Spine1', 0.38, -0.1, 0, 1);
+      this.setBoneCharPose('Neck', -0.12, 0, 0, 1);
+      this.setBoneCharPose('Head', -0.34, 0.08, 0, 1);
+      this.setBoneCharPose('LeftUpLeg', -0.94, 0, 0.14, 1);
+      this.setBoneCharPose('LeftLeg', 0.44, 0, 0, 1);
+      this.setBoneCharPose('RightUpLeg', -0.84, 0, -0.14, 1);
+      this.setBoneCharPose('RightLeg', 0.46, 0, 0, 1);
+      this.setBoneCharPose('LeftArm', 0.34, 0, 0.42, 1, true);
+      this.setBoneCharPose('LeftForeArm', -0.42, 0, 0.32, 1, true);
+    } else if (p.scenePose === 'thor_flight' || p.scenePose === 'thor_hover_spin') {
+      // Iconic superhero flight leg pose: front left knee raised & bent high forward, right leg extended straight back with pointed toes!
+      const sway = p.scenePose === 'thor_hover_spin' ? Math.sin(p.elapsed * 4.6) * 0.06 : 0;
+      this.setBoneCharPose('Spine', -0.1, 0, 0, 1);
+      this.setBoneCharPose('Spine1', -0.12, 0, 0, 1);
+      this.setBoneCharPose('Neck', -0.04, 0, 0, 1);
+      this.setBoneCharPose('Head', -0.14, -0.22, 0, 1);
+      this.setBoneCharPose('LeftUpLeg', -1.32 + sway, 0.16, 0.24, 1);
+      this.setBoneCharPose('LeftLeg', 0.72 + sway * 0.5, 0, -0.06, 1);
+      this.setBoneCharPose('LeftFoot', 0.52, 0, 0, 1);
+      this.setBoneCharPose('RightUpLeg', 0.38 - sway * 0.5, 0, -0.1, 1);
+      this.setBoneCharPose('RightLeg', 0.56, 0, 0, 1);
+      this.setBoneCharPose('RightFoot', 0.7, 0, 0, 1);
+      this.setBoneCharPose('LeftArm', 0.42, 0, 0.42, 1, true);
+      this.setBoneCharPose('LeftForeArm', 0.16, 0, 0.32, 1, true);
+    } else if (p.scenePose === 'superhero_knee') {
       this.setHipsCharPosition(0, 0.56, 0, 1);
       this.setBoneCharPose('Spine', 0.36, -0.18, 0.04, 1);
       this.setBoneCharPose('Spine1', 0.42, -0.2, 0.05, 1);
@@ -2053,6 +2145,8 @@ export class HumanoidGlbAdapter {
     } else if (p.isSmoking && p.smokePhase >= 0.44 && p.smokePhase <= 0.72) {
       targetMouthOpen = 0.22;
       targetMouthSmile = 0.08;
+    } else if (p.kandyAction === 'belly_rub') {
+      targetMouthSmile = 0.68;
     } else if (p.isThorCostume || p.isInAwe || p.playBoost) {
       targetMouthSmile = 0.45;
     }

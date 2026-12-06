@@ -27,6 +27,7 @@ import {
   buildMiloBlanketMesh,
   buildMiloBowlsStationMesh,
   buildMiloTeddyMesh,
+  buildMiloTugRopeMesh,
 } from './models/householdProps';
 import { buildPcPedestalDeskMesh } from './models/pcPedestalDesk';
 import {
@@ -270,6 +271,11 @@ export function buildStylizedFurnitureMesh(
 
     case 'milo_teddy': {
       g.add(buildMiloTeddyMesh());
+      break;
+    }
+
+    case 'milo_tug_rope': {
+      g.add(buildMiloTugRopeMesh());
       break;
     }
 

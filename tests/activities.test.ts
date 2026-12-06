@@ -1239,7 +1239,17 @@ describe('V1.60 Household Activities: Door Service, Cat Flap, Blanket Routine, M
     expect(h.sounds).toContain('tap_running');
     expect(h.bubbles.some((b) => b.speakerId === 'raja')).toBe(true);
 
-    // Immediately after finishing the loo & washing hands, Rani's queued door call starts & Kandy sprints downstairs!
+    // Immediately after finishing the loo & washing hands, Rani's queued door call starts!
+    // Under V2.32, Rani walks to the Front Door FIRST, and ONLY once she arrives there does Kandy sprint downstairs!
+    expect(
+      h.director.doorServicePhase === 'rani_approaching_out' ||
+        h.director.doorServicePhase === 'summoning'
+    ).toBe(true);
+    for (let tick = 0; tick < 200; tick++) {
+      if (h.director.doorServicePhase === 'summoning' && h.agents.kandy.speedMultiplier > 1.5) break;
+      h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'afternoon', 'clear', h.callbacks);
+      for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
+    }
     expect(h.director.doorServicePhase).toBe('summoning');
     expect(h.agents.kandy.speedMultiplier).toBeGreaterThan(1.5);
 
@@ -1347,9 +1357,9 @@ describe('V1.60 Household Activities: Door Service, Cat Flap, Blanket Routine, M
     expect(
       h.director.triggerRaniDoorService(h.grid, h.agents, h.allAgents, h.callbacks, 'front')
     ).toBe(true);
-    expect(h.agents.kandy.speedMultiplier).toBeGreaterThan(1.5);
-    expect(h.agents.kandy.statusLabel.toLowerCase()).toContain('running');
 
+    // V2.32: Kandy ONLY starts running downstairs once Queen Rani has arrived at the door waiting!
+    let sawKandyRunningDownstairs = false;
     for (let tick = 0; tick < 600; tick++) {
       h.director.update(
         0.05,
@@ -1366,9 +1376,16 @@ describe('V1.60 Household Activities: Door Service, Cat Flap, Blanket Routine, M
       for (const a of h.allAgents) {
         a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
       }
+      if (
+        h.agents.kandy.speedMultiplier > 1.5 &&
+        h.agents.kandy.statusLabel.toLowerCase().includes('running')
+      ) {
+        sawKandyRunningDownstairs = true;
+      }
       if (h.doorState.front) break;
     }
 
+    expect(sawKandyRunningDownstairs).toBe(true);
     expect(h.doorState.front).toBe(true);
     expect(h.agents.kandy.floor).toBe(0);
     expect(h.agents.kandy.speedMultiplier).toBe(1.0);
@@ -2020,6 +2037,8 @@ describe('V1.60 Household Activities: Door Service, Cat Flap, Blanket Routine, M
 
     let sawUnravelBat = false;
     let sawPouncePile = false;
+    let sawMessWaiting = false;
+    let sentKandyToBathroom = false;
     let sawKandyClean = false;
 
     for (let tick = 0; tick < 1000; tick++) {
@@ -2047,6 +2066,15 @@ describe('V1.60 Household Activities: Door Service, Cat Flap, Blanket Routine, M
         sawPouncePile = true;
         expect(h.agents.raja.catAction).toBe('tp_pounce');
       }
+      if (h.director.rajaToiletPaperPhase === 'mess_waiting') {
+        sawMessWaiting = true;
+        // V2.32: Raja's prank does NOT auto-summon Kandy from downstairs — send Kandy into the Bathroom!
+        if (!sentKandyToBathroom) {
+          expect(h.agents.kandy.floor).toBe(0);
+          sentKandyToBathroom = true;
+          h.agents.kandy.walkToTile(h.grid, { floor: 1, x: 2, z: 4 }, 'Walking into Bathroom', h.allAgents);
+        }
+      }
       if (h.director.rajaToiletPaperPhase === 'kandy_cleaning') {
         sawKandyClean = true;
         expect(h.agents.kandy.kandyAction).toBe('clean_tp');
@@ -2056,6 +2084,7 @@ describe('V1.60 Household Activities: Door Service, Cat Flap, Blanket Routine, M
 
     expect(sawUnravelBat).toBe(true);
     expect(sawPouncePile).toBe(true);
+    expect(sawMessWaiting).toBe(true);
     expect(sawKandyClean).toBe(true);
     expect(h.routineVfx.maxTpMessAmount).toBeGreaterThanOrEqual(0.95);
     expect(h.routineVfx.sawTpFluttering).toBe(true);

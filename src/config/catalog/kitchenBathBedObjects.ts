@@ -388,6 +388,46 @@ export const KITCHEN_BATH_BED_OBJECTS: Record<string, SmartObjectDef> = {
     needEffects: { fun: 22 },
   },
 
+  milo_tug_rope: {
+    defId: 'milo_tug_rope',
+    name: "Milo's Rainbow Tug Rope",
+    icon: '🌈',
+    category: 'pet',
+    footprint: { w: 1, h: 1 },
+    movable: true,
+    pickupable: true,
+    interactionSlots: [
+      {
+        id: 'play_milo_tug_rope',
+        label: 'Play Rainbow Tug-of-War 🌈',
+        approachOffset: { x: 0, z: 1 },
+        anchorOffset: { x: 0.5, z: 1.62, y: 0 },
+        facingYaw: Math.PI,
+        posture: 'stand',
+        allowedSpecies: ['dog'],
+      },
+      {
+        id: 'pickup_milo_tug_rope',
+        label: "Pick Up Milo's Tug Rope",
+        approachOffset: { x: 0, z: 1 },
+        anchorOffset: { x: 0.5, z: 1.65, y: 0 },
+        facingYaw: Math.PI,
+        posture: 'stand',
+        allowedSpecies: ['human'],
+      },
+      {
+        id: 'cat_pickup_milo_tug_rope',
+        label: "Pinch Milo's Tug Rope",
+        approachOffset: { x: 0, z: 1 },
+        anchorOffset: { x: 0.5, z: 1.98, y: 0 },
+        facingYaw: Math.PI,
+        posture: 'stand',
+        allowedSpecies: ['cat'],
+      },
+    ],
+    needEffects: { fun: 32 },
+  },
+
   raja_cat_bed: {
     defId: 'raja_cat_bed',
     name: "Raja's Cosy Cat Bed",

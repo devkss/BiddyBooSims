@@ -6,6 +6,11 @@ import {
 } from '../../config/houseLayout';
 import type { RotationDeg } from '../../config/objectCatalog';
 import type {
+  AffectionHelperId,
+  AffectionPetId,
+  TugCatId,
+} from '../../dialogue/petAffectionAndTug';
+import type {
   CatWitnessId,
   IntruderWitnessId,
   MirrorGiggleWitnessId,
@@ -13,7 +18,7 @@ import type {
 import type { CharacterAgent } from '../CharacterAgent';
 import type { NavGrid } from '../NavGrid';
 import type { PetBubbleCallback } from '../PetBehaviorDirector';
-import type { WorldRegistry } from '../WorldRegistry';
+import type { ResolvedInteractionSlot, WorldRegistry } from '../WorldRegistry';
 
 export interface ActivityAgents {
   kandy: CharacterAgent;
@@ -104,10 +109,17 @@ export interface ActivityCallbacks {
     sinkCenter?: { x: number; y: number; z: number },
     rotationDeg?: number
   ) => void;
+  /** Optional callback to show/hide Milo's live taut braided rainbow tug rope between two pets' mouths */
+  setTugRopeVFX?: (
+    active: boolean,
+    posA?: { x: number; y: number; z: number },
+    posB?: { x: number; y: number; z: number }
+  ) => void;
 }
 
 export type DoorServicePhase =
   | 'idle'
+  | 'rani_approaching_out'
   | 'summoning'
   | 'opening_out'
   | 'rani_stepping_out'
@@ -203,6 +215,33 @@ export type RaniMirrorPhase =
   | 'rani_peeing_mirror'
   | 'jumping_down';
 
+export type BellyRubPhase =
+  | 'idle'
+  | 'rolling_waiting'
+  | 'helper_approaching'
+  | 'receiving_affection'
+  | 'finishing';
+
+export type MiloTugPhase =
+  | 'idle'
+  | 'to_rope'
+  | 'approaching_candidate'
+  | 'asking_candidate'
+  | 'to_center'
+  | 'tug_playing_round'
+  | 'tug_round_result'
+  | 'rani_dragging_milo'
+  | 'rani_laugh_off'
+  | 'returning_rope'
+  | 'sulking';
+
+export interface MiloTugOptions {
+  /** Optional per-cat accept/refuse overrides (for deterministic tests or directed play) */
+  forcedDecisions?: Partial<Record<TugCatId, boolean>>;
+  /** Optional per-round winner sequence for 3-round Billie/Raja tug-of-war */
+  forcedRoundWinners?: ReadonlyArray<'milo' | 'cat'>;
+}
+
 export const LASER_DOT_SPOTS: ReadonlyArray<{ x: number; y: number; z: number }> = [
   { x: 7.45, y: 0, z: 2.35 },
   { x: 8.85, y: 0, z: 3.15 },
@@ -213,7 +252,12 @@ export const LASER_DOT_SPOTS: ReadonlyArray<{ x: number; y: number; z: number }>
 
 export const LIVING_ROOM_COFFEE_SEAT_DEFS = new Set(['navy_armchair', 'navy_sofa']);
 
-export const MILO_PROTECTED_DEFS = new Set(['milo_blanket', 'milo_ball', 'milo_teddy']);
+export const MILO_PROTECTED_DEFS = new Set([
+  'milo_blanket',
+  'milo_ball',
+  'milo_teddy',
+  'milo_tug_rope',
+]);
 export const SEAT_DEF_IDS = new Set([
   'navy_sofa',
   'navy_armchair',
@@ -431,7 +475,7 @@ export interface KitchenRefugeeState {
 
 export interface StoredItemHome {
   instanceId: string;
-  defId: 'milo_blanket' | 'milo_ball' | 'milo_teddy';
+  defId: 'milo_blanket' | 'milo_ball' | 'milo_teddy' | 'milo_tug_rope';
   floor: FloorIndex;
   x: number;
   z: number;
@@ -454,7 +498,10 @@ export class ActivityState {
   doorReminderTimer = 0;
   doorHardTimeout = 0;
   doorCooldown = 26;
+  kandySummonedForOut = false;
   kandySummonedForReturn = false;
+  kandyRequestedForReturn = false;
+  raniAnnouncedReturnAtDoor = false;
   /** Queued Royal Door-Out call if Queen Rani demands the door while Kandy is mid-toilet routine */
   pendingRaniDoorOut: {
     door?: ExteriorDoorKind;
@@ -519,6 +566,7 @@ export class ActivityState {
   toiletHardTimeout = 0;
   toiletCooldown = 58;
   toiletCommentDone = false;
+  toiletSinkWaitBubbleShown = false;
 
   // 8. Kandy Full Coffee Routine (Kettle -> Kitchen Sink Fill -> Brew -> 5s Sip -> Return Mug!)
   coffeePhase: KandyCoffeePhase = 'idle';
@@ -548,6 +596,10 @@ export class ActivityState {
   rajaTpMessAmount = 0;
   rajaTpWitnessDone = false;
   rajaTpSecondRipPlayed = false;
+  /** Saved Bathroom goal so when Kandy walks into the Bathroom & cleans Raja's TP mess first, he carries right on! */
+  rajaTpResumeSlot: ResolvedInteractionSlot | null = null;
+  rajaTpResumeTile: TileCoord | null = null;
+  rajaTpResumeLabel = '';
 
   // 11. Raja Red Laser Pointer Frenzy (Kandy pointer + Raja butt-wiggle crouch/pounce + confused Milo + Rani secret swipe!)
   laserPhase: RajaLaserPhase = 'idle';
@@ -572,6 +624,37 @@ export class ActivityState {
   raniMirrorJumpProgress = 0;
   raniMirrorGiggledIds = new Set<MirrorGiggleWitnessId>();
 
+  // 13. All-Pets Belly-Up Floor Roll & Affection/Rubs Routine (Rani mocks/ignores others; pets & Kandy oblige in unique styles!)
+  bellyPhase: BellyRubPhase = 'idle';
+  bellyPetId: AffectionPetId | null = null;
+  bellyHelperId: AffectionHelperId | null = null;
+  bellyPreferredHelperId: AffectionHelperId | null = null;
+  bellyTimer = 0;
+  bellyHardTimeout = 0;
+  bellyCooldown = 34;
+  bellyRaniMocked = false;
+  bellyEnjoySpoken = false;
+
+  // 14. Milo's Rainbow Tug Rope Behavior (nearest cat -> ask -> refuse chain -> sulk OR best-of-3 / Rani upside-down drag!)
+  tugPhase: MiloTugPhase = 'idle';
+  tugHome: StoredItemHome | null = null;
+  tugCandidates: TugCatId[] = [];
+  tugCandidateIdx = 0;
+  tugPartnerId: TugCatId | null = null;
+  tugRound = 0;
+  tugMiloWins = 0;
+  tugCatWins = 0;
+  tugRoundWinner: 'milo' | 'cat' | null = null;
+  tugAllRefused = false;
+  tugTimer = 0;
+  tugHardTimeout = 0;
+  tugCooldown = 48;
+  tugDragProgress = 0;
+  tugMiloCenter = { x: 8.15, y: 0, z: 3.15 };
+  tugCatCenter = { x: 9.15, y: 0, z: 3.15 };
+  tugForcedDecisions: Partial<Record<TugCatId, boolean>> | null = null;
+  tugForcedRoundWinners: ReadonlyArray<'milo' | 'cat'> | null = null;
+
   /**
    * Applies staggered minimum cooldown grace periods (`baseSec`..`baseSec+7s`) across all
    * autonomous household routines so routines resume organically one by one after a Set Scene
@@ -591,6 +674,8 @@ export class ActivityState {
     this.rajaTpCooldown = Math.max(this.rajaTpCooldown, b + 5.8);
     this.laserCooldown = Math.max(this.laserCooldown, b + 6.4);
     this.raniMirrorCooldown = Math.max(this.raniMirrorCooldown, b + 7.0);
+    this.bellyCooldown = Math.max(this.bellyCooldown, b + 7.5);
+    this.tugCooldown = Math.max(this.tugCooldown, b + 8.1);
   }
 
   getAutoCooldownSnapshot(): Record<string, number> {
@@ -607,6 +692,8 @@ export class ActivityState {
       rajaTp: this.rajaTpCooldown,
       laser: this.laserCooldown,
       raniMirror: this.raniMirrorCooldown,
+      belly: this.bellyCooldown,
+      tug: this.tugCooldown,
     };
   }
 }

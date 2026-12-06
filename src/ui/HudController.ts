@@ -388,18 +388,11 @@ export class HudController {
       const btn = document.createElement('button');
       btn.className = 'object-menu-btn';
       const takenBy = getOccupiedBy?.(slot) ?? null;
-      if (takenBy) {
-        btn.textContent = `${slot.label} (Taken by ${takenBy})`;
-        btn.disabled = true;
-        btn.style.opacity = '0.5';
-        btn.style.cursor = 'not-allowed';
-      } else {
-        btn.textContent = slot.label;
-        btn.addEventListener('click', () => {
-          this.hideObjectMenu();
-          onChoose(slot);
-        });
-      }
+      btn.textContent = takenBy ? `${slot.label} (Queue after ${takenBy})` : slot.label;
+      btn.addEventListener('click', () => {
+        this.hideObjectMenu();
+        onChoose(slot);
+      });
       this.objectMenuActions.appendChild(btn);
     }
 

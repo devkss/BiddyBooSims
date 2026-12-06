@@ -8,6 +8,7 @@ import {
   buildRedRoseFlowerMesh,
   buildYellowGardenFlowerMesh,
 } from '../models/gardenLife';
+import { buildMiloTugRopeMesh } from '../models/householdProps';
 import { disposeObject3D } from '../resourceManager';
 
 export type GardenFlowerKind = 'yellow_flower' | 'red_rose' | 'candy_stick';
@@ -245,6 +246,12 @@ export class DollhouseVfxController {
   private magicMirrorDripTimer = 0;
   private magicMirrorElapsed = 0;
 
+  // Live stretched Rainbow Tug Rope prop between Milo & his cat partner during Living Room Tug-of-War!
+  private tugRopeVfxGroup = new THREE.Group();
+  private tugRopeVfxMesh: THREE.Group;
+  private tugRopeActive = false;
+  private tugRopeElapsed = 0;
+
   constructor(
     scene: THREE.Scene,
     vfxLightPrimary: THREE.PointLight,
@@ -313,6 +320,14 @@ export class DollhouseVfxController {
       this.thorBolts.push({ outer, inner, outerPositions, innerPositions });
     }
     this.scene.add(this.thorLightningGroup);
+
+    // Pre-allocate live Rainbow Tug Rope stretched between Milo & Raja/Billie/Rani during Tug-of-War!
+    this.tugRopeVfxGroup.name = 'Milo_LiveTugRopeVFX';
+    this.tugRopeVfxGroup.visible = false;
+    this.tugRopeVfxMesh = buildMiloTugRopeMesh();
+    this.tugRopeVfxMesh.position.set(0, -0.028, -0.022); // Center rope shaft cleanly on local origin!
+    this.tugRopeVfxGroup.add(this.tugRopeVfxMesh);
+    this.scene.add(this.tugRopeVfxGroup);
 
     // Outdoor garden flowers (pop-up yellow flowers & Rani's red roses!) + garden robin
     this.gardenFlowersGroup.name = 'Outdoor_GardenFlowers';
@@ -2401,8 +2416,45 @@ export class DollhouseVfxController {
       );
     }
 
+    // Live stretched Rainbow Tug Rope subtle energetic vibration while tugging!
+    if (this.tugRopeActive && this.tugRopeVfxGroup.visible) {
+      this.tugRopeElapsed += dt;
+      this.tugRopeVfxMesh.rotation.x = Math.sin(this.tugRopeElapsed * 24) * 0.12;
+    }
+
     // Silence unused pooled lights cleanly without toggling `.visible` (prevents shader recompiles!)
     if (!primaryUsed) this.vfxLightPrimary.intensity = 0;
     if (!secondaryUsed) this.vfxLightSecondary.intensity = 0;
+  }
+
+  /**
+   * Positions & stretches the 3D rainbow tug rope cleanly between `posA` and `posB`
+   * during active Living Room Tug-of-War matches (or hides it when `active` is false).
+   */
+  setTugRopeVFX(
+    active: boolean,
+    posA?: { x: number; y: number; z: number },
+    posB?: { x: number; y: number; z: number }
+  ): void {
+    this.tugRopeActive = active;
+    if (!active || !posA || !posB) {
+      this.tugRopeVfxGroup.visible = false;
+      return;
+    }
+    const dx = posB.x - posA.x;
+    const dy = posB.y - posA.y;
+    const dz = posB.z - posA.z;
+    const dist = Math.max(0.24, Math.hypot(dx, dy, dz));
+    this.tugRopeVfxGroup.position.set(
+      (posA.x + posB.x) * 0.5,
+      (posA.y + posB.y) * 0.5,
+      (posA.z + posB.z) * 0.5
+    );
+    // Mesh shaft lies along local X (~0.36m total length); orient X toward (posB - posA)!
+    const horiz = Math.max(0.001, Math.hypot(dx, dz));
+    this.tugRopeVfxGroup.rotation.set(0, -Math.atan2(dz, dx), Math.atan2(dy, horiz));
+    const stretchX = THREE.MathUtils.clamp(dist / 0.34, 0.9, 3.2);
+    this.tugRopeVfxGroup.scale.set(stretchX, 1.15, 1.15);
+    this.tugRopeVfxGroup.visible = this.floorMode !== 'upstairs';
   }
 }

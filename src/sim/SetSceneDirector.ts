@@ -1456,7 +1456,13 @@ export class SetSceneDirector {
     if (m.landing) {
       m.landElapsed += dt;
       const rawT = Math.min(1, m.landElapsed / Math.max(0.05, m.landDuration));
-      const ease = rawT * rawT * (3 - 2 * rawT);
+      const isThorSlam = m.kind === 'kandy_thor_leap';
+      // Stop spinning Mjölnir the instant Thor dives downward, accelerating like a meteor into his one-knee landing!
+      if (isThorSlam) {
+        actor.scenePose = 'thor_flight';
+        actor.mjolnirMode = 'carry';
+      }
+      const ease = isThorSlam ? rawT * rawT : rawT * rawT * (3 - 2 * rawT);
       const tx = this.centerStageWorld.x;
       const ty = this.centerStageWorld.y;
       const tz = this.centerStageWorld.z;
@@ -1471,7 +1477,9 @@ export class SetSceneDirector {
         actor.yaw = 0;
       }
       actor.position = { x: nx, y: Math.max(0, ny), z: nz };
-      actor.scenePitch = m.landStartPitch * (1 - ease);
+      actor.scenePitch = isThorSlam
+        ? 0.22 * Math.sin(rawT * Math.PI)
+        : m.landStartPitch * (1 - ease);
       actor.sceneRoll = m.landStartRoll * (1 - ease);
       actor.speed = (1 - ease) * 3.0;
       return rawT >= 1;
@@ -1480,22 +1488,27 @@ export class SetSceneDirector {
     m.elapsed += dt;
 
     if (m.kind === 'kandy_thor_leap') {
-      // Kandy launches dramatically 1.75m up into the Living Room sky, hovering amid crackling thunderbolts!
-      const LIFT_SEC = 0.72;
-      const PEAK_Y = 1.75;
+      // Phase 1 (0..0.68s): Rocket skyward to 1.60m in 3/4 superhero flight leg pose (NO hammer spin yet!)
+      // Phase 2 (>= 0.68s): Float heroically at apex (cleanly framed below stage banner!) while spinning Mjölnir rapidly!
+      const LIFT_SEC = 0.68;
+      const PEAK_Y = 1.6;
       const cx = this.centerStageWorld.x;
       const cz = this.centerStageWorld.z;
       if (m.elapsed < LIFT_SEC) {
         const t = m.elapsed / LIFT_SEC;
         const ease = 1 - Math.pow(1 - t, 3);
         actor.position = { x: cx, y: PEAK_Y * ease, z: cz };
-        actor.scenePitch = -0.14 * (1 - ease * 0.5);
+        actor.yaw = 0.42 * ease;
+        actor.scenePitch = -0.16 * (1 - ease * 0.45);
+        actor.scenePose = 'thor_flight';
       } else {
         const hoverT = m.elapsed - LIFT_SEC;
-        actor.position = { x: cx, y: PEAK_Y + Math.sin(hoverT * 4.5) * 0.08, z: cz };
-        actor.scenePitch = -0.06;
+        actor.position = { x: cx, y: PEAK_Y + Math.sin(hoverT * 4.5) * 0.075, z: cz };
+        actor.yaw = 0.42 + Math.sin(hoverT * 1.8) * 0.08;
+        actor.scenePitch = -0.05;
+        actor.scenePose = 'thor_hover_spin';
+        actor.statusLabel = 'Hovering & spinning Mjölnir! ⚡🔨';
       }
-      actor.yaw = 0;
       actor.sceneRoll = 0;
       actor.speed = 0;
       return false;

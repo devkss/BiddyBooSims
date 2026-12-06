@@ -5,6 +5,7 @@ import {
   worldToTile,
   type FloorIndex,
 } from '../config/houseLayout';
+import type { AffectionPetId } from '../dialogue/petAffectionAndTug';
 import type { CameraRig } from '../render/CameraRig';
 import type { CharacterRig, HouseholdCharacterId } from '../render/CharacterRig';
 import type { DollhouseScene } from '../render/DollhouseScene';
@@ -23,6 +24,7 @@ import type { SetSceneCallbacks, SetSceneDirector } from '../sim/SetSceneDirecto
 import type { TabletopPropManager } from '../sim/TabletopPropManager';
 import type { PlacedObject, WorldRegistry } from '../sim/WorldRegistry';
 import type { HudController } from '../ui/HudController';
+import type { ManualActionQueue, QueuedManualAction } from './ManualActionQueue';
 import type { ReplaySessionController } from './ReplaySessionController';
 
 export interface WorldInteractionDeps {
@@ -47,6 +49,7 @@ export interface WorldInteractionDeps {
   setSceneDirector: SetSceneDirector;
   setSceneCallbacks: SetSceneCallbacks;
   replaySession: ReplaySessionController;
+  manualActionQueue: ManualActionQueue;
   getSelectedAgentId: () => HouseholdCharacterId;
   toggleBuildMode: () => void;
 }
@@ -171,50 +174,320 @@ export class WorldInteractionController {
     return this.raycaster.intersectObject(raniRig.root, true).length > 0;
   }
 
-  /**
-   * Guards manual player click commands against mid-stair, outdoor, mid-jump, or uninterruptible
-   * routines, and cleanly tears down any interruptible routine involving `agent` before moving them.
-   */
-  private prepareAgentForManualCommand(agent: CharacterAgent): boolean {
-    const {
-      hud,
-      activityDirector,
-      petDirector,
-      agentById,
-      activityAgents,
-      worldRegistry,
-      activityCallbacks,
-      navGrid,
-    } = this.deps;
+  private raycastClickedPet(): AffectionPetId | null {
+    const petIds: AffectionPetId[] = ['rani', 'raja', 'billie', 'milo'];
+    const targets: THREE.Object3D[] = [];
+    const rootToId = new Map<THREE.Object3D, AffectionPetId>();
+    for (const id of petIds) {
+      const rig = this.deps.rigs.get(id);
+      if (rig && rig.root.visible) {
+        targets.push(rig.root);
+        rootToId.set(rig.root, id);
+      }
+    }
+    if (targets.length === 0) return null;
+    this.raycaster.setFromCamera(this.pointerNDC, this.deps.cameraRig.camera);
+    const hits = this.raycaster.intersectObjects(targets, true);
+    if (hits.length === 0) return null;
+    let cur: THREE.Object3D | null = hits[0].object;
+    while (cur) {
+      const id = rootToId.get(cur);
+      if (id) return id;
+      cur = cur.parent;
+    }
+    return null;
+  }
 
-    if (agent.onStairs) {
-      hud.showToast(`🪜 Wait until ${agent.displayName} finishes climbing the stairs!`);
+  /**
+   * Returns true when `agent` is currently free to accept a manual user command right away
+   * (not inside a Set Scene, mid-stairs, outdoors, mid-leap/motion, or busy in an active scripted routine).
+   */
+  private isAgentFreeForManualCommand(agent: CharacterAgent): boolean {
+    const { setSceneDirector, activityDirector } = this.deps;
+    if (setSceneDirector.isFullCastScene || setSceneDirector.isParticipant(agent.id)) {
       return false;
     }
-    if (agent.isOutdoors) {
-      hud.showToast(`🌿 Wait until ${agent.displayName} comes back inside!`);
+    if (agent.onStairs || agent.isOutdoors || agent.inFreeformMotion || agent.isJumping) {
       return false;
     }
-    if (agent.inFreeformMotion || agent.isJumping) {
-      hud.showToast(`⏳ ${agent.displayName} is mid-motion — try again in a moment!`);
+    if (agent.inScriptOverride) {
       return false;
     }
-    const reason = activityDirector.getUninterruptibleRoutineReason(
-      agent.id as HouseholdCharacterId
-    );
-    if (reason) {
-      hud.showToast(reason);
+    if (activityDirector.getUninterruptibleRoutineReason(agent.id as HouseholdCharacterId)) {
       return false;
     }
-    petDirector.cancelForAgent(agent.id, agentById.billie, agentById.milo, agentById.raja);
-    activityDirector.cancelInterruptibleRoutinesForAgent(
-      agent.id as HouseholdCharacterId,
-      activityAgents,
-      worldRegistry,
-      activityCallbacks,
-      navGrid
-    );
     return true;
+  }
+
+  /**
+   * Submits ANY manual user command through `ManualActionQueue`:
+   * - Runs immediately if all involved characters & preconditions are currently free.
+   * - Otherwise queues next in FIFO order (never silently ignored!) and informs the user with a toast.
+   */
+  private submitManualAction(
+    opts: Omit<QueuedManualAction, 'onStarted'> & {
+      ownerLabel: string;
+      immediateToast?: string;
+      queuedStartToast?: string;
+    }
+  ): void {
+    const { hud, manualActionQueue } = this.deps;
+    const res = manualActionQueue.submit({
+      channel: opts.channel,
+      label: opts.label,
+      agentIds: opts.agentIds,
+      dedupeKey: opts.dedupeKey,
+      ttlSec: opts.ttlSec,
+      canRunNow: opts.canRunNow,
+      execute: opts.execute,
+      onStarted: (wasQueued) => {
+        if (wasQueued) {
+          hud.showToast(opts.queuedStartToast ?? `▶ Starting queued action: ${opts.label}`);
+        } else if (opts.immediateToast) {
+          hud.showToast(opts.immediateToast);
+        }
+      },
+    });
+
+    if (res.status === 'queued') {
+      const suffix = res.channelPending > 1 ? ` (${res.channelPending} queued)` : '';
+      hud.showToast(`⏳ Queued next for ${opts.ownerLabel}: ${opts.label}${suffix}`);
+    } else if (res.status === 'duplicate') {
+      hud.showToast(`⏳ Already queued for ${opts.ownerLabel}: ${opts.label}`);
+    }
+  }
+
+  private queueSetScene(sceneId: string, title: string, icon: string, triggerObj: PlacedObject): void {
+    const {
+      setSceneDirector,
+      setSceneCallbacks,
+      navGrid,
+      worldRegistry,
+      activityAgents,
+      activityDirector,
+      agents,
+      dollhouse,
+    } = this.deps;
+    const allCastIds: HouseholdCharacterId[] = ['kandy', 'rani', 'raja', 'billie', 'milo'];
+    this.submitManualAction({
+      channel: 'scene',
+      ownerLabel: 'Household',
+      label: `${icon} ${title}`,
+      agentIds: allCastIds,
+      dedupeKey: `scene:${sceneId}`,
+      canRunNow: () =>
+        !setSceneDirector.isSceneActive &&
+        !activityDirector.isKandyOnToilet &&
+        !agents.some((a) => a.onStairs),
+      execute: () => {
+        const ok = setSceneDirector.triggerScene(
+          sceneId,
+          navGrid,
+          worldRegistry,
+          activityAgents,
+          agents,
+          setSceneCallbacks,
+          triggerObj.instanceId
+        );
+        if (ok) {
+          dollhouse.showMoveMarker(
+            tileToWorld(triggerObj.x, triggerObj.z + 1, triggerObj.floor)
+          );
+        }
+        return ok;
+      },
+      immediateToast: `${icon} ${title} — everyone is gathering in the Living Room!`,
+      queuedStartToast: `🎬 Starting queued scene: ${icon} ${title}!`,
+    });
+  }
+
+  private queueDirectSlotAction(
+    activeAgent: CharacterAgent,
+    objectId: string,
+    slotId: string,
+    slotLabel: string
+  ): void {
+    const {
+      navGrid,
+      worldRegistry,
+      propManager,
+      activityDirector,
+      activityCallbacks,
+      agentById,
+      agents,
+      dollhouse,
+    } = this.deps;
+    const agentId = activeAgent.id as HouseholdCharacterId;
+
+    if (slotId === 'lift_mjolnir') {
+      const obj = worldRegistry.get(objectId);
+      if (obj) {
+        this.queueSetScene('kandy_thor', 'Kandy — The Power of Thor', '⚡', obj);
+      }
+      return;
+    }
+
+    if (slotId === 'grab_smoke' && agentId === 'kandy') {
+      this.submitManualAction({
+        channel: 'kandy',
+        ownerLabel: activeAgent.displayName,
+        label: '🚬 Smoke Break',
+        agentIds: ['kandy'],
+        dedupeKey: 'kandy:smoke',
+        canRunNow: () =>
+          this.isAgentFreeForManualCommand(activeAgent) &&
+          activityDirector.smokeBreakPhase === 'idle' &&
+          propManager.hasIntactOnSurface('rustic_iron_coffee_table', 'cigarettes'),
+        execute: () =>
+          activityDirector.triggerKandySmokeBreak(
+            navGrid,
+            worldRegistry,
+            propManager,
+            agentById,
+            agents,
+            activityCallbacks
+          ),
+      });
+      return;
+    }
+
+    if (slotId === 'use_loo' && agentId === 'kandy') {
+      this.submitManualAction({
+        channel: 'kandy',
+        ownerLabel: activeAgent.displayName,
+        label: '🚽 Use Toilet',
+        agentIds: ['kandy'],
+        dedupeKey: 'kandy:toilet:random',
+        canRunNow: () =>
+          this.isAgentFreeForManualCommand(activeAgent) && !activityDirector.isKandyOnToilet,
+        execute: () =>
+          activityDirector.triggerKandyToilet(
+            navGrid,
+            worldRegistry,
+            agentById,
+            agents,
+            activityCallbacks,
+            'random'
+          ),
+      });
+      return;
+    }
+
+    if (slotId === 'prep_brew' && agentId === 'kandy') {
+      this.submitManualAction({
+        channel: 'kandy',
+        ownerLabel: activeAgent.displayName,
+        label: '☕ Make Coffee',
+        agentIds: ['kandy'],
+        dedupeKey: 'kandy:coffee:random',
+        canRunNow: () =>
+          this.isAgentFreeForManualCommand(activeAgent) && !activityDirector.isKandyMakingCoffee,
+        execute: () =>
+          activityDirector.triggerKandyBrew(
+            navGrid,
+            worldRegistry,
+            agentById,
+            agents,
+            activityCallbacks
+          ),
+      });
+      return;
+    }
+
+    if (
+      (slotId === 'pickup_blanket' ||
+        slotId === 'cat_pickup_blanket' ||
+        slotId === 'pickup_milo_ball' ||
+        slotId === 'cat_pickup_milo_ball' ||
+        slotId === 'pickup_milo_teddy' ||
+        slotId === 'cat_pickup_milo_teddy' ||
+        slotId === 'pickup_milo_tug_rope' ||
+        slotId === 'cat_pickup_milo_tug_rope') &&
+      agentId !== 'milo'
+    ) {
+      this.submitManualAction({
+        channel: agentId,
+        ownerLabel: activeAgent.displayName,
+        label: slotLabel,
+        agentIds: [agentId],
+        dedupeKey: `${agentId}:pickup:${objectId}`,
+        canRunNow: () =>
+          this.isAgentFreeForManualCommand(activeAgent) &&
+          activityDirector.miloGuardPhase === 'idle' &&
+          Boolean(worldRegistry.get(objectId)),
+        execute: () =>
+          activityDirector.triggerItemPickup(
+            activeAgent,
+            objectId,
+            navGrid,
+            worldRegistry,
+            agentById,
+            agents,
+            activityCallbacks
+          ),
+      });
+      return;
+    }
+
+    if (slotId === 'play_milo_tug_rope' && agentId === 'milo') {
+      this.submitManualAction({
+        channel: 'milo',
+        ownerLabel: 'Milo',
+        label: '🌈 Rainbow Tug-of-War',
+        agentIds: ['milo'],
+        dedupeKey: 'milo:tug_rope',
+        canRunNow: () =>
+          this.isAgentFreeForManualCommand(agentById.milo) && !activityDirector.isMiloTugActive,
+        execute: () =>
+          activityDirector.triggerMiloTugRope(
+            navGrid,
+            worldRegistry,
+            agentById,
+            agents,
+            activityCallbacks
+          ),
+        immediateToast: '🌈 Milo is fetching his rainbow tug rope to challenge the nearest cat!',
+      });
+      return;
+    }
+
+    this.submitManualAction({
+      channel: agentId,
+      ownerLabel: activeAgent.displayName,
+      label: slotLabel,
+      agentIds: [agentId],
+      dedupeKey: `${agentId}:slot:${objectId}:${slotId}`,
+      canRunNow: () => {
+        if (!this.isAgentFreeForManualCommand(activeAgent)) return false;
+        const freshObj = worldRegistry.get(objectId);
+        if (!freshObj) return false;
+        const freshSlot = worldRegistry
+          .resolveSlots(freshObj, activeAgent.species)
+          .find((s) => s.slotId === slotId);
+        if (!freshSlot) return false;
+        return !getSlotOccupant(freshSlot, agents, activeAgent.id, true);
+      },
+      execute: () => {
+        const freshObj = worldRegistry.get(objectId);
+        if (!freshObj) return false;
+        const freshSlot = worldRegistry
+          .resolveSlots(freshObj, activeAgent.species)
+          .find((s) => s.slotId === slotId);
+        if (!freshSlot) return false;
+        if (getSlotOccupant(freshSlot, agents, activeAgent.id, true)) return false;
+        if (activeAgent.goToSlot(navGrid, freshSlot, agents)) {
+          dollhouse.showMoveMarker(
+            tileToWorld(
+              freshSlot.approachTile.x,
+              freshSlot.approachTile.z,
+              freshSlot.approachTile.floor
+            )
+          );
+          return true;
+        }
+        return false;
+      },
+    });
   }
 
   private bindEvents(): void {
@@ -303,64 +576,197 @@ export class WorldInteractionController {
     }
     const activeAgent = agentById[getSelectedAgentId()];
 
-    if (setSceneDirector.isFullCastScene || setSceneDirector.isParticipant(activeAgent.id)) {
-      hud.showToast(`🎬 ${setSceneDirector.activeSceneTitle} in progress — enjoy the show!`);
-      return;
-    }
-
     if (activityDirector.isRaniWaitingOutside && this.raycastClickedRani()) {
-      if (activityDirector.summonKandyToLetRaniIn(navGrid, agentById, agents, activityCallbacks)) {
-        const doorLabel = activityDirector.activeRaniDoor === 'back' ? 'Back Door' : 'Front Door';
-        hud.showToast(`👑 Kandy is heading to open the ${doorLabel} for Queen Rani!`);
-      }
+      const doorLabel = activityDirector.activeRaniDoor === 'back' ? 'Back Door' : 'Front Door';
+      this.submitManualAction({
+        channel: 'kandy',
+        ownerLabel: 'Kandy',
+        label: `👑 Let Queen Rani in (${doorLabel})`,
+        agentIds: ['kandy'],
+        dedupeKey: 'kandy:let_rani_in',
+        canRunNow: () =>
+          !setSceneDirector.isSceneActive &&
+          !agentById.kandy.onStairs &&
+          !activityDirector.isKandyOnToilet &&
+          !agentById.kandy.inScriptOverride,
+        execute: () =>
+          activityDirector.summonKandyToLetRaniIn(navGrid, agentById, agents, activityCallbacks),
+        immediateToast: `👑 Kandy is heading to open the ${doorLabel} for Queen Rani!`,
+      });
       return;
     }
 
     // Click Front Door or Kitchen Back Door (w/ Cat Flap!)
     const clickedDoor = this.raycastExteriorDoor();
     if (clickedDoor) {
+      const doorLabel = clickedDoor === 'back' ? 'Back Door' : 'Front Door';
       if (activityDirector.isRaniWaitingOutside && activityDirector.activeRaniDoor === clickedDoor) {
-        if (activityDirector.summonKandyToLetRaniIn(navGrid, agentById, agents, activityCallbacks)) {
-          hud.showToast(
-            `👑 Kandy is opening the ${clickedDoor === 'back' ? 'Back Door' : 'Front Door'} to let Queen Rani in!`
-          );
-        }
+        this.submitManualAction({
+          channel: 'kandy',
+          ownerLabel: 'Kandy',
+          label: `👑 Let Queen Rani in (${doorLabel})`,
+          agentIds: ['kandy'],
+          dedupeKey: `kandy:let_rani_in:${clickedDoor}`,
+          canRunNow: () =>
+            !setSceneDirector.isSceneActive &&
+            !agentById.kandy.onStairs &&
+            !activityDirector.isKandyOnToilet &&
+            !agentById.kandy.inScriptOverride,
+          execute: () =>
+            activityDirector.summonKandyToLetRaniIn(navGrid, agentById, agents, activityCallbacks),
+          immediateToast: `👑 Kandy is opening the ${doorLabel} to let Queen Rani in!`,
+        });
         return;
       }
       if (
         clickedDoor === 'back' &&
         (activeAgent.id === 'raja' || activeAgent.id === 'billie' || activeAgent.id === 'milo')
       ) {
-        if (!this.prepareAgentForManualCommand(activeAgent)) return;
-        if (
-          activityDirector.triggerCatFlapTrip(
-            activeAgent,
+        if (activityDirector.isCatUsingCatFlap(activeAgent.id)) {
+          if (
+            activityDirector.triggerCatFlapTrip(
+              activeAgent,
+              navGrid,
+              agentById,
+              agents,
+              activityCallbacks
+            )
+          ) {
+            hud.showToast(`🚪 ${activeAgent.displayName} is coming back through the cat flap!`);
+          }
+          return;
+        }
+        const petId = activeAgent.id as HouseholdCharacterId;
+        this.submitManualAction({
+          channel: petId,
+          ownerLabel: activeAgent.displayName,
+          label: '🚪 Back Door Cat Flap',
+          agentIds: [petId],
+          dedupeKey: `${petId}:cat_flap`,
+          canRunNow: () => this.isAgentFreeForManualCommand(activeAgent),
+          execute: () =>
+            activityDirector.triggerCatFlapTrip(
+              activeAgent,
+              navGrid,
+              agentById,
+              agents,
+              activityCallbacks
+            ),
+          immediateToast: `🚪 ${activeAgent.displayName} is using the Back Door cat flap!`,
+        });
+        return;
+      }
+      this.submitManualAction({
+        channel: 'rani',
+        ownerLabel: 'Queen Rani',
+        label: `👑 ${doorLabel} Service`,
+        agentIds: ['rani'],
+        dedupeKey: `rani:door:${clickedDoor}`,
+        canRunNow: () =>
+          this.isAgentFreeForManualCommand(agentById.rani) &&
+          !activityDirector.isDoorServiceActive &&
+          !activityDirector.isKandyOnToilet,
+        execute: () =>
+          activityDirector.triggerRaniDoorService(
             navGrid,
             agentById,
             agents,
-            activityCallbacks
-          )
-        ) {
-          hud.showToast(`🚪 ${activeAgent.displayName} is using the Back Door cat flap!`);
-        }
-        return;
-      }
-      if (
-        activityDirector.triggerRaniDoorService(
-          navGrid,
-          agentById,
-          agents,
-          activityCallbacks,
-          clickedDoor
-        )
-      ) {
-        hud.showToast(
+            activityCallbacks,
+            clickedDoor
+          ),
+        immediateToast:
           clickedDoor === 'back'
-            ? '👑 Queen Rani refuses the cat flap — Kandy is opening the Back Door!'
-            : '👑 Queen Rani summoned Kandy to open the Front Door!'
-        );
-        return;
+            ? '👑 Queen Rani refuses the cat flap — heading to the Back Door!'
+            : '👑 Queen Rani is heading to the Front Door!',
+      });
+      return;
+    }
+
+    // Click any household pet -> Belly-Up Floor Roll & Affection Menu (+ Milo Rainbow Tug-of-War!)
+    const clickedPetId = this.raycastClickedPet();
+    if (clickedPetId && !agentById[clickedPetId].isOutdoors) {
+      const petAgent = agentById[clickedPetId];
+      const petActions: Array<{ label: string; onClick: () => void }> = [
+        {
+          label: `🐾 ${petAgent.displayName}: Roll Belly-Up for Rubs!`,
+          onClick: () => {
+            this.submitManualAction({
+              channel: clickedPetId,
+              ownerLabel: petAgent.displayName,
+              label: '🐾 Belly-Up Floor Roll',
+              agentIds: [clickedPetId],
+              dedupeKey: `belly:${clickedPetId}:any`,
+              canRunNow: () =>
+                this.isAgentFreeForManualCommand(petAgent) && !activityDirector.isBellyRollActive,
+              execute: () =>
+                activityDirector.triggerPetBellyRoll(
+                  clickedPetId,
+                  navGrid,
+                  activityAgents,
+                  agents,
+                  activityCallbacks
+                ),
+              immediateToast: `🐾 ${petAgent.displayName} rolled belly-up looking for rubs!`,
+            });
+          },
+        },
+        {
+          label: `💕 Have Kandy Give ${petAgent.displayName} Extra-Affectionate Rubs!`,
+          onClick: () => {
+            this.submitManualAction({
+              channel: 'kandy',
+              ownerLabel: `Kandy & ${petAgent.displayName}`,
+              label: `💕 Belly Rubs for ${petAgent.displayName}`,
+              agentIds: ['kandy', clickedPetId],
+              dedupeKey: `belly:${clickedPetId}:kandy`,
+              canRunNow: () =>
+                this.isAgentFreeForManualCommand(petAgent) &&
+                this.isAgentFreeForManualCommand(agentById.kandy) &&
+                !activityDirector.isBellyRollActive,
+              execute: () =>
+                activityDirector.triggerPetBellyRoll(
+                  clickedPetId,
+                  navGrid,
+                  activityAgents,
+                  agents,
+                  activityCallbacks,
+                  'kandy'
+                ),
+              immediateToast: `💕 Kandy is coming over to give ${petAgent.displayName} extra-affectionate belly rubs!`,
+            });
+          },
+        },
+      ];
+
+      if (clickedPetId === 'milo') {
+        petActions.push({
+          label: '🌈 Play Rainbow Tug-of-War! (Asks Nearest Cat)',
+          onClick: () => {
+            this.submitManualAction({
+              channel: 'milo',
+              ownerLabel: 'Milo',
+              label: '🌈 Rainbow Tug-of-War',
+              agentIds: ['milo'],
+              dedupeKey: 'milo:tug_rope',
+              canRunNow: () =>
+                this.isAgentFreeForManualCommand(agentById.milo) &&
+                !activityDirector.isMiloTugActive,
+              execute: () =>
+                activityDirector.triggerMiloTugRope(
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks
+                ),
+              immediateToast: '🌈 Milo is fetching his rainbow tug rope!',
+            });
+          },
+        });
       }
+
+      hud.showActionMenu(e.clientX, e.clientY, `${petAgent.displayName} — Affection & Play`, petActions);
+      return;
     }
 
     const furnitureHit = this.raycastFurnitureHit();
@@ -370,99 +776,6 @@ export class WorldInteractionController {
         return;
       }
 
-      const dispatchSlotAction = (
-        slot: ReturnType<typeof worldRegistry.resolveSlots>[number]
-      ) => {
-        if (slot.slotId === 'lift_mjolnir') {
-          setSceneDirector.triggerScene(
-            'kandy_thor',
-            navGrid,
-            worldRegistry,
-            activityAgents,
-            agents,
-            setSceneCallbacks,
-            slot.objectId
-          );
-          return;
-        }
-        if (!this.prepareAgentForManualCommand(activeAgent)) return;
-        if (slot.slotId === 'grab_smoke' && activeAgent.id === 'kandy') {
-          if (
-            !activityDirector.triggerKandySmokeBreak(
-              navGrid,
-              worldRegistry,
-              propManager,
-              agentById,
-              agents,
-              activityCallbacks
-            )
-          ) {
-            hud.showToast('Cigarette pack is knocked off the table or Kandy is busy!');
-          }
-          return;
-        }
-        if (slot.slotId === 'use_loo' && activeAgent.id === 'kandy') {
-          if (
-            !activityDirector.triggerKandyToilet(
-              navGrid,
-              worldRegistry,
-              agentById,
-              agents,
-              activityCallbacks,
-              'random'
-            )
-          ) {
-            hud.showToast('Kandy is busy right now!');
-          }
-          return;
-        }
-        if (slot.slotId === 'prep_brew' && activeAgent.id === 'kandy') {
-          if (
-            !activityDirector.triggerKandyBrew(
-              navGrid,
-              worldRegistry,
-              agentById,
-              agents,
-              activityCallbacks
-            )
-          ) {
-            hud.showToast('Kandy is busy right now!');
-          }
-          return;
-        }
-        if (
-          (slot.slotId === 'pickup_blanket' ||
-            slot.slotId === 'cat_pickup_blanket' ||
-            slot.slotId === 'pickup_milo_ball' ||
-            slot.slotId === 'cat_pickup_milo_ball' ||
-            slot.slotId === 'pickup_milo_teddy' ||
-            slot.slotId === 'cat_pickup_milo_teddy') &&
-          activeAgent.id !== 'milo'
-        ) {
-          activityDirector.triggerItemPickup(
-            activeAgent,
-            slot.objectId,
-            navGrid,
-            worldRegistry,
-            agentById,
-            agents,
-            activityCallbacks
-          );
-          return;
-        }
-
-        const occupant = getSlotOccupant(slot, agents, activeAgent.id, true);
-        if (occupant) {
-          hud.showToast(`${slot.label} is currently taken by ${occupant.displayName}!`);
-          return;
-        }
-        if (activeAgent.goToSlot(navGrid, slot, agents)) {
-          dollhouse.showMoveMarker(
-            tileToWorld(slot.approachTile.x, slot.approachTile.z, slot.approachTile.floor)
-          );
-        }
-      };
-
       const targetObj = clickedObj.def.stackable
         ? worldRegistry.getTopOfStack(clickedObj.floor, clickedObj.x, clickedObj.z) ?? clickedObj
         : clickedObj;
@@ -470,7 +783,8 @@ export class WorldInteractionController {
         .resolveSlots(targetObj, activeAgent.species)
         .filter((s) => !(activeAgent.id === 'rani' && s.slotId === 'cat_bat_bakers_rack'));
       if (slots.length === 1) {
-        dispatchSlotAction(slots[0]);
+        const s = slots[0];
+        this.queueDirectSlotAction(activeAgent, s.objectId, s.slotId, s.label);
         return;
       }
       if (slots.length > 1) {
@@ -479,24 +793,39 @@ export class WorldInteractionController {
           e.clientY,
           clickedObj.def.name,
           slots,
-          (slot) => dispatchSlotAction(slot),
+          (slot) => this.queueDirectSlotAction(activeAgent, slot.objectId, slot.slotId, slot.label),
           (slot) => getSlotOccupant(slot, agents, activeAgent.id, true)?.displayName ?? null
         );
         return;
       }
     }
 
-    // Click any walkable floor tile to command smooth multi-floor A* walking
+    // Click any walkable floor tile to command smooth multi-floor A* walking (queued if busy!)
     const floorHit = this.raycastFloor();
     if (floorHit) {
-      if (!this.prepareAgentForManualCommand(activeAgent)) return;
       const tile = worldToTile(floorHit.point.x, floorHit.point.z, floorHit.floor);
-      if (activeAgent.walkToTile(navGrid, tile, `Walking to floor ${tile.floor + 1}`, agents)) {
-        dollhouse.showMoveMarker(tileToWorld(tile.x, tile.z, tile.floor));
-      }
+      const agentId = activeAgent.id as HouseholdCharacterId;
+      this.submitManualAction({
+        channel: agentId,
+        ownerLabel: activeAgent.displayName,
+        label: `Walk to Floor ${tile.floor + 1}`,
+        agentIds: [agentId],
+        dedupeKey: `${agentId}:walk:${tile.floor}:${tile.x}:${tile.z}`,
+        canRunNow: () => this.isAgentFreeForManualCommand(activeAgent),
+        execute: () => {
+          if (activeAgent.walkToTile(navGrid, tile, `Walking to floor ${tile.floor + 1}`, agents)) {
+            dollhouse.showMoveMarker(tileToWorld(tile.x, tile.z, tile.floor));
+            return true;
+          }
+          return false;
+        },
+      });
     }
 
     void petDirector;
+    void setSceneCallbacks;
+    void activityAgents;
+    void propManager;
   }
 
   private handleFurnitureContextMenu(
@@ -526,28 +855,7 @@ export class WorldInteractionController {
       const actions: Array<{ label: string; onClick: () => void; disabled?: boolean }> =
         objectScenes.map((scene) => ({
           label: scene.menuLabel,
-          onClick: () => {
-            if (
-              setSceneDirector.triggerScene(
-                scene.id,
-                navGrid,
-                worldRegistry,
-                activityAgents,
-                agents,
-                setSceneCallbacks,
-                clickedObj.instanceId
-              )
-            ) {
-              dollhouse.showMoveMarker(
-                tileToWorld(clickedObj.x, clickedObj.z + 1, clickedObj.floor)
-              );
-              hud.showToast(
-                `${scene.icon} ${scene.title} — everyone is gathering in the Living Room!`
-              );
-            } else {
-              hud.showToast('Set Scene cannot start right now — try again in a moment!');
-            }
-          },
+          onClick: () => this.queueSetScene(scene.id, scene.title, scene.icon, clickedObj),
         }));
 
       if (activeAgent.species === 'cat') {
@@ -555,18 +863,8 @@ export class WorldInteractionController {
         if (catSlot) {
           actions.push({
             label: catSlot.label,
-            onClick: () => {
-              if (!this.prepareAgentForManualCommand(activeAgent)) return;
-              if (activeAgent.goToSlot(navGrid, catSlot, agents)) {
-                dollhouse.showMoveMarker(
-                  tileToWorld(
-                    catSlot.approachTile.x,
-                    catSlot.approachTile.z,
-                    catSlot.approachTile.floor
-                  )
-                );
-              }
-            },
+            onClick: () =>
+              this.queueDirectSlotAction(activeAgent, catSlot.objectId, catSlot.slotId, catSlot.label),
           });
         }
       }
@@ -577,57 +875,38 @@ export class WorldInteractionController {
 
     // 2. Upstairs Toilet as Kandy -> Random / Poo / Pee
     if (clickedObj.def.defId === 'toilet' && activeAgent.id === 'kandy') {
+      const queueToilet = (mode: 'random' | 'poo' | 'pee', label: string) => {
+        this.submitManualAction({
+          channel: 'kandy',
+          ownerLabel: 'Kandy',
+          label,
+          agentIds: ['kandy'],
+          dedupeKey: `kandy:toilet:${mode}`,
+          canRunNow: () =>
+            this.isAgentFreeForManualCommand(agentById.kandy) && !activityDirector.isKandyOnToilet,
+          execute: () =>
+            activityDirector.triggerKandyToilet(
+              navGrid,
+              worldRegistry,
+              agentById,
+              agents,
+              activityCallbacks,
+              mode
+            ),
+        });
+      };
       hud.showActionMenu(e.clientX, e.clientY, '🚽 Bathroom Toilet Routine', [
         {
           label: '🚽 Use Toilet (50/50 Poo or Pee)',
-          onClick: () => {
-            if (
-              !activityDirector.triggerKandyToilet(
-                navGrid,
-                worldRegistry,
-                agentById,
-                agents,
-                activityCallbacks,
-                'random'
-              )
-            ) {
-              hud.showToast('Kandy is busy right now!');
-            }
-          },
+          onClick: () => queueToilet('random', '🚽 Use Toilet'),
         },
         {
           label: '🧻 Sit for Poo (Trousers, Wipe, Flush & Wash)',
-          onClick: () => {
-            if (
-              !activityDirector.triggerKandyToilet(
-                navGrid,
-                worldRegistry,
-                agentById,
-                agents,
-                activityCallbacks,
-                'poo'
-              )
-            ) {
-              hud.showToast('Kandy is busy right now!');
-            }
-          },
+          onClick: () => queueToilet('poo', '🧻 Sit for Poo'),
         },
         {
           label: '💧 Stand & Pee (3s Stream, Flush & Wash)',
-          onClick: () => {
-            if (
-              !activityDirector.triggerKandyToilet(
-                navGrid,
-                worldRegistry,
-                agentById,
-                agents,
-                activityCallbacks,
-                'pee'
-              )
-            ) {
-              hud.showToast('Kandy is busy right now!');
-            }
-          },
+          onClick: () => queueToilet('pee', '💧 Stand & Pee'),
         },
       ]);
       return true;
@@ -638,21 +917,30 @@ export class WorldInteractionController {
       hud.showActionMenu(e.clientX, e.clientY, '🪞 Magic Bathroom Mirror', [
         {
           label: '👑 Ask Magic Mirror "Who’s the Prettiest?" (Lacey Reveal!)',
-          disabled: activityDirector.isRaniMagicMirrorActive,
           onClick: () => {
-            if (
-              activityDirector.triggerRaniMagicMirror(
-                navGrid,
-                worldRegistry,
-                activityAgents,
-                agents,
-                activityCallbacks
-              )
-            ) {
-              hud.showToast('🪞 Queen Rani is strutting upstairs to ask the Magic Mirror!');
-            } else {
-              hud.showToast('Queen Rani or the Bathroom sink is busy right now!');
-            }
+            this.submitManualAction({
+              channel: 'rani',
+              ownerLabel: 'Queen Rani',
+              label: '🪞 Magic Bathroom Mirror',
+              agentIds: ['rani'],
+              dedupeKey: 'rani:magic_mirror',
+              canRunNow: () =>
+                this.isAgentFreeForManualCommand(agentById.rani) &&
+                !activityDirector.isRaniMagicMirrorActive &&
+                !activityDirector.isDoorServiceActive &&
+                activityDirector.kandyToiletPhase !== 'to_sink' &&
+                activityDirector.kandyToiletPhase !== 'washing_hands' &&
+                activityDirector.kandyToiletPhase !== 'turning_tap_off',
+              execute: () =>
+                activityDirector.triggerRaniMagicMirror(
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks
+                ),
+              immediateToast: '🪞 Queen Rani is strutting upstairs to ask the Magic Mirror!',
+            });
           },
         },
       ]);
@@ -664,27 +952,30 @@ export class WorldInteractionController {
       hud.showActionMenu(e.clientX, e.clientY, '🧻 Bathroom Toilet Roll', [
         {
           label: '🧻 Unravel Toilet Paper Snowstorm!! (Raja Prank)',
-          disabled: activityDirector.isRajaTpPrankActive,
           onClick: () => {
-            petDirector.cancelPlayChase(agentById.raja, agentById.milo);
-            if (
-              activityDirector.triggerRajaToiletPaper(
-                navGrid,
-                worldRegistry,
-                activityAgents,
-                agents,
-                activityCallbacks
-              )
-            ) {
-              hud.showToast('🧻 Raja is sneaking upstairs to unravel the toilet roll!');
-            } else if (
-              agentById.kandy.floor === 1 &&
-              agentById.kandy.currentRoom === 'bathroom'
-            ) {
-              hud.showToast('👀 Raja waits until Kandy leaves the Bathroom first!');
-            } else {
-              hud.showToast('Raja is busy right now!');
-            }
+            this.submitManualAction({
+              channel: 'raja',
+              ownerLabel: 'Raja',
+              label: '🧻 Unravel Toilet Roll',
+              agentIds: ['raja'],
+              dedupeKey: 'raja:tp_prank',
+              canRunNow: () =>
+                this.isAgentFreeForManualCommand(agentById.raja) &&
+                !activityDirector.isRajaTpPrankActive &&
+                !(
+                  agentById.kandy.floor === 1 &&
+                  agentById.kandy.currentRoom === 'bathroom'
+                ),
+              execute: () =>
+                activityDirector.triggerRajaToiletPaper(
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks
+                ),
+              immediateToast: '🧻 Raja is sneaking upstairs to unravel the toilet roll!',
+            });
           },
         },
       ]);
@@ -700,56 +991,36 @@ export class WorldInteractionController {
       const actions: Array<{ label: string; onClick: () => void; disabled?: boolean }> = [
         {
           label: '🔴 Red Laser Pointer Frenzy with Raja!',
-          disabled: activityDirector.isRajaLaserFrenzyActive,
           onClick: () => {
-            petDirector.cancelPlayChase(agentById.raja, agentById.milo);
-            if (
-              activityDirector.triggerRajaLaserFrenzy(
-                navGrid,
-                worldRegistry,
-                activityAgents,
-                agents,
-                activityCallbacks,
-                true
-              )
-            ) {
-              hud.showToast('🔴 Red laser dot active — watch Raja crouch, wiggle & pounce!');
-            } else {
-              hud.showToast(
-                activityDirector.getRajaLaserBlockReason(activityAgents) ??
-                  'Kandy or Raja is busy right now!'
-              );
-            }
+            this.submitManualAction({
+              channel: 'kandy',
+              ownerLabel: 'Kandy & Raja',
+              label: '🔴 Red Laser Pointer Frenzy',
+              agentIds: ['kandy', 'raja'],
+              dedupeKey: 'laser_frenzy',
+              canRunNow: () =>
+                this.isAgentFreeForManualCommand(agentById.kandy) &&
+                this.isAgentFreeForManualCommand(agentById.raja) &&
+                !activityDirector.isRajaLaserFrenzyActive,
+              execute: () =>
+                activityDirector.triggerRajaLaserFrenzy(
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks,
+                  true
+                ),
+              immediateToast: '🔴 Red laser dot active — watch Raja crouch, wiggle & pounce!',
+            });
           },
         },
         ...tableSlots.map((slot) => {
           const occ = getSlotOccupant(slot, agents, activeAgent.id, true);
           return {
-            label: occ ? `${slot.label} (${occ.displayName})` : slot.label,
-            disabled: Boolean(occ),
-            onClick: () => {
-              if (!this.prepareAgentForManualCommand(activeAgent)) return;
-              if (slot.slotId === 'grab_smoke' && activeAgent.id === 'kandy') {
-                if (
-                  !activityDirector.triggerKandySmokeBreak(
-                    navGrid,
-                    worldRegistry,
-                    propManager,
-                    agentById,
-                    agents,
-                    activityCallbacks
-                  )
-                ) {
-                  hud.showToast('Cigarette pack is knocked off the table or Kandy is busy!');
-                }
-                return;
-              }
-              if (activeAgent.goToSlot(navGrid, slot, agents)) {
-                dollhouse.showMoveMarker(
-                  tileToWorld(slot.approachTile.x, slot.approachTile.z, slot.approachTile.floor)
-                );
-              }
-            },
+            label: occ ? `${slot.label} (Queue after ${occ.displayName})` : slot.label,
+            onClick: () =>
+              this.queueDirectSlotAction(activeAgent, slot.objectId, slot.slotId, slot.label),
           };
         }),
       ];
@@ -759,56 +1030,39 @@ export class WorldInteractionController {
 
     // 6. Kitchen Counter as Kandy -> Full Coffee Routine
     if (clickedObj.def.defId === 'kitchen_right_return' && activeAgent.id === 'kandy') {
+      const queueCoffee = (loc: 'kitchen' | 'living_room' | undefined, label: string) => {
+        this.submitManualAction({
+          channel: 'kandy',
+          ownerLabel: 'Kandy',
+          label,
+          agentIds: ['kandy'],
+          dedupeKey: `kandy:coffee:${loc ?? 'random'}`,
+          canRunNow: () =>
+            this.isAgentFreeForManualCommand(agentById.kandy) &&
+            !activityDirector.isKandyMakingCoffee,
+          execute: () =>
+            activityDirector.triggerKandyCoffeeRoutine(
+              navGrid,
+              worldRegistry,
+              agentById,
+              agents,
+              activityCallbacks,
+              loc
+            ),
+        });
+      };
       hud.showActionMenu(e.clientX, e.clientY, '☕ Kitchen Kettle & Coffee Break', [
         {
           label: '☕ Make Coffee (Random Kitchen or Living Room)',
-          onClick: () => {
-            if (
-              !activityDirector.triggerKandyCoffeeRoutine(
-                navGrid,
-                worldRegistry,
-                agentById,
-                agents,
-                activityCallbacks
-              )
-            ) {
-              hud.showToast('Kandy is busy right now!');
-            }
-          },
+          onClick: () => queueCoffee(undefined, '☕ Make Coffee'),
         },
         {
           label: '🫖 Make Coffee & Drink in Kitchen (5s)',
-          onClick: () => {
-            if (
-              !activityDirector.triggerKandyCoffeeRoutine(
-                navGrid,
-                worldRegistry,
-                agentById,
-                agents,
-                activityCallbacks,
-                'kitchen'
-              )
-            ) {
-              hud.showToast('Kandy is busy right now!');
-            }
-          },
+          onClick: () => queueCoffee('kitchen', '🫖 Coffee in Kitchen'),
         },
         {
           label: '🛋️ Make Coffee & Drink on Sofa / Armchair (5s)',
-          onClick: () => {
-            if (
-              !activityDirector.triggerKandyCoffeeRoutine(
-                navGrid,
-                worldRegistry,
-                agentById,
-                agents,
-                activityCallbacks,
-                'living_room'
-              )
-            ) {
-              hud.showToast('Kandy is busy right now!');
-            }
-          },
+          onClick: () => queueCoffee('living_room', '🛋️ Coffee in Living Room'),
         },
       ]);
       return true;
@@ -821,35 +1075,33 @@ export class WorldInteractionController {
         bowlSlots.map((slot) => {
           const occ = getSlotOccupant(slot, agents, activeAgent.id, true);
           return {
-            label: occ ? `${slot.label} (${occ.displayName})` : slot.label,
-            disabled: Boolean(occ),
-            onClick: () => {
-              if (!this.prepareAgentForManualCommand(activeAgent)) return;
-              if (activeAgent.goToSlot(navGrid, slot, agents)) {
-                dollhouse.showMoveMarker(
-                  tileToWorld(slot.approachTile.x, slot.approachTile.z, slot.approachTile.floor)
-                );
-              }
-            },
+            label: occ ? `${slot.label} (Queue after ${occ.displayName})` : slot.label,
+            onClick: () =>
+              this.queueDirectSlotAction(activeAgent, slot.objectId, slot.slotId, slot.label),
           };
         });
       actions.push({
         label: '🚨 Trigger Ginger Intruder Raid (Officer Billie!)',
-        disabled: activityDirector.isGingerIntruderActive,
         onClick: () => {
-          if (
-            activityDirector.triggerGingerIntruder(
-              navGrid,
-              worldRegistry,
-              activityAgents,
-              agents,
-              activityCallbacks
-            )
-          ) {
-            hud.showToast('🐱 Ginger Intruder sneaking toward the Kitchen cat flap!');
-          } else {
-            hud.showToast('Billie is busy or outside right now!');
-          }
+          this.submitManualAction({
+            channel: 'billie',
+            ownerLabel: 'Officer Billie',
+            label: '🚨 Ginger Intruder Raid',
+            agentIds: ['billie'],
+            dedupeKey: 'ginger_intruder',
+            canRunNow: () =>
+              this.isAgentFreeForManualCommand(agentById.billie) &&
+              !activityDirector.isGingerIntruderActive,
+            execute: () =>
+              activityDirector.triggerGingerIntruder(
+                navGrid,
+                worldRegistry,
+                activityAgents,
+                agents,
+                activityCallbacks
+              ),
+            immediateToast: '🐱 Ginger Intruder sneaking toward the Kitchen cat flap!',
+          });
         },
       });
       hud.showActionMenu(e.clientX, e.clientY, '🥣 Cat Food & Water Bowls', actions);
@@ -862,46 +1114,96 @@ export class WorldInteractionController {
       const actions: Array<{ label: string; onClick: () => void; disabled?: boolean }> =
         teddySlots.map((slot) => ({
           label: slot.label,
-          onClick: () => {
-            if (!this.prepareAgentForManualCommand(activeAgent)) return;
-            if (activeAgent.goToSlot(navGrid, slot, agents)) {
-              dollhouse.showMoveMarker(
-                tileToWorld(slot.approachTile.x, slot.approachTile.z, slot.approachTile.floor)
-              );
-            }
-          },
+          onClick: () =>
+            this.queueDirectSlotAction(activeAgent, slot.objectId, slot.slotId, slot.label),
         }));
       actions.push({
         label: '😈 Take Mr. Teddy to Living Room Center (5s!)',
-        disabled: activityDirector.isMiloTeddyRoutineActive,
         onClick: () => {
-          petDirector.cancelPlayChase(agentById.raja, agentById.milo);
-          if (
-            activityDirector.triggerMiloTeddyRoutine(
-              navGrid,
-              worldRegistry,
-              activityAgents,
-              agents,
-              activityCallbacks
-            )
-          ) {
-            hud.showToast('🧸 Milo is sneaking Mr. Teddy to the center of the Living Room!');
-          } else if (
-            agentById.kandy.floor === 0 &&
-            agentById.kandy.currentRoom === 'living_room'
-          ) {
-            hud.showToast(
-              '👀 Milo won’t try that while Kandy is in the Living Room! Move Kandy to the Kitchen or Upstairs first!'
-            );
-          } else {
-            hud.showToast('Milo is busy right now!');
-          }
+          this.submitManualAction({
+            channel: 'milo',
+            ownerLabel: 'Milo',
+            label: '🧸 Mr. Teddy in Living Room',
+            agentIds: ['milo'],
+            dedupeKey: 'milo:teddy',
+            canRunNow: () =>
+              this.isAgentFreeForManualCommand(agentById.milo) &&
+              !activityDirector.isMiloTeddyRoutineActive &&
+              !(
+                agentById.kandy.floor === 0 &&
+                agentById.kandy.currentRoom === 'living_room'
+              ),
+            execute: () =>
+              activityDirector.triggerMiloTeddyRoutine(
+                navGrid,
+                worldRegistry,
+                activityAgents,
+                agents,
+                activityCallbacks
+              ),
+            immediateToast: '🧸 Milo is sneaking Mr. Teddy to the center of the Living Room!',
+          });
         },
       });
       hud.showActionMenu(e.clientX, e.clientY, "🧸 Milo's Brown Teddy Bear", actions);
       return true;
     }
 
+    // 9. Milo's Rainbow Tug Rope -> Play Tug-of-War or Pinch!
+    if (clickedObj.def.defId === 'milo_tug_rope') {
+      const actions: Array<{ label: string; onClick: () => void }> = [
+        {
+          label: '🌈 Milo: Play Rainbow Tug-of-War! (Asks Nearest Cat)',
+          onClick: () => {
+            this.submitManualAction({
+              channel: 'milo',
+              ownerLabel: 'Milo',
+              label: '🌈 Rainbow Tug-of-War',
+              agentIds: ['milo'],
+              dedupeKey: 'milo:tug_rope',
+              canRunNow: () =>
+                this.isAgentFreeForManualCommand(agentById.milo) &&
+                !activityDirector.isMiloTugActive,
+              execute: () =>
+                activityDirector.triggerMiloTugRope(
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks
+                ),
+              immediateToast: '🌈 Milo is fetching his rainbow tug rope!',
+            });
+          },
+        },
+      ];
+      if (activeAgent.id !== 'milo') {
+        const pickupSlot = worldRegistry
+          .resolveSlots(clickedObj, activeAgent.species)
+          .find(
+            (s) => s.slotId === 'pickup_milo_tug_rope' || s.slotId === 'cat_pickup_milo_tug_rope'
+          );
+        if (pickupSlot) {
+          actions.push({
+            label: pickupSlot.label,
+            onClick: () =>
+              this.queueDirectSlotAction(
+                activeAgent,
+                pickupSlot.objectId,
+                pickupSlot.slotId,
+                pickupSlot.label
+              ),
+          });
+        }
+      }
+      hud.showActionMenu(e.clientX, e.clientY, "🌈 Milo's Rainbow Tug Rope", actions);
+      return true;
+    }
+
+    void setSceneCallbacks;
+    void petDirector;
+    void propManager;
+    void dollhouse;
     return false;
   }
 

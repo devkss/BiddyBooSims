@@ -720,9 +720,8 @@ class ClassicCharacterBuilder {
     buildArm(-1, 'k_armL');
     buildArm(1, 'k_armR');
 
-    // Modest charcoal-navy boxer-short hem visible ONLY when jeans are pulled down on the loo (zero genitals!)
-    const boxerMat = stdMat(0x1e293b, 0.85, 0.02);
-    const boxerHem = new THREE.Mesh(new THREE.BoxGeometry(0.415, 0.15, 0.255), boxerMat);
+    // Modest skin-matched underwear hem visible ONLY when jeans are pulled down on the loo (matches bare legs exactly!)
+    const boxerHem = new THREE.Mesh(new THREE.BoxGeometry(0.415, 0.15, 0.255), skinMat);
     boxerHem.name = 'Kandy_ModestBoxerHem';
     boxerHem.position.set(0, -0.05, 0);
     boxerHem.visible = false;
@@ -1578,20 +1577,20 @@ class ClassicCharacterBuilder {
       metalness: 0.58,
       roughness: 0.18,
     });
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.092, 0.015, 10, 28), haloMat);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.086, 0.0085, 10, 28), haloMat);
     ring.name = `${this.characterId}_NormalHaloRing`;
     ring.rotation.x = Math.PI / 2;
     group.add(ring);
 
-    // Subtle soft golden aura sheath that blooms gently during periodic celestial glow moments
+    // Subtle thin golden aura sheath (same sleek profile when idle or spinning!)
     const auraMat = new THREE.MeshBasicMaterial({
       color: 0xfef08a,
       transparent: true,
-      opacity: 0.11,
+      opacity: 0.07,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    const aura = new THREE.Mesh(new THREE.TorusGeometry(0.092, 0.028, 8, 28), auraMat);
+    const aura = new THREE.Mesh(new THREE.TorusGeometry(0.086, 0.0135, 8, 28), auraMat);
     aura.rotation.x = Math.PI / 2;
     group.add(aura);
 
@@ -2379,6 +2378,8 @@ class ClassicCharacterBuilder {
 
     const dog = new THREE.Group();
     dog.name = 'milo_root';
+    // Match Milo at 95% of the cats' height on Classic procedural rig too!
+    dog.scale.setScalar(1.22);
 
     const body = new THREE.Group();
     body.name = 'm_body';

@@ -232,7 +232,9 @@ export class MiloAndTidyModule {
         ? 'blanket'
         : home.defId === 'milo_ball'
           ? 'lime ball'
-          : 'teddy';
+          : home.defId === 'milo_tug_rope'
+            ? 'rainbow tug rope'
+            : 'teddy';
     callbacks.showBubble(
       thief.id,
       thief.displayName,
@@ -605,7 +607,9 @@ export class MiloAndTidyModule {
         ? 'blanket'
         : item.defId === 'milo_ball'
           ? 'lime ball'
-          : 'teddy';
+          : item.defId === 'milo_tug_rope'
+            ? 'rainbow tug rope'
+            : 'teddy';
 
     if (this.state.guardPhase === 'thief_approaching' && thief.path.length === 0) {
       // Never hijack Milo if he went outdoors, stepped onto stairs, or entered another script while thief walked over!
@@ -617,6 +621,7 @@ export class MiloAndTidyModule {
         milo.isJumping ||
         this.state.blanketPhase !== 'idle' ||
         this.state.teddyPhase !== 'idle' ||
+        this.state.tugPhase !== 'idle' ||
         this.state.catFlapTrips.has('milo') ||
         this.state.kitchenRefugees.has('milo');
       if (miloUnavailable) {

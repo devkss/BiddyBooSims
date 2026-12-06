@@ -433,6 +433,18 @@ const POSITION_MIGRATIONS: ReadonlyArray<LayoutTransformMigration> = [
       }
     },
   },
+  {
+    // V2.27 removed Queen Rani's royal_pet_bed from the Living Room (she sleeps upstairs on Kandy's double bed!)
+    id: 'v2.27_remove_living_royal_pet_bed',
+    apply: (valid, seenIds) => {
+      for (let i = valid.length - 1; i >= 0; i--) {
+        if (valid[i].defId === 'royal_pet_bed' && valid[i].floor === 0) {
+          seenIds.delete(valid[i].instanceId);
+          valid.splice(i, 1);
+        }
+      }
+    },
+  },
 ];
 
 const ALL_MIGRATION_IDS: readonly string[] = [

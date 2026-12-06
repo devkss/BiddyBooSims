@@ -166,6 +166,7 @@ export class CharacterRig {
   private glbAdapter: HumanoidGlbAdapter | null = null;
   private thorGlbAdapter: HumanoidGlbAdapter | null = null;
   private quadGlbAdapter: QuadrupedGlbAdapter | null = null;
+  private costumeQuadGlbAdapter: QuadrupedGlbAdapter | null = null;
   private glbPilotEnabled = true;
   private mixer: THREE.AnimationMixer;
   private actions = new Map<RigClipName, THREE.AnimationAction>();
@@ -401,7 +402,6 @@ export class CharacterRig {
   }
 
   private tryLoadExternalGlb(): void {
-    if (this.characterId === 'ginger') return;
     if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
     const entry = CHARACTER_ASSET_MANIFEST[this.characterId];
     if (!entry?.glbUrl) return;
@@ -446,11 +446,12 @@ export class CharacterRig {
       return;
     }
 
-    // Quadruped GLB pilot (Queen Rani, Raja, Billie, Milo): load non-destructively alongside Classic pet rig!
+    // Quadruped GLB pilot (Queen Rani, Raja, Billie, Milo, Ginger): load non-destructively alongside Classic pet rig!
+    const targetPetHeight = this.characterId === 'milo' ? 0.36 : 0.46;
     void QuadrupedGlbAdapter.load(gltfLoader, this.characterId, entry.glbUrl, {
       scale: entry.scale ?? 1,
       yOffset: entry.yOffset ?? 0,
-      targetHeight: this.characterId === 'milo' ? 0.36 : 0.46,
+      targetHeight: targetPetHeight,
     })
       .then((adapter) => {
         this.quadGlbAdapter = adapter;
@@ -461,6 +462,24 @@ export class CharacterRig {
       .catch((err) => {
         console.warn(`[CharacterRig] Quadruped GLB load failed for ${this.characterId}; falling back to Classic rig:`, err);
       });
+
+    // Optional dedicated Meshy-sculpted Hero Costume GLB hot-swapped during Hammer/Thor Set Scenes!
+    if (entry.costumeGlbUrl) {
+      void QuadrupedGlbAdapter.load(gltfLoader, this.characterId, entry.costumeGlbUrl, {
+        scale: entry.scale ?? 1,
+        yOffset: entry.yOffset ?? 0,
+        targetHeight: targetPetHeight,
+        isFullCostumeModel: true,
+      })
+        .then((costumeAdapter) => {
+          this.costumeQuadGlbAdapter = costumeAdapter;
+          this.rigContainer.add(costumeAdapter.root);
+          this.syncGlbPilotVisibility();
+        })
+        .catch((err) => {
+          console.warn(`[CharacterRig] Costume Quadruped GLB load failed for ${this.characterId}; using overlay:`, err);
+        });
+    }
   }
 
   /** Zero-risk live toggle between the skinned 3D GLB pilot and Classic procedural rig */
@@ -488,9 +507,26 @@ export class CharacterRig {
     return this.glbAdapter;
   }
 
+  private get isQuadHeroCostumeActive(): boolean {
+    if (this.characterId === 'rani') return this.isGreekGoddess;
+    if (this.characterId === 'raja') return this.isSpeedster;
+    if (this.characterId === 'billie') return this.isCommander;
+    if (this.characterId === 'milo') return this.isSuperdog;
+    return false;
+  }
+
+  private get activeQuadGlbAdapter(): QuadrupedGlbAdapter | null {
+    if (this.isQuadHeroCostumeActive && this.costumeQuadGlbAdapter) {
+      return this.costumeQuadGlbAdapter;
+    }
+    return this.quadGlbAdapter;
+  }
+
   private syncGlbPilotVisibility(): void {
     const active = this.isGlbPilotActive;
     const useThorGlb = active && this.isThorCostume && this.thorGlbAdapter !== null;
+    const useCostumeQuadGlb =
+      active && this.isQuadHeroCostumeActive && this.costumeQuadGlbAdapter !== null;
     if (this.classicVisualMesh) {
       this.classicVisualMesh.visible = !active;
     }
@@ -501,7 +537,10 @@ export class CharacterRig {
       this.thorGlbAdapter.setVisible(useThorGlb);
     }
     if (this.quadGlbAdapter) {
-      this.quadGlbAdapter.setVisible(active);
+      this.quadGlbAdapter.setVisible(active && !useCostumeQuadGlb);
+    }
+    if (this.costumeQuadGlbAdapter) {
+      this.costumeQuadGlbAdapter.setVisible(useCostumeQuadGlb);
     }
   }
 
@@ -3469,6 +3508,12 @@ export class CharacterRig {
           0,
           0
         );
+        // Hold Mjölnir upright with hammer head above fist (slightly off-center forward/outward), cocking skyward on raise!
+        this.kandyMjolnirGroup.rotation.set(
+          THREE.MathUtils.lerp(-Math.PI * 0.58, 0, r),
+          0,
+          THREE.MathUtils.lerp(-0.16, -0.06, r)
+        );
         if (this.kandyHead && r > 0.05) {
           this.kandyHead.rotation.x = -0.2 * r;
         }
@@ -3685,16 +3730,16 @@ export class CharacterRig {
     let rigRotZ = 0;
 
     if (this.isStartled) {
-      // Rapid terrified tremble-shake + startled mini-hop before dropping Milo's stolen item!
-      rigOffsetX = Math.sin(this.elapsed * 58) * 0.045;
-      rigOffsetY += Math.abs(Math.sin(this.elapsed * 22)) * 0.065;
-      rigRotZ = Math.sin(this.elapsed * 54) * 0.09;
-      // Kandy throws both hands up defensively in surprise!
+      // Smooth, gentle nervous shiver & subtle startled bob (never violent seizure-jitter!)
+      rigOffsetX = Math.sin(this.elapsed * 20) * 0.011;
+      rigOffsetY += Math.abs(Math.sin(this.elapsed * 11)) * 0.015;
+      rigRotZ = Math.sin(this.elapsed * 18) * 0.028;
+      // Kandy raises both hands slightly in mild surprise!
       if (this.kandyArmLUpper && this.kandyArmRUpper && this.kandyArmLFore && this.kandyArmRFore && this.mjolnirMode === 'none') {
-        this.kandyArmLUpper.rotation.set(-1.35, 0, 0.45);
-        this.kandyArmRUpper.rotation.set(-1.35, 0, -0.45);
-        this.kandyArmLFore.rotation.set(-0.9, 0, 0);
-        this.kandyArmRFore.rotation.set(-0.9, 0, 0);
+        this.kandyArmLUpper.rotation.set(-1.15, 0, 0.36);
+        this.kandyArmRUpper.rotation.set(-1.15, 0, -0.36);
+        this.kandyArmLFore.rotation.set(-0.82, 0, 0);
+        this.kandyArmRFore.rotation.set(-0.82, 0, 0);
       }
     } else if (this.isAngry) {
       // Fierce furious Terrier bounce & head-shake!
@@ -3740,8 +3785,9 @@ export class CharacterRig {
         isInAwe: this.isInAwe,
         trousersDown: this.kandyTrousersDown,
       });
-    } else if (this.quadGlbAdapter && this.glbPilotEnabled) {
-      this.quadGlbAdapter.update({
+    } else if (this.activeQuadGlbAdapter && this.glbPilotEnabled) {
+      const quadAdapter = this.activeQuadGlbAdapter;
+      quadAdapter.update({
         dt,
         elapsed: this.elapsed,
         state,
@@ -3756,7 +3802,19 @@ export class CharacterRig {
         scenePose: this.scenePose,
         isGreekGoddess: this.isGreekGoddess,
         isToastedCrisp: this.isToastedCrisp,
+        isSpeedster: this.isSpeedster,
+        isCommander: this.isCommander,
+        isSuperdog: this.isSuperdog,
+        isSecurityMode: this.isSecurityMode,
+        isLaserEyes: this.isLaserEyes,
       });
+
+      // Keep carried pet toys (Milo's blanket/ball/teddy) locked right in their 3D muzzle!
+      if (this.carriedItem !== 'none') {
+        this.root.updateMatrixWorld(true);
+        const muzzleWorld = quadAdapter.getMuzzleWorldPosition(new THREE.Vector3());
+        this.carrySocket.position.copy(this.root.worldToLocal(muzzleWorld));
+      }
     }
 
     // Floating red spiky anger mark (`💢`) above Milo when defending his items!
@@ -4135,6 +4193,7 @@ export class CharacterRig {
     for (const part of this.goddessCostumeParts) {
       part.visible = active;
     }
+    this.syncGlbPilotVisibility();
   }
 
   setToastedCrispCostume(active: boolean): void {
@@ -4161,6 +4220,11 @@ export class CharacterRig {
 
   getLaserEyeWorldPositions(): [THREE.Vector3, THREE.Vector3] {
     this.root.updateMatrixWorld(true);
+    const activeQuad = this.activeQuadGlbAdapter;
+    if (this.isGlbPilotActive && activeQuad) {
+      const glbEyes = activeQuad.getLaserEyeWorldPositions();
+      if (glbEyes) return glbEyes;
+    }
     if (this.miloEyeSocketL && this.miloEyeSocketR) {
       return [
         this.miloEyeSocketL.getWorldPosition(new THREE.Vector3()),
@@ -4180,6 +4244,7 @@ export class CharacterRig {
     for (const part of this.speedsterCostumeParts) {
       part.visible = active;
     }
+    this.syncGlbPilotVisibility();
   }
 
   setCommanderCostume(active: boolean): void {
@@ -4188,6 +4253,7 @@ export class CharacterRig {
     for (const part of this.commanderCostumeParts) {
       part.visible = active;
     }
+    this.syncGlbPilotVisibility();
   }
 
   setSuperdogCostume(active: boolean): void {
@@ -4196,6 +4262,7 @@ export class CharacterRig {
     for (const part of this.superdogCostumeParts) {
       part.visible = active;
     }
+    this.syncGlbPilotVisibility();
   }
 
   setCostume(costume: CostumeKind): void {
@@ -4293,8 +4360,9 @@ export class CharacterRig {
     if (this.isGlbPilotActive && activeHumanoid) {
       return activeHumanoid.getHeadWorldPosition(out);
     }
-    if (this.isGlbPilotActive && this.quadGlbAdapter) {
-      return this.quadGlbAdapter.getHeadWorldPosition(out);
+    const activeQuad = this.activeQuadGlbAdapter;
+    if (this.isGlbPilotActive && activeQuad) {
+      return activeQuad.getHeadWorldPosition(out);
     }
     return this.headSocket.getWorldPosition(out);
   }

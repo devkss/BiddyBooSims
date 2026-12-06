@@ -1,6 +1,8 @@
 import * as THREE from 'three';
+import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import kandyFridgeFrontUrl from '../../assets/kandy_fridge_front.jpg';
 import marvelDresserDioramaUrl from '../../assets/marvel_dresser_diorama_atlas.jpg';
+import { PROP_ASSET_MANIFEST } from '../../config/assetManifest';
 import {
   loadSharedPhotoTexture,
   markSharedTexture,
@@ -22,6 +24,45 @@ const DIORAMA_UVS: Record<'spidey_right_backdrop' | 'spidey_center_backdrop', UV
 let cachedThorCoverTex: THREE.CanvasTexture | null = null;
 let cachedOakTopTex: THREE.CanvasTexture | null = null;
 let cachedMjolnirHeadTex: THREE.CanvasTexture | null = null;
+let sculptedMjolnirPromise: Promise<THREE.Group> | null = null;
+
+function loadSculptedMjolnirTemplate(): Promise<THREE.Group> | null {
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') return null;
+  if (!sculptedMjolnirPromise) {
+    const loader = new GLTFLoader();
+    sculptedMjolnirPromise = new Promise<THREE.Group>((resolve, reject) => {
+      loader.load(
+        PROP_ASSET_MANIFEST.mjolnir,
+        (gltf: GLTF) => {
+          const tpl = gltf.scene;
+          tpl.traverse((obj) => {
+            if (obj instanceof THREE.Mesh) {
+              obj.castShadow = true;
+              obj.receiveShadow = true;
+              const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+              for (const m of mats) {
+                if (m instanceof THREE.MeshStandardMaterial) {
+                  m.metalness = 0.56;
+                  m.roughness = 0.36;
+                  if (m.map) {
+                    m.emissiveMap = m.map;
+                    m.emissive.setHex(0xdbeafe);
+                    m.emissiveIntensity = 0.3;
+                  }
+                  m.needsUpdate = true;
+                }
+              }
+            }
+          });
+          resolve(tpl);
+        },
+        undefined,
+        reject
+      );
+    });
+  }
+  return sculptedMjolnirPromise;
+}
 
 function getFridgeFrontTexture(): THREE.Texture | null {
   return loadSharedPhotoTexture(kandyFridgeFrontUrl, {
@@ -671,6 +712,9 @@ export function buildMjolnirFilingCabinetMesh(): THREE.Group {
  */
 function buildMjolnirHammerAssembly(): THREE.Group {
   const hammerPivot = new THREE.Group();
+  const proceduralFallback = new THREE.Group();
+  proceduralFallback.name = 'MjolnirProceduralFallback';
+  hammerPivot.add(proceduralFallback);
 
   const uruTex = getMjolnirEngravedMetalTexture();
   const uruSideMat = new THREE.MeshStandardMaterial({
@@ -702,14 +746,14 @@ function buildMjolnirHammerAssembly(): THREE.Group {
   );
   headCore.castShadow = true;
   headCore.receiveShadow = true;
-  hammerPivot.add(headCore);
+  proceduralFallback.add(headCore);
 
   // Subtle recessed dark-silver side contour trim along the top/handle-side edge of the head (Photo 2!)
   const headCenterBand = new THREE.Mesh(
     new THREE.BoxGeometry(headLen * 0.72, headThick + 0.004, headDepth + 0.004),
     uruTrimMat
   );
-  hammerPivot.add(headCenterBand);
+  proceduralFallback.add(headCenterBand);
 
   // Signature tapered beveled strike-face ends at -X and +X (perpendicular to the handle!)
   for (const sx of [-1, 1]) {
@@ -722,7 +766,7 @@ function buildMjolnirHammerAssembly(): THREE.Group {
     endCap.position.set(sx * (headLen / 2 + 0.012), 0, 0);
     endCap.castShadow = true;
     endCap.receiveShadow = true;
-    hammerPivot.add(endCap);
+    proceduralFallback.add(endCap);
   }
 
   // Cylindrical steel collar exiting perpendicularly at 90° from the midpoint of the +Y broad face!
@@ -731,7 +775,7 @@ function buildMjolnirHammerAssembly(): THREE.Group {
     uruTrimMat
   );
   collar.position.set(0, headThick / 2 + 0.01, 0);
-  hammerPivot.add(collar);
+  proceduralFallback.add(collar);
 
   // Brown leather-wrapped cylindrical handle extending straight out along +Y (90° to head)!
   const handleLen = 0.205;
@@ -739,7 +783,7 @@ function buildMjolnirHammerAssembly(): THREE.Group {
   const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.0155, 0.0165, handleLen, 14), leatherMat);
   handle.position.set(0, handleBaseY + handleLen / 2, 0);
   handle.castShadow = true;
-  hammerPivot.add(handle);
+  proceduralFallback.add(handle);
 
   // Crisp spiral silver/cream leather grip wrap bands along the handle!
   for (let w = 0; w < 8; w++) {
@@ -747,7 +791,7 @@ function buildMjolnirHammerAssembly(): THREE.Group {
     const band = new THREE.Mesh(new THREE.TorusGeometry(0.0168, 0.0022, 6, 14), leatherWrapMat);
     band.rotation.x = Math.PI / 2 + 0.2;
     band.position.set(0, wy, 0);
-    hammerPivot.add(band);
+    proceduralFallback.add(band);
   }
 
   // Gleaming forged silver pommel cap at tip of handle
@@ -755,7 +799,7 @@ function buildMjolnirHammerAssembly(): THREE.Group {
   const pommel = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.017, 0.025, 12), uruSideMat);
   pommel.position.set(0, pommelY, 0);
   pommel.castShadow = true;
-  hammerPivot.add(pommel);
+  proceduralFallback.add(pommel);
 
   // Closed elongated oval brown leather wrist loop hanging neatly beneath the pommel (Photo 2!)
   const strap = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.0044, 8, 24), leatherMat);
@@ -763,7 +807,42 @@ function buildMjolnirHammerAssembly(): THREE.Group {
   strap.position.set(0.036, pommelY - 0.044, 0);
   strap.rotation.z = -0.32;
   strap.castShadow = true;
-  hammerPivot.add(strap);
+  proceduralFallback.add(strap);
+
+  // Seamlessly upgrade to the real Meshy-sculpted Nordic Uru Mjölnir GLB when loaded in the browser!
+  const glbPromise = loadSculptedMjolnirTemplate();
+  if (glbPromise) {
+    void glbPromise
+      .then((tpl) => {
+        const sculpted = tpl.clone(true);
+        sculpted.name = 'MjolnirSculptedGlb';
+        // Raw GLB has Uru head at (-0.036, +0.34, 0) and handle along -Y;
+        // scale 0.43 + rotZ(PI) centers the Uru head at (0, 0, 0) with handle extending along +Y!
+        const s = 0.43;
+        sculpted.scale.setScalar(s);
+        sculpted.rotation.z = Math.PI;
+        sculpted.position.set(-0.036 * s, 0.34 * s, 0);
+
+        // Preserve furniture raycasting objectId if mounted on the Living Room filing cabinet!
+        let inheritedObjectId: string | undefined;
+        let cur: THREE.Object3D | null = hammerPivot;
+        while (cur && !inheritedObjectId) {
+          inheritedObjectId = cur.userData?.objectId as string | undefined;
+          cur = cur.parent;
+        }
+        if (inheritedObjectId) {
+          sculpted.traverse((child) => {
+            child.userData.objectId = inheritedObjectId;
+          });
+        }
+
+        hammerPivot.add(sculpted);
+        proceduralFallback.visible = false;
+      })
+      .catch(() => {
+        // Keep high-craft procedural Mjölnir fallback if GLB unavailable
+      });
+  }
 
   return hammerPivot;
 }

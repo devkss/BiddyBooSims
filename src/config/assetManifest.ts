@@ -16,6 +16,8 @@ export interface CharacterAssetEntry {
   extraAnimLibraries?: string[];
   /** Optional dedicated full-costume GLB (e.g. sculpted 3D Thor Kandy) hot-swapped during costume mode */
   thorGlbUrl?: string | null;
+  /** Optional dedicated full-costume quadruped GLB (e.g. Goddess Rani, Speedster Raja, Commander Billie, Super Milo) */
+  costumeGlbUrl?: string | null;
   scale?: number;
   yOffset?: number;
   /** Optional animation clip name map if external GLB uses custom names */
@@ -40,25 +42,39 @@ export const CHARACTER_ASSET_MANIFEST: Record<string, CharacterAssetEntry> = {
   },
   rani: {
     glbUrl: './assets/models/rani_meshy.glb',
-    scale: 1,
+    costumeGlbUrl: './assets/models/rani_goddess.glb',
+    scale: 1.2,
     yOffset: 0,
   },
   raja: {
-    glbUrl: null,
-    scale: 1,
+    glbUrl: './assets/models/raja_meshy.glb',
+    costumeGlbUrl: './assets/models/raja_speedster.glb',
+    scale: 1.2,
     yOffset: 0,
   },
   billie: {
-    glbUrl: null,
-    scale: 1,
+    glbUrl: './assets/models/billie_meshy.glb',
+    costumeGlbUrl: './assets/models/billie_commander.glb',
+    scale: 1.2,
     yOffset: 0,
   },
   milo: {
-    glbUrl: null,
-    scale: 1,
+    glbUrl: './assets/models/milo_meshy.glb',
+    costumeGlbUrl: './assets/models/milo_superdog.glb',
+    scale: 1.2,
+    yOffset: 0,
+  },
+  ginger: {
+    glbUrl: './assets/models/ginger_meshy.glb',
+    scale: 1.2,
     yOffset: 0,
   },
 };
+
+export const PROP_ASSET_MANIFEST = {
+  mjolnir: './assets/models/mjolnir_meshy.glb',
+  rani_tiara: './assets/models/rani_tiara_meshy.glb',
+} as const;
 
 export const FURNITURE_ASSET_MANIFEST: Record<string, FurnitureAssetEntry> = {
   coffee_table: { glbUrl: null },

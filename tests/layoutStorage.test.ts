@@ -234,4 +234,22 @@ describe('LayoutStorage persistence and declarative migrations', () => {
     };
     expect(saved.appliedMigrations).toEqual([...registeredIds]);
   });
+
+  it('removes legacy royal_pet_bed from Living Room (floor 0) on migration', () => {
+    const { storage } = createMockStorage();
+    storage.setItem(
+      LAYOUT_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        savedAt: Date.now(),
+        placements: [
+          { instanceId: 'royal_pet_bed_1', defId: 'royal_pet_bed', floor: 0, x: 13, z: 3, rotation: 0 },
+          { instanceId: 'navy_sofa_1', defId: 'navy_sofa', floor: 0, x: 14, z: 12, rotation: 0 },
+        ],
+      })
+    );
+    const cleaned = loadLayoutPlacements(storage)!;
+    expect(cleaned.some((p) => p.defId === 'royal_pet_bed' && p.floor === 0)).toBe(false);
+    expect(cleaned.some((p) => p.defId === 'navy_sofa')).toBe(true);
+  });
 });

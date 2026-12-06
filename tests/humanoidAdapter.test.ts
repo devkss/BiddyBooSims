@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { CHARACTER_ASSET_MANIFEST } from '../src/config/assetManifest';
+import { CHARACTER_ASSET_MANIFEST, PROP_ASSET_MANIFEST } from '../src/config/assetManifest';
 import { CharacterRig } from '../src/render/CharacterRig';
 import {
   findStandardHumanoidBones,
@@ -143,6 +143,26 @@ describe('Humanoid GLB Pilot Adapter (V2.21)', () => {
     expect(found.frontLegL).toBe(frontL);
 
     expect(CHARACTER_ASSET_MANIFEST.rani.glbUrl).toBe('./assets/models/rani_meshy.glb');
+    expect(CHARACTER_ASSET_MANIFEST.raja.glbUrl).toBe('./assets/models/raja_meshy.glb');
+    expect(CHARACTER_ASSET_MANIFEST.billie.glbUrl).toBe('./assets/models/billie_meshy.glb');
+    expect(CHARACTER_ASSET_MANIFEST.milo.glbUrl).toBe('./assets/models/milo_meshy.glb');
+    expect(CHARACTER_ASSET_MANIFEST.ginger.glbUrl).toBe('./assets/models/ginger_meshy.glb');
+
+    expect(CHARACTER_ASSET_MANIFEST.rani.costumeGlbUrl).toBe('./assets/models/rani_goddess.glb');
+    expect(CHARACTER_ASSET_MANIFEST.raja.costumeGlbUrl).toBe('./assets/models/raja_speedster.glb');
+    expect(CHARACTER_ASSET_MANIFEST.billie.costumeGlbUrl).toBe('./assets/models/billie_commander.glb');
+    expect(CHARACTER_ASSET_MANIFEST.milo.costumeGlbUrl).toBe('./assets/models/milo_superdog.glb');
+    expect(PROP_ASSET_MANIFEST.mjolnir).toBe('./assets/models/mjolnir_meshy.glb');
+    expect(PROP_ASSET_MANIFEST.rani_tiara).toBe('./assets/models/rani_tiara_meshy.glb');
+
+    for (const petId of ['rani', 'raja', 'billie', 'milo', 'ginger'] as const) {
+      expect(CHARACTER_ASSET_MANIFEST[petId].scale).toBe(1.2);
+    }
+
+    expect(normalizeQuadrupedBoneName('rearUpr.L')).toBe('rearLegL');
+    expect(normalizeQuadrupedBoneName('rearUpr.R')).toBe('rearLegR');
+    expect(normalizeQuadrupedBoneName('frontUpr.L')).toBe('frontLegL');
+    expect(normalizeQuadrupedBoneName('frontUpr.R')).toBe('frontLegR');
 
     const furTex = new THREE.Texture();
     const furMat = new THREE.MeshStandardMaterial({ map: furTex, metalness: 1, roughness: 1 });
@@ -151,6 +171,15 @@ describe('Humanoid GLB Pilot Adapter (V2.21)', () => {
     expect(furMat.roughness).toBeLessThanOrEqual(0.85);
     expect(furMat.emissiveMap).toBe(furTex);
     expect(furMat.emissiveIntensity).toBeGreaterThan(0.1);
+
+    const costumeMat = new THREE.MeshStandardMaterial({ map: furTex, metalness: 1, roughness: 1 });
+    polishQuadrupedFurMaterial(costumeMat, 'raja', true);
+    expect(costumeMat.metalness).toBeGreaterThan(0);
+    expect(costumeMat.metalness).toBeLessThanOrEqual(0.3);
+
+    const billieFur = new THREE.MeshStandardMaterial({ map: furTex, metalness: 1, roughness: 1 });
+    polishQuadrupedFurMaterial(billieFur, 'billie');
+    expect(billieFur.emissiveIntensity).toBeGreaterThan(furMat.emissiveIntensity);
 
     const raniRig = new CharacterRig('rani');
     expect(raniRig.isGlbPilotEnabled).toBe(true);

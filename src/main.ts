@@ -843,10 +843,11 @@ const hud = new HudController({
     hud.showToast(muted ? '🔇 Sound effects muted' : '🔊 Sound effects ON!');
   },
   onToggleKandyModel: () => {
-    const pilotIds: HouseholdCharacterId[] = ['kandy', 'rani'];
-    const pilotRigs = pilotIds
-      .map((id) => rigs.get(id))
-      .filter((r): r is CharacterRig => Boolean(r));
+    const pilotIds: HouseholdCharacterId[] = ['kandy', 'rani', 'raja', 'billie', 'milo'];
+    const pilotRigs: CharacterRig[] = [
+      ...pilotIds.map((id) => rigs.get(id)).filter((r): r is CharacterRig => Boolean(r)),
+      gingerRig,
+    ];
     if (pilotRigs.length === 0) return;
     const next = !pilotRigs[0].isGlbPilotEnabled;
     for (const r of pilotRigs) {
@@ -856,7 +857,7 @@ const hud = new HudController({
     hud.setKandyModelUI(next, readyCount, pilotRigs.length);
     hud.showToast(
       next && readyCount > 0
-        ? '✨ 3D Cast (Kandy & Queen Rani .glb) active!'
+        ? '✨ Full 3D Cast (Kandy, Rani, Raja, Billie, Milo & Ginger) active!'
         : next
           ? '⏳ Loading 3D Cast models…'
           : '🧱 Classic procedural rigs restored!'
@@ -887,9 +888,12 @@ refreshCatalogPlacedCounts();
 hud.setTimeUI(timeMode, getUkTimeOfDay());
 updateSkyMood();
 
-const pilotCastRigs = (['kandy', 'rani'] as HouseholdCharacterId[])
-  .map((id) => rigs.get(id))
-  .filter((r): r is CharacterRig => Boolean(r));
+const pilotCastRigs: CharacterRig[] = [
+  ...(['kandy', 'rani', 'raja', 'billie', 'milo'] as HouseholdCharacterId[])
+    .map((id) => rigs.get(id))
+    .filter((r): r is CharacterRig => Boolean(r)),
+  gingerRig,
+];
 const syncPilotCastHud = () => {
   const enabled = pilotCastRigs[0]?.isGlbPilotEnabled ?? true;
   const readyCount = pilotCastRigs.filter((r) => r.isGlbPilotReady).length;

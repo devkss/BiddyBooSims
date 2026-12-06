@@ -253,10 +253,15 @@ export type HumanoidClipKey =
   | 'walk'
   | 'run'
   | 'sit'
+  | 'sit_talk'
   | 'talk'
   | 'stand_drink'
   | 'sit_drink'
-  | 'sleep';
+  | 'sleep'
+  | 'bow'
+  | 'cheer'
+  | 'wave'
+  | 'confused';
 
 interface MorphMeshRef {
   mesh: THREE.Mesh;
@@ -328,6 +333,14 @@ export class HumanoidGlbAdapter {
   private hasBuiltInGlasses = false;
   private glassesGroup: THREE.Group | null = null;
 
+  // 3D Avaturn toilet trousers-down support (hides jeans below waist, shows modest boxers + bunched ankle cuffs!)
+  private outfitSkinnedMesh: THREE.SkinnedMesh | null = null;
+  private outfitFullIndex: THREE.BufferAttribute | null = null;
+  private outfitHoodieOnlyIndex: THREE.BufferAttribute | null = null;
+  private boxerShortsGroup: THREE.Group | null = null;
+  private bunchedTrousersGroups: THREE.Group[] = [];
+  private lastTrousersDown = false;
+
   private smoothMouthOpen = 0;
   private smoothMouthSmile = 0.14;
   private sitBlend = 0;
@@ -370,6 +383,14 @@ export class HumanoidGlbAdapter {
         }
         if (obj.name.toLowerCase().includes('glasses')) {
           this.hasBuiltInGlasses = true;
+        }
+        if (
+          !this.isFullCostumeModel &&
+          obj instanceof THREE.SkinnedMesh &&
+          obj.name.toLowerCase().includes('look') &&
+          obj.geometry.index
+        ) {
+          this.prepareOutfitTrousersSplit(obj);
         }
 
         // Gently brighten & calibrate skin/hair/clothing PBR materials for dollhouse lighting
@@ -441,10 +462,15 @@ export class HumanoidGlbAdapter {
       'walk',
       'run',
       'sit',
+      'sit_talk',
       'talk',
       'stand_drink',
       'sit_drink',
       'sleep',
+      'bow',
+      'cheer',
+      'wave',
+      'confused',
     ];
     for (const key of allClipKeys) {
       const clip = retargetedClips[key];
@@ -545,10 +571,15 @@ export class HumanoidGlbAdapter {
       { key: 'walk', candidates: [options?.clipMap?.walk ?? '', 'walk', 'walking'] },
       { key: 'run', candidates: [options?.clipMap?.run ?? '', 'run', 'running', 'sprint'] },
       { key: 'sit', candidates: [options?.clipMap?.sit ?? '', 'sit', 'chair_sit'] },
+      { key: 'sit_talk', candidates: ['sit_talk', 'sitting_answering'] },
       { key: 'talk', candidates: [options?.clipMap?.talk ?? '', 'talk', 'talking'] },
       { key: 'stand_drink', candidates: ['stand_drink', 'stand_and_drink'] },
       { key: 'sit_drink', candidates: ['sit_drink', 'sit_and_drink'] },
       { key: 'sleep', candidates: ['sleep', 'sleep_normally', 'nap'] },
+      { key: 'bow', candidates: ['bow', 'formal_bow'] },
+      { key: 'cheer', candidates: ['cheer', 'cheer_with_both_hands'] },
+      { key: 'wave', candidates: ['wave', 'big_wave_hello'] },
+      { key: 'confused', candidates: ['confused', 'confused_scratch'] },
     ];
 
     const findClipByCandidates = (
@@ -1092,6 +1123,183 @@ export class HumanoidGlbAdapter {
       leftHand.add(tp);
       this.heldToiletPaper = tp;
     }
+
+    // ---- MODEST BOXER SHORTS, BARE 3D LEGS & BUNCHED ANKLE TROUSER CUFFS (Toilet Trousers-Down on 3D Avaturn Kandy!) ----
+    if (!this.isFullCostumeModel) {
+      const boxerMat = stdMat(0x1e293b, 0.85, 0.02);
+      const waistbandMat = stdMat(0x334155, 0.78, 0.04);
+      const denimMat = stdMat(0x38597a, 0.84, 0.04);
+      const denimFoldMat = stdMat(0x2b4560, 0.88, 0.04);
+      const bareSkinMat = new THREE.MeshStandardMaterial({
+        color: 0xb87248,
+        roughness: 0.68,
+        metalness: 0.0,
+        emissive: 0x8f502d,
+        emissiveIntensity: 0.16,
+      });
+
+      if (this.bones.Hips) {
+        const boxers = new THREE.Group();
+        boxers.name = 'GlbKandy_ModestBoxerShorts';
+        boxers.visible = false;
+        const pelvisWrap = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.156, 0.16, 0.155, 20),
+          boxerMat
+        );
+        pelvisWrap.scale.set(1.1, 1.0, 0.78);
+        pelvisWrap.position.set(0, -0.015, 0.004);
+        pelvisWrap.castShadow = true;
+        const waistband = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.158, 0.158, 0.032, 20),
+          waistbandMat
+        );
+        waistband.scale.set(1.1, 1.0, 0.78);
+        waistband.position.set(0, 0.065, 0.004);
+        boxers.add(pelvisWrap, waistband);
+        this.bones.Hips.add(boxers);
+        this.boxerShortsGroup = boxers;
+      }
+
+      // Articulated boxer-short leg cuffs + bare 3D thighs & knees on LeftUpLeg / RightUpLeg
+      // (Avaturn culls underlying leg triangles beneath jeans, so we attach bone-driven bare 3D limbs!)
+      for (const upKey of ['LeftUpLeg', 'RightUpLeg'] as const) {
+        const upBone = this.bones[upKey];
+        const kneeBone = this.bones[upKey === 'LeftUpLeg' ? 'LeftLeg' : 'RightLeg'];
+        if (!upBone) continue;
+        const thighLen = kneeBone ? Math.max(0.32, kneeBone.position.length()) : 0.415;
+        const dir =
+          kneeBone && kneeBone.position.lengthSq() > 0.0001
+            ? kneeBone.position.clone().normalize()
+            : new THREE.Vector3(0, 1, 0);
+        const alignQ = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+
+        const thighGroup = new THREE.Group();
+        thighGroup.name = `GlbKandy_BareThigh_${upKey}`;
+        thighGroup.quaternion.copy(alignQ);
+        thighGroup.visible = false;
+
+        // Articulated boxer-short thigh cuff that bends naturally forward when seated!
+        const boxerLeg = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.082, 0.092, 0.17, 18),
+          boxerMat
+        );
+        boxerLeg.position.y = 0.08;
+        boxerLeg.castShadow = true;
+
+        // Smooth skin-toned bare thigh extending down into the knee!
+        const bareThighLen = Math.max(0.18, thighLen - 0.12);
+        const bareThigh = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.056, 0.075, bareThighLen, 18),
+          bareSkinMat
+        );
+        bareThigh.position.y = 0.12 + bareThighLen * 0.5;
+        bareThigh.castShadow = true;
+        bareThigh.receiveShadow = true;
+
+        // Rounded anatomical knee joint
+        const kneeCap = new THREE.Mesh(new THREE.SphereGeometry(0.057, 16, 14), bareSkinMat);
+        kneeCap.position.y = thighLen;
+        kneeCap.castShadow = true;
+
+        thighGroup.add(boxerLeg, bareThigh, kneeCap);
+        upBone.add(thighGroup);
+        this.bunchedTrousersGroups.push(thighGroup);
+      }
+
+      // Articulated bare 3D calves/shins + bunched blue-denim trouser cuffs at the ankles!
+      for (const legKey of ['LeftLeg', 'RightLeg'] as const) {
+        const legBone = this.bones[legKey];
+        const footBone = this.bones[legKey === 'LeftLeg' ? 'LeftFoot' : 'RightFoot'];
+        if (!legBone) continue;
+        const shinLen = footBone ? Math.max(0.28, footBone.position.length()) : 0.43;
+        const dir =
+          footBone && footBone.position.lengthSq() > 0.0001
+            ? footBone.position.clone().normalize()
+            : new THREE.Vector3(0, 1, 0);
+        const alignQ = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+
+        const shinGroup = new THREE.Group();
+        shinGroup.name = `GlbKandy_BareShinAndJeans_${legKey}`;
+        shinGroup.quaternion.copy(alignQ);
+        shinGroup.visible = false;
+
+        // Smooth skin-toned bare calf/shin connecting knee cleanly down into ankle cuffs & trainers!
+        const bareShinLen = Math.max(0.24, shinLen - 0.03);
+        const bareShin = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.042, 0.057, bareShinLen, 18),
+          bareSkinMat
+        );
+        bareShin.position.y = bareShinLen * 0.5;
+        bareShin.castShadow = true;
+        bareShin.receiveShadow = true;
+        shinGroup.add(bareShin);
+
+        // 3 stacked organic rumpled denim folds bunched cleanly around each ankle right above the trainers!
+        const ankleY = shinLen - 0.068;
+        const fold1 = new THREE.Mesh(new THREE.TorusGeometry(0.072, 0.032, 10, 18), denimMat);
+        fold1.rotation.x = Math.PI / 2;
+        fold1.position.y = ankleY + 0.028;
+        const fold2 = new THREE.Mesh(new THREE.TorusGeometry(0.078, 0.034, 10, 18), denimFoldMat);
+        fold2.rotation.x = Math.PI / 2 + 0.08;
+        fold2.position.y = ankleY;
+        const fold3 = new THREE.Mesh(new THREE.TorusGeometry(0.076, 0.03, 10, 18), denimMat);
+        fold3.rotation.x = Math.PI / 2 - 0.07;
+        fold3.position.y = ankleY - 0.028;
+        shinGroup.add(fold1, fold2, fold3);
+
+        legBone.add(shinGroup);
+        this.bunchedTrousersGroups.push(shinGroup);
+      }
+    }
+  }
+
+  /**
+   * Splits a combined Avaturn outfit mesh (`avaturn_look_0`) into full indices vs hoodie-only
+   * indices using bone skin weights so Kandy can cleanly pull his jeans down on the loo!
+   */
+  private prepareOutfitTrousersSplit(mesh: THREE.SkinnedMesh): void {
+    const geom = mesh.geometry;
+    const idxAttr = geom.index;
+    const posAttr = geom.attributes.position as THREE.BufferAttribute | undefined;
+    const skinIdx = geom.attributes.skinIndex as THREE.BufferAttribute | undefined;
+    const skinWgt = geom.attributes.skinWeight as THREE.BufferAttribute | undefined;
+    if (!idxAttr || !posAttr || !skinIdx || !skinWgt || !mesh.skeleton) return;
+
+    const legJointSet = new Set<number>();
+    mesh.skeleton.bones.forEach((b, i) => {
+      if (/upleg|leg|foot|toe/i.test(b.name)) {
+        legJointSet.add(i);
+      }
+    });
+    if (legJointSet.size === 0) return;
+
+    const isJeansVert = new Uint8Array(posAttr.count);
+    for (let v = 0; v < posAttr.count; v++) {
+      let legW = 0;
+      if (legJointSet.has(skinIdx.getX(v))) legW += skinWgt.getX(v);
+      if (legJointSet.has(skinIdx.getY(v))) legW += skinWgt.getY(v);
+      if (legJointSet.has(skinIdx.getZ(v))) legW += skinWgt.getZ(v);
+      if (legJointSet.has(skinIdx.getW(v))) legW += skinWgt.getW(v);
+      if (legW > 0.35 || posAttr.getY(v) < 0.87) {
+        isJeansVert[v] = 1;
+      }
+    }
+
+    const hoodieTris: number[] = [];
+    for (let i = 0; i < idxAttr.count; i += 3) {
+      const a = idxAttr.getX(i);
+      const b = idxAttr.getX(i + 1);
+      const c = idxAttr.getX(i + 2);
+      if (!isJeansVert[a] && !isJeansVert[b] && !isJeansVert[c]) {
+        hoodieTris.push(a, b, c);
+      }
+    }
+    if (hoodieTris.length > 0 && hoodieTris.length < idxAttr.count) {
+      this.outfitSkinnedMesh = mesh;
+      this.outfitFullIndex = idxAttr;
+      const TypedArr = idxAttr.array instanceof Uint32Array ? Uint32Array : Uint16Array;
+      this.outfitHoodieOnlyIndex = new THREE.BufferAttribute(new TypedArr(hoodieTris), 1);
+    }
   }
 
   /**
@@ -1265,34 +1473,65 @@ export class HumanoidGlbAdapter {
       (p.state === 'walking' || p.state === 'climbing_up' || p.state === 'climbing_down') &&
       p.speed > 0.05;
 
-    // 1. Select & advance retargeted Mixamo + Meshy Daily-Life mocap animation clip!
+    // 1. Select & advance retargeted Mixamo + 10-clip Meshy Daily-Life & Emote mocap!
     let targetClip: HumanoidClipKey = 'idle';
     const hasSitMocap = this.clipActions.has('sit');
+    const hasSitTalkMocap = this.clipActions.has('sit_talk');
     const hasSleepMocap = this.clipActions.has('sleep');
     const hasTalkMocap = this.clipActions.has('talk');
     const hasStandDrinkMocap = this.clipActions.has('stand_drink');
     const hasSitDrinkMocap = this.clipActions.has('sit_drink');
+    const hasBowMocap = this.clipActions.has('bow');
+    const hasCheerMocap = this.clipActions.has('cheer');
+    const hasWaveMocap = this.clipActions.has('wave');
+    const hasConfusedMocap = this.clipActions.has('confused');
 
     if (p.scenePose !== 'none') {
-      targetClip = 'idle';
+      if ((p.scenePose === 'bow' || p.scenePose === 'bow_and_toss') && hasBowMocap) {
+        targetClip = 'bow';
+      } else {
+        targetClip = 'idle';
+      }
     } else if (isMoving) {
       targetClip =
         p.playBoost && this.clipActions.has('run') && p.state === 'walking' ? 'run' : 'walk';
     } else if (p.state === 'napping' && hasSleepMocap) {
       targetClip = 'sleep';
     } else if (p.state === 'sitting' && hasSitMocap) {
-      targetClip =
-        p.kandyAction === 'drink_coffee' && !p.isSmoking && hasSitDrinkMocap ? 'sit_drink' : 'sit';
+      if (p.kandyAction === 'drink_coffee' && !p.isSmoking && hasSitDrinkMocap) {
+        targetClip = 'sit_drink';
+      } else if (p.clip === 'talk' && p.kandyAction === 'none' && !p.isSmoking && hasSitTalkMocap) {
+        targetClip = 'sit_talk';
+      } else {
+        targetClip = 'sit';
+      }
     } else if (p.kandyAction === 'drink_coffee' && !p.isSmoking && hasStandDrinkMocap) {
       targetClip = 'stand_drink';
+    } else if (
+      p.isInAwe &&
+      p.mjolnirMode === 'none' &&
+      !p.isSmoking &&
+      p.kandyAction === 'none' &&
+      hasCheerMocap
+    ) {
+      targetClip = 'cheer';
+    } else if (
+      p.isStartled &&
+      p.mjolnirMode === 'none' &&
+      !p.isSmoking &&
+      p.kandyAction === 'none' &&
+      hasConfusedMocap
+    ) {
+      targetClip = 'confused';
     } else if (
       p.clip === 'talk' &&
       p.kandyAction === 'none' &&
       !p.isSmoking &&
       p.mjolnirMode === 'none' &&
-      hasTalkMocap
+      (hasTalkMocap || hasWaveMocap)
     ) {
-      targetClip = 'talk';
+      // Alternate warm wave-hello and open-hand talk gestures naturally across conversations!
+      targetClip = hasWaveMocap && Math.floor(p.elapsed / 5.5) % 4 === 0 ? 'wave' : hasTalkMocap ? 'talk' : 'wave';
     }
     this.switchClip(targetClip, 0.24);
 
@@ -1313,9 +1552,13 @@ export class HumanoidGlbAdapter {
 
     this.mixer.update(p.dt);
 
-    // Smooth vertical seat alignment when playing real Meshy sitting mocap (feet planted flat at y=0, thighs on 0.45m cushion!)
-    const usingMocapSit = targetClip === 'sit' || targetClip === 'sit_drink';
-    const targetSitOffsetY = usingMocapSit ? -0.45 : 0;
+    // Smooth vertical seat alignment when playing real Meshy sitting mocap
+    // (slightly higher on the porcelain toilet seat so boxers & bare thighs rest cleanly on the rim!)
+    const usingMocapSit =
+      targetClip === 'sit' || targetClip === 'sit_drink' || targetClip === 'sit_talk';
+    const onToiletSeat =
+      p.trousersDown || p.kandyAction === 'toilet_sit' || p.kandyAction === 'toilet_wipe';
+    const targetSitOffsetY = usingMocapSit ? (onToiletSeat ? -0.35 : -0.45) : 0;
     const offsetK = 1 - Math.exp(-12 * p.dt);
     this.sitYOffset += (targetSitOffsetY - this.sitYOffset) * offsetK;
     if (Math.abs(this.sitYOffset - targetSitOffsetY) < 0.002) {
@@ -1379,6 +1622,8 @@ export class HumanoidGlbAdapter {
     } else if (
       p.clip === 'talk' &&
       targetClip !== 'talk' &&
+      targetClip !== 'wave' &&
+      targetClip !== 'sit_talk' &&
       p.kandyAction === 'none' &&
       !p.isSmoking &&
       p.scenePose === 'none' &&
@@ -1619,6 +1864,23 @@ export class HumanoidGlbAdapter {
       this.straightenRightWrist();
     }
 
+    // 6b. Toilet Trousers-Down toggle on 3D Avaturn Kandy (hoodie stays on, jeans swap to modest boxers + bunched ankle cuffs!)
+    const showTrousersDown = p.trousersDown && !p.isThorCostume && !this.isFullCostumeModel;
+    if (showTrousersDown !== this.lastTrousersDown) {
+      this.lastTrousersDown = showTrousersDown;
+      if (this.outfitSkinnedMesh && this.outfitFullIndex && this.outfitHoodieOnlyIndex) {
+        this.outfitSkinnedMesh.geometry.setIndex(
+          showTrousersDown ? this.outfitHoodieOnlyIndex : this.outfitFullIndex
+        );
+      }
+      if (this.boxerShortsGroup) {
+        this.boxerShortsGroup.visible = showTrousersDown;
+      }
+      for (const cuff of this.bunchedTrousersGroups) {
+        cuff.visible = showTrousersDown;
+      }
+    }
+
     // 7. Thor Costume overlays (only on non-costume everyday model; sculpted 3D Thor GLB already has full helmet & cape!)
     if (this.thorTorsoGroup) {
       this.thorTorsoGroup.visible = p.isThorCostume && !this.isFullCostumeModel;
@@ -1654,6 +1916,13 @@ export class HumanoidGlbAdapter {
           THREE.MathUtils.lerp(0, -0.06, r),
           1,
           true
+        );
+        // Hold Mjölnir heroically UPRIGHT with the Uru hammer head ABOVE Kandy's fist,
+        // angled slightly off-center (~20° forward & ~10° outward), smoothly cocking skyward on raise!
+        this.mjolnirGroup.rotation.set(
+          THREE.MathUtils.lerp(Math.PI - 0.10, Math.PI * 1.5 - 0.06, r),
+          0,
+          THREE.MathUtils.lerp(-0.18, -0.08, r)
         );
         if (r > 0.05) {
           this.addBoneCharDelta('Head', -0.2 * r, 0, 0);
@@ -1706,16 +1975,18 @@ export class HumanoidGlbAdapter {
     } else if (p.scenePose === 'bow' || p.scenePose === 'bow_and_toss') {
       const bowWave = (1 - Math.cos(p.elapsed * 3.1)) * 0.5;
       const tossWave = Math.max(0, Math.sin(p.elapsed * 3.1 + 0.65));
-      this.addBoneCharDelta('Spine', 0.08 + bowWave * 0.28, 0, 0);
-      this.addBoneCharDelta('Spine1', 0.08 + bowWave * 0.32, 0, 0);
-      this.addBoneCharDelta('Head', 0.12 + bowWave * 0.22, 0, 0);
+      if (targetClip !== 'bow') {
+        this.addBoneCharDelta('Spine', 0.08 + bowWave * 0.28, 0, 0);
+        this.addBoneCharDelta('Spine1', 0.08 + bowWave * 0.32, 0, 0);
+        this.addBoneCharDelta('Head', 0.12 + bowWave * 0.22, 0, 0);
+      }
       if (p.scenePose === 'bow_and_toss') {
         this.setBoneCharPose('RightArm', -0.55 - tossWave * 1.05, 0, -0.2, 1, true);
         this.setBoneCharPose('LeftArm', -0.45 - tossWave * 0.9, 0, 0.2, 1, true);
         this.setBoneCharPose('RightForeArm', -1.1 - tossWave * 0.65, 0, 0, 1, true);
         this.setBoneCharPose('LeftForeArm', -1.1 - tossWave * 0.65, 0, 0, 1, true);
       }
-    } else if (p.isStartled && p.mjolnirMode === 'none') {
+    } else if (p.isStartled && p.mjolnirMode === 'none' && targetClip !== 'confused') {
       this.setBoneCharPose('LeftArm', -1.35, 0, 0.42, 1, true);
       this.setBoneCharPose('RightArm', -1.35, 0, -0.42, 1, true);
       this.setBoneCharPose('LeftForeArm', -2.25, 0, 0.25, 1, true);

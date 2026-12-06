@@ -22,14 +22,27 @@ function servePublicModelsPlugin(): Plugin {
           return next();
         }
         const filePath = resolve(modelsDir, rel);
-        if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+        let stat: fs.Stats;
+        try {
+          stat = fs.statSync(filePath);
+        } catch {
+          return next();
+        }
+        if (!stat.isFile()) {
           return next();
         }
         if (rel.toLowerCase().endsWith('.glb')) {
           res.setHeader('Content-Type', 'model/gltf-binary');
         }
+        res.setHeader('Content-Length', String(stat.size));
         res.setHeader('Cache-Control', 'no-cache');
-        fs.createReadStream(filePath).pipe(res);
+        const stream = fs.createReadStream(filePath);
+        stream.on('error', () => {
+          if (!res.headersSent) res.statusCode = 500;
+          res.end();
+        });
+        res.on('close', () => stream.destroy());
+        stream.pipe(res);
       });
     },
   };

@@ -259,18 +259,18 @@ interface StuntWaypoint {
  * Navy 3-Seater Sofa -> back through center!
  */
 const RAJA_FIGURE8_WAYPOINTS: readonly StuntWaypoint[] = [
-  { x: 8.75, y: 0.02, z: 2.75, roll: 0.0 },    // Center crossover
-  { x: 8.2, y: 0.48, z: 4.92, roll: 0.14 },    // Rustic Iron Coffee Table top!
+  { x: 8.75, y: 0.02, z: 2.75, roll: 0.0 },    // Center crossover (heading SW cleanly!)
+  { x: 8.15, y: 0.48, z: 4.92, roll: 0.14 },   // Rustic Iron Coffee Table top!
+  { x: 7.45, y: 0.52, z: 6.18, roll: 0.16 },   // Navy 3-Seater Leather Sofa left!
   { x: 5.95, y: 0.5, z: 4.95, roll: -0.32 },   // Navy Leather Armchair!
   { x: 5.18, y: 1.48, z: 3.45, roll: -1.42 },  // Sideways wall-run on WEST WALL!
   { x: 5.2, y: 1.56, z: 1.25, roll: -1.42 },   // West Wall Kraven Pictures & 3 Trading Card Displays!
-  { x: 5.75, y: 1.66, z: 0.24, roll: -1.38 },  // North Stair Corner Trading Card Displays!
-  { x: 8.75, y: 0.04, z: 2.75, roll: 0.0 },    // Center crossover (X of the Figure-of-8!)
-  { x: 10.95, y: 1.72, z: 0.24, roll: 1.38 },  // NE Pet Portrait Gallery Pictures!
-  { x: 12.24, y: 1.52, z: 2.35, roll: 1.42 },  // Sideways wall-run on EAST WALL!
+  { x: 5.85, y: 1.62, z: 0.28, roll: -1.32 },  // North Stair Corner Trading Card Displays!
+  { x: 8.75, y: 0.04, z: 2.75, roll: 0.0 },    // Center crossover (heading SE cleanly!)
+  { x: 9.65, y: 0.52, z: 6.18, roll: 0.22 },   // Navy 3-Seater Leather Sofa right!
   { x: 11.42, y: 0.78, z: 4.15, roll: 0.24 },  // PC Pedestal Monitor Desk top!
-  { x: 9.35, y: 0.52, z: 6.26, roll: 0.22 },   // Navy 3-Seater Leather Sofa right!
-  { x: 7.65, y: 0.52, z: 6.26, roll: 0.14 },   // Navy 3-Seater Leather Sofa left!
+  { x: 12.22, y: 1.52, z: 2.25, roll: 1.42 },  // Sideways wall-run on EAST WALL!
+  { x: 10.95, y: 1.72, z: 0.28, roll: 1.32 },  // NE Pet Portrait Gallery Pictures!
 ];
 
 function catmullRom(p0: number, p1: number, p2: number, p3: number, t: number): number {
@@ -285,7 +285,7 @@ function catmullRom(p0: number, p1: number, p2: number, p3: number, t: number): 
   );
 }
 
-function sampleClosedFigure8(phase01: number): StuntWaypoint {
+function sampleRawClosedFigure8(phase01: number): StuntWaypoint {
   const pts = RAJA_FIGURE8_WAYPOINTS;
   const n = pts.length;
   const u = (((phase01 % 1) + 1) % 1) * n;
@@ -301,6 +301,43 @@ function sampleClosedFigure8(phase01: number): StuntWaypoint {
     z: catmullRom(p0.z, p1.z, p2.z, p3.z, t),
     roll: catmullRom(p0.roll, p1.roll, p2.roll, p3.roll, t),
   };
+}
+
+// Arc-length reparameterized lookup table so Raja maintains constant blistering speed
+// around EVERY bend with zero hairpins, corner slowdowns, or first-lap pauses!
+const RAJA_ARC_SAMPLES = 256;
+const RAJA_ARC_CUMULATIVE: number[] = (() => {
+  const cum: number[] = [0];
+  let prev = sampleRawClosedFigure8(0);
+  for (let i = 1; i <= RAJA_ARC_SAMPLES; i++) {
+    const cur = sampleRawClosedFigure8(i / RAJA_ARC_SAMPLES);
+    const seg = Math.hypot(cur.x - prev.x, cur.y - prev.y, cur.z - prev.z);
+    cum.push(cum[i - 1] + seg);
+    prev = cur;
+  }
+  const total = cum[RAJA_ARC_SAMPLES] || 1;
+  for (let i = 0; i <= RAJA_ARC_SAMPLES; i++) {
+    cum[i] /= total;
+  }
+  return cum;
+})();
+
+function sampleClosedFigure8(arcPhase01: number): StuntWaypoint {
+  const target = (((arcPhase01 % 1) + 1) % 1);
+  let lo = 0;
+  let hi = RAJA_ARC_SAMPLES;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1;
+    if (RAJA_ARC_CUMULATIVE[mid] <= target) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  const span = Math.max(1e-6, RAJA_ARC_CUMULATIVE[hi] - RAJA_ARC_CUMULATIVE[lo]);
+  const frac = (target - RAJA_ARC_CUMULATIVE[lo]) / span;
+  const rawPhase = (lo + frac) / RAJA_ARC_SAMPLES;
+  return sampleRawClosedFigure8(rawPhase);
 }
 
 const SPEAKER_META: Record<SceneGuestId, { label: string; color: string }> = {
@@ -1325,6 +1362,11 @@ export class SetSceneDirector {
           landStartPitch: actor.scenePitch,
           landStartRoll: actor.sceneRoll,
         };
+        if (beat.kind === 'raja_wall_figure8' || beat.kind === 'raja_wall_figure8_reverse') {
+          actor.state = 'walking';
+          actor.speed = 6.5;
+          this.updateActiveMotion(0, agents);
+        }
         return false;
       }
 

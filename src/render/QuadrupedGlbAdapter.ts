@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { PROP_ASSET_MANIFEST } from '../config/assetManifest';
 import type { AgentActivityState } from '../sim/CharacterAgent';
 import type {
   CatRoutineAction,
@@ -42,13 +43,15 @@ export function normalizeQuadrupedBoneName(raw: string): StandardQuadrupedBoneNa
   if (s === 'head' || s === 'skull') return 'head';
   if (s === 'tail_01' || s === 'tail1' || s === 'tail_base' || s === 'tailbase') return 'tailBase';
   if (s === 'tail_06' || s === 'tail6' || s === 'tail_tip' || s === 'tailtip') return 'tailTip';
-  if (s === 'frontuprl' || s === 'frontleg.l' || s === 'front_leg_l' || s === 'leftfrontleg') {
+  if (s === 'frontuprl' || s === 'frontupr.l' || s === 'frontleg.l' || s === 'front_leg_l' || s === 'leftfrontleg') {
     return 'frontLegL';
   }
-  if (s === 'frontuprr' || s === 'frontleg.r' || s === 'front_leg_r' || s === 'rightfrontleg') {
+  if (s === 'frontuprr' || s === 'frontupr.r' || s === 'frontleg.r' || s === 'front_leg_r' || s === 'rightfrontleg') {
     return 'frontLegR';
   }
   if (
+    s === 'rearupr.l' ||
+    s === 'rearuprl' ||
     s === 'rearlegl_01' ||
     s === 'rearleg.l_01' ||
     s === 'rearleg.l' ||
@@ -58,6 +61,8 @@ export function normalizeQuadrupedBoneName(raw: string): StandardQuadrupedBoneNa
     return 'rearLegL';
   }
   if (
+    s === 'rearupr.r' ||
+    s === 'rearuprr' ||
     s === 'rearlegr_01' ||
     s === 'rearleg.r_01' ||
     s === 'rearleg.r' ||
@@ -93,9 +98,16 @@ export function findStandardQuadrupedBones(
  * indoor dollhouse lighting: clears glTF default `metalness: 1` darkening,
  * softens harsh normal shadow crush, and adds a subtle albedo-preserving bounce lift.
  */
-export function polishQuadrupedFurMaterial(mat: THREE.MeshStandardMaterial): void {
-  mat.metalness = 0.0;
-  mat.roughness = Math.min(mat.roughness, 0.84);
+export function polishQuadrupedFurMaterial(
+  mat: THREE.MeshStandardMaterial,
+  characterId?: CharacterRigId,
+  isFullCostumeModel = false
+): void {
+  mat.metalness = isFullCostumeModel ? Math.min(mat.metalness, 0.28) : 0.0;
+  mat.roughness = Math.min(
+    mat.roughness,
+    isFullCostumeModel ? 0.72 : characterId === 'billie' ? 0.78 : 0.84
+  );
   if (mat.normalScale) {
     mat.normalScale.multiplyScalar(0.62);
   }
@@ -104,10 +116,48 @@ export function polishQuadrupedFurMaterial(mat: THREE.MeshStandardMaterial): voi
   }
   if (mat.map) {
     mat.emissiveMap = mat.map;
-    mat.emissive.setHex(0xfff6ec);
-    mat.emissiveIntensity = 0.24;
+    mat.emissive.setHex(characterId === 'billie' ? 0xfff8f0 : 0xfff6ec);
+    mat.emissiveIntensity = characterId === 'billie' ? 0.34 : 0.24;
   }
   mat.needsUpdate = true;
+}
+
+let sculptedTiaraPromise: Promise<THREE.Group> | null = null;
+function loadSculptedTiaraTemplate(loader: GLTFLoader): Promise<THREE.Group> | null {
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') return null;
+  if (!sculptedTiaraPromise) {
+    sculptedTiaraPromise = new Promise<THREE.Group>((resolve, reject) => {
+      loader.load(
+        PROP_ASSET_MANIFEST.rani_tiara,
+        (gltf: GLTF) => {
+          const tpl = gltf.scene;
+          tpl.traverse((obj) => {
+            if (obj instanceof THREE.Mesh) {
+              obj.castShadow = true;
+              obj.receiveShadow = true;
+              const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+              for (const m of mats) {
+                if (m instanceof THREE.MeshStandardMaterial) {
+                  m.metalness = 0.54;
+                  m.roughness = 0.24;
+                  if (m.map) {
+                    m.emissiveMap = m.map;
+                    m.emissive.setHex(0xfef08a);
+                    m.emissiveIntensity = 0.36;
+                  }
+                  m.needsUpdate = true;
+                }
+              }
+            }
+          });
+          resolve(tpl);
+        },
+        undefined,
+        reject
+      );
+    });
+  }
+  return sculptedTiaraPromise;
 }
 
 export interface QuadrupedUpdateState {
@@ -125,6 +175,11 @@ export interface QuadrupedUpdateState {
   scenePose: ScenePose;
   isGreekGoddess: boolean;
   isToastedCrisp: boolean;
+  isSpeedster?: boolean;
+  isCommander?: boolean;
+  isSuperdog?: boolean;
+  isSecurityMode?: boolean;
+  isLaserEyes?: boolean;
 }
 
 let cachedSparkleTex: THREE.CanvasTexture | null = null;
@@ -200,14 +255,29 @@ export class QuadrupedGlbAdapter {
   }> = [];
 
   private readonly clipActions = new Map<
-    'idle' | 'idle1' | 'idle2' | 'walk' | 'run' | 'play' | 'sleep',
+    'idle' | 'idle1' | 'idle2' | 'walk' | 'run' | 'play' | 'sleep' | 'eat' | 'sit',
     THREE.AnimationAction
   >();
-  private activeClipKey: 'idle' | 'idle1' | 'idle2' | 'walk' | 'run' | 'play' | 'sleep' = 'idle';
+  private activeClipKey:
+    | 'idle'
+    | 'idle1'
+    | 'idle2'
+    | 'walk'
+    | 'run'
+    | 'play'
+    | 'sleep'
+    | 'eat'
+    | 'sit' = 'idle';
   private idleVariantTimer = 0;
   private currentIdleVariant: 'idle' | 'idle1' | 'idle2' = 'idle';
 
   private readonly headTopSocket = new THREE.Object3D();
+  private readonly muzzleSocket = new THREE.Object3D();
+  private miloEyeSocketL: THREE.Object3D | null = null;
+  private miloEyeSocketR: THREE.Object3D | null = null;
+  private miloLaserEyeGlow: THREE.Group | null = null;
+
+  // Queen Rani accessories
   private tiaraGroup: THREE.Group | null = null;
   private tiaraGoldMat: THREE.MeshStandardMaterial | null = null;
   private tiaraGemMat: THREE.MeshStandardMaterial | null = null;
@@ -224,18 +294,55 @@ export class QuadrupedGlbAdapter {
   private crispSmokePuffs: THREE.Mesh[] = [];
   private lastCrispState = false;
 
+  // Raja & Billie Angel Halos + Billie spinning Red/Blue Police Halo
+  private haloGroup: THREE.Group | null = null;
+  private haloNormalRing: THREE.Mesh | null = null;
+  private haloMat: THREE.MeshStandardMaterial | null = null;
+  private haloAuraMesh: THREE.Mesh | null = null;
+  private haloAuraMat: THREE.MeshBasicMaterial | null = null;
+  private haloGlintSprite: THREE.Sprite | null = null;
+  private policeHaloGroup: THREE.Group | null = null;
+  private policeBlueMat: THREE.MeshStandardMaterial | null = null;
+  private policeRedMat: THREE.MeshStandardMaterial | null = null;
+  private policeBlueAuraMat: THREE.MeshBasicMaterial | null = null;
+  private policeRedAuraMat: THREE.MeshBasicMaterial | null = null;
+  private policeHaloLight: THREE.PointLight | null = null;
+  private haloBaseY = 0.145;
+  private haloSpinAngle = 0;
+  private haloSpinRate = 0;
+  private haloGlowAmount = 0;
+
+  // Raja Speedster, Billie Commander, and Milo Superdog Set Scene costumes!
+  private speedsterBodyGroup: THREE.Group | null = null;
+  private speedsterHeadGroup: THREE.Group | null = null;
+  private commanderBodyGroup: THREE.Group | null = null;
+  private commanderCapePivot: THREE.Group | null = null;
+  private commanderHeadGroup: THREE.Group | null = null;
+  private commanderVisorMat: THREE.MeshBasicMaterial | null = null;
+  private superdogBodyGroup: THREE.Group | null = null;
+  private superdogCapePivot: THREE.Group | null = null;
+  private superdogHeadGroup: THREE.Group | null = null;
+
   private basePivotY = 0;
   private basePivotZ = 0;
+  private readonly extraScale: number;
+  private readonly isFullCostumeModel: boolean;
+  private readonly loaderRef: GLTFLoader;
 
   private constructor(
+    loader: GLTFLoader,
     characterId: CharacterRigId,
     gltf: GLTF,
     targetHeight: number,
     extraScale = 1,
-    yOffset = 0
+    yOffset = 0,
+    isFullCostumeModel = false
   ) {
+    this.loaderRef = loader;
     this.characterId = characterId;
-    this.root.name = `QuadrupedGlbAdapter_${characterId}`;
+    this.extraScale = extraScale;
+    this.isFullCostumeModel = isFullCostumeModel;
+    this.root.name = `QuadrupedGlbAdapter_${characterId}${isFullCostumeModel ? '_Costume' : ''}`;
     this.modelRoot = gltf.scene;
     this.bones = findStandardQuadrupedBones(this.modelRoot);
 
@@ -256,15 +363,17 @@ export class QuadrupedGlbAdapter {
     };
 
     const mapped: Array<
-      ['idle' | 'idle1' | 'idle2' | 'walk' | 'run' | 'play' | 'sleep', string[]]
+      ['idle' | 'idle1' | 'idle2' | 'walk' | 'run' | 'play' | 'sleep' | 'eat' | 'sit', string[]]
     > = [
-      ['idle', ['cat_idle', 'dog_idle01', 'idle']],
-      ['idle1', ['cat_idle1', 'dog_idle02']],
+      ['idle', ['cat_idle', 'dog_idle', 'dog_idle01', 'idle']],
+      ['idle1', ['cat_idle1', 'dog_idle1', 'dog_idle02']],
       ['idle2', ['cat_idle2', 'dog_idle03', 'sniff']],
       ['walk', ['cat_walk', 'dog_walk', 'walk']],
       ['run', ['cat_run', 'dog_run', 'run']],
-      ['play', ['cat_sajiao', 'sajiao', 'play', 'wag']],
-      ['sleep', ['cat_shuijiao', 'shuijiao', 'sleep', 'lie', 'nap']],
+      ['play', ['cat_sajiao', 'dog_wag', 'sajiao', 'wag', 'play']],
+      ['sleep', ['cat_shuijiao', 'dog_sleep', 'shuijiao', 'sleep', 'lie', 'nap']],
+      ['eat', ['dog_eat', 'cat_eat', 'eat']],
+      ['sit', ['dog_sit', 'cat_sit', 'sit', 'squat']],
     ];
     for (const [key, pats] of mapped) {
       const clip = findClip(pats);
@@ -292,7 +401,7 @@ export class QuadrupedGlbAdapter {
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const m of mats) {
           if (m instanceof THREE.MeshStandardMaterial) {
-            polishQuadrupedFurMaterial(m);
+            polishQuadrupedFurMaterial(m, this.characterId, this.isFullCostumeModel);
             this.furMaterials.push({
               mat: m,
               baseColor: m.color.clone(),
@@ -353,18 +462,25 @@ export class QuadrupedGlbAdapter {
     loader: GLTFLoader,
     characterId: CharacterRigId,
     glbUrl: string,
-    options?: { scale?: number; yOffset?: number; targetHeight?: number }
+    options?: {
+      scale?: number;
+      yOffset?: number;
+      targetHeight?: number;
+      isFullCostumeModel?: boolean;
+    }
   ): Promise<QuadrupedGlbAdapter> {
     const gltf = await new Promise<GLTF>((resolve, reject) => {
       loader.load(glbUrl, resolve, undefined, reject);
     });
     const defaultHeight = characterId === 'milo' ? 0.36 : 0.46;
     return new QuadrupedGlbAdapter(
+      loader,
       characterId,
       gltf,
       options?.targetHeight ?? defaultHeight,
       options?.scale ?? 1,
-      options?.yOffset ?? 0
+      options?.yOffset ?? 0,
+      options?.isFullCostumeModel ?? false
     );
   }
 
@@ -380,7 +496,8 @@ export class QuadrupedGlbAdapter {
     const anchor = new THREE.Group();
     anchor.name = name;
     anchor.quaternion.copy(boneCharQ).invert();
-    anchor.scale.setScalar(1 / Math.max(0.001, normScale));
+    // Scale bone-mounted accessories proportionally with extraScale (e.g. 1.20x) so tiaras, costumes & eyes fit snugly!
+    anchor.scale.setScalar(this.extraScale / Math.max(0.001, normScale));
     bone.add(anchor);
     return anchor;
   }
@@ -392,21 +509,61 @@ export class QuadrupedGlbAdapter {
     if (headBone) {
       const headAnchor = this.createMeterAnchorOnBone(headBone, normScale, `${this.characterId}_HeadAnchor`);
 
-      // Floating speech-bubble anchor cleanly above Queen Rani's ears & tiara!
+      // Floating speech-bubble anchor cleanly above ears, tiara, or angel halo!
       this.headTopSocket.name = `${this.characterId}_GlbHeadTopSocket`;
-      this.headTopSocket.position.set(0, 0.28, 0.02);
+      this.headTopSocket.position.set(
+        0,
+        this.characterId === 'milo' ? 0.22 : 0.28,
+        0.02
+      );
       headAnchor.add(this.headTopSocket);
 
+      // Muzzle socket for carried toys (Milo's blanket, lime ball, teddy, etc.)
+      this.muzzleSocket.name = `${this.characterId}_GlbMuzzleSocket`;
+      this.muzzleSocket.position.set(
+        0,
+        this.characterId === 'milo' ? -0.012 : -0.015,
+        this.characterId === 'milo' ? 0.088 : 0.095
+      );
+      headAnchor.add(this.muzzleSocket);
+
       if (this.characterId === 'rani') {
-        this.buildSmoothRoyalTiara(headAnchor);
+        if (!this.isFullCostumeModel) {
+          this.buildSmoothRoyalTiara(headAnchor);
+        }
         this.buildSmoothGoddessCrown(headAnchor);
+      } else if (this.characterId === 'raja') {
+        this.buildSmoothAngelHalo(0.148, false);
+        if (!this.isFullCostumeModel) {
+          this.buildSmoothSpeedsterHead(headAnchor);
+        }
+      } else if (this.characterId === 'billie') {
+        this.buildSmoothAngelHalo(0.142, true);
+        if (!this.isFullCostumeModel) {
+          this.buildSmoothCommanderHead(headAnchor);
+        }
+      } else if (this.characterId === 'milo') {
+        this.buildSmoothSuperdogHeadAndLaserEyes(headAnchor);
       }
     }
 
-    if (chestBone && this.characterId === 'rani') {
-      const bodyAnchor = this.createMeterAnchorOnBone(chestBone, normScale, 'Rani_BodyAnchor');
-      this.buildSmoothGreekGoddessDress(bodyAnchor);
-      this.buildToastedCrispSmoke(bodyAnchor);
+    if (chestBone) {
+      if (this.characterId === 'rani') {
+        const bodyAnchor = this.createMeterAnchorOnBone(chestBone, normScale, 'Rani_BodyAnchor');
+        if (!this.isFullCostumeModel) {
+          this.buildSmoothGreekGoddessDress(bodyAnchor);
+        }
+        this.buildToastedCrispSmoke(bodyAnchor);
+      } else if (this.characterId === 'raja' && !this.isFullCostumeModel) {
+        const bodyAnchor = this.createMeterAnchorOnBone(chestBone, normScale, 'Raja_BodyAnchor');
+        this.buildSmoothSpeedsterBody(bodyAnchor);
+      } else if (this.characterId === 'billie' && !this.isFullCostumeModel) {
+        const bodyAnchor = this.createMeterAnchorOnBone(chestBone, normScale, 'Billie_BodyAnchor');
+        this.buildSmoothCommanderBody(bodyAnchor);
+      } else if (this.characterId === 'milo' && !this.isFullCostumeModel) {
+        const bodyAnchor = this.createMeterAnchorOnBone(chestBone, normScale, 'Milo_BodyAnchor');
+        this.buildSmoothSuperdogBody(bodyAnchor);
+      }
     }
   }
 
@@ -568,6 +725,28 @@ export class QuadrupedGlbAdapter {
 
     headAnchor.add(tiara);
     this.tiaraGroup = tiara;
+
+    // Upgrade seamlessly to the real Meshy-sculpted 24k gold jeweled filigree tiara GLB while keeping sparkle sprites!
+    const tiaraPromise = loadSculptedTiaraTemplate(this.loaderRef);
+    if (tiaraPromise) {
+      const proceduralChildren = [...tiara.children].filter((c) => !(c instanceof THREE.Sprite));
+      void tiaraPromise
+        .then((tpl) => {
+          const sculpted = tpl.clone(true);
+          sculpted.name = 'GlbRani_SculptedRoyalTiara';
+          // Measured bounds: width 0.923, height 0.396, minY -0.197, front ruby crest facing +Z!
+          const s = 0.098;
+          sculpted.scale.setScalar(s);
+          sculpted.position.set(0, 0.197 * s + 0.002, 0.006);
+          tiara.add(sculpted);
+          for (const child of proceduralChildren) {
+            child.visible = false;
+          }
+        })
+        .catch(() => {
+          // Retain smooth procedural filigree tiara fallback
+        });
+    }
   }
 
   /**
@@ -594,25 +773,27 @@ export class QuadrupedGlbAdapter {
     crown.position.set(0, 0.022, -0.022);
     crown.visible = false;
 
-    const band = new THREE.Mesh(new THREE.TorusGeometry(0.056, 0.0038, 10, 28), olympusGoldMat);
-    band.rotation.x = Math.PI / 2 - 0.14;
-    crown.add(band);
+    if (!this.isFullCostumeModel) {
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.056, 0.0038, 10, 28), olympusGoldMat);
+      band.rotation.x = Math.PI / 2 - 0.14;
+      crown.add(band);
 
-    // 14 delicately tapered gold olive laurel leaves curving smoothly along the wreath
-    for (let i = 0; i < 14; i++) {
-      const side = i < 7 ? -1 : 1;
-      const idx = i % 7;
-      const ang = (idx / 6) * Math.PI * 0.78 - Math.PI * 0.24;
-      const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.012, 10, 8), olympusGoldMat);
-      leaf.scale.set(0.45, 1.5, 0.25);
-      leaf.position.set(
-        side * Math.cos(ang * 0.55) * 0.058,
-        0.006 + idx * 0.0055,
-        Math.sin(ang) * 0.05
-      );
-      leaf.rotation.z = -side * (0.48 + idx * 0.08);
-      leaf.rotation.y = side * 0.36;
-      crown.add(leaf);
+      // 14 delicately tapered gold olive laurel leaves curving smoothly along the wreath
+      for (let i = 0; i < 14; i++) {
+        const side = i < 7 ? -1 : 1;
+        const idx = i % 7;
+        const ang = (idx / 6) * Math.PI * 0.78 - Math.PI * 0.24;
+        const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.012, 10, 8), olympusGoldMat);
+        leaf.scale.set(0.45, 1.5, 0.25);
+        leaf.position.set(
+          side * Math.cos(ang * 0.55) * 0.058,
+          0.006 + idx * 0.0055,
+          Math.sin(ang) * 0.05
+        );
+        leaf.rotation.z = -side * (0.48 + idx * 0.08);
+        leaf.rotation.y = side * 0.36;
+        crown.add(leaf);
+      }
     }
 
     // Radiant spinning double-ring sunburst halo cleanly behind & above Goddess Rani's ears
@@ -804,6 +985,518 @@ export class QuadrupedGlbAdapter {
     this.crispSmokeGroup = group;
   }
 
+  /**
+   * Floating glowing golden Angel Halo cleanly above Raja & Billie's sculpted ears,
+   * plus Billie's fast-spinning glowing Red & Blue Police Halo during Intruder alerts!
+   */
+  private buildSmoothAngelHalo(yPos: number, includePolice: boolean): void {
+    const group = new THREE.Group();
+    group.name = `${this.characterId}_GlbAngelHalo`;
+    group.position.set(0, 0.48 * this.extraScale, 0.18 * this.extraScale);
+    group.scale.setScalar(this.extraScale);
+    this.haloBaseY = yPos * this.extraScale;
+
+    const haloMat = new THREE.MeshStandardMaterial({
+      color: 0xfde047,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.72,
+      metalness: 0.48,
+      roughness: 0.22,
+    });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.082, 0.012, 12, 32), haloMat);
+    ring.rotation.x = Math.PI / 2;
+    group.add(ring);
+
+    const auraMat = new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.26,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const aura = new THREE.Mesh(new THREE.TorusGeometry(0.082, 0.024, 10, 28), auraMat);
+    aura.rotation.x = Math.PI / 2;
+    group.add(aura);
+
+    const glintTex = getQuadSparkleTexture();
+    const glintMat = new THREE.SpriteMaterial({
+      ...(glintTex ? { map: glintTex } : {}),
+      color: 0xfffbeb,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const glint = new THREE.Sprite(glintMat);
+    glint.position.set(0.082, 0.008, 0);
+    glint.scale.set(0.001, 0.001, 1);
+    glint.visible = false;
+    group.add(glint);
+
+    if (includePolice) {
+      const policeGroup = new THREE.Group();
+      policeGroup.name = 'GlbBillie_PoliceHalo';
+      policeGroup.visible = false;
+
+      const blueMat = new THREE.MeshStandardMaterial({
+        color: 0x3b82f6,
+        emissive: 0x2563eb,
+        emissiveIntensity: 2.4,
+        metalness: 0.25,
+        roughness: 0.15,
+      });
+      const redMat = new THREE.MeshStandardMaterial({
+        color: 0xef4444,
+        emissive: 0xdc2626,
+        emissiveIntensity: 2.4,
+        metalness: 0.25,
+        roughness: 0.15,
+      });
+      const blueAuraMat = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.45,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const redAuraMat = new THREE.MeshBasicMaterial({
+        color: 0xf87171,
+        transparent: true,
+        opacity: 0.45,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+
+      const halfGeo = new THREE.TorusGeometry(0.088, 0.015, 10, 24, Math.PI);
+      const halfAuraGeo = new THREE.TorusGeometry(0.088, 0.028, 8, 24, Math.PI);
+      const blueArc = new THREE.Mesh(halfGeo, blueMat);
+      blueArc.rotation.x = Math.PI / 2;
+      const blueAura = new THREE.Mesh(halfAuraGeo, blueAuraMat);
+      blueAura.rotation.x = Math.PI / 2;
+
+      const redArc = new THREE.Mesh(halfGeo, redMat);
+      redArc.rotation.x = Math.PI / 2;
+      redArc.rotation.z = Math.PI;
+      const redAura = new THREE.Mesh(halfAuraGeo, redAuraMat);
+      redAura.rotation.x = Math.PI / 2;
+      redAura.rotation.z = Math.PI;
+
+      const orbGeo = new THREE.SphereGeometry(0.022, 10, 10);
+      const blueOrb = new THREE.Mesh(orbGeo, blueMat);
+      blueOrb.position.set(0, 0.01, 0.088);
+      const redOrb = new THREE.Mesh(orbGeo, redMat);
+      redOrb.position.set(0, 0.01, -0.088);
+
+      const policeLight = new THREE.PointLight(0x2563eb, 0, 4.4, 1.5);
+      policeLight.position.set(0, 0.04, 0);
+
+      policeGroup.add(blueArc, blueAura, redArc, redAura, blueOrb, redOrb, policeLight);
+      group.add(policeGroup);
+
+      this.policeHaloGroup = policeGroup;
+      this.policeBlueMat = blueMat;
+      this.policeRedMat = redMat;
+      this.policeBlueAuraMat = blueAuraMat;
+      this.policeRedAuraMat = redAuraMat;
+      this.policeHaloLight = policeLight;
+    }
+
+    // Mounted directly to adapter root so the celestial halo always floats horizontally level above the head bone!
+    this.root.add(group);
+    this.haloGroup = group;
+    this.haloNormalRing = ring;
+    this.haloMat = haloMat;
+    this.haloAuraMesh = aura;
+    this.haloAuraMat = auraMat;
+    this.haloGlintSprite = glint;
+  }
+
+  /** Smooth aerodynamic Flash Speedster head goggles & golden ear-wings for 3D Raja! */
+  private buildSmoothSpeedsterHead(headAnchor: THREE.Group): void {
+    const speedRedMat = new THREE.MeshStandardMaterial({
+      color: 0xdc2626,
+      emissive: 0x7f1d1d,
+      emissiveIntensity: 0.25,
+      roughness: 0.34,
+      metalness: 0.24,
+    });
+    const speedGoldMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.72,
+      roughness: 0.18,
+      metalness: 0.78,
+    });
+    const goggleMat = new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.85,
+    });
+
+    const headG = new THREE.Group();
+    headG.name = 'GlbRaja_SpeedsterHead';
+    headG.visible = false;
+
+    const strap = new THREE.Mesh(
+      new THREE.TorusGeometry(0.058, 0.009, 10, 26, Math.PI * 1.15),
+      speedRedMat
+    );
+    strap.rotation.x = Math.PI / 2;
+    strap.rotation.z = -Math.PI * 0.075;
+    strap.position.set(0, 0.015, 0.01);
+    const visor = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.062, 0.062, 0.028, 18, 1, true, -0.78, 1.56),
+      goggleMat
+    );
+    visor.position.set(0, 0.015, 0.012);
+    headG.add(strap, visor);
+
+    for (const sx of [-1, 1]) {
+      const earWing = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.088, 6), speedGoldMat);
+      earWing.position.set(sx * 0.068, 0.048, -0.01);
+      earWing.rotation.z = -sx * 0.85;
+      earWing.rotation.x = -0.35;
+      headG.add(earWing);
+    }
+
+    headAnchor.add(headG);
+    this.speedsterHeadGroup = headG;
+  }
+
+  /** Smooth contoured Flash Speedster racing saddle & gold lightning bolts for 3D Raja! */
+  private buildSmoothSpeedsterBody(bodyAnchor: THREE.Group): void {
+    const speedRedMat = new THREE.MeshStandardMaterial({
+      color: 0xdc2626,
+      emissive: 0x7f1d1d,
+      emissiveIntensity: 0.28,
+      roughness: 0.34,
+      metalness: 0.22,
+      side: THREE.DoubleSide,
+    });
+    const speedGoldMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.68,
+      roughness: 0.2,
+      metalness: 0.78,
+    });
+
+    const bodyG = new THREE.Group();
+    bodyG.name = 'GlbRaja_SpeedsterBody';
+    bodyG.position.set(0, -0.02, -0.085);
+    bodyG.visible = false;
+
+    const suit = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.078, 0.082, 0.23, 22, 1, true, -Math.PI * 0.68, Math.PI * 1.36),
+      speedRedMat
+    );
+    suit.rotation.x = -Math.PI / 2;
+    bodyG.add(suit);
+
+    for (const sx of [-1, 1]) {
+      const boltPts = [
+        new THREE.Vector3(sx * 0.079, 0.018, 0.09),
+        new THREE.Vector3(sx * 0.083, -0.008, 0.02),
+        new THREE.Vector3(sx * 0.083, 0.015, -0.03),
+        new THREE.Vector3(sx * 0.079, -0.015, -0.1),
+      ];
+      const bolt = new THREE.Mesh(
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(boltPts), 16, 0.007, 8, false),
+        speedGoldMat
+      );
+      bodyG.add(bolt);
+    }
+
+    const belt = new THREE.Mesh(
+      new THREE.TorusGeometry(0.082, 0.007, 10, 26, Math.PI * 1.32),
+      speedGoldMat
+    );
+    belt.rotation.z = -Math.PI * 0.16;
+    const chestCrest = new THREE.Mesh(new THREE.OctahedronGeometry(0.026, 0), speedGoldMat);
+    chestCrest.scale.set(0.95, 1.3, 0.36);
+    chestCrest.position.set(0, 0.008, 0.125);
+    bodyG.add(belt, chestCrest);
+
+    bodyAnchor.add(bodyG);
+    this.speedsterBodyGroup = bodyG;
+  }
+
+  /** Smooth glowing holographic cyan Security Commander visor & gold crest for 3D Billie! */
+  private buildSmoothCommanderHead(headAnchor: THREE.Group): void {
+    const cmdNavyMat = new THREE.MeshStandardMaterial({
+      color: 0x1e3a8a,
+      emissive: 0x0f172a,
+      emissiveIntensity: 0.28,
+      roughness: 0.34,
+      metalness: 0.45,
+    });
+    const cmdGoldMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.48,
+      roughness: 0.2,
+      metalness: 0.82,
+    });
+    const cmdCyanMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.88,
+    });
+    this.commanderVisorMat = cmdCyanMat;
+
+    const headG = new THREE.Group();
+    headG.name = 'GlbBillie_CommanderHead';
+    headG.visible = false;
+
+    const frame = new THREE.Mesh(
+      new THREE.TorusGeometry(0.066, 0.009, 10, 26, Math.PI * 1.1),
+      cmdNavyMat
+    );
+    frame.rotation.x = Math.PI / 2;
+    frame.rotation.z = -Math.PI * 0.05;
+    frame.position.set(0, 0.016, 0.015);
+    const visor = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.07, 0.07, 0.028, 20, 1, true, -0.78, 1.56),
+      cmdCyanMat
+    );
+    visor.position.set(0, 0.016, 0.018);
+    const crest = new THREE.Mesh(new THREE.OctahedronGeometry(0.018, 0), cmdGoldMat);
+    crest.scale.set(0.85, 1.4, 0.45);
+    crest.position.set(0, 0.054, 0.052);
+    headG.add(frame, visor, crest);
+
+    headAnchor.add(headG);
+    this.commanderHeadGroup = headG;
+  }
+
+  /** Smooth contoured Security Commander navy tactical vest, gold epaulettes & royal cape for 3D Billie! */
+  private buildSmoothCommanderBody(bodyAnchor: THREE.Group): void {
+    const cmdNavyMat = new THREE.MeshStandardMaterial({
+      color: 0x1e3a8a,
+      emissive: 0x0f172a,
+      emissiveIntensity: 0.3,
+      roughness: 0.34,
+      metalness: 0.4,
+      side: THREE.DoubleSide,
+    });
+    const cmdGoldMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.48,
+      roughness: 0.2,
+      metalness: 0.82,
+    });
+    const cmdCyanMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.9,
+    });
+
+    const bodyG = new THREE.Group();
+    bodyG.name = 'GlbBillie_CommanderBody';
+    bodyG.position.set(0, -0.01, -0.105);
+    bodyG.visible = false;
+
+    const vest = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.092, 0.096, 0.24, 22, 1, true, -Math.PI * 0.68, Math.PI * 1.36),
+      cmdNavyMat
+    );
+    vest.rotation.x = -Math.PI / 2;
+    bodyG.add(vest);
+
+    for (const sx of [-1, 1]) {
+      const ep = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.016, 0.075), cmdGoldMat);
+      ep.position.set(sx * 0.072, 0.088, 0.068);
+      ep.rotation.z = -sx * 0.32;
+      bodyG.add(ep);
+    }
+
+    const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.026, 0), cmdGoldMat);
+    star.scale.set(1, 1, 0.35);
+    star.position.set(0, 0.01, 0.132);
+    const starGlow = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.0055, 8, 20), cmdCyanMat);
+    starGlow.position.set(0, 0.01, 0.128);
+    bodyG.add(star, starGlow);
+
+    const capePivot = new THREE.Group();
+    capePivot.name = 'GlbBillie_CommanderCapePivot';
+    capePivot.position.set(0, 0.095, 0.072);
+    const capeGeo = new THREE.PlaneGeometry(0.2, 0.3, 12, 14);
+    const cPos = capeGeo.attributes.position;
+    for (let i = 0; i < cPos.count; i++) {
+      const px = cPos.getX(i);
+      const py = cPos.getY(i);
+      const t = (py + 0.15) / 0.3;
+      cPos.setX(i, px * (0.76 + t * 0.38));
+      cPos.setZ(i, -(px * px) * 3.4 - t * t * 0.032);
+    }
+    capeGeo.computeVertexNormals();
+    const cape = new THREE.Mesh(capeGeo, cmdNavyMat);
+    cape.rotation.x = -Math.PI / 2;
+    cape.position.set(0, 0.004, -0.15);
+    const trim = new THREE.Mesh(
+      new THREE.TubeGeometry(
+        new THREE.CatmullRomCurve3([
+          new THREE.Vector3(-0.105, -0.055, -0.296),
+          new THREE.Vector3(0, -0.03, -0.3),
+          new THREE.Vector3(0.105, -0.055, -0.296),
+        ]),
+        14,
+        0.005,
+        8,
+        false
+      ),
+      cmdGoldMat
+    );
+    capePivot.add(cape, trim);
+    bodyG.add(capePivot);
+
+    bodyAnchor.add(bodyG);
+    this.commanderBodyGroup = bodyG;
+    this.commanderCapePivot = capePivot;
+  }
+
+  /** Smooth Super Milo domino mask + twin calibrated Laser Eye sockets & blazing crimson glows! */
+  private buildSmoothSuperdogHeadAndLaserEyes(headAnchor: THREE.Group): void {
+    const superRedMat = new THREE.MeshStandardMaterial({
+      color: 0xdc2626,
+      emissive: 0x991b1b,
+      emissiveIntensity: 0.32,
+      roughness: 0.36,
+    });
+    const superGoldMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.56,
+      roughness: 0.2,
+      metalness: 0.8,
+    });
+
+    if (!this.isFullCostumeModel) {
+      const headG = new THREE.Group();
+      headG.name = 'GlbMilo_SuperdogHead';
+      headG.visible = false;
+
+      const mask = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.052, 0.052, 0.022, 18, 1, true, -0.82, 1.64),
+        superRedMat
+      );
+      mask.position.set(0, 0.015, 0.014);
+      const browStar = new THREE.Mesh(new THREE.OctahedronGeometry(0.013, 0), superGoldMat);
+      browStar.position.set(0, 0.038, 0.056);
+      headG.add(mask, browStar);
+      headAnchor.add(headG);
+      this.superdogHeadGroup = headG;
+    }
+
+    // Exact Chihuahua eye sockets for Super Milo's twin heat-vision laser beams!
+    const eyeSocketL = new THREE.Object3D();
+    eyeSocketL.position.set(0.026, 0.014, 0.058);
+    const eyeSocketR = new THREE.Object3D();
+    eyeSocketR.position.set(-0.026, 0.014, 0.058);
+    headAnchor.add(eyeSocketL, eyeSocketR);
+    this.miloEyeSocketL = eyeSocketL;
+    this.miloEyeSocketR = eyeSocketR;
+
+    const laserGlow = new THREE.Group();
+    laserGlow.name = 'GlbMilo_LaserEyeGlow';
+    laserGlow.visible = false;
+    const laserMat = new THREE.MeshBasicMaterial({ color: 0xff1e42 });
+    const coreMat = new THREE.MeshBasicMaterial({ color: 0xfff1f2 });
+    for (const sx of [-1, 1]) {
+      const glow = new THREE.Mesh(new THREE.SphereGeometry(0.018, 10, 10), laserMat);
+      glow.position.set(sx * 0.026, 0.014, 0.056);
+      const core = new THREE.Mesh(new THREE.SphereGeometry(0.01, 8, 8), coreMat);
+      core.position.set(sx * 0.026, 0.014, 0.066);
+      laserGlow.add(glow, core);
+    }
+    headAnchor.add(laserGlow);
+    this.miloLaserEyeGlow = laserGlow;
+  }
+
+  /** Smooth Super Milo royal-blue tunic saddle & fluttering crimson cape (keeps bow-tie proud!) */
+  private buildSmoothSuperdogBody(bodyAnchor: THREE.Group): void {
+    const superBlueMat = new THREE.MeshStandardMaterial({
+      color: 0x1d4ed8,
+      emissive: 0x1e3a8a,
+      emissiveIntensity: 0.28,
+      roughness: 0.36,
+      metalness: 0.22,
+      side: THREE.DoubleSide,
+    });
+    const superRedMat = new THREE.MeshStandardMaterial({
+      color: 0xdc2626,
+      emissive: 0x991b1b,
+      emissiveIntensity: 0.3,
+      roughness: 0.4,
+      side: THREE.DoubleSide,
+    });
+    const superGoldMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.56,
+      roughness: 0.2,
+      metalness: 0.8,
+    });
+
+    const bodyG = new THREE.Group();
+    bodyG.name = 'GlbMilo_SuperdogBody';
+    bodyG.position.set(0, -0.026, -0.072);
+    bodyG.visible = false;
+
+    const tunic = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.062, 0.065, 0.175, 20, 1, true, -Math.PI * 0.65, Math.PI * 1.3),
+      superBlueMat
+    );
+    tunic.rotation.x = -Math.PI / 2;
+    const belt = new THREE.Mesh(
+      new THREE.TorusGeometry(0.066, 0.0055, 8, 24, Math.PI * 1.3),
+      superGoldMat
+    );
+    belt.rotation.z = -Math.PI * 0.15;
+    const medallion = new THREE.Mesh(new THREE.OctahedronGeometry(0.018, 0), superGoldMat);
+    medallion.scale.set(1.1, 1.0, 0.32);
+    medallion.position.set(0, 0.068, 0.062);
+    bodyG.add(tunic, belt, medallion);
+
+    const capePivot = new THREE.Group();
+    capePivot.name = 'GlbMilo_SuperdogCapePivot';
+    capePivot.position.set(0, 0.066, 0.056);
+    const capeGeo = new THREE.PlaneGeometry(0.155, 0.26, 12, 14);
+    const cPos = capeGeo.attributes.position;
+    for (let i = 0; i < cPos.count; i++) {
+      const px = cPos.getX(i);
+      const py = cPos.getY(i);
+      const t = (py + 0.13) / 0.26;
+      cPos.setX(i, px * (0.72 + t * 0.42));
+      cPos.setZ(i, -(px * px) * 4.2 - t * t * 0.025);
+    }
+    capeGeo.computeVertexNormals();
+    const cape = new THREE.Mesh(capeGeo, superRedMat);
+    cape.rotation.x = -Math.PI / 2;
+    cape.position.set(0, 0.004, -0.13);
+    const trim = new THREE.Mesh(
+      new THREE.TubeGeometry(
+        new THREE.CatmullRomCurve3([
+          new THREE.Vector3(-0.084, -0.044, -0.256),
+          new THREE.Vector3(0, -0.022, -0.26),
+          new THREE.Vector3(0.084, -0.044, -0.256),
+        ]),
+        14,
+        0.0042,
+        8,
+        false
+      ),
+      superGoldMat
+    );
+    capePivot.add(cape, trim);
+    bodyG.add(capePivot);
+
+    bodyAnchor.add(bodyG);
+    this.superdogBodyGroup = bodyG;
+    this.superdogCapePivot = capePivot;
+  }
+
   setVisible(visible: boolean): void {
     this.root.visible = visible;
   }
@@ -814,6 +1507,23 @@ export class QuadrupedGlbAdapter {
       return this.headTopSocket.getWorldPosition(out);
     }
     return this.root.getWorldPosition(out).add(new THREE.Vector3(0, 0.65, 0));
+  }
+
+  getMuzzleWorldPosition(out = new THREE.Vector3()): THREE.Vector3 {
+    this.root.updateMatrixWorld(true);
+    if (this.bones.head) {
+      return this.muzzleSocket.getWorldPosition(out);
+    }
+    return this.root.getWorldPosition(out).add(new THREE.Vector3(0, 0.22, 0.22));
+  }
+
+  getLaserEyeWorldPositions(): [THREE.Vector3, THREE.Vector3] | null {
+    if (!this.miloEyeSocketL || !this.miloEyeSocketR) return null;
+    this.root.updateMatrixWorld(true);
+    return [
+      this.miloEyeSocketL.getWorldPosition(new THREE.Vector3()),
+      this.miloEyeSocketR.getWorldPosition(new THREE.Vector3()),
+    ];
   }
 
   private addBoneCharDelta(
@@ -839,7 +1549,7 @@ export class QuadrupedGlbAdapter {
   }
 
   private switchClip(
-    target: 'idle' | 'idle1' | 'idle2' | 'walk' | 'run' | 'play' | 'sleep',
+    target: 'idle' | 'idle1' | 'idle2' | 'walk' | 'run' | 'play' | 'sleep' | 'eat' | 'sit',
     fadeDuration = 0.24
   ): void {
     const resolvedKey = this.clipActions.has(target) ? target : 'idle';
@@ -860,19 +1570,32 @@ export class QuadrupedGlbAdapter {
       (p.state === 'walking' || p.state === 'climbing_up' || p.state === 'climbing_down') &&
       p.speed > 0.05;
 
-    // 1. Choose & advance the best embedded Meshy quadruped animation clip!
-    let targetClip: 'idle' | 'idle1' | 'idle2' | 'walk' | 'run' | 'play' | 'sleep' = 'idle';
+    // 1. Choose & advance the best embedded Meshy cat/dog quadruped animation clip!
+    let targetClip: 'idle' | 'idle1' | 'idle2' | 'walk' | 'run' | 'play' | 'sleep' | 'eat' | 'sit' =
+      'idle';
     if (p.state === 'napping' && p.scenePose === 'none') {
       targetClip = this.clipActions.has('sleep') ? 'sleep' : 'idle';
     } else if (isMoving || p.scenePose === 'speed_run') {
       const wantRun = p.playBoost || p.speed > 1.65 || p.scenePose === 'speed_run';
       targetClip = wantRun && this.clipActions.has('run') ? 'run' : 'walk';
-    } else if (p.clip === 'talk' || p.catAction === 'mirror_admire') {
-      targetClip = this.clipActions.has('play') ? 'play' : 'idle';
+    } else if (p.scenePose === 'super_fly') {
+      targetClip = this.clipActions.has('run') ? 'run' : 'idle';
+    } else if (p.state === 'sitting' && p.scenePose === 'none' && p.catAction === 'none' && this.clipActions.has('sit')) {
+      targetClip = 'sit';
     } else if (p.clip === 'eat') {
-      targetClip = this.clipActions.has('idle2') ? 'idle2' : 'idle';
+      targetClip = this.clipActions.has('eat')
+        ? 'eat'
+        : this.clipActions.has('idle2')
+          ? 'idle2'
+          : 'idle';
+    } else if (
+      p.clip === 'talk' ||
+      p.catAction === 'mirror_admire' ||
+      p.miloAction === 'happy_prance'
+    ) {
+      targetClip = this.clipActions.has('play') ? 'play' : 'idle';
     } else {
-      // Gently vary between cat_idle / cat_idle1 / cat_idle2 when relaxing so Rani feels genuinely alive!
+      // Gently vary between idle variants when relaxing so every pet feels genuinely alive!
       this.idleVariantTimer += p.dt;
       if (this.idleVariantTimer > 8.0) {
         this.idleVariantTimer = 0;
@@ -887,14 +1610,15 @@ export class QuadrupedGlbAdapter {
       targetClip = this.currentIdleVariant;
     }
 
-    this.switchClip(targetClip, 0.24);
+    this.switchClip(targetClip, p.scenePose === 'speed_run' ? 0.0 : 0.24);
 
     const activeAction = this.clipActions.get(this.activeClipKey);
     if (activeAction) {
       if (targetClip === 'walk') {
         activeAction.timeScale = THREE.MathUtils.clamp(p.speed * 1.15, 0.65, 2.35);
       } else if (targetClip === 'run') {
-        activeAction.timeScale = THREE.MathUtils.clamp(p.speed * 0.72, 0.85, 2.2);
+        activeAction.timeScale =
+          p.scenePose === 'super_fly' ? 0.35 : THREE.MathUtils.clamp(p.speed * 0.72, 0.85, 2.2);
       } else {
         activeAction.timeScale = 1.0;
       }
@@ -902,12 +1626,12 @@ export class QuadrupedGlbAdapter {
 
     this.mixer.update(p.dt);
 
-    // 2. Smooth body pitch/height adjustments for sitting, napping, leaps, cat actions & Set Scenes!
+    // 2. Smooth body pitch/height adjustments for sitting, napping, leaps, pet actions & Set Scenes!
     let extraY = 0;
     let extraPitch = 0;
     let extraRoll = 0;
 
-    if (p.state === 'sitting' && p.scenePose === 'none' && p.catAction === 'none') {
+    if (p.state === 'sitting' && p.scenePose === 'none' && p.catAction === 'none' && targetClip !== 'sit') {
       extraY = -0.045;
       extraPitch = -0.18;
     } else if (p.state === 'napping' && p.scenePose === 'none') {
@@ -920,7 +1644,18 @@ export class QuadrupedGlbAdapter {
 
     if (p.scenePose === 'none') {
       const ct = p.catActionElapsed;
-      if (p.catAction === 'mirror_admire') {
+      const mt = p.miloActionElapsed;
+      if (p.miloAction === 'teddy_hump') {
+        const pulse = Math.sin(mt * 21.0);
+        extraY += Math.abs(pulse) * 0.04;
+        extraPitch = -0.45 + pulse * 0.18;
+        extraRoll = Math.cos(mt * 10.5) * 0.08;
+      } else if (p.miloAction === 'happy_prance') {
+        const hop = Math.abs(Math.sin(mt * 11.5));
+        extraY += hop * 0.075;
+        extraPitch = -0.1 + Math.sin(mt * 11.5) * 0.07;
+        extraRoll = Math.sin(mt * 6) * 0.08;
+      } else if (p.catAction === 'mirror_admire') {
         extraPitch = -0.22;
         this.addBoneCharDelta(
           'head',
@@ -943,10 +1678,18 @@ export class QuadrupedGlbAdapter {
         extraPitch = 0.16;
         extraRoll = wiggle * 0.14;
         this.addBoneCharDelta('head', -0.22, -wiggle * 0.08, 0);
-      } else if (p.clip === 'eat') {
+      } else if (p.clip === 'eat' && targetClip !== 'eat') {
         this.addBoneCharDelta('neck', 0.32, 0, 0);
         this.addBoneCharDelta('head', 0.34 + Math.sin(p.elapsed * 6.5) * 0.08, 0, 0);
       }
+    } else if (p.scenePose === 'super_fly') {
+      extraY = Math.sin(p.elapsed * 5.2) * 0.035;
+      extraPitch = -0.14;
+      this.addBoneCharDelta('frontLegL', -1.05, 0, 0);
+      this.addBoneCharDelta('frontLegR', -1.05, 0, 0);
+      this.addBoneCharDelta('rearLegL', 0.95, 0, 0);
+      this.addBoneCharDelta('rearLegR', 0.95, 0, 0);
+      this.addBoneCharDelta('head', -0.12, 0, 0);
     } else if (p.scenePose === 'extend_paw') {
       extraPitch = -0.14;
       this.addBoneCharDelta('frontLegL', -0.95 + Math.sin(p.elapsed * 3.8) * 0.06, 0, 0.06);
@@ -1055,6 +1798,118 @@ export class QuadrupedGlbAdapter {
           (puff.material as THREE.MeshBasicMaterial).opacity = (1 - phase) * 0.54;
         }
       }
+    }
+
+    // 6. Floating Celestial Angel Halos (Raja & Billie) + Spinning Red/Blue Police Halo (Billie)!
+    if (this.haloGroup && this.haloMat && this.haloAuraMesh && this.haloAuraMat) {
+      // Track live head bone XZ/Y in adapter-root local space so halo hovers magically level even when looking up or sniffing!
+      let anchorX = 0;
+      let anchorY = 0.36;
+      let anchorZ = 0.16;
+      if (this.bones.head) {
+        this.root.updateMatrixWorld(true);
+        const headLocal = this.root.worldToLocal(this.bones.head.getWorldPosition(new THREE.Vector3()));
+        anchorX = headLocal.x;
+        anchorY = headLocal.y;
+        anchorZ = headLocal.z - 0.01;
+      }
+
+      const policeActive =
+        this.characterId === 'billie' && Boolean(p.isSecurityMode) && this.policeHaloGroup !== null;
+      if (this.policeHaloGroup) this.policeHaloGroup.visible = policeActive;
+      if (this.haloNormalRing) this.haloNormalRing.visible = !policeActive;
+      this.haloAuraMesh.visible = !policeActive;
+
+      if (policeActive) {
+        const fastSmooth = 1 - Math.exp(-14.0 * p.dt);
+        this.haloGlowAmount += (1.8 - this.haloGlowAmount) * fastSmooth;
+        this.haloSpinRate += (22.0 - this.haloSpinRate) * fastSmooth;
+        this.haloSpinAngle += this.haloSpinRate * p.dt;
+
+        this.haloGroup.position.set(
+          anchorX,
+          anchorY + this.haloBaseY + 0.018 + Math.sin(p.elapsed * 16.0) * 0.01,
+          anchorZ
+        );
+        this.haloGroup.rotation.set(
+          Math.sin(p.elapsed * 12.0) * 0.09,
+          this.haloSpinAngle,
+          Math.cos(p.elapsed * 12.0) * 0.09
+        );
+
+        const strobe = Math.sin(p.elapsed * 22.0) >= 0;
+        if (this.policeBlueMat && this.policeRedMat) {
+          this.policeBlueMat.emissiveIntensity = strobe ? 3.8 : 0.85;
+          this.policeRedMat.emissiveIntensity = strobe ? 0.85 : 3.8;
+        }
+        if (this.policeBlueAuraMat && this.policeRedAuraMat) {
+          this.policeBlueAuraMat.opacity = strobe ? 0.65 : 0.16;
+          this.policeRedAuraMat.opacity = strobe ? 0.16 : 0.65;
+        }
+        if (this.policeHaloLight) {
+          this.policeHaloLight.color.setHex(strobe ? 0x2563eb : 0xef4444);
+          this.policeHaloLight.intensity = 1.9 + Math.abs(Math.sin(p.elapsed * 22.0)) * 0.9;
+        }
+        if (this.haloGlintSprite) this.haloGlintSprite.visible = false;
+      } else {
+        if (this.policeHaloLight) this.policeHaloLight.intensity = 0;
+        const smooth = 1 - Math.exp(-5.5 * p.dt);
+        const wantActive = isMoving || p.playBoost || p.isSpeedster || p.isCommander ? 1 : 0;
+        this.haloGlowAmount += (wantActive - this.haloGlowAmount) * smooth;
+        const targetSpin = wantActive ? (p.playBoost || p.isSpeedster ? 7.5 : 3.2) : 0.65;
+        this.haloSpinRate += (targetSpin - this.haloSpinRate) * smooth;
+        this.haloSpinAngle += this.haloSpinRate * p.dt;
+
+        this.haloGroup.position.set(
+          anchorX,
+          anchorY + this.haloBaseY + Math.sin(p.elapsed * 2.6) * 0.012 + this.haloGlowAmount * 0.01,
+          anchorZ
+        );
+        this.haloGroup.rotation.set(
+          Math.sin(p.elapsed * 1.9) * 0.05,
+          this.haloSpinAngle,
+          Math.cos(p.elapsed * 1.6) * 0.04
+        );
+        this.haloMat.emissiveIntensity = 0.68 + this.haloGlowAmount * 0.85;
+        this.haloAuraMat.opacity = 0.24 + this.haloGlowAmount * 0.34;
+        if (this.haloGlintSprite) {
+          const showGlint = this.haloGlowAmount > 0.12;
+          this.haloGlintSprite.visible = showGlint;
+          if (showGlint) {
+            const sz = 0.03 + this.haloGlowAmount * 0.065;
+            this.haloGlintSprite.scale.set(sz, sz, 1);
+            (this.haloGlintSprite.material as THREE.SpriteMaterial).opacity =
+              this.haloGlowAmount * 0.9;
+          }
+        }
+      }
+    }
+
+    // 7. Raja Speedster, Billie Commander, and Milo Superdog Set Scene Costumes + Milo Laser Eyes!
+    if (this.speedsterBodyGroup) this.speedsterBodyGroup.visible = Boolean(p.isSpeedster);
+    if (this.speedsterHeadGroup) this.speedsterHeadGroup.visible = Boolean(p.isSpeedster);
+
+    if (this.commanderBodyGroup) this.commanderBodyGroup.visible = Boolean(p.isCommander);
+    if (this.commanderHeadGroup) this.commanderHeadGroup.visible = Boolean(p.isCommander);
+    if (this.commanderCapePivot && p.isCommander) {
+      const flutter = isMoving ? 0.16 : 0.06;
+      this.commanderCapePivot.rotation.x = flutter + Math.sin(p.elapsed * 8.5) * 0.08;
+      this.commanderCapePivot.rotation.z = Math.cos(p.elapsed * 5.2) * 0.05;
+    }
+    if (this.commanderVisorMat && p.isCommander) {
+      this.commanderVisorMat.opacity = 0.72 + Math.abs(Math.sin(p.elapsed * 6.5)) * 0.24;
+    }
+
+    if (this.superdogBodyGroup) this.superdogBodyGroup.visible = Boolean(p.isSuperdog);
+    if (this.superdogHeadGroup) this.superdogHeadGroup.visible = Boolean(p.isSuperdog);
+    if (this.superdogCapePivot && p.isSuperdog) {
+      const flyBillow = p.scenePose === 'super_fly' ? 0.24 : isMoving ? 0.14 : 0.05;
+      this.superdogCapePivot.rotation.x =
+        flyBillow + Math.sin(p.elapsed * (p.scenePose === 'super_fly' ? 16 : 7.5)) * 0.09;
+      this.superdogCapePivot.rotation.z = Math.cos(p.elapsed * 6.4) * 0.06;
+    }
+    if (this.miloLaserEyeGlow) {
+      this.miloLaserEyeGlow.visible = Boolean(p.isLaserEyes);
     }
   }
 }

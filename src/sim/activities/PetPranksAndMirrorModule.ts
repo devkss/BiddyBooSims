@@ -5,6 +5,13 @@ import {
   type TileCoord,
 } from '../../config/houseLayout';
 import {
+  getSimConfig,
+  isRoutineAutoEnabled,
+  recordSimTrace,
+  sampleRoutineCooldown,
+  scaledDuration,
+} from '../../config/simConfig';
+import {
   getMirrorGiggleWitnessMeta,
   PET_ROUTINE_META,
   pickBathroomTpWitnessLine,
@@ -125,6 +132,7 @@ export class PetPranksAndMirrorModule {
     this.state.teddyKandySprayed = false;
     this.state.teddyDisgustedCatTimers.clear();
     milo.inScriptOverride = true;
+    recordSimTrace('routine', '🧸 Milo 2× Teddy Bear routine started');
 
     callbacks.showBubble(
       'milo',
@@ -186,6 +194,7 @@ export class PetPranksAndMirrorModule {
     this.state.rajaTpWitnessDone = false;
     this.state.rajaTpSecondRipPlayed = false;
     raja.inScriptOverride = true;
+    recordSimTrace('routine', '🧻 Raja Bathroom TP Unravel prank started');
     callbacks.showBubble(
       'raja',
       '👼 Raja',
@@ -449,6 +458,7 @@ export class PetPranksAndMirrorModule {
         kandy.floor === 0 && kandy.currentRoom === 'living_room' && !kandy.isOutdoors;
       if (
         autonomyEnabled &&
+        isRoutineAutoEnabled('miloTeddy') &&
         timeOfDay !== 'night' &&
         this.state.teddyCooldown <= 0 &&
         !kandyInLivingRoom &&
@@ -463,7 +473,7 @@ export class PetPranksAndMirrorModule {
         milo.state !== 'napping'
       ) {
         if (this.triggerMiloTeddyRoutine(grid, registry, agents, allAgents, callbacks)) {
-          this.state.teddyCooldown = 62 + Math.random() * 28;
+          this.state.teddyCooldown = sampleRoutineCooldown('miloTeddy', 0.42);
         } else {
           this.state.teddyCooldown = 18;
         }
@@ -567,11 +577,12 @@ export class PetPranksAndMirrorModule {
       milo.yaw = Math.PI / 2; // Side-profile facing East directly onto Mr. Teddy!
       milo.state = 'idle';
       milo.speed = 0;
+      const humpDur = scaledDuration(getSimConfig().durations.teddyHumpSec, 1.0);
       milo.miloAction = 'teddy_hump';
-      milo.statusLabel = 'Humping Mr. Teddy (5s) 🧸🎀';
+      milo.statusLabel = `Humping Mr. Teddy (${Math.ceil(humpDur)}s) 🧸🎀`;
       this.state.teddyPhase = 'humping';
-      this.state.teddyTimer = 5.0; // Exact 5 seconds unless caught by Kandy!
-      this.state.teddyHardTimeout = 24;
+      this.state.teddyTimer = humpDur;
+      this.state.teddyHardTimeout = humpDur + 19;
       this.state.teddyDisgustedCatTimers.clear();
       return;
     }
@@ -620,7 +631,8 @@ export class PetPranksAndMirrorModule {
         !this.host.isKandyOwnedByDoorService() &&
         !this.state.kitchenRefugees.has('kandy');
 
-      if (kandyEnteredLivingRoom) {
+      if (getSimConfig().interruptions.kandyCatchesMiloTeddy && kandyEnteredLivingRoom) {
+        recordSimTrace('interrupt', '💦 Kandy caught Milo with Mr. Teddy — grabbing spray bottle!');
         if (this.state.smokePhase !== 'idle') this.host.teardownSmokeBreak(agents);
         if (this.state.coffeePhase !== 'idle') this.host.teardownKandyCoffee(agents, callbacks);
         if (kandy.getActiveSlot()) kandy.vacateActiveSlot(grid, allAgents);
@@ -706,7 +718,7 @@ export class PetPranksAndMirrorModule {
           milo.statusLabel = 'Squirted! Apologising to Kandy 🥺🎀';
           callbacks.playSound?.('startle_yelp');
           callbacks.showBubble('milo', '🎀 Milo', '#0d9488', pickMiloApologyLine(), 3.4);
-          this.state.teddyTimer = 1.55;
+          this.state.teddyTimer = scaledDuration(getSimConfig().durations.teddySpraySec, 0.5);
         }
         return;
       }
@@ -886,6 +898,7 @@ export class PetPranksAndMirrorModule {
     if (this.state.rajaTpPhase === 'idle') {
       if (
         autonomyEnabled &&
+        isRoutineAutoEnabled('rajaTp') &&
         timeOfDay !== 'night' &&
         this.state.rajaTpCooldown <= 0 &&
         this.state.toiletPhase === 'idle' &&
@@ -896,7 +909,7 @@ export class PetPranksAndMirrorModule {
         raja.state !== 'napping'
       ) {
         if (this.triggerRajaToiletPaper(grid, registry, agents, allAgents, callbacks)) {
-          this.state.rajaTpCooldown = 72 + Math.random() * 28;
+          this.state.rajaTpCooldown = sampleRoutineCooldown('rajaTp', 0.38);
         } else {
           this.state.rajaTpCooldown = 18;
         }
@@ -937,15 +950,17 @@ export class PetPranksAndMirrorModule {
       callbacks.showBubble('raja', '👼 Raja', '#ca8a04', pickRajaTpUnravelLine(), 3.2);
       callbacks.playSound?.('tp_unravel');
       callbacks.playSound?.('meow_raja');
+      const ripDur = scaledDuration(getSimConfig().durations.rajaTpRipSec, 0.7);
       this.state.rajaTpPhase = 'unraveling';
-      this.state.rajaTpTimer = 3.4;
-      this.state.rajaTpHardTimeout = 24;
+      this.state.rajaTpTimer = ripDur;
+      this.state.rajaTpHardTimeout = ripDur + 20;
       return;
     }
 
     if (this.state.rajaTpPhase === 'unraveling') {
+      const ripDenom = Math.max(0.5, scaledDuration(getSimConfig().durations.rajaTpRipSec, 0.7));
       this.state.rajaTpTimer -= dt;
-      this.state.rajaTpMessAmount = Math.min(1, 1 - Math.max(0, this.state.rajaTpTimer) / 3.4);
+      this.state.rajaTpMessAmount = Math.min(1, 1 - Math.max(0, this.state.rajaTpTimer) / ripDenom);
       callbacks.setBathroomTPMessVFX?.(this.state.rajaTpMessAmount, true);
 
       if (!this.state.rajaTpSecondRipPlayed && this.state.rajaTpTimer <= 1.75) {
@@ -984,7 +999,7 @@ export class PetPranksAndMirrorModule {
         );
         callbacks.playSound?.('tp_unravel');
         this.state.rajaTpPhase = 'pouncing_pile';
-        this.state.rajaTpTimer = 2.1;
+        this.state.rajaTpTimer = scaledDuration(getSimConfig().durations.rajaTpPounceSec, 0.5);
       }
       return;
     }
@@ -1020,6 +1035,7 @@ export class PetPranksAndMirrorModule {
         !kandy.onStairs &&
         !kandy.isOutdoors;
       const kandyReadyToTidy =
+        getSimConfig().interruptions.kandyCleansTpOnBathroomEntry &&
         kandyInBath &&
         !kandy.inScriptOverride &&
         kandy.state !== 'napping' &&
@@ -1085,15 +1101,17 @@ export class PetPranksAndMirrorModule {
         callbacks.playSound?.('meow_raja');
       }
 
+      const cleanDur = scaledDuration(getSimConfig().durations.kandyTpCleanSec, 0.6);
       this.state.rajaTpPhase = 'kandy_cleaning';
-      this.state.rajaTpTimer = 2.2;
-      this.state.rajaTpHardTimeout = 12;
+      this.state.rajaTpTimer = cleanDur;
+      this.state.rajaTpHardTimeout = cleanDur + 10;
       return;
     }
 
     if (this.state.rajaTpPhase === 'kandy_cleaning') {
+      const cleanDenom = Math.max(0.4, scaledDuration(getSimConfig().durations.kandyTpCleanSec, 0.6));
       this.state.rajaTpTimer -= dt;
-      this.state.rajaTpMessAmount = Math.max(0, this.state.rajaTpTimer / 2.2);
+      this.state.rajaTpMessAmount = Math.max(0, this.state.rajaTpTimer / cleanDenom);
       callbacks.setBathroomTPMessVFX?.(this.state.rajaTpMessAmount, false);
       if (this.state.rajaTpTimer <= 0) {
         callbacks.setBathroomTPMessVFX?.(0, false);
@@ -1101,7 +1119,7 @@ export class PetPranksAndMirrorModule {
         kandy.clearScriptOverride();
         this.state.rajaTpMessAmount = 0;
         this.state.rajaTpPhase = 'idle';
-        this.state.rajaTpCooldown = 70 + Math.random() * 26;
+        this.state.rajaTpCooldown = sampleRoutineCooldown('rajaTp', 0.35);
 
         // Carry right on with whatever Bathroom behavior Kandy originally walked in for!
         const resumeSlot = this.state.rajaTpResumeSlot;
@@ -1173,6 +1191,19 @@ export class PetPranksAndMirrorModule {
     }
   }
 
+  /**
+   * Immediately spawns a full Bathroom TP snowstorm in `mess_waiting` state (used by Test Harness
+   * Bathroom Contention scenarios without waiting for Raja to run upstairs!).
+   */
+  spawnBathroomTpMessNow(callbacks: ActivityCallbacks): void {
+    this.state.rajaTpMessAmount = 1;
+    this.state.rajaTpPhase = 'mess_waiting';
+    this.state.rajaTpTimer = 0;
+    this.state.rajaTpHardTimeout = 0;
+    callbacks.setBathroomTPMessVFX?.(1, false);
+    recordSimTrace('harness', '🧻 Spawned Bathroom TP mess on floor');
+  }
+
   teardownRajaToiletPaper(agents: ActivityAgents, callbacks: ActivityCallbacks): void {
     callbacks.setBathroomTPMessVFX?.(0, false);
     this.state.rajaTpMessAmount = 0;
@@ -1214,6 +1245,7 @@ export class PetPranksAndMirrorModule {
     if (this.state.laserPhase === 'idle') {
       if (
         autonomyEnabled &&
+        isRoutineAutoEnabled('laser') &&
         timeOfDay !== 'night' &&
         this.state.laserCooldown <= 0 &&
         this.state.toiletPhase === 'idle' &&
@@ -1231,7 +1263,8 @@ export class PetPranksAndMirrorModule {
         raja.state !== 'napping'
       ) {
         if (this.triggerRajaLaserFrenzy(grid, registry, agents, allAgents, callbacks)) {
-          this.state.laserCooldown = 66 + Math.random() * 26;
+          this.state.laserCooldown = sampleRoutineCooldown('laser', 0.4);
+          recordSimTrace('routine', '🔴 Red Laser Pointer Frenzy started');
         } else {
           this.state.laserCooldown = 18;
         }
@@ -1464,7 +1497,7 @@ export class PetPranksAndMirrorModule {
         this.teardownRajaLaserFrenzy(agents, callbacks);
         raja.statusLabel = 'Puzzled where the red dot went! 👅👼';
         kandy.statusLabel = 'Had a laugh with the laser pointer';
-        this.state.laserCooldown = 64 + Math.random() * 26;
+        this.state.laserCooldown = sampleRoutineCooldown('laser', 0.4);
       }
     }
   }
@@ -1535,6 +1568,7 @@ export class PetPranksAndMirrorModule {
     if (this.state.raniMirrorPhase === 'idle') {
       if (
         autonomyEnabled &&
+        isRoutineAutoEnabled('raniMirror') &&
         timeOfDay !== 'night' &&
         this.state.raniMirrorCooldown <= 0 &&
         this.state.doorPhase === 'idle' &&
@@ -1548,7 +1582,8 @@ export class PetPranksAndMirrorModule {
         !this.state.kitchenRefugees.has('rani')
       ) {
         if (this.triggerRaniMagicMirror(grid, registry, agents, allAgents, callbacks)) {
-          this.state.raniMirrorCooldown = 78 + Math.random() * 28;
+          this.state.raniMirrorCooldown = sampleRoutineCooldown('raniMirror', 0.35);
+          recordSimTrace('routine', '🪞 Queen Rani Magic Mirror routine started');
         } else {
           this.state.raniMirrorCooldown = 18;
         }

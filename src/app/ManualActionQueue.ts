@@ -173,6 +173,20 @@ export class ManualActionQueue {
       .map((item) => item.label);
   }
 
+  getPendingSnapshot(): Array<{
+    channel: string;
+    label: string;
+    agentIds: readonly HouseholdCharacterId[];
+    remainingTtl: number;
+  }> {
+    return this.items.map((item) => ({
+      channel: item.channel,
+      label: item.label,
+      agentIds: [...item.agentIds],
+      remainingTtl: item.remainingTtl,
+    }));
+  }
+
   clear(): number {
     const count = this.items.length;
     this.items.length = 0;

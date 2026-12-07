@@ -1,11 +1,12 @@
-# BiddyBooSims (3D Dollhouse Edition — V2.35)
+# BiddyBooSims (3D Dollhouse Edition — V2.37)
 
 A living 3D *Sims*-inspired cutaway dollhouse built with **Vite + TypeScript + Three.js**, featuring a 2-floor L-shaped home (`12.5m × 7.0m`, 6 rooms + front/back gardens), live Build/Move Mode on a `0.5m` grid, multi-floor A\* pathfinding with smooth steering, a **full 3D GLB cast** (with hot-swappable Hero Costumes & Classic rig fallback), **5 choreographed Thor's Hammer Set Scenes**, **15+ autonomous & click-triggered household routines**, a **60-second 3D DVR Instant Replay scrubber**, a **Bio-Driven Conversation Generator + Lab**, and an interactive **Cast, Behaviors & Scenes Visual Guide**.
 
 ### Documentation & Companion Pages
 - **Live 3D Dollhouse**: `./index.html` (`http://127.0.0.1:5200/`)
-- **Visual Cast, Behaviors & Set Scenes Infographic**: `./guide.html` (linked right from the top HUD bar as **📖 Cast & Guide**, with built-in **📄 Print Preview** & **🖨️ Print / Save PDF** A4 export!)
-- **Bio-Driven Conversation Lab**: `./lab.html` (linked from the top HUD bar)
+- **Password-Protected 🔐 Admin Menu**: Top-right **🔐 Admin** button gates **1. 🛠️ Build / Move Mode**, **2. 📖 Cast & Guide**, **3. 💬 Conversation Lab**, **4. 🎛️ SIM Controls**, and **5. 🧪 Test Harness** (unified live 2-tab **SIM Studio** side drawer directly inside the 3D Dollhouse, plus guarding the `B` Build Mode shortcut when locked)
+- **Visual Cast, Behaviors & Priority Rules Infographic**: `./guide.html` (accessed from **🔐 Admin → Cast & Guide**, featuring the **⚖️ Priority & Interruption Rules** matrix plus **📄 Print Preview** & **🖨️ Print / Save PDF** A4 export!)
+- **Bio-Driven Conversation Lab**: `./lab.html` (accessed from **🔐 Admin → Conversation Lab**)
 - **Master Project Bible**: [Docs/PROJECT_BIBLE.md](Docs/PROJECT_BIBLE.md)
 - **Complete Behaviors & Scenes Reference**: [Docs/BEHAVIORS_AND_SCENES.md](Docs/BEHAVIORS_AND_SCENES.md)
 - **3D GLB Models Inventory**: [public/assets/models/README.md](public/assets/models/README.md)
@@ -13,7 +14,7 @@ A living 3D *Sims*-inspired cutaway dollhouse built with **Vite + TypeScript + T
 
 ---
 
-## Highlights (V2.35)
+## Highlights (V2.37)
 
 - **Full 3D Cast (6 Characters + 5 Hero Costumes)**:
   - **👓 Kandy** (Avaturn humanoid + Mixamo & Meshy daily-life mocap + sculpted 3D **Thor** costume & Mjölnir)
@@ -53,7 +54,7 @@ npm run dev
 ## Scripts
 
 - `npm run dev` — Start local Vite development server
-- `npm test` — Run all Vitest test suites (`123+` tests covering multi-floor A\*, stair traffic, Build/Move & layout migrations, mesh bounds, performance budgets, replay, dialogue canon validator, all household routines, and Set Scenes)
+- `npm test` — Run all Vitest test suites (`136+` tests covering multi-floor A\*, stair traffic, Build/Move & layout migrations, mesh bounds, performance budgets, replay, dialogue canon validator, Admin auth, live `SimConfig` knobs & Test Harness scenarios, all household routines, and Set Scenes)
 - `npm run build` — Type-check (`tsc --noEmit`) and build static production bundle into `dist/`
 
 ## Controls & Shortcuts
@@ -62,7 +63,7 @@ npm run dev
 - **Interact / Queue Command**: Select a character in the bottom dock, then click any floor tile, smart furniture piece, exterior door, rainbow tug rope, Mjölnir cabinet, or click **any pet directly** for Belly Rubs & Tug-of-War
 - **Floors**: `1` Downstairs • `2` Upstairs • `3` Full Cutaway
 - **Walls**: `Walls: Auto` (Sims camera-facing cutaway) • `Down` • `Up`
-- **Build / Move Mode**: `B` toggle • Click furniture to pick up or choose from the searchable Catalog • `R` / Right-click to rotate `90°` • `Del` / `Backspace` remove • `Esc` cancel
+- **Admin Tools, SIM Studio & Build / Move Mode**: Click **🔐 Admin** (top-right) to unlock **Build / Move Mode**, **Cast & Guide** (`guide.html`), **Conversation Lab** (`lab.html`), and the live 2-tab **🎛️ SIM Controls / 🧪 Test Harness** drawer (live sliders for speeds/cooldowns/durations/probabilities, 10 interruption switches, 5 presets, 13 edge-case QA scenarios, cast teleporter, `+5s/+15s` fast-forward stepping, live cooldowns & event trace!). Once unlocked: `B` toggles Build Mode • Click furniture to pick up or choose from the searchable Catalog • `R` / Right-click to rotate `90°` • `Del` / `Backspace` remove • `Esc` cancel (or close Admin / SIM Studio)
 - **60s Instant Replay**: `Space` Play/Pause • `[` Step back 5s • `]` Step forward 5s • `Esc` Return to Live (or unlock Set Scene camera)
 
 ## Deployment (GitHub Pages)

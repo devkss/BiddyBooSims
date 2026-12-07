@@ -5,6 +5,13 @@ import {
   type TileCoord,
 } from '../../config/houseLayout';
 import {
+  getSimConfig,
+  isRoutineAutoEnabled,
+  recordSimTrace,
+  sampleRoutineCooldown,
+  scaledDuration,
+} from '../../config/simConfig';
+import {
   AFFECTION_ACTOR_META,
   pickBellyNoTakersLine,
   pickBellyRollRequest,
@@ -41,11 +48,12 @@ import type {
 const ALL_AFFECTION_PETS: readonly AffectionPetId[] = ['rani', 'raja', 'billie', 'milo'];
 const ALL_TUG_CATS: readonly TugCatId[] = ['raja', 'billie', 'rani'];
 
-const CAT_TUG_ACCEPT_PROB: Record<TugCatId, number> = {
-  raja: 0.72,
-  billie: 0.58,
-  rani: 0.44,
-};
+function getCatTugAcceptProb(catId: TugCatId): number {
+  const probs = getSimConfig().probabilities;
+  if (catId === 'raja') return probs.tugAcceptRaja;
+  if (catId === 'billie') return probs.tugAcceptBillie;
+  return probs.tugAcceptRani;
+}
 
 function getPetAgent(agents: ActivityAgents, id: AffectionPetId): CharacterAgent {
   return agents[id];
@@ -149,15 +157,20 @@ export class BellyAndTugModule {
       }
     }
 
+    const waitDur = scaledDuration(getSimConfig().durations.bellyWaitSec, 1.0);
     s.bellyPhase = 'rolling_waiting';
     s.bellyPetId = petId;
     s.bellyHelperId = null;
     s.bellyPreferredHelperId =
       preferredHelperId && preferredHelperId !== petId ? preferredHelperId : null;
-    s.bellyTimer = 6.2;
-    s.bellyHardTimeout = 28;
+    s.bellyTimer = waitDur;
+    s.bellyHardTimeout = waitDur + 22;
     s.bellyRaniMocked = false;
     s.bellyEnjoySpoken = false;
+    recordSimTrace(
+      'routine',
+      `🐾 ${pet.displayName} rolled belly-up${preferredHelperId ? ` (preferred: ${preferredHelperId})` : ''}`
+    );
 
     pet.inScriptOverride = true;
     pet.state = 'idle';
@@ -215,6 +228,7 @@ export class BellyAndTugModule {
     if (s.bellyPhase === 'idle') {
       if (
         autonomyEnabled &&
+        isRoutineAutoEnabled('bellyRoll') &&
         timeOfDay !== 'night' &&
         s.bellyCooldown <= 0 &&
         s.gingerIntruderPhase === 'idle'
@@ -233,7 +247,7 @@ export class BellyAndTugModule {
         if (candidates.length > 0) {
           const picked = candidates[Math.floor(Math.random() * candidates.length)];
           if (this.triggerPetBellyRoll(picked, grid, agents, allAgents, callbacks)) {
-            s.bellyCooldown = 46 + Math.random() * 26;
+            s.bellyCooldown = sampleRoutineCooldown('bellyRoll', 0.45);
           } else {
             s.bellyCooldown = 12;
           }
@@ -269,8 +283,12 @@ export class BellyAndTugModule {
     if (s.bellyPhase === 'rolling_waiting') {
       s.bellyTimer -= dt;
 
-      // 1. Nearby Queen Rani ALWAYS ignores or mocks other pets (NEVER obliges!)
-      if (petId !== 'rani' && !s.bellyRaniMocked) {
+      // 1. Nearby Queen Rani ignores or mocks other pets (when `raniMocksOtherBellyRolls` rule is ON!)
+      if (
+        getSimConfig().interruptions.raniMocksOtherBellyRolls &&
+        petId !== 'rani' &&
+        !s.bellyRaniMocked
+      ) {
         const rani = agents.rani;
         if (
           isAgentFreeForBelly(s, rani, false) &&
@@ -278,6 +296,7 @@ export class BellyAndTugModule {
           Math.hypot(rani.position.x - pet.position.x, rani.position.z - pet.position.z) <= 4.8
         ) {
           s.bellyRaniMocked = true;
+          recordSimTrace('rule', `👑 Queen Rani mocked ${pet.displayName}'s belly roll`);
           rani.pauseForConversation(2.6, pet.position);
           const raniMeta = AFFECTION_ACTOR_META.rani;
           callbacks.showBubble(
@@ -402,7 +421,7 @@ export class BellyAndTugModule {
         pet.faceToward(helper.position);
 
         s.bellyPhase = 'receiving_affection';
-        s.bellyTimer = 4.2;
+        s.bellyTimer = scaledDuration(getSimConfig().durations.bellyRubSec, 1.0);
         s.bellyEnjoySpoken = false;
         setPetRoutineAction(pet, 'belly_roll_bliss');
         pet.statusLabel =
@@ -479,7 +498,7 @@ export class BellyAndTugModule {
       s.bellyTimer -= dt;
       if (s.bellyTimer <= 0) {
         this.teardownBellyRoll(agents);
-        s.bellyCooldown = 44 + Math.random() * 24;
+        s.bellyCooldown = sampleRoutineCooldown('bellyRoll', 0.45);
       }
     }
   }
@@ -586,6 +605,7 @@ export class BellyAndTugModule {
     this.tugCandidateDispatched = false;
 
     milo.inScriptOverride = true;
+    recordSimTrace('routine', '🌈 Milo Rainbow Tug-of-War started');
     callbacks.showBubble(
       'milo',
       '🎀 Milo',
@@ -674,13 +694,14 @@ export class BellyAndTugModule {
     if (s.tugPhase === 'idle') {
       if (
         autonomyEnabled &&
+        isRoutineAutoEnabled('tugRope') &&
         timeOfDay !== 'night' &&
         s.tugCooldown <= 0 &&
         s.gingerIntruderPhase === 'idle' &&
         agents.milo.floor === 0
       ) {
         if (this.triggerMiloTugRope(grid, registry, agents, allAgents, callbacks)) {
-          s.tugCooldown = 62 + Math.random() * 28;
+          s.tugCooldown = sampleRoutineCooldown('tugRope', 0.42);
         } else {
           s.tugCooldown = 16;
         }
@@ -803,7 +824,7 @@ export class BellyAndTugModule {
       const accepted =
         forced !== undefined
           ? forced && canPlay
-          : canPlay && Math.random() < CAT_TUG_ACCEPT_PROB[catId];
+          : canPlay && Math.random() < getCatTugAcceptProb(catId);
 
       const catMeta = AFFECTION_ACTOR_META[catId];
       if (!accepted) {
@@ -885,8 +906,9 @@ export class BellyAndTugModule {
           milo.statusLabel = 'Being dragged upside-down by Queen Rani!! 🎀😵';
 
           s.tugPhase = 'rani_dragging_milo';
-          s.tugTimer = 3.4;
+          s.tugTimer = scaledDuration(getSimConfig().durations.tugRaniDragSec, 0.8);
           s.tugDragProgress = 0;
+          recordSimTrace('routine', '👑 Queen Rani dragging upside-down Milo across Living Room!');
           this.miloDraggedLineSpoken = false;
           this.syncLiveTugRopeVFX(milo, partner, true, callbacks);
           callbacks.showBubble('rani', '👑 Queen Rani', '#9d174d', pickRaniDragLine(), 3.4);
@@ -909,7 +931,7 @@ export class BellyAndTugModule {
           s.tugCatWins = 0;
           s.tugRoundWinner = null;
           s.tugPhase = 'tug_playing_round';
-          s.tugTimer = 2.0;
+          s.tugTimer = scaledDuration(getSimConfig().durations.tugRoundSec, 0.5);
           milo.statusLabel = `Rainbow Tug-of-War Round 1/3 vs ${partner.displayName}! 🌈`;
           partner.statusLabel = 'Rainbow Tug-of-War Round 1/3 vs Milo! 🌈';
           this.syncLiveTugRopeVFX(milo, partner, false, callbacks);
@@ -928,7 +950,8 @@ export class BellyAndTugModule {
       const partner = agents[partnerId];
       s.tugTimer -= dt;
 
-      const phaseT = Math.max(0, 2.0 - s.tugTimer);
+      const roundDur = scaledDuration(getSimConfig().durations.tugRoundSec, 0.5);
+      const phaseT = Math.max(0, roundDur - s.tugTimer);
       const tugShift = Math.sin(phaseT * 9.5) * 0.14;
       milo.position = {
         x: s.tugMiloCenter.x + tugShift,
@@ -946,8 +969,9 @@ export class BellyAndTugModule {
 
       if (s.tugTimer <= 0) {
         const forcedWinner = s.tugForcedRoundWinners?.[s.tugRound - 1];
+        const miloWinProb = getSimConfig().probabilities.tugMiloWinChance;
         const winner: 'milo' | 'cat' =
-          forcedWinner ?? (Math.random() < 0.5 ? 'milo' : 'cat');
+          forcedWinner ?? (Math.random() < miloWinProb ? 'milo' : 'cat');
         s.tugRoundWinner = winner;
         if (winner === 'milo') {
           s.tugMiloWins++;
@@ -1005,7 +1029,7 @@ export class BellyAndTugModule {
           s.tugRound++;
           s.tugRoundWinner = null;
           s.tugPhase = 'tug_playing_round';
-          s.tugTimer = 2.0;
+          s.tugTimer = scaledDuration(getSimConfig().durations.tugRoundSec, 0.5);
           milo.statusLabel = `Rainbow Tug-of-War Round ${s.tugRound}/3 vs ${partner.displayName}! 🌈`;
           partner.statusLabel = `Rainbow Tug-of-War Round ${s.tugRound}/3 vs Milo! 🌈`;
         } else {
@@ -1052,8 +1076,9 @@ export class BellyAndTugModule {
     // 5b. Queen Rani drags upside-down Milo across the Living Room floor!
     if (s.tugPhase === 'rani_dragging_milo') {
       const rani = agents.rani;
+      const dragDur = scaledDuration(getSimConfig().durations.tugRaniDragSec, 0.8);
       s.tugTimer -= dt;
-      s.tugDragProgress = Math.min(1, 1 - Math.max(0, s.tugTimer) / 3.4);
+      s.tugDragProgress = Math.min(1, 1 - Math.max(0, s.tugTimer) / Math.max(0.4, dragDur));
 
       const stepX = -0.62 * dt;
       const nextRaniX = rani.position.x + stepX;
@@ -1131,8 +1156,9 @@ export class BellyAndTugModule {
         milo.carriedItem = 'none';
         if (s.tugAllRefused) {
           s.tugPhase = 'sulking';
-          s.tugTimer = 4.2;
+          s.tugTimer = scaledDuration(getSimConfig().durations.tugSulkSec, 0.8);
           milo.miloAction = 'sulk';
+          recordSimTrace('routine', '🥺 All 3 cats refused Milo Tug-of-War — Milo sulking under TV');
           milo.state = 'idle';
           milo.statusLabel = 'Sulking beside rainbow tug rope... 🥺';
           callbacks.showBubble('milo', '🎀 Milo', '#0d9488', pickMiloTugSulk(), 3.8);
@@ -1144,7 +1170,7 @@ export class BellyAndTugModule {
           s.tugHome = null;
           s.tugForcedDecisions = null;
           s.tugForcedRoundWinners = null;
-          s.tugCooldown = 58 + Math.random() * 28;
+          s.tugCooldown = sampleRoutineCooldown('tugRope', 0.42);
         }
       }
       return;
@@ -1163,7 +1189,7 @@ export class BellyAndTugModule {
         s.tugAllRefused = false;
         s.tugForcedDecisions = null;
         s.tugForcedRoundWinners = null;
-        s.tugCooldown = 48 + Math.random() * 24;
+        s.tugCooldown = sampleRoutineCooldown('tugRope', 0.38);
       }
     }
   }

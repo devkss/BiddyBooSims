@@ -1,5 +1,12 @@
 import type { SoundEffectId } from '../audio/SoundEngine';
 import type { TileCoord } from '../config/houseLayout';
+import {
+  getSimConfig,
+  isRoutineAutoEnabled,
+  recordSimTrace,
+  sampleRoutineCooldown,
+  scaledDuration,
+} from '../config/simConfig';
 import type { CharacterAgent } from './CharacterAgent';
 import type { NavGrid } from './NavGrid';
 import {
@@ -59,6 +66,11 @@ export class PetBehaviorDirector {
 
   getCooldownSnapshot(): { bowlGuard: number; play: number } {
     return { bowlGuard: this.bowlGuardCooldown, play: this.playCooldown };
+  }
+
+  zeroCooldowns(): void {
+    this.bowlGuardCooldown = 0;
+    this.playCooldown = 0;
   }
 
   /**
@@ -141,6 +153,7 @@ export class PetBehaviorDirector {
     // 1. Trigger Billie interception when Milo sneaks from cat bowls (only when Billie is on Floor 0!)
     if (this.bowlGuardPhase === 'idle') {
       if (
+        isRoutineAutoEnabled('bowlGuard') &&
         miloEatingCatBowl &&
         this.bowlGuardCooldown <= 0 &&
         !billie.onStairs &&
@@ -252,7 +265,7 @@ export class PetBehaviorDirector {
             billie.walkToTile(grid, openSpot, 'Strolling away from bowls', allAgents);
           }
         }
-        this.bowlGuardCooldown = 8.0;
+        this.bowlGuardCooldown = sampleRoutineCooldown('bowlGuard', 0.2);
       }
     }
   }
@@ -330,7 +343,8 @@ export class PetBehaviorDirector {
     if (milo.getActiveSlot()) milo.vacateActiveSlot(grid, allAgents);
 
     this.playActive = true;
-    this.playRemaining = 10.5;
+    this.playRemaining = scaledDuration(getSimConfig().durations.playChaseSec, 2.5);
+    recordSimTrace('routine', 'Raja + Milo Tag Zoomies started');
     this.playNextDashTimer = 0;
     this.playLeaderId = Math.random() < 0.5 ? 'milo' : 'raja';
     this.playRajaScore = 0;
@@ -377,6 +391,7 @@ export class PetBehaviorDirector {
         raja.position.z - milo.position.z
       );
       if (
+        isRoutineAutoEnabled('playChase') &&
         this.playCooldown <= 0 &&
         raja.floor === milo.floor &&
         raja.currentRoom === milo.currentRoom &&
@@ -417,7 +432,7 @@ export class PetBehaviorDirector {
       playSound?.('meow_raja');
       playSound?.('bark_milo');
       this.teardownPlayChase(raja, milo);
-      this.playCooldown = 16 + Math.random() * 10;
+      this.playCooldown = sampleRoutineCooldown('playChase', 0.45);
       return;
     }
 

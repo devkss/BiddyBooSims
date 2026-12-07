@@ -22,6 +22,7 @@ import type {
   MjolnirMode,
   ScenePose,
 } from '../render/CharacterRig';
+import { getSimConfig, type CharacterSpeedId } from '../config/simConfig';
 import { getCharacterEnvelope } from './CharacterBounds';
 import type { NavGrid } from './NavGrid';
 import {
@@ -353,6 +354,8 @@ export class CharacterAgent {
   }
 
   toSteeringBody(): SteeringBody {
+    const userSpeed =
+      getSimConfig().characterSpeeds[this.id as CharacterSpeedId] ?? 1.0;
     return {
       id: this.id,
       species: this.species,
@@ -360,12 +363,51 @@ export class CharacterAgent {
       floor: this.floor,
       yaw: this.yaw,
       speed: this.speed,
-      maxSpeed: this.maxSpeed * this.speedMultiplier,
+      maxSpeed: this.maxSpeed * this.speedMultiplier * userSpeed,
       radius: this.radius,
       onStairs: this.onStairs,
       stationary: this.path.length === 0 && !this.onStairs,
       inSlot: this.activeSlot !== null,
     };
+  }
+
+  /**
+   * Cleanly teleports this character to a verified walkable tile (used by Test Harness staging presets).
+   * Releases slots, clears scripts/paths, and grounds them safely on the target floor.
+   */
+  teleportToTile(
+    grid: NavGrid,
+    target: TileCoord,
+    peers: readonly CharacterAgent[] = [],
+    facingYaw?: number
+  ): boolean {
+    if (this.activeSlot) {
+      this.releaseActiveSlot(grid, peers);
+    }
+    this.clearScriptOverride();
+    this.stopWalking(true);
+    this.isOutdoors = false;
+    this.state = 'idle';
+    const safe =
+      (grid.isWalkable(target.floor, target.x, target.z) &&
+      !isTileOccupiedByPeer(target, peers, this.id, 0.55)
+        ? target
+        : findNearestUnoccupiedWalkableTile(grid, target, peers, this.id, 4)) ??
+      grid.findNearestWalkable(target, 4);
+    if (!safe) return false;
+    this.floor = safe.floor;
+    this.position = tileToWorld(safe.x, safe.z, safe.floor);
+    if (facingYaw !== undefined) {
+      this.yaw = facingYaw;
+      this.desiredIdleYaw = facingYaw;
+    } else {
+      this.ensureNaturalIdleFacing(grid);
+    }
+    this.lastKnownWalkableTile = { ...safe };
+    this.lastProgressPos = { ...this.position };
+    this.autonomyTimer = 2.0;
+    this.statusLabel = 'Staged for test';
+    return true;
   }
 
   private getStartTileForPathing(grid: NavGrid): TileCoord {
@@ -1090,7 +1132,7 @@ export class CharacterAgent {
       this.position = safe.pos;
       this.yaw = safe.yaw;
     }
-    if (autonomyEnabled && !this.inScriptOverride) {
+    if (autonomyEnabled && !this.inScriptOverride && getSimConfig().global.freeRoamingEnabled) {
       this.autonomyTimer -= dt;
       if (this.autonomyTimer <= 0) {
         this.pickAutonomousGoal(grid, registry, peers, timeOfDay);

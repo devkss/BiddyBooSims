@@ -1,4 +1,10 @@
 import { APP_VERSION } from './config/version';
+import {
+  CHARACTER_RULES_DATA,
+  MASTER_MATRIX_ROWS,
+  PRIORITY_LADDER,
+  SHARED_OBJECT_RULES,
+} from './data/priorityRulesData';
 
 type ActorFilterId = 'all' | 'kandy' | 'rani' | 'raja' | 'billie' | 'milo' | 'ginger';
 
@@ -597,6 +603,11 @@ const castGrid = document.getElementById('cast-grid') as HTMLDivElement;
 const scenesGrid = document.getElementById('scenes-grid') as HTMLDivElement;
 const behaviorsGrid = document.getElementById('behaviors-grid') as HTMLDivElement;
 const behaviorFilterBar = document.getElementById('behavior-actor-filters') as HTMLDivElement;
+const priorityLadderEl = document.getElementById('priority-ladder') as HTMLDivElement | null;
+const rulesSubtabsEl = document.getElementById('rules-subtabs') as HTMLDivElement | null;
+const rulesCharactersGrid = document.getElementById('rules-characters-grid') as HTMLDivElement | null;
+const rulesObjectsGrid = document.getElementById('rules-objects-grid') as HTMLDivElement | null;
+const rulesMatrixBody = document.getElementById('rules-matrix-body') as HTMLTableSectionElement | null;
 const visitorsGrid = document.getElementById('visitors-grid') as HTMLDivElement;
 const searchInput = document.getElementById('guide-search') as HTMLInputElement;
 const clearSearchBtn = document.getElementById('btn-clear-search') as HTMLButtonElement;
@@ -604,6 +615,7 @@ const sectionTabs = document.getElementById('section-tabs') as HTMLDivElement;
 
 let activeSection = 'all';
 let activeActorFilter: ActorFilterId = 'all';
+let activeRulesView: 'all' | 'characters' | 'objects' | 'matrix' = 'all';
 let searchQuery = '';
 
 function matchesQuery(text: string): boolean {
@@ -785,6 +797,127 @@ function renderBehaviors(): void {
   }
 }
 
+function renderPriorityRules(): void {
+  if (priorityLadderEl) {
+    priorityLadderEl.innerHTML = PRIORITY_LADDER.map(
+      (t) => `
+      <div class="ladder-step" style="--tier-color:${t.color}">
+        <span class="ladder-tier">${escapeHtml(t.tier)}</span>
+        <span class="ladder-title">${escapeHtml(t.title)}</span>
+        <span class="ladder-desc">${escapeHtml(t.summary)}</span>
+      </div>`
+    ).join('');
+  }
+
+  if (rulesCharactersGrid) {
+    rulesCharactersGrid.innerHTML = '';
+    const groups = CHARACTER_RULES_DATA.filter((g) => {
+      if (!searchQuery) return true;
+      const blob = `${g.name} ${g.subtitle} ${g.rules
+        .map((r) => `${r.name} ${r.tierLabel} ${r.frequency} ${r.duration} ${r.interruptedBy} ${r.blocksOrTriggers} ${r.simKnobs}`)
+        .join(' ')}`;
+      return matchesQuery(blob);
+    });
+    if (groups.length === 0) {
+      rulesCharactersGrid.innerHTML = `<div class="empty-state">No character priority rules match “${escapeHtml(searchQuery)}”.</div>`;
+    } else {
+      for (const g of groups) {
+        const card = document.createElement('article');
+        card.className = 'rules-char-card';
+        card.style.setProperty('--char-accent', g.accent);
+        const itemsHtml = g.rules
+          .map(
+            (r) => `
+          <div class="char-rule-item">
+            <div class="char-rule-top">
+              <span class="char-rule-name">${escapeHtml(r.name)}</span>
+              <span class="pill-badge ${r.tierKey}">${escapeHtml(r.tierLabel)}</span>
+            </div>
+            <div class="char-rule-meta">
+              <span><strong>Freq:</strong> ${escapeHtml(r.frequency)}</span>
+              <span><strong>Length:</strong> ${escapeHtml(r.duration)}</span>
+            </div>
+            <div class="char-rule-io">
+              <strong>Interrupted by:</strong> ${escapeHtml(r.interruptedBy)} •
+              <strong>Effects:</strong> ${escapeHtml(r.blocksOrTriggers)}
+            </div>
+            <div class="char-rule-io"><strong>Future SIM Knobs:</strong> ${escapeHtml(r.simKnobs)}</div>
+          </div>`
+          )
+          .join('');
+        card.innerHTML = `
+          <div class="rules-char-head">
+            <h4>${g.emoji} ${escapeHtml(g.name)}</h4>
+            <span class="rules-char-sub">${escapeHtml(g.subtitle)}</span>
+          </div>
+          ${itemsHtml}
+        `;
+        rulesCharactersGrid.appendChild(card);
+      }
+    }
+  }
+
+  if (rulesObjectsGrid) {
+    rulesObjectsGrid.innerHTML = '';
+    const objs = SHARED_OBJECT_RULES.filter((o) =>
+      matchesQuery(`${o.objectName} ${o.defIds} ${o.users} ${o.interactionEffect} ${o.conflictGuard}`)
+    );
+    if (objs.length === 0) {
+      rulesObjectsGrid.innerHTML = `<div class="empty-state">No shared object rules match “${escapeHtml(searchQuery)}”.</div>`;
+    } else {
+      for (const o of objs) {
+        const card = document.createElement('article');
+        card.className = 'rules-obj-card';
+        card.innerHTML = `
+          <h4>${o.icon} ${escapeHtml(o.objectName)}</h4>
+          <div class="obj-users">${escapeHtml(o.users)}</div>
+          <p class="obj-effect">${escapeHtml(o.interactionEffect)}</p>
+          <div class="obj-guard"><strong>Guard:</strong> ${escapeHtml(o.conflictGuard)}</div>
+        `;
+        rulesObjectsGrid.appendChild(card);
+      }
+    }
+  }
+
+  if (rulesMatrixBody) {
+    rulesMatrixBody.innerHTML = '';
+    const rows = MASTER_MATRIX_ROWS.filter((r) =>
+      matchesQuery(
+        `${r.behavior} ${r.characters} ${r.tierLabel} ${r.freq} ${r.duration} ${r.interruptedBy} ${r.blocksOrEffects} ${r.sharedObject}`
+      )
+    );
+    if (rows.length === 0) {
+      rulesMatrixBody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:18px;color:#94a3b8;">No matrix rows match “${escapeHtml(searchQuery)}”.</td></tr>`;
+    } else {
+      for (const r of rows) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td><strong>${escapeHtml(r.behavior)}</strong></td>
+          <td>${escapeHtml(r.characters)}</td>
+          <td><span class="pill-badge ${r.tierKey}">${escapeHtml(r.tierLabel)}</span></td>
+          <td class="mono-cell">${escapeHtml(r.freq)}</td>
+          <td>${escapeHtml(r.duration)}</td>
+          <td>${escapeHtml(r.interruptedBy)}</td>
+          <td>${escapeHtml(r.blocksOrEffects)}</td>
+          <td>${escapeHtml(r.sharedObject)}</td>
+        `;
+        rulesMatrixBody.appendChild(tr);
+      }
+    }
+  }
+}
+
+function setRulesView(view: 'all' | 'characters' | 'objects' | 'matrix'): void {
+  activeRulesView = view;
+  rulesSubtabsEl?.querySelectorAll<HTMLButtonElement>('[data-rules-view]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.rulesView === view);
+  });
+  document.querySelectorAll<HTMLElement>('[data-rules-block]').forEach((block) => {
+    const bView = block.dataset.rulesBlock;
+    block.classList.toggle('hidden', view !== 'all' && bView !== view);
+  });
+}
+
 function renderVisitors(): void {
   visitorsGrid.innerHTML = '';
   const visible = VISITORS_DATA.filter((v) =>
@@ -842,6 +975,7 @@ searchInput.addEventListener('input', () => {
   renderCast();
   renderScenes();
   renderBehaviors();
+  renderPriorityRules();
   renderVisitors();
 });
 
@@ -852,7 +986,14 @@ clearSearchBtn.addEventListener('click', () => {
   renderCast();
   renderScenes();
   renderBehaviors();
+  renderPriorityRules();
   renderVisitors();
+});
+
+rulesSubtabsEl?.querySelectorAll<HTMLButtonElement>('[data-rules-view]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    setRulesView((btn.dataset.rulesView as typeof activeRulesView) ?? 'all');
+  });
 });
 
 // ==================== PRINT-FRIENDLY A4 PREVIEW & PDF DOWNLOAD ====================
@@ -866,6 +1007,7 @@ let isPrintPreview = false;
 let savedStateBeforePrint: {
   section: string;
   actor: ActorFilterId;
+  rulesView: 'all' | 'characters' | 'objects' | 'matrix';
   query: string;
   title: string;
 } | null = null;
@@ -875,6 +1017,7 @@ function expandFullGuideForPrint(): void {
     savedStateBeforePrint = {
       section: activeSection,
       actor: activeActorFilter,
+      rulesView: activeRulesView,
       query: searchQuery,
       title: document.title,
     };
@@ -884,10 +1027,12 @@ function expandFullGuideForPrint(): void {
   searchInput.value = '';
   clearSearchBtn.classList.add('hidden');
   setSection('all');
+  setRulesView('all');
   renderCast();
   renderScenes();
   renderBehaviorFilterBar();
   renderBehaviors();
+  renderPriorityRules();
   renderVisitors();
   document.title = `BiddyBooSims — Cast, Behaviors & Scenes Guide (${APP_VERSION})`;
 }
@@ -902,10 +1047,12 @@ function restoreStateAfterPrint(): void {
   searchInput.value = prev.query;
   clearSearchBtn.classList.toggle('hidden', prev.query.length === 0);
   setSection(prev.section);
+  setRulesView(prev.rulesView);
   renderCast();
   renderScenes();
   renderBehaviorFilterBar();
   renderBehaviors();
+  renderPriorityRules();
   renderVisitors();
 }
 
@@ -969,5 +1116,7 @@ renderCast();
 renderScenes();
 renderBehaviorFilterBar();
 renderBehaviors();
+renderPriorityRules();
 renderVisitors();
 setSection('all');
+setRulesView('all');

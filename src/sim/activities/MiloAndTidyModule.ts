@@ -2,6 +2,11 @@ import {
   tileToWorld,
   type TileCoord,
 } from '../../config/houseLayout';
+import {
+  isRoutineAutoEnabled,
+  recordSimTrace,
+  sampleRoutineCooldown,
+} from '../../config/simConfig';
 import type { TimeOfDay } from '../../dialogue/types';
 import type { CharacterAgent } from '../CharacterAgent';
 import type { NavGrid } from '../NavGrid';
@@ -276,6 +281,7 @@ export class MiloAndTidyModule {
       }
 
       if (timeOfDay === 'night' && blanket.floor === 0) {
+        if (!isRoutineAutoEnabled('miloBlanket')) return;
         const approach =
           registry.resolveSlots(blanket, 'dog')[0]?.approachTile ??
           findNearestUnoccupiedWalkableTile(
@@ -307,6 +313,7 @@ export class MiloAndTidyModule {
           callbacks.playSound?.('bark_milo');
         }
       } else if (timeOfDay !== 'night' && blanket.floor === 1) {
+        if (!isRoutineAutoEnabled('miloBlanket')) return;
         // Morning / daytime: bring blanket back downstairs to original Living Room starting spot!
         if (milo.getActiveSlot()) milo.vacateActiveSlot(grid, allAgents);
         const approach =
@@ -556,6 +563,7 @@ export class MiloAndTidyModule {
     if (this.state.guardPhase === 'idle') {
       if (
         autonomyEnabled &&
+        isRoutineAutoEnabled('miloGuard') &&
         this.state.guardAutoCooldown <= 0 &&
         this.state.blanketPhase === 'idle' &&
         !milo.onStairs &&
@@ -578,7 +586,8 @@ export class MiloAndTidyModule {
           const thief = candidates[Math.floor(Math.random() * candidates.length)];
           const target = miloItems[Math.floor(Math.random() * miloItems.length)];
           if (this.triggerItemPickup(thief, target.instanceId, grid, registry, agents, allAgents, callbacks)) {
-            this.state.guardAutoCooldown = 48 + Math.random() * 20;
+            this.state.guardAutoCooldown = sampleRoutineCooldown('miloGuard', 0.4);
+            recordSimTrace('routine', `🛡️ Milo Protective Guard (${thief.displayName} pinched toy)`);
           } else {
             this.state.guardAutoCooldown = 14;
           }
@@ -884,6 +893,7 @@ export class MiloAndTidyModule {
     };
 
     for (const cat of cats) {
+      if (!isRoutineAutoEnabled('catKnockOff')) break;
       const slot = cat.getActiveSlot();
       const surfaceDefId = slot ? slotToSurface[slot.slotId] : undefined;
       if (!surfaceDefId) {
@@ -978,13 +988,14 @@ export class MiloAndTidyModule {
           2.4
         );
         this.state.kandyTidyingPropId = null;
-        this.state.tidyCooldown = 12;
+        this.state.tidyCooldown = sampleRoutineCooldown('kandyTidy', 0.25);
       }
       return;
     }
 
     if (
       autonomyEnabled &&
+      isRoutineAutoEnabled('kandyTidy') &&
       this.state.tidyCooldown <= 0 &&
       !kandy.onStairs &&
       !kandy.inScriptOverride &&

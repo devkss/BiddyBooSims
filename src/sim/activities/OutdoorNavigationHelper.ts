@@ -1,4 +1,5 @@
 import type { FloorIndex } from '../../config/houseLayout';
+import { getSimConfig, scaledDuration } from '../../config/simConfig';
 import {
   PET_ROUTINE_META,
   pickPetRoutineComment,
@@ -16,7 +17,6 @@ import {
   LAWN_SQUIRREL_ESCAPE,
   LAWN_SQUIRREL_ROUTES,
   MIN_OUTDOOR_CHASE_GAP_M,
-  MIN_OUTDOOR_CHASE_SEC,
   NE_LIVING_CORNER_GATE,
   OUTDOOR_KITCHEN_OBSTACLE,
   OUTDOOR_LIVING_OBSTACLE,
@@ -591,9 +591,10 @@ export class OutdoorActivityHelper {
         const distB = Math.hypot(dxB, dzB);
         run.birdHopProgress = (run.birdHopProgress + dt * 2.8) % 1;
 
+        const minChaseSec = scaledDuration(getSimConfig().durations.outdoorChaseMinSec, 1.5);
         const birdChaseReady =
-          (distB <= 0.14 && run.chaseElapsed >= MIN_OUTDOOR_CHASE_SEC && run.birdHopsLeft <= 1) ||
-          run.chaseElapsed >= 7.2;
+          (distB <= 0.14 && run.chaseElapsed >= minChaseSec && run.birdHopsLeft <= 1) ||
+          run.chaseElapsed >= Math.max(minChaseSec + 1.7, 3.0);
 
         if (birdChaseReady) {
           if (cat.id === 'raja') {
@@ -737,9 +738,10 @@ export class OutdoorActivityHelper {
         const distS = Math.hypot(dxS, dzS);
         run.birdHopProgress = (run.birdHopProgress + dt * 4.4) % 1;
 
+        const minSqChaseSec = scaledDuration(getSimConfig().durations.outdoorChaseMinSec, 1.5);
         const sqChaseReady =
-          (distS <= 0.16 && run.chaseElapsed >= MIN_OUTDOOR_CHASE_SEC && run.birdHopsLeft <= 1) ||
-          run.chaseElapsed >= 7.2;
+          (distS <= 0.16 && run.chaseElapsed >= minSqChaseSec && run.birdHopsLeft <= 1) ||
+          run.chaseElapsed >= Math.max(minSqChaseSec + 1.7, 3.0);
 
         if (sqChaseReady) {
           if (isMilo) {

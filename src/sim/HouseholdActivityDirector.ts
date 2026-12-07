@@ -132,6 +132,18 @@ export class HouseholdActivityDirector {
     return this.state.getAutoCooldownSnapshot();
   }
 
+  zeroAllAutoCooldowns(): void {
+    this.state.zeroAllAutoCooldowns();
+  }
+
+  getActivePhasesSnapshot(): Record<string, string> {
+    return this.state.getActivePhasesSnapshot();
+  }
+
+  spawnBathroomTpMessNow(callbacks: ActivityCallbacks): void {
+    this.pranks.spawnBathroomTpMessNow(callbacks);
+  }
+
   get isRajaTpPrankActive(): boolean {
     return this.state.rajaTpPhase !== 'idle';
   }

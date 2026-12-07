@@ -3,6 +3,13 @@ import {
   type TileCoord,
 } from '../../config/houseLayout';
 import {
+  getSimConfig,
+  isRoutineAutoEnabled,
+  recordSimTrace,
+  sampleRoutineCooldown,
+  scaledDuration,
+} from '../../config/simConfig';
+import {
   INTRUDER_WITNESS_META,
   pickIntruderPanicLine,
   type IntruderWitnessId,
@@ -152,14 +159,15 @@ export class DoorAndIntruderModule {
     if (this.state.doorPhase !== 'idle') return false;
     const { kandy, rani } = agents;
 
-    // STRICT RULE: Queen Rani NEVER interrupts Kandy mid-toilet routine!
+    // STRICT RULE: Queen Rani NEVER interrupts Kandy mid-toilet routine (when toiletUninterruptible is ON)!
     // Queue her door call so Kandy sprints downstairs to open the door right after washing his hands!
-    if (this.state.toiletPhase !== 'idle') {
+    if (this.state.toiletPhase !== 'idle' && getSimConfig().interruptions.toiletUninterruptible) {
       if (!rani.onStairs && !rani.inScriptOverride && !rani.isOutdoors) {
         this.state.pendingRaniDoorOut = {
           door: preferredDoor,
           activity: preferredOutdoorActivity,
         };
+        recordSimTrace('interrupt', '👑 Rani Door queued behind Kandy Toilet lock');
         callbacks.showBubble(
           'rani',
           '👑 Queen Rani',
@@ -183,9 +191,10 @@ export class DoorAndIntruderModule {
       return false;
     }
 
+    const backDoorProb = getSimConfig().probabilities.raniBackDoorChance;
     const door: ExteriorDoorKind =
       preferredDoor ??
-      (rani.currentRoom === 'kitchen' ? 'back' : Math.random() < 0.5 ? 'back' : 'front');
+      (rani.currentRoom === 'kitchen' ? 'back' : Math.random() < backDoorProb ? 'back' : 'front');
     const spec = DOOR_SPECS[door];
 
     if (rani.getActiveSlot()) rani.vacateActiveSlot(grid, allAgents);
@@ -232,8 +241,11 @@ export class DoorAndIntruderModule {
     );
     callbacks.playSound?.('meow_rani');
 
-    // STRICT RULE: Kandy ONLY runs/walks to the door once Queen Rani is ALREADY waiting at the door!
-    if (raniAlreadyHere) {
+    recordSimTrace('routine', `👑 Queen Rani Door Service (${door}) started`);
+
+    // STRICT RULE: Kandy ONLY runs/walks to the door once Queen Rani is ALREADY waiting at the door
+    // (unless `raniDoorWaitBeforeKandyRuns` is toggled OFF in SIM Controls!).
+    if (raniAlreadyHere || !getSimConfig().interruptions.raniDoorWaitBeforeKandyRuns) {
       this.state.doorPhase = 'summoning';
       this.dispatchKandyToOpenDoorOut(grid, kandy, allAgents, callbacks);
     } else {
@@ -258,8 +270,8 @@ export class DoorAndIntruderModule {
     }
     const { kandy, rani } = agents;
 
-    // STRICT RULE: Never interrupt Kandy while on the toilet — he will run downstairs as soon as he finishes!
-    if (this.state.toiletPhase !== 'idle') {
+    // STRICT RULE: Never interrupt Kandy while on the toilet (when toiletUninterruptible is ON)!
+    if (this.state.toiletPhase !== 'idle' && getSimConfig().interruptions.toiletUninterruptible) {
       if (this.state.doorPhase === 'rani_outside') {
         this.outdoor.releaseOutdoorCrittersFor('rani', callbacks);
         this.state.raniOutdoorRun = null;
@@ -296,13 +308,21 @@ export class DoorAndIntruderModule {
     const raniAlreadyAtDoor =
       Math.hypot(rani.position.x - spec.thresholdOut.x, rani.position.z - spec.thresholdOut.z) < 0.85;
     // STRICT RULE: Kandy ONLY heads to the door once Rani is actually AT the outside threshold waiting!
-    if (!raniAlreadyAtDoor) {
+    if (!raniAlreadyAtDoor && getSimConfig().interruptions.raniDoorWaitBeforeKandyRuns) {
       this.state.kandyRequestedForReturn = true;
       return true;
     }
 
-    if (this.state.smokePhase !== 'idle') this.host.teardownSmokeBreak(agents);
-    if (this.state.coffeePhase !== 'idle') this.host.teardownKandyCoffee(agents, callbacks);
+    if (getSimConfig().interruptions.raniPreemptsKandyCasual) {
+      if (this.state.smokePhase !== 'idle') {
+        this.host.teardownSmokeBreak(agents);
+        recordSimTrace('interrupt', '👑 Rani Door preempted Kandy Smoke Break');
+      }
+      if (this.state.coffeePhase !== 'idle') {
+        this.host.teardownKandyCoffee(agents, callbacks);
+        recordSimTrace('interrupt', '👑 Rani Door preempted Kandy Coffee');
+      }
+    }
     if (kandy.inScriptOverride && !this.state.kandySummonedForReturn) return false;
     if (kandy.getActiveSlot()) kandy.vacateActiveSlot(grid, allAgents);
 
@@ -522,6 +542,7 @@ export class DoorAndIntruderModule {
     if (this.state.doorPhase === 'idle') {
       if (
         autonomyEnabled &&
+        isRoutineAutoEnabled('raniDoor') &&
         this.state.doorCooldown <= 0 &&
         !rani.inScriptOverride &&
         !kandy.inScriptOverride &&
@@ -651,7 +672,8 @@ export class DoorAndIntruderModule {
           );
           rani.statusLabel = `Refusing ${wLabel.toLowerCase()}! 👑`;
           this.state.doorPhase = 'closing_after_refusal';
-          this.state.doorTimer = 2.0;
+          this.state.doorTimer = scaledDuration(getSimConfig().durations.raniRainRefusalSec, 0.4);
+          recordSimTrace('rule', `🌧️ Queen Rani refused ${wLabel} at ${spec.label}`);
         } else {
           callbacks.showBubble(
             'kandy',
@@ -678,7 +700,7 @@ export class DoorAndIntruderModule {
         callbacks.setDoorOpen(door, false);
         callbacks.playSound?.('door_close');
         this.teardownDoorService(agents, callbacks);
-        this.state.doorCooldown = 42;
+        this.state.doorCooldown = sampleRoutineCooldown('raniDoor', 0.25);
       }
       return;
     }
@@ -868,7 +890,7 @@ export class DoorAndIntruderModule {
         callbacks.setDoorOpen(door, false);
         callbacks.playSound?.('door_close');
         this.teardownDoorService(agents, callbacks);
-        this.state.doorCooldown = 48;
+        this.state.doorCooldown = sampleRoutineCooldown('raniDoor', 0.25);
       }
     }
   }
@@ -930,6 +952,7 @@ export class DoorAndIntruderModule {
     // Autonomous clear-day cat-flap grass trips for Raja, Billie & Milo (NEVER Queen Rani!)
     if (
       autonomyEnabled &&
+      isRoutineAutoEnabled('catFlap') &&
       weather === 'clear' &&
       timeOfDay !== 'night' &&
       this.state.catFlapAutoCooldown <= 0 &&
@@ -946,7 +969,8 @@ export class DoorAndIntruderModule {
       if (eligible.length > 0) {
         const chosen = eligible[Math.floor(Math.random() * eligible.length)];
         if (this.triggerCatFlapTrip(chosen, grid, agents, allAgents, callbacks)) {
-          this.state.catFlapAutoCooldown = 44 + Math.random() * 20;
+          this.state.catFlapAutoCooldown = sampleRoutineCooldown('catFlap', 0.42);
+          recordSimTrace('routine', `🚪 ${chosen.displayName} Cat Flap garden trip`);
         } else {
           this.state.catFlapAutoCooldown = 14;
         }
@@ -1107,6 +1131,7 @@ export class DoorAndIntruderModule {
       const billieInKitchen = billie.floor === 0 && billie.currentRoom === 'kitchen';
       if (
         autonomyEnabled &&
+        isRoutineAutoEnabled('gingerRaid') &&
         timeOfDay !== 'night' &&
         this.state.gingerAutoCooldown <= 0 &&
         !billieInKitchen &&
@@ -1116,7 +1141,8 @@ export class DoorAndIntruderModule {
         this.state.catFlapTrips.size === 0
       ) {
         if (this.triggerGingerIntruder(grid, registry, agents, allAgents, callbacks)) {
-          this.state.gingerAutoCooldown = 58 + Math.random() * 22;
+          this.state.gingerAutoCooldown = sampleRoutineCooldown('gingerRaid', 0.36);
+          recordSimTrace('routine', '🚨 Ginger Intruder Raid started');
         } else {
           this.state.gingerAutoCooldown = 16;
         }
@@ -1428,6 +1454,7 @@ export class DoorAndIntruderModule {
     callbacks: ActivityCallbacks,
     walkedInDuringAlert = false
   ): void {
+    if (!getSimConfig().interruptions.kitchenEvacuatesOnGingerRaid) return;
     const candidates: IntruderWitnessId[] = ['kandy', 'rani', 'raja', 'milo'];
     for (const id of candidates) {
       if (this.state.kitchenRefugees.has(id)) continue;

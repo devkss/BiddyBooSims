@@ -4,6 +4,13 @@ import {
   type TileCoord,
 } from '../../config/houseLayout';
 import {
+  getSimConfig,
+  isRoutineAutoEnabled,
+  recordSimTrace,
+  sampleRoutineCooldown,
+  scaledDuration,
+} from '../../config/simConfig';
+import {
   pickRajaTpInnocentLine,
   type RoutineCommentContext,
 } from '../../dialogue/routineComments';
@@ -72,6 +79,7 @@ export class KandyRoutinesModule {
     this.state.smokePhase = 'to_cigs';
     this.state.smokeHardTimeout = 24;
     kandy.inScriptOverride = true;
+    recordSimTrace('routine', '🚬 Kandy Smoke Break started');
     callbacks.showBubble('kandy', '👓 Kandy', '#d97706', 'Fancy a quick smoke break.', 2.6);
     return true;
   }
@@ -113,7 +121,8 @@ export class KandyRoutinesModule {
       return false;
     }
 
-    this.state.toiletMode = mode === 'random' ? (Math.random() < 0.5 ? 'poo' : 'pee') : mode;
+    const pooProb = getSimConfig().probabilities.toiletPooChance;
+    this.state.toiletMode = mode === 'random' ? (Math.random() < pooProb ? 'poo' : 'pee') : mode;
     this.state.toiletPhase = 'to_toilet';
     this.state.toiletTimer = 0;
     this.state.toiletHardTimeout = 48;
@@ -121,6 +130,7 @@ export class KandyRoutinesModule {
     this.state.toiletSinkWaitBubbleShown = false;
     kandy.inScriptOverride = true;
     kandy.speedMultiplier = 1.0;
+    recordSimTrace('routine', `🚽 Kandy Toilet (${this.state.toiletMode.toUpperCase()}) started`);
 
     callbacks.showBubble(
       'kandy',
@@ -167,7 +177,9 @@ export class KandyRoutinesModule {
       return false;
     }
 
-    this.state.coffeeLocation = preferredLocation ?? (Math.random() < 0.5 ? 'kitchen' : 'living_room');
+    const kitchenProb = getSimConfig().probabilities.coffeeKitchenChance;
+    this.state.coffeeLocation =
+      preferredLocation ?? (Math.random() < kitchenProb ? 'kitchen' : 'living_room');
     this.state.coffeePhase = 'to_kettle';
     this.state.coffeeTimer = 0;
     this.state.coffeeHardTimeout = 42;
@@ -175,6 +187,7 @@ export class KandyRoutinesModule {
     this.state.coffeeDrinkCommentDone = false;
     kandy.inScriptOverride = true;
     kandy.speedMultiplier = 1.0;
+    recordSimTrace('routine', `☕ Kandy Coffee (${this.state.coffeeLocation}) started`);
 
     callbacks.showBubble(
       'kandy',
@@ -222,6 +235,7 @@ export class KandyRoutinesModule {
     if (this.state.smokePhase === 'idle') {
       if (
         autonomyEnabled &&
+        isRoutineAutoEnabled('smoke') &&
         this.state.smokeCooldown <= 0 &&
         !kandy.onStairs &&
         !kandy.inScriptOverride &&
@@ -229,7 +243,7 @@ export class KandyRoutinesModule {
         kandy.currentRoom === 'living_room'
       ) {
         if (this.triggerKandySmokeBreak(grid, registry, props, agents, allAgents, callbacks)) {
-          this.state.smokeCooldown = 55 + Math.random() * 25;
+          this.state.smokeCooldown = sampleRoutineCooldown('smoke', 0.42);
         } else {
           this.state.smokeCooldown = 16;
         }
@@ -268,12 +282,13 @@ export class KandyRoutinesModule {
 
     if (this.state.smokePhase === 'to_seat') {
       if (kandy.state === 'sitting' && kandy.getActiveSlot()) {
+        const smokeDur = scaledDuration(getSimConfig().durations.smokeSec, 1.5);
         kandy.isSmoking = true;
-        kandy.statusLabel = 'Having a smoke (10s)';
+        kandy.statusLabel = `Having a smoke (${Math.ceil(smokeDur)}s)`;
         callbacks.playSound?.('smoke_lighter');
         this.state.smokePhase = 'smoking';
-        this.state.smokeTimer = 10.0; // Exact 10-second smoke duration!
-        this.state.smokeHardTimeout = 14;
+        this.state.smokeTimer = smokeDur;
+        this.state.smokeHardTimeout = smokeDur + 6;
       } else if (kandy.path.length === 0 && !kandy.getActiveSlot()) {
         this.teardownSmokeBreak(agents);
       }
@@ -315,6 +330,7 @@ export class KandyRoutinesModule {
     if (this.state.toiletPhase === 'idle') {
       if (
         autonomyEnabled &&
+        isRoutineAutoEnabled('toilet') &&
         this.state.toiletCooldown <= 0 &&
         !kandy.onStairs &&
         !kandy.inScriptOverride &&
@@ -322,7 +338,7 @@ export class KandyRoutinesModule {
         kandy.state !== 'napping'
       ) {
         if (this.triggerKandyToilet(grid, registry, agents, allAgents, callbacks, 'random')) {
-          this.state.toiletCooldown = 68 + Math.random() * 28;
+          this.state.toiletCooldown = sampleRoutineCooldown('toilet', 0.4);
         } else {
           this.state.toiletCooldown = 18;
         }
@@ -372,8 +388,14 @@ export class KandyRoutinesModule {
       kandy.floor = toilet.floor;
       kandy.speed = 0;
 
-      // If Raja left an uncleaned toilet-paper snowstorm in the Bathroom, Kandy ALWAYS cleans it up BEFORE using the loo!
-      if (this.state.rajaTpMessAmount > 0.01 && this.state.rajaTpPhase !== 'idle') {
+      // If Raja left an uncleaned toilet-paper snowstorm in the Bathroom, Kandy cleans it up BEFORE using the loo (when rule enabled)!
+      if (
+        getSimConfig().interruptions.kandyCleansTpOnBathroomEntry &&
+        this.state.rajaTpMessAmount > 0.01 &&
+        this.state.rajaTpPhase !== 'idle'
+      ) {
+        const cleanDur = scaledDuration(getSimConfig().durations.kandyTpCleanSec, 0.6);
+        recordSimTrace('rule', '🧻 Kandy auto-cleaning Raja TP mess before using toilet');
         const { raja } = agents;
         if (
           this.state.rajaTpPhase === 'to_roll' ||
@@ -405,7 +427,7 @@ export class KandyRoutinesModule {
           callbacks.playSound?.('meow_raja');
         }
         this.state.toiletPhase = 'cleaning_tp_first';
-        this.state.toiletTimer = 2.2;
+        this.state.toiletTimer = cleanDur;
         this.state.toiletHardTimeout = 42;
         return;
       }
@@ -423,8 +445,9 @@ export class KandyRoutinesModule {
     }
 
     if (this.state.toiletPhase === 'cleaning_tp_first') {
+      const cleanDenom = Math.max(0.4, scaledDuration(getSimConfig().durations.kandyTpCleanSec, 0.6));
       this.state.toiletTimer -= dt;
-      this.state.rajaTpMessAmount = Math.max(0, this.state.toiletTimer / 2.2);
+      this.state.rajaTpMessAmount = Math.max(0, this.state.toiletTimer / cleanDenom);
       callbacks.setBathroomTPMessVFX?.(this.state.rajaTpMessAmount, false);
       if (this.state.toiletTimer <= 0) {
         callbacks.setBathroomTPMessVFX?.(0, false);
@@ -432,7 +455,7 @@ export class KandyRoutinesModule {
         this.state.rajaTpPhase = 'idle';
         this.state.rajaTpTimer = 0;
         this.state.rajaTpHardTimeout = 0;
-        this.state.rajaTpCooldown = 70 + Math.random() * 26;
+        this.state.rajaTpCooldown = sampleRoutineCooldown('rajaTp', 0.35);
         kandy.kandyAction = 'none';
         this.startKandyToiletAction(
           kandy,
@@ -464,7 +487,7 @@ export class KandyRoutinesModule {
         kandy.kandyAction = 'toilet_sit';
         kandy.statusLabel = 'Sitting on the loo 🚽';
         this.state.toiletPhase = 'sitting_poo';
-        this.state.toiletTimer = 2.0; // Sit for 2 seconds before wiping!
+        this.state.toiletTimer = scaledDuration(getSimConfig().durations.toiletSitSec, 0.4);
       }
       return;
     }
@@ -480,7 +503,7 @@ export class KandyRoutinesModule {
         kandy.kandyAction = 'toilet_wipe';
         kandy.statusLabel = 'Using toilet paper on the wall 🧻';
         this.state.toiletPhase = 'wiping';
-        this.state.toiletTimer = 1.65;
+        this.state.toiletTimer = scaledDuration(getSimConfig().durations.toiletWipeSec, 0.4);
       }
       return;
     }
@@ -586,9 +609,13 @@ export class KandyRoutinesModule {
 
       const sinkCenter = registry.getWorldCenter(sink);
 
-      // STRICT RULE: If Queen Rani (e.g. Magic Mirror!) or anyone else is currently in/on the Bathroom sink,
-      // Kandy waits politely nearby until they leave the sink before stepping up to wash his hands!
-      if (this.isBathroomSinkOccupiedByOther(sink.instanceId, sink.floor, sinkCenter, allAgents)) {
+      const sinkOccupied =
+        getSimConfig().interruptions.kandyWaitsForOccupiedSink &&
+        this.isBathroomSinkOccupiedByOther(sink.instanceId, sink.floor, sinkCenter, allAgents);
+      if (sinkOccupied) {
+        if (!this.state.toiletSinkWaitBubbleShown) {
+          recordSimTrace('rule', '🧼 Kandy waiting politely for occupied Bathroom Sink');
+        }
         const distToSink = Math.hypot(
           kandy.position.x - sinkSlot.anchorPos.x,
           kandy.position.z - sinkSlot.anchorPos.z
@@ -647,7 +674,7 @@ export class KandyRoutinesModule {
       callbacks.setBathroomTapVFX?.(true, sinkCenter, sink.rotation);
       callbacks.playSound?.('tap_running');
       this.state.toiletPhase = 'washing_hands';
-      this.state.toiletTimer = 2.6;
+      this.state.toiletTimer = scaledDuration(getSimConfig().durations.toiletWashSec, 0.5);
       return;
     }
 
@@ -723,12 +750,13 @@ export class KandyRoutinesModule {
       kandy.state = 'idle';
       kandy.kandyTrousersDown = false;
       kandy.kandyAction = 'toilet_pee';
-      kandy.statusLabel = 'Having a pee (3s) 🚽';
+      const peeDur = scaledDuration(getSimConfig().durations.toiletPeeSec, 0.6);
+      kandy.statusLabel = `Having a pee (${Math.ceil(peeDur)}s) 🚽`;
       callbacks.setToiletPeeVFX?.(true, toiletCenter, rotationDeg);
       callbacks.playSound?.('pee_stream');
       this.state.toiletPhase = 'peeing_stand';
-      this.state.toiletTimer = 3.0; // Exact 3-second stream of pee into bowl!
-      this.state.toiletHardTimeout = 28;
+      this.state.toiletTimer = peeDur;
+      this.state.toiletHardTimeout = peeDur + 25;
     }
   }
 
@@ -740,7 +768,7 @@ export class KandyRoutinesModule {
     registry?: WorldRegistry
   ): void {
     this.teardownKandyToilet(agents, callbacks, registry, grid);
-    this.state.toiletCooldown = 62 + Math.random() * 28;
+    this.state.toiletCooldown = sampleRoutineCooldown('toilet', 0.4);
     agents.kandy.statusLabel = 'Fresh & squeaky clean';
 
     // If Queen Rani called while Kandy was on the loo, NOW he sprints downstairs to open her door!
@@ -818,6 +846,7 @@ export class KandyRoutinesModule {
     if (this.state.coffeePhase === 'idle') {
       if (
         autonomyEnabled &&
+        isRoutineAutoEnabled('coffee') &&
         this.state.coffeeCooldown <= 0 &&
         !kandy.onStairs &&
         !kandy.inScriptOverride &&
@@ -826,7 +855,7 @@ export class KandyRoutinesModule {
         kandy.state !== 'napping'
       ) {
         if (this.triggerKandyCoffeeRoutine(grid, registry, agents, allAgents, callbacks)) {
-          this.state.coffeeCooldown = 56 + Math.random() * 26;
+          this.state.coffeeCooldown = sampleRoutineCooldown('coffee', 0.42);
         } else {
           this.state.coffeeCooldown = 18;
         }
@@ -922,7 +951,7 @@ export class KandyRoutinesModule {
       callbacks.setKitchenTapVFX?.(true, sinkCenter, sink.rotation);
       callbacks.playSound?.('tap_running');
       this.state.coffeePhase = 'filling_kettle';
-      this.state.coffeeTimer = 2.2;
+      this.state.coffeeTimer = scaledDuration(getSimConfig().durations.coffeeFillSec, 0.5);
       return;
     }
 
@@ -1009,18 +1038,20 @@ export class KandyRoutinesModule {
           'Ahh, nothing beats a fresh hot coffee! ☕',
           2.8
         );
+        const sipDur = scaledDuration(getSimConfig().durations.coffeeSipSec, 1.0);
         this.state.coffeePhase = 'drinking';
-        this.state.coffeeTimer = 5.0; // Exact 5-second slow-sip coffee break!
-        this.state.coffeeHardTimeout = 14;
+        this.state.coffeeTimer = sipDur;
+        this.state.coffeeHardTimeout = sipDur + 9;
       }
       return;
     }
 
     if (this.state.coffeePhase === 'to_seat') {
+      const sipDur = scaledDuration(getSimConfig().durations.coffeeSipSec, 1.0);
       if (kandy.state === 'sitting' && kandy.getActiveSlot()) {
         kandy.carriedItem = 'coffee_mug';
         kandy.kandyAction = 'drink_coffee';
-        kandy.statusLabel = `Sipping coffee on ${kandy.getActiveSlot()!.objectName} (5s) ☕`;
+        kandy.statusLabel = `Sipping coffee on ${kandy.getActiveSlot()!.objectName} (${Math.ceil(sipDur)}s) ☕`;
         callbacks.showBubble(
           'kandy',
           '👓 Kandy',
@@ -1029,16 +1060,16 @@ export class KandyRoutinesModule {
           2.8
         );
         this.state.coffeePhase = 'drinking';
-        this.state.coffeeTimer = 5.0; // Exact 5-second slow-sip coffee break!
-        this.state.coffeeHardTimeout = 14;
+        this.state.coffeeTimer = sipDur;
+        this.state.coffeeHardTimeout = sipDur + 9;
       } else if (kandy.path.length === 0 && !kandy.getActiveSlot()) {
-        // Seat became occupied en route -> take 5s standing coffee break instead!
+        // Seat became occupied en route -> take standing coffee break instead!
         kandy.carriedItem = 'coffee_mug';
         kandy.kandyAction = 'drink_coffee';
-        kandy.statusLabel = 'Enjoying a coffee break (5s) ☕';
+        kandy.statusLabel = `Enjoying a coffee break (${Math.ceil(sipDur)}s) ☕`;
         this.state.coffeePhase = 'drinking';
-        this.state.coffeeTimer = 5.0;
-        this.state.coffeeHardTimeout = 14;
+        this.state.coffeeTimer = sipDur;
+        this.state.coffeeHardTimeout = sipDur + 9;
       }
       return;
     }
@@ -1097,7 +1128,7 @@ export class KandyRoutinesModule {
       callbacks.playSound?.('item_drop');
       this.teardownKandyCoffee(agents, callbacks);
       kandy.statusLabel = 'Finished coffee break ☕';
-      this.state.coffeeCooldown = 50 + Math.random() * 25;
+      this.state.coffeeCooldown = sampleRoutineCooldown('coffee', 0.42);
     }
   }
 

@@ -29,7 +29,7 @@ export interface HudHandlers {
 }
 
 export class HudController {
-  private buildBtn = document.getElementById('btn-build-mode') as HTMLButtonElement;
+  private buildBtn = document.getElementById('btn-build-mode') as HTMLButtonElement | null;
   private sceneBanner = document.getElementById('scene-banner') as HTMLDivElement | null;
   private sceneBannerTitle = document.getElementById('scene-banner-title') as HTMLSpanElement | null;
   private sceneBannerSub = document.getElementById('scene-banner-sub') as HTMLSpanElement | null;
@@ -102,7 +102,7 @@ export class HudController {
     });
 
     this.onSelectCatalogItem = handlers.onSelectCatalogItem;
-    this.buildBtn.addEventListener('click', () => handlers.onToggleBuildMode());
+    this.buildBtn?.addEventListener('click', () => handlers.onToggleBuildMode());
     this.exitBuildBtn.addEventListener('click', () => handlers.onToggleBuildMode());
     this.rotateBtn.addEventListener('click', () => handlers.onRotateHeld());
     this.deleteBtn.addEventListener('click', () => handlers.onDeleteHeld());
@@ -278,7 +278,7 @@ export class HudController {
     holdingExisting = false,
     holdingNew = false
   ): void {
-    this.buildBtn.classList.toggle('active', active);
+    this.buildBtn?.classList.toggle('active', active);
     this.buildBanner.classList.toggle('hidden', !active);
     this.catalogDrawer.classList.toggle('hidden', !active);
     if (active && this.catalogDirty) {

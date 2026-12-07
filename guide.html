@@ -13,7 +13,7 @@
         <div>
           <div class="guide-title-row">
             <h1>📖 BiddyBooSims — Cast, Behaviors &amp; Scenes Guide</h1>
-            <span id="app-version" class="version-tag">V2.35</span>
+            <span id="app-version" class="version-tag">V2.37</span>
           </div>
           <p class="guide-subtitle">
             Visual infographic of the 3D household cast, relationship web, all 5 Thor's Hammer Set Scenes, 17 living routines &amp; 2-floor dollhouse map
@@ -76,6 +76,7 @@
           <button class="tab-pill" data-section="cast" role="tab" aria-selected="false">🐾 Cast &amp; Web</button>
           <button class="tab-pill" data-section="scenes" role="tab" aria-selected="false">⚡ 5 Set Scenes</button>
           <button class="tab-pill" data-section="behaviors" role="tab" aria-selected="false">🎭 17 Behaviors</button>
+          <button class="tab-pill" data-section="rules" role="tab" aria-selected="false">⚖️ Priority &amp; Rules</button>
           <button class="tab-pill" data-section="house" role="tab" aria-selected="false">🏠 House &amp; Controls</button>
           <button class="tab-pill" data-section="visitors" role="tab" aria-selected="false">🗺️ Phase 3 Visitors</button>
         </div>
@@ -231,6 +232,79 @@
         <div id="behaviors-grid" class="behaviors-grid"></div>
       </section>
 
+      <!-- SECTION 3B: PRIORITY & INTERRUPTION RULES (BY CHARACTER, BY OBJECT & MASTER MATRIX) -->
+      <section class="guide-section" data-section-panel="rules">
+        <div class="section-head">
+          <div>
+            <h2>⚖️ Priority &amp; Interruption Rules</h2>
+            <p class="section-sub">
+              Exact simulation priority hierarchy, cooldown frequencies, active durations, character-by-character interruption rules, shared-object contention, and the Master Rules Matrix — designed to map 1-to-1 to upcoming <strong>SIM Controls</strong> &amp; <strong>Test Harness</strong> tuning knobs.
+            </p>
+          </div>
+        </div>
+
+        <!-- 6-Tier Priority Ladder -->
+        <div class="panel-box rules-ladder-box">
+          <div class="subpanel-head">
+            <h3>🪜 Simulation Priority Hierarchy (Highest → Lowest)</h3>
+            <span class="badge-chip gold">Higher Tier Preempts or Gates Lower Tiers</span>
+          </div>
+          <div id="priority-ladder" class="priority-ladder"></div>
+        </div>
+
+        <!-- View Switcher inside Priority & Rules (All / By Character / By Shared Object / Master Matrix) -->
+        <div class="rules-subtabs" id="rules-subtabs" role="group" aria-label="Filter Priority Rules view">
+          <button class="actor-filter-btn active" data-rules-view="all">✨ All Views</button>
+          <button class="actor-filter-btn" data-rules-view="characters">🐾 By Character</button>
+          <button class="actor-filter-btn" data-rules-view="objects">🪑 By Shared Object</button>
+          <button class="actor-filter-btn" data-rules-view="matrix">📊 Master Priority Matrix</button>
+        </div>
+
+        <!-- Part 1: Exact Behaviours & Interruption Rules by Character -->
+        <div class="rules-block" data-rules-block="characters">
+          <h3 class="rules-block-title">🐾 Exact Behaviours, Frequencies &amp; Interruption Rules — By Character</h3>
+          <div id="rules-characters-grid" class="rules-char-grid"></div>
+        </div>
+
+        <!-- Part 2: Shared Objects & Cross-Behaviour Contention -->
+        <div class="rules-block" data-rules-block="objects">
+          <h3 class="rules-block-title">🪑 Shared Objects &amp; Cross-Behaviour Effects — By Object</h3>
+          <div id="rules-objects-grid" class="rules-obj-grid"></div>
+        </div>
+
+        <!-- Part 3: Readable Master Priority, Frequency & Interruption Matrix -->
+        <div class="rules-block" data-rules-block="matrix">
+          <div class="panel-box matrix-panel">
+            <div class="subpanel-head">
+              <h3>📊 Master Priority, Frequency &amp; Interruption Matrix</h3>
+              <div class="matrix-legend">
+                <span class="pill-badge tier-lock">🔒 Tier 1 Lock</span>
+                <span class="pill-badge tier-scene">⚡ Tier 2 Scene</span>
+                <span class="pill-badge tier-manual">⏳ Tier 3 Manual</span>
+                <span class="pill-badge tier-routine">🎭 Tier 4 Routine</span>
+              </div>
+            </div>
+            <div class="matrix-table-wrap">
+              <table class="rules-matrix-table">
+                <thead>
+                  <tr>
+                    <th>Behaviour / System</th>
+                    <th>Characters</th>
+                    <th>Priority</th>
+                    <th>Start / Repeat Freq</th>
+                    <th>Active Duration</th>
+                    <th>Interrupted By</th>
+                    <th>Blocks / Queues / Triggers</th>
+                    <th>Key Object</th>
+                  </tr>
+                </thead>
+                <tbody id="rules-matrix-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- SECTION 4: 2-FLOOR HOUSE BLUEPRINT & CONTROLS -->
       <section class="guide-section" data-section-panel="house">
         <div class="section-head">
@@ -376,6 +450,7 @@
           <div class="panel-box">
             <h3>🎮 HUD Systems &amp; Smart Controls</h3>
             <ul class="bullet-list">
+              <li><strong>🔐 Admin Menu &amp; Live SIM Studio</strong>: Password-protected top-right menu unlocking <strong>Build / Move Mode</strong>, <strong>Cast &amp; Guide</strong>, <strong>Conversation Lab</strong>, and the live 2-tab <strong>🎛️ SIM Controls &amp; 🧪 Test Harness</strong> drawer (speeds, cooldowns, durations, 10 interruption switches, 13 edge-case scenarios &amp; live trace log!).</li>
               <li><strong>✨ Autonomy ON / OFF</strong>: Toggles independent roaming, ambient banter, routines &amp; auto Set Scenes. When OFF, characters only do what you click!</li>
               <li><strong>⏳ Manual Action Queue</strong>: Clicking any action while a character is busy queues it next in FIFO order (toast confirms — never silently ignored!).</li>
               <li><strong>✨ 3D Cast Toggle</strong>: Instantly swaps between the 15 WebP-compressed 3D GLB models and the built-in Classic procedural rigs.</li>
@@ -413,7 +488,7 @@
 
       <footer class="guide-footer">
         <span>BiddyBooSims 3D Dollhouse • Living Documentation &amp; Visual Reference</span>
-        <span>Updated for <strong id="footer-version">V2.35</strong> • Print &amp; PDF Friendly</span>
+        <span>Updated for <strong id="footer-version">V2.37</strong> • Print &amp; PDF Friendly</span>
       </footer>
     </div>
 

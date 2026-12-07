@@ -696,6 +696,47 @@ export class ActivityState {
       tug: this.tugCooldown,
     };
   }
+
+  /** Immediately zeroes all autonomous activity cooldowns (for Test Harness rapid flow checks). */
+  zeroAllAutoCooldowns(): void {
+    this.tidyCooldown = 0;
+    this.doorCooldown = 0;
+    this.catFlapAutoCooldown = 0;
+    this.guardAutoCooldown = 0;
+    this.smokeCooldown = 0;
+    this.coffeeCooldown = 0;
+    this.gingerAutoCooldown = 0;
+    this.toiletCooldown = 0;
+    this.teddyCooldown = 0;
+    this.rajaTpCooldown = 0;
+    this.laserCooldown = 0;
+    this.raniMirrorCooldown = 0;
+    this.bellyCooldown = 0;
+    this.tugCooldown = 0;
+  }
+
+  /** Live phase snapshot for every household routine (powers Test Harness live monitor). */
+  getActivePhasesSnapshot(): Record<string, string> {
+    return {
+      door: this.doorPhase,
+      catFlap:
+        this.catFlapTrips.size > 0
+          ? [...this.catFlapTrips.entries()].map(([id, t]) => `${id}:${t.phase}`).join(', ')
+          : 'idle',
+      ginger: this.gingerIntruderPhase,
+      blanket: this.blanketPhase,
+      guard: this.guardPhase,
+      smoke: this.smokePhase,
+      toilet: this.toiletPhase === 'idle' ? 'idle' : `${this.toiletPhase}(${this.toiletMode})`,
+      coffee: this.coffeePhase,
+      teddy: this.teddyPhase,
+      rajaTp: this.rajaTpPhase,
+      laser: this.laserPhase,
+      raniMirror: this.raniMirrorPhase,
+      belly: this.bellyPhase === 'idle' ? 'idle' : `${this.bellyPhase}(${this.bellyPetId ?? '?'})`,
+      tug: this.tugPhase === 'idle' ? 'idle' : `${this.tugPhase}(r${this.tugRound})`,
+    };
+  }
 }
 
 /**

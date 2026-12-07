@@ -3,12 +3,18 @@ import { SoundEngine } from './audio/SoundEngine';
 import { ManualActionQueue } from './app/ManualActionQueue';
 import { ReplaySessionController } from './app/ReplaySessionController';
 import { SleepBubbleController } from './app/SleepBubbleController';
+import { TestHarnessRunner, type TestHarnessDeps } from './app/TestHarnessRunner';
 import { WorldInteractionController } from './app/WorldInteractionController';
 import {
   getRoomAtTile,
   type FloorIndex,
 } from './config/houseLayout';
 import { INITIAL_PLACEMENTS } from './config/objectCatalog';
+import {
+  getSimConfig,
+  isRoutineAutoEnabled,
+  sampleRoutineCooldown,
+} from './config/simConfig';
 import { APP_VERSION } from './config/version';
 import { BioRegistry } from './dialogue/BioRegistry';
 import { ConversationGenerator } from './dialogue/ConversationGen';
@@ -45,7 +51,9 @@ import {
   type KnockableSurfaceDefId,
 } from './sim/TabletopPropManager';
 import { WorldRegistry, type PlacedObject } from './sim/WorldRegistry';
+import { AdminModalController } from './ui/AdminModalController';
 import { HudController, type TimeMode } from './ui/HudController';
+import { SimStudioController } from './ui/SimStudioController';
 
 // ---------- 1. Renderer & Scene Bootstrap ----------
 const versionEl = document.getElementById('app-version');
@@ -734,7 +742,7 @@ function triggerHouseholdChat(forcedCast?: HouseholdCharacterId[], fromUserButto
   // Schedule the linked physical action briefly after beat 0 so speech lands before characters move!
   clearPendingChatAction();
   const actionTrigger = conv.actionTrigger;
-  if (actionTrigger) {
+  if (actionTrigger && getSimConfig().interruptions.chatTriggersActions) {
     pendingChatActionTimer = window.setTimeout(() => {
       pendingChatActionTimer = null;
       if (replaySession?.isReplayMode || buildTool.active || setSceneDirector.isSceneActive) return;
@@ -1055,10 +1063,29 @@ function toggleBuildMode(): void {
   dollhouse.setBuildGridVisible(next);
   replaySession?.setBarVisible(!next);
   hud.hideObjectMenu();
+  adminModal.refreshBuildModeState();
   if (next) {
     refreshCatalogPlacedCounts();
     hud.showToast('Build/Move Mode: Click furniture to move/remove, or add new items from the Catalog!');
   }
+}
+
+let simStudio: SimStudioController | null = null;
+
+const adminModal = new AdminModalController({
+  onLaunchBuildMode: () => toggleBuildMode(),
+  onOpenSimStudio: (tab) => simStudio?.open(tab),
+  onToast: (msg) => hud.showToast(msg),
+  isBuildModeActive: () => buildTool.active,
+  isSimStudioOpen: () => Boolean(simStudio?.isActiveOrMinimized),
+});
+
+function requestBuildModeToggle(): void {
+  if (buildTool.active || adminModal.isUnlocked) {
+    toggleBuildMode();
+    return;
+  }
+  adminModal.open(() => toggleBuildMode());
 }
 
 // Instant NavGrid, agent re-routing, and persistent localStorage save whenever furniture changes!
@@ -1155,7 +1182,11 @@ new WorldInteractionController({
   replaySession,
   manualActionQueue,
   getSelectedAgentId: () => selectedAgentId,
-  toggleBuildMode,
+  toggleBuildMode: requestBuildModeToggle,
+  isAdminOverlayOpen: () => adminModal.isOpen,
+  closeAdminOverlay: () => adminModal.close(),
+  isSimStudioOpen: () => Boolean(simStudio?.isOpen),
+  closeSimStudio: () => simStudio?.close(),
 });
 
 // ---------- 7. Kickoff Welcome Walk & Fixed-Delta Animation Loop ----------
@@ -1192,19 +1223,9 @@ function collectBlockedTiles(): Array<{ floor: FloorIndex; x: number; z: number 
   return blocked;
 }
 
-function animate(): void {
-  requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.05);
+function stepLiveSimulation(dt: number, syncVisuals: boolean, snapLive = false): void {
   const currentTime = getUkTimeOfDay();
-
-  // ---- REPLAY MODE: Pause live simulation safely & render scrubbed 60s DVR frame with 100% free camera! ----
-  if (replaySession?.renderReplayTick(dt)) {
-    return;
-  }
-
-  // 1. Simulation update + Set Scene Director + Pet & Household Activity Directors
-  // Pause autonomous scene/pet/household directors while Build/Move Mode is active so carried
-  // items never disappear or trigger scripts mid-edit!
+  const simCfg = getSimConfig();
   const directorsPaused = buildTool.active;
   if (!directorsPaused) {
     // 0. Drain any queued manual user commands FIRST so player requests always beat autonomous wandering!
@@ -1270,7 +1291,6 @@ function animate(): void {
 
   propManager.update(dt, worldRegistry);
 
-  const snapLive = replaySession?.consumePendingLiveSnap() ?? false;
   const activePeers = activityDirector.isGingerVisible ? [...agents, gingerAgent] : agents;
   for (const agent of agents) {
     agent.update(
@@ -1284,75 +1304,228 @@ function animate(): void {
         !manualActionQueue.hasPendingFor(agent.id as HouseholdCharacterId),
       currentTime
     );
-    const rig = rigs.get(agent.id as HouseholdCharacterId)!;
-    const isEnergeticZoomies =
-      ((agent.id === 'raja' || agent.id === 'milo') &&
-        (petDirector.isPlayChaseActive || agent.speedMultiplier > 1.2)) ||
-      (agent.id === 'billie' && agent.isSecurityMode) ||
-      agent.speedMultiplier > 1.3;
-    const isMiloUnderBlanket =
-      agent.id === 'milo' &&
-      agent.state === 'napping' &&
-      agent.getActiveSlot()?.defId === 'milo_blanket';
-    rig.setCarriedItem(agent.carriedItem);
-    rig.setSmoking(agent.isSmoking);
-    rig.setKandyTrousersDown(agent.kandyTrousersDown);
-    rig.setKandyAction(agent.kandyAction);
-    rig.setMiloAction(agent.miloAction);
-    rig.setCatAction(agent.catAction);
-    rig.setCostume(agent.costume !== 'normal' ? agent.costume : agent.isThor ? 'thor' : 'normal');
-    rig.setScenePose(agent.scenePose);
-    rig.setSceneAttitude(agent.scenePitch, agent.sceneRoll);
-    rig.setTargetScale(agent.targetScale);
-    rig.setMjolnirMode(agent.mjolnirMode);
-    rig.setAngry(agent.isAngry);
-    rig.setStartled(agent.isStartled);
-    rig.setInAwe(agent.isInAwe);
-    rig.setSecurityMode(agent.isSecurityMode);
-    rig.setTuckedUnderBlanket(isMiloUnderBlanket);
-    rig.syncAndUpdate(
-      dt,
-      agent.position,
-      agent.yaw,
-      agent.state,
-      agent.speed,
-      isEnergeticZoomies,
-      agent.leapHeight,
-      agent.leapProgress,
-      agent.stepOverProgress,
-      snapLive
-    );
+    if (syncVisuals) {
+      const rig = rigs.get(agent.id as HouseholdCharacterId)!;
+      const isEnergeticZoomies =
+        ((agent.id === 'raja' || agent.id === 'milo') &&
+          (petDirector.isPlayChaseActive || agent.speedMultiplier > 1.2)) ||
+        (agent.id === 'billie' && agent.isSecurityMode) ||
+        agent.speedMultiplier > 1.3;
+      const isMiloUnderBlanket =
+        agent.id === 'milo' &&
+        agent.state === 'napping' &&
+        agent.getActiveSlot()?.defId === 'milo_blanket';
+      rig.setCarriedItem(agent.carriedItem);
+      rig.setSmoking(agent.isSmoking);
+      rig.setKandyTrousersDown(agent.kandyTrousersDown);
+      rig.setKandyAction(agent.kandyAction);
+      rig.setMiloAction(agent.miloAction);
+      rig.setCatAction(agent.catAction);
+      rig.setCostume(agent.costume !== 'normal' ? agent.costume : agent.isThor ? 'thor' : 'normal');
+      rig.setScenePose(agent.scenePose);
+      rig.setSceneAttitude(agent.scenePitch, agent.sceneRoll);
+      rig.setTargetScale(agent.targetScale);
+      rig.setMjolnirMode(agent.mjolnirMode);
+      rig.setAngry(agent.isAngry);
+      rig.setStartled(agent.isStartled);
+      rig.setInAwe(agent.isInAwe);
+      rig.setSecurityMode(agent.isSecurityMode);
+      rig.setTuckedUnderBlanket(isMiloUnderBlanket);
+      rig.syncAndUpdate(
+        dt,
+        agent.position,
+        agent.yaw,
+        agent.state,
+        agent.speed,
+        isEnergeticZoomies,
+        agent.leapHeight,
+        agent.leapProgress,
+        agent.stepOverProgress,
+        snapLive
+      );
 
-    // Hide upstairs characters cleanly when viewing Downstairs-only
-    const floorMode = dollhouse.getFloorMode();
-    rig.root.visible = floorMode !== 'downstairs' || agent.floor === 0 || agent.position.y < 1.8;
+      // Hide upstairs characters cleanly when viewing Downstairs-only
+      const floorMode = dollhouse.getFloorMode();
+      rig.root.visible = floorMode !== 'downstairs' || agent.floor === 0 || agent.position.y < 1.8;
+    }
   }
 
   // Update & sync the visiting Ginger Intruder Cat (during either Kitchen raid OR Commander Billie's Set Scene!)
   const gingerVisible = activityDirector.isGingerVisible || setSceneDirector.isGingerSceneVisible;
   if (gingerVisible) {
-    gingerRig.ensureBaseGlbLoaded();
+    if (syncVisuals) gingerRig.ensureBaseGlbLoaded();
     if (!setSceneDirector.isGingerSceneVisible) {
       gingerAgent.update(dt, navGrid, worldRegistry, activePeers, false, currentTime);
     }
-    gingerRig.setStartled(gingerAgent.isStartled);
-    gingerRig.setSceneAttitude(gingerAgent.scenePitch, gingerAgent.sceneRoll);
-    gingerRig.syncAndUpdate(
-      dt,
-      gingerAgent.position,
-      gingerAgent.yaw,
-      gingerAgent.state,
-      gingerAgent.speed,
-      false,
-      0,
-      -1,
-      -1,
-      snapLive
-    );
-    gingerRig.root.visible = true;
-  } else {
+    if (syncVisuals) {
+      gingerRig.setStartled(gingerAgent.isStartled);
+      gingerRig.setSceneAttitude(gingerAgent.scenePitch, gingerAgent.sceneRoll);
+      gingerRig.syncAndUpdate(
+        dt,
+        gingerAgent.position,
+        gingerAgent.yaw,
+        gingerAgent.state,
+        gingerAgent.speed,
+        false,
+        0,
+        -1,
+        -1,
+        snapLive
+      );
+      gingerRig.root.visible = true;
+    }
+  } else if (syncVisuals) {
     gingerRig.root.visible = false;
   }
+
+  // Subtle cozy cat purr when any cat is napping peacefully on a visible floor!
+  ambientPurrTimer -= dt;
+  if (ambientPurrTimer <= 0) {
+    ambientPurrTimer = 8.5 + Math.random() * 5.0;
+    const floorMode = dollhouse.getFloorMode();
+    const sleepingCat = [raniAgent, rajaAgent, billieAgent].find(
+      (c) => c.state === 'napping' && (floorMode !== 'downstairs' || c.floor === 0)
+    );
+    if (sleepingCat && syncVisuals) {
+      soundEngine.play('purr');
+    }
+  }
+
+  // Update floating sleeping/snoring emojis & upstairs nighttime personality dream bubbles!
+  if (simCfg.global.sleepBubblesEnabled) {
+    sleepBubbleController.update(
+      dt,
+      currentTime,
+      silenceOtherDirectors,
+      dollhouse.getFloorMode(),
+      agents,
+      speechOverlay
+    );
+  }
+
+  // 2. Periodic bio-driven household banter (strictly silenced during full-cast Set Scenes!)
+  if (autonomyEnabled && !silenceOtherDirectors && isRoutineAutoEnabled('ambientChat')) {
+    ambientChatCooldown -= dt;
+    if (ambientChatCooldown <= 0) {
+      triggerHouseholdChat();
+      ambientChatCooldown = sampleRoutineCooldown('ambientChat', 0.45);
+    }
+  }
+}
+
+const testHarnessDeps: TestHarnessDeps = {
+  navGrid,
+  worldRegistry,
+  propManager,
+  agents,
+  agentById,
+  activityAgents,
+  activityDirector,
+  petDirector,
+  setSceneDirector,
+  manualActionQueue,
+  activityCallbacks,
+  triggerSetScene: (sceneId) =>
+    setSceneDirector.triggerScene(
+      sceneId,
+      navGrid,
+      worldRegistry,
+      activityAgents,
+      agents,
+      setSceneCallbacks
+    ),
+  cancelSetScene: () => {
+    if (setSceneDirector.isSceneActive) {
+      setSceneDirector.cancelActiveScene(activityAgents, setSceneCallbacks);
+    }
+  },
+  triggerChat: () => triggerHouseholdChat(undefined, true),
+  clearPendingChatAction,
+  getWeather: () => weather,
+  setWeather: (w) => {
+    weather = w;
+    hud.setWeatherUI(weather);
+    updateSkyMood();
+  },
+  getTimeMode: () => timeMode,
+  getResolvedTime: () => getUkTimeOfDay(),
+  setTimeMode: (m) => {
+    timeMode = m;
+    hud.setTimeUI(timeMode, getUkTimeOfDay());
+    updateSkyMood();
+  },
+  getFloorMode: () => dollhouse.getFloorMode(),
+  setFloorMode: (mode) => {
+    dollhouse.setFloorMode(mode);
+    cameraRig.setFloorFocus(mode);
+    hud.setFloorModeActive(mode);
+  },
+  getAutonomy: () => autonomyEnabled,
+  setAutonomy: (enabled) => {
+    autonomyEnabled = enabled;
+    hud.setAutonomyUI(autonomyEnabled);
+  },
+  getAmbientChatCooldown: () => ambientChatCooldown,
+  setAmbientChatCooldown: (sec) => {
+    ambientChatCooldown = sec;
+  },
+  focusCharacter: (id) => {
+    selectedAgentId = id;
+    const a = agentById[id];
+    cameraRig.focusPoint(a.position.x, a.position.y, a.position.z);
+  },
+  stepSimulationSeconds: (totalSec) => {
+    if (replaySession?.isReplayMode || buildTool.active) return;
+    const steps = Math.max(1, Math.round(totalSec / 0.05));
+    for (let i = 0; i < steps; i++) {
+      stepLiveSimulation(0.05, i === steps - 1, i === steps - 1);
+    }
+  },
+  showToast: (msg) => hud.showToast(msg),
+  showBubble: (speakerId, label, color, text, dur) => {
+    speechOverlay.showSingleBubble(speakerId, label, color, text, dur ?? 2.8);
+  },
+};
+
+const testHarnessRunner = new TestHarnessRunner(testHarnessDeps);
+simStudio = new SimStudioController({
+  harness: testHarnessRunner,
+  deps: testHarnessDeps,
+  onVisibilityChanged: () => adminModal.refreshBuildModeState(),
+});
+
+function animate(): void {
+  requestAnimationFrame(animate);
+  const rawDt = Math.min(clock.getDelta(), 0.05);
+
+  // ---- REPLAY MODE: Pause live simulation safely & render scrubbed 60s DVR frame with 100% free camera! ----
+  if (replaySession?.renderReplayTick(rawDt)) {
+    return;
+  }
+
+  const simCfg = getSimConfig();
+  const snapLive = replaySession?.consumePendingLiveSnap() ?? false;
+  const simDtTotal = simCfg.global.paused ? 0 : rawDt * simCfg.global.timeScale;
+
+  if (simDtTotal > 0) {
+    // Sub-step in <= 0.05s slices so 2x–4x fast-forward never tunnels walls or skips waypoints!
+    const subSteps = Math.max(1, Math.ceil(simDtTotal / 0.05));
+    const subDt = simDtTotal / subSteps;
+    for (let i = 0; i < subSteps; i++) {
+      stepLiveSimulation(subDt, i === subSteps - 1, snapLive && i === 0);
+    }
+  } else {
+    // Even when soft-paused via SIM Studio, keep floor-mode visibility synced!
+    const floorMode = dollhouse.getFloorMode();
+    for (const agent of agents) {
+      const rig = rigs.get(agent.id as HouseholdCharacterId);
+      if (rig) {
+        rig.root.visible = floorMode !== 'downstairs' || agent.floor === 0 || agent.position.y < 1.8;
+      }
+    }
+  }
+
+  const dt = rawDt;
 
   // Sync pooled Police Halo strobe light for Officer Billie (always-visible light pool -> zero shader stalls!)
   dollhouse.setPoliceLightState(
@@ -1419,19 +1592,6 @@ function animate(): void {
     dollhouse.setMiloLaserVFX(false);
   }
 
-  // Subtle cozy cat purr when any cat is napping peacefully on a visible floor!
-  ambientPurrTimer -= dt;
-  if (ambientPurrTimer <= 0) {
-    ambientPurrTimer = 8.5 + Math.random() * 5.0;
-    const floorMode = dollhouse.getFloorMode();
-    const sleepingCat = [raniAgent, rajaAgent, billieAgent].find(
-      (c) => c.state === 'napping' && (floorMode !== 'downstairs' || c.floor === 0)
-    );
-    if (sleepingCat) {
-      soundEngine.play('purr');
-    }
-  }
-
   // Toggle Milo's raised cozy plaid blanket mound whenever Milo burrows underneath to snooze!
   const miloMoundNow =
     miloAgent.state === 'napping' && miloAgent.getActiveSlot()?.defId === 'milo_blanket';
@@ -1445,28 +1605,9 @@ function animate(): void {
     }
   }
 
-  // Update floating sleeping/snoring emojis & upstairs nighttime personality dream bubbles!
-  sleepBubbleController.update(
-    dt,
-    currentTime,
-    silenceOtherDirectors,
-    dollhouse.getFloorMode(),
-    agents,
-    speechOverlay
-  );
-
-  // 2. Periodic bio-driven household banter (strictly silenced during full-cast Set Scenes!)
-  if (autonomyEnabled && !silenceOtherDirectors) {
-    ambientChatCooldown -= dt;
-    if (ambientChatCooldown <= 0) {
-      triggerHouseholdChat();
-      ambientChatCooldown = 18 + Math.random() * 10;
-    }
-  }
-
   // 3. Camera, Wall & Back-View Solid Furniture Cutaway, HUD & 3D Speech Bubble projection
   cameraRig.update(dt);
-  dollhouse.update(dt, cameraRig.camera);
+  dollhouse.update(simDtTotal > 0 ? Math.min(simDtTotal, 0.1) : 0, cameraRig.camera);
   furnitureCutaway.update(
     cameraRig.camera,
     dollhouse.getWallMode(),
@@ -1483,7 +1624,7 @@ function animate(): void {
     milo: miloAgent.statusLabel,
   });
 
-  speechOverlay.update(dt, cameraRig.camera, host.clientWidth, host.clientHeight, {
+  speechOverlay.update(simDtTotal, cameraRig.camera, host.clientWidth, host.clientHeight, {
     getHeadWorldPos: (speakerId) => {
       if (speakerId === 'magic_mirror') {
         if (dollhouse.getFloorMode() === 'downstairs') return null;

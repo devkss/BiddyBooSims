@@ -52,6 +52,10 @@ export interface WorldInteractionDeps {
   manualActionQueue: ManualActionQueue;
   getSelectedAgentId: () => HouseholdCharacterId;
   toggleBuildMode: () => void;
+  isAdminOverlayOpen?: () => boolean;
+  closeAdminOverlay?: () => void;
+  isSimStudioOpen?: () => boolean;
+  closeSimStudio?: () => void;
 }
 
 /**
@@ -1221,6 +1225,13 @@ export class WorldInteractionController {
     } = this.deps;
 
     const key = e.key.toLowerCase();
+    if (key === 'escape' && this.deps.isAdminOverlayOpen?.()) {
+      this.deps.closeAdminOverlay?.();
+      return;
+    }
+    if (this.deps.isAdminOverlayOpen?.()) {
+      return;
+    }
     if (key === 'b') {
       toggleBuildMode();
     } else if (key === 'r' && buildTool.active && buildTool.isHoldingAnything) {
@@ -1236,6 +1247,8 @@ export class WorldInteractionController {
       } else if (setSceneDirector.isCameraLocked) {
         setSceneDirector.releaseCamera(setSceneCallbacks);
         hud.showToast('🎥 Camera unlocked — orbit freely while the scene plays!');
+      } else if (this.deps.isSimStudioOpen?.()) {
+        this.deps.closeSimStudio?.();
       } else {
         hud.hideObjectMenu();
       }

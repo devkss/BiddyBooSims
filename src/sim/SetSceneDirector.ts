@@ -6,6 +6,12 @@ import {
   type TileCoord,
   type Vec3,
 } from '../config/houseLayout';
+import {
+  getSimConfig,
+  isRoutineAutoEnabled,
+  recordSimTrace,
+  sampleRoutineCooldown,
+} from '../config/simConfig';
 import type { StageCameraShot } from '../render/CameraRig';
 import type { CostumeKind, MjolnirMode, ScenePose } from '../render/CharacterRig';
 import type { FloorViewMode } from '../render/DollhouseScene';
@@ -505,6 +511,18 @@ export class SetSceneDirector {
     return this.gingerSceneVisible;
   }
 
+  getAutoCooldown(): number {
+    return this.autoCooldown;
+  }
+
+  zeroAutoCooldown(): void {
+    this.autoCooldown = 0;
+  }
+
+  getActiveSceneTitle(): string | null {
+    return this.activeDef ? `${this.activeDef.icon} ${this.activeDef.title} (${this.phase})` : null;
+  }
+
   getParticipants(): readonly SceneParticipantId[] {
     return this.participants;
   }
@@ -581,7 +599,10 @@ export class SetSceneDirector {
     const participants: SceneParticipantId[] = [def.leadId, ...audienceIds];
 
     // 3. Cleanly finish/cancel conflicting routines (smoke, Milo guard, outdoor doors, play chase!)
-    callbacks.prepareHouseholdForScene?.(participants);
+    if (getSimConfig().interruptions.setScenesPreemptRoutines) {
+      callbacks.prepareHouseholdForScene?.(participants);
+    }
+    recordSimTrace('scene', `Set Scene triggered: ${def.icon} ${def.title}`);
 
     // 4. Resolve Center Stage & Trigger Prop world coordinates and approach tiles
     const reserved: TileCoord[] = [];
@@ -742,7 +763,7 @@ export class SetSceneDirector {
   ): void {
     // 0. Rare autonomous Set Scene trigger during daytime when all 5 characters are indoors & free!
     if (this.phase === 'idle') {
-      if (autonomyEnabled && timeOfDay !== 'night') {
+      if (autonomyEnabled && timeOfDay !== 'night' && isRoutineAutoEnabled('setScenes')) {
         this.autoCooldown -= dt;
         if (this.autoCooldown <= 0) {
           this.tryTriggerAutonomousScene(grid, registry, agents, allAgents, callbacks);
@@ -1761,7 +1782,7 @@ export class SetSceneDirector {
     this.floorModeSwitched = false;
     this.cameraLocked = false;
     this.firedBystanders.clear();
-    this.autoCooldown = 115 + Math.random() * 45;
+    this.autoCooldown = sampleRoutineCooldown('setScenes', 0.35);
     callbacks.onSceneEnded?.(cancelled);
   }
 

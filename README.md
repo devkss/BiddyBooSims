@@ -1,10 +1,10 @@
-# BiddyBooSims (3D Dollhouse Edition — V2.34)
+# BiddyBooSims (3D Dollhouse Edition — V2.35)
 
 A living 3D *Sims*-inspired cutaway dollhouse built with **Vite + TypeScript + Three.js**, featuring a 2-floor L-shaped home (`12.5m × 7.0m`, 6 rooms + front/back gardens), live Build/Move Mode on a `0.5m` grid, multi-floor A\* pathfinding with smooth steering, a **full 3D GLB cast** (with hot-swappable Hero Costumes & Classic rig fallback), **5 choreographed Thor's Hammer Set Scenes**, **15+ autonomous & click-triggered household routines**, a **60-second 3D DVR Instant Replay scrubber**, a **Bio-Driven Conversation Generator + Lab**, and an interactive **Cast, Behaviors & Scenes Visual Guide**.
 
 ### Documentation & Companion Pages
 - **Live 3D Dollhouse**: `./index.html` (`http://127.0.0.1:5200/`)
-- **Visual Cast, Behaviors & Set Scenes Infographic**: `./guide.html` (also linked right from the top HUD bar as **📖 Cast & Guide**)
+- **Visual Cast, Behaviors & Set Scenes Infographic**: `./guide.html` (linked right from the top HUD bar as **📖 Cast & Guide**, with built-in **📄 Print Preview** & **🖨️ Print / Save PDF** A4 export!)
 - **Bio-Driven Conversation Lab**: `./lab.html` (linked from the top HUD bar)
 - **Master Project Bible**: [Docs/PROJECT_BIBLE.md](Docs/PROJECT_BIBLE.md)
 - **Complete Behaviors & Scenes Reference**: [Docs/BEHAVIORS_AND_SCENES.md](Docs/BEHAVIORS_AND_SCENES.md)
@@ -13,7 +13,7 @@ A living 3D *Sims*-inspired cutaway dollhouse built with **Vite + TypeScript + T
 
 ---
 
-## Highlights (V2.34)
+## Highlights (V2.35)
 
 - **Full 3D Cast (6 Characters + 5 Hero Costumes)**:
   - **👓 Kandy** (Avaturn humanoid + Mixamo & Meshy daily-life mocap + sculpted 3D **Thor** costume & Mjölnir)

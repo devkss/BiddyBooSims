@@ -1,7 +1,7 @@
-# BiddyBooSims 3D — Master Project Bible (Living Edition — V2.34)
+# BiddyBooSims 3D — Master Project Bible (Living Edition — V2.35)
 
 > [!NOTE]
-> **Living Document Status (`V2.34`)**: Phases 0, 1, 2, and most of Phase 4 (full 2-floor 6-room dollhouse, 15 WebP-compressed 3D GLB models + 5 Hero Costumes, 15+ living household routines, 5 Thor's Hammer Set Scenes, 60-second Instant Replay DVR, Manual Action Queue, Build/Move Mode + persistent LayoutStorage migrations, Web Audio SoundEngine, and Bio-Driven Conversation Lab) are **built and tested (`123+` Vitest tests)**.
+> **Living Document Status (`V2.35`)**: Phases 0, 1, 2, and most of Phase 4 (full 2-floor 6-room dollhouse, 15 WebP-compressed 3D GLB models + 5 Hero Costumes, 15+ living household routines, 5 Thor's Hammer Set Scenes, 60-second Instant Replay DVR, Manual Action Queue, Build/Move Mode + persistent LayoutStorage migrations, Web Audio SoundEngine, and Bio-Driven Conversation Lab) are **built and tested (`123+` Vitest tests)**.
 > **Phase 3 (Human Visitors & Multi-Visitor Pairs)** remains the next major milestone — see Section 3 for the locked-in visitor canon & rules, and see [BEHAVIORS_AND_SCENES.md](BEHAVIORS_AND_SCENES.md) or the interactive **`guide.html`** visual infographic for the complete trigger-by-trigger reference of everything currently live.
 
 ---
@@ -10,7 +10,7 @@
 
 ### Origin & Evolution
 - **Classic Edition (`www.biddyboo.co.uk` — safely parked at `V1.24` in `BiddyBooCoUK`)**: Started as a 2D Saturday-morning cartoon cutaway screensaver and grew into a beloved living-house sim.
-- **3D Dollhouse Edition (`BiddyBooSims`, currently `V2.34`)**: A clean-slate **Vite + TypeScript + Three.js (`0.174`)** 3D *Sims*-inspired living dollhouse focused tightly on Kandy's real-life 2-floor home, pets, and upcoming visitors — deploying 100% statically to GitHub Pages.
+- **3D Dollhouse Edition (`BiddyBooSims`, currently `V2.35`)**: A clean-slate **Vite + TypeScript + Three.js (`0.174`)** 3D *Sims*-inspired living dollhouse focused tightly on Kandy's real-life 2-floor home, pets, and upcoming visitors — deploying 100% statically to GitHub Pages.
 
 ### Implemented Technical Pillars
 1. **2-Floor L-Shaped 3D Cutaway Dollhouse (`12.5m × 7.0m`, `0.5m` Tile Grid)**:
@@ -145,6 +145,6 @@ Keep every character's exact visual identity, markings, accessories, scale, and 
 | :--- | :--- | :--- |
 | **Phase 0** | 2-floor cutaway shell, A\* multi-floor nav, Build/Move Mode, starter rigs | ✅ **Complete** |
 | **Phase 1** | Full 2-floor furnishing (42 default objects + 13 tabletop props), Catalog, persistent LayoutStorage migrations | ✅ **Complete** |
-| **Phase 2** | Full 5-star 3D GLB Cast + Ginger Intruder, 5 Hero Costume GLBs, 5 Thor's Hammer Set Scenes, 15+ Household & Outdoor Routines | ✅ **Complete (`V2.34`)** |
-| **Phase 4 (Core Polish)** | UK Clock/Weather, Web Audio SoundEngine, 60s 3D DVR Instant Replay & Clickable Log, Manual Action Queue, Fixed 4-Light Perf & Modular Architecture, Visual Infographic Guide | ✅ **Complete (`V2.34`)** |
+| **Phase 2** | Full 5-star 3D GLB Cast + Ginger Intruder, 5 Hero Costume GLBs, 5 Thor's Hammer Set Scenes, 15+ Household & Outdoor Routines | ✅ **Complete (`V2.35`)** |
+| **Phase 4 (Core Polish)** | UK Clock/Weather, Web Audio SoundEngine, 60s 3D DVR Instant Replay & Clickable Log, Manual Action Queue, Fixed 4-Light Perf & Modular Architecture, Visual Infographic Guide | ✅ **Complete (`V2.35`)** |
 | **Phase 3** | Composable 3D Human Visitors (`Max, Suky, Lacy, Gavin, Maggie, Hope`), 4 Planned Multi-Visitor Pairs, Live Overlapping Drop-Ins & Kitchen Disco | 🔜 **Next Milestone** |

@@ -1,4 +1,4 @@
-# BiddyBooSims — Complete Cast, Behaviors & Set Scenes Reference (`V2.34`)
+# BiddyBooSims — Complete Cast, Behaviors & Set Scenes Reference (`V2.35`)
 
 > [!TIP]
 > Prefer a visual interactive poster? Open **`guide.html`** directly from the **📖 Cast & Guide** button in the top bar of the 3D Dollhouse!

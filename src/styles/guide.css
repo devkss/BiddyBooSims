@@ -96,9 +96,11 @@ body {
   background: rgba(30, 41, 59, 0.85);
   border: 1px solid var(--border);
   color: var(--text);
+  font-family: inherit;
   font-weight: 700;
   font-size: 13.5px;
   text-decoration: none;
+  cursor: pointer;
   transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
 }
 
@@ -111,6 +113,55 @@ body {
   background: rgba(245, 185, 66, 0.18);
   border-color: rgba(245, 185, 66, 0.52);
   color: #fde68a;
+}
+
+.nav-pill.active-preview {
+  background: rgba(52, 211, 153, 0.22);
+  border-color: rgba(52, 211, 153, 0.65);
+  color: #a7f3d0;
+}
+
+.print-preview-banner {
+  position: sticky;
+  top: 10px;
+  z-index: 30;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  margin-bottom: 18px;
+  border-radius: 14px;
+  background: #0f172a;
+  color: #f8fafc;
+  border: 1.5px solid #f5b942;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.28);
+  font-size: 13px;
+}
+
+.print-banner-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.banner-btn {
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  background: rgba(30, 41, 59, 0.9);
+  color: #f8fafc;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.banner-btn.primary {
+  background: #f5b942;
+  border-color: #f5b942;
+  color: #0f172a;
 }
 
 /* KPI Ribbon */
@@ -768,6 +819,12 @@ body {
   font-weight: 800;
 }
 
+.map-door-sub {
+  fill: #fff;
+  font-size: 9.5px;
+  font-weight: 800;
+}
+
 .bullet-list {
   margin: 10px 0 0;
   padding-left: 18px;
@@ -888,4 +945,540 @@ kbd {
   gap: 10px;
   color: var(--muted);
   font-size: 12px;
+}
+
+/* ==================== PRINT-FRIENDLY A4 & PDF PREVIEW MODE ==================== */
+
+body.print-preview-mode {
+  background: #dbe3ee;
+  color: #0f172a;
+  padding: 20px 14px 48px;
+}
+
+body.print-preview-mode .guide-shell {
+  max-width: 920px;
+  background: #ffffff;
+  border-radius: 14px;
+  padding: 28px 32px 36px;
+  box-shadow: 0 18px 50px rgba(15, 23, 42, 0.18);
+  border: 1px solid #cbd5e1;
+}
+
+body.print-preview-mode .guide-toolbar,
+body.print-preview-mode .filter-bar,
+body.print-preview-mode .filter-jump-btn {
+  display: none !important;
+}
+
+body.print-preview-mode .guide-header h1,
+body.print-preview-mode .section-head h2,
+body.print-preview-mode .subpanel-head h3,
+body.print-preview-mode .panel-box h3,
+body.print-preview-mode .cast-name-row h3,
+body.print-preview-mode .scene-title,
+body.print-preview-mode .behavior-title,
+body.print-preview-mode .visitor-card h3 {
+  color: #0f172a;
+}
+
+body.print-preview-mode .guide-subtitle,
+body.print-preview-mode .section-sub,
+body.print-preview-mode .kpi-sub,
+body.print-preview-mode .cast-meta,
+body.print-preview-mode .swatch-caption,
+body.print-preview-mode .stat-label-row,
+body.print-preview-mode .glb-note,
+body.print-preview-mode .scene-lead,
+body.print-preview-mode .guide-footer {
+  color: #475569;
+}
+
+body.print-preview-mode .cast-desc,
+body.print-preview-mode .behavior-desc,
+body.print-preview-mode .bullet-list,
+body.print-preview-mode .visitor-card p,
+body.print-preview-mode .shortcut-row,
+body.print-preview-mode .beat-step,
+body.print-preview-mode .kpi-label {
+  color: #1e293b;
+}
+
+body.print-preview-mode .version-tag {
+  background: #fef3c7;
+  border-color: #d97706;
+  color: #92400e;
+}
+
+body.print-preview-mode .nav-pill {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+body.print-preview-mode .nav-pill.primary {
+  background: #f5b942;
+  border-color: #d97706;
+  color: #0f172a;
+}
+
+body.print-preview-mode .nav-pill.active-preview {
+  background: #d1fae5;
+  border-color: #059669;
+  color: #065f46;
+}
+
+body.print-preview-mode .kpi-card,
+body.print-preview-mode .cast-card,
+body.print-preview-mode .panel-box,
+body.print-preview-mode .scene-card,
+body.print-preview-mode .behavior-card,
+body.print-preview-mode .visitor-card {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  box-shadow: none;
+}
+
+body.print-preview-mode .kpi-value {
+  color: #b45309;
+}
+
+body.print-preview-mode .cast-avatar-svg {
+  background: #f8fafc;
+}
+
+body.print-preview-mode .role-pill,
+body.print-preview-mode .mini-tag {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #1e293b;
+}
+
+body.print-preview-mode .swatch {
+  border-color: #64748b;
+}
+
+body.print-preview-mode .stat-track {
+  background: #e2e8f0;
+}
+
+body.print-preview-mode .costume-box,
+body.print-preview-mode .scene-quote,
+body.print-preview-mode .rule-box {
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  color: #78350f;
+}
+
+body.print-preview-mode .costume-box strong {
+  color: #92400e;
+}
+
+body.print-preview-mode .trigger-box {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+  color: #065f46;
+}
+
+body.print-preview-mode .cat-pill {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1e40af;
+}
+
+body.print-preview-mode .badge-chip {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+  color: #065f46;
+}
+
+body.print-preview-mode .badge-chip.gold {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #92400e;
+}
+
+body.print-preview-mode .beat-step,
+body.print-preview-mode .shortcut-row,
+body.print-preview-mode .bullet-list code {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+}
+
+body.print-preview-mode kbd {
+  background: #fef3c7;
+  border-color: #d97706;
+  color: #78350f;
+}
+
+body.print-preview-mode .visitor-role,
+body.print-preview-mode .inline-link {
+  color: #b45309;
+}
+
+/* Print-friendly grid proportions on A4 width */
+body.print-preview-mode .cast-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+body.print-preview-mode .scenes-grid {
+  grid-template-columns: 1fr;
+}
+
+body.print-preview-mode .behaviors-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+body.print-preview-mode .rel-svg {
+  min-width: 0;
+}
+
+/* Light-paper SVG styling (Relationship Web + 2-Floor Blueprints) */
+body.print-preview-mode .rel-node-box {
+  fill: #ffffff !important;
+}
+
+body.print-preview-mode .node-title {
+  fill: #0f172a;
+}
+
+body.print-preview-mode .node-sub {
+  fill: #475569;
+}
+
+body.print-preview-mode .rel-label.gold { fill: #92400e; }
+body.print-preview-mode .rel-label.teal { fill: #065f46; }
+body.print-preview-mode .rel-label.sky { fill: #1e40af; }
+body.print-preview-mode .rel-label.rose { fill: #be123c; }
+
+body.print-preview-mode .map-bg-garden { fill: #ecfdf5 !important; stroke: #a7f3d0; }
+body.print-preview-mode .map-bg-upstairs { fill: #f8fafc !important; stroke: #cbd5e1; }
+body.print-preview-mode .map-zone-patio { fill: #f5f5f4 !important; stroke: #78716c !important; }
+body.print-preview-mode .map-room-kitchen { fill: #f1f5f9 !important; stroke: #334155 !important; }
+body.print-preview-mode .map-room-living { fill: #fefce8 !important; stroke: #334155 !important; }
+body.print-preview-mode .map-room-bath { fill: #f0f9ff !important; stroke: #334155 !important; }
+body.print-preview-mode .map-room-landing { fill: #f1f5f9 !important; stroke: #334155 !important; }
+body.print-preview-mode .map-room-bed1 { fill: #faf5ff !important; stroke: #334155 !important; }
+body.print-preview-mode .map-room-bed2 { fill: #f8fafc !important; stroke: #334155 !important; }
+
+body.print-preview-mode .map-sub-box {
+  fill: #ffffff !important;
+  opacity: 1 !important;
+  stroke: #64748b !important;
+}
+body.print-preview-mode .map-sub-box.teal { fill: #ecfdf5 !important; stroke: #0d9488 !important; }
+body.print-preview-mode .map-sub-box.gold { fill: #fffbeb !important; stroke: #d97706 !important; }
+body.print-preview-mode .map-sub-box.sky { fill: #eff6ff !important; stroke: #2563eb !important; }
+body.print-preview-mode .map-sub-box.rose { fill: #fff1f2 !important; stroke: #e11d48 !important; }
+body.print-preview-mode .map-sub-box.purple { fill: #f3e8ff !important; stroke: #7e22ce !important; }
+
+body.print-preview-mode .map-stage-oval {
+  fill: #fffbeb !important;
+  stroke: #d97706 !important;
+}
+
+body.print-preview-mode .map-door-pill { fill: #0284c7 !important; }
+body.print-preview-mode .map-door-pill.front { fill: #d97706 !important; }
+
+body.print-preview-mode .map-zone-title { fill: #0f172a; }
+body.print-preview-mode .map-zone-sub { fill: #1e293b; }
+body.print-preview-mode .map-zone-tiny { fill: #1e293b; }
+body.print-preview-mode .map-pin { fill: #92400e; }
+
+/* Native Browser Print & "Save as PDF" Rules */
+@page {
+  size: A4 portrait;
+  margin: 10mm 11mm;
+}
+
+@media print {
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body,
+  body.print-preview-mode {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    font-size: 11px !important;
+    line-height: 1.4 !important;
+  }
+
+  .guide-shell,
+  body.print-preview-mode .guide-shell {
+    max-width: none !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+  }
+
+  /* Hide interactive-only controls on paper/PDF */
+  .header-links,
+  .guide-toolbar,
+  .print-preview-banner,
+  .filter-bar,
+  .filter-jump-btn {
+    display: none !important;
+  }
+
+  .guide-header {
+    margin-bottom: 10px;
+    padding-bottom: 8px;
+    border-bottom: 2px solid #cbd5e1;
+  }
+
+  .guide-header h1 {
+    font-size: 19px;
+    color: #0f172a !important;
+  }
+
+  .guide-subtitle,
+  .section-sub,
+  .kpi-sub,
+  .cast-meta,
+  .swatch-caption,
+  .stat-label-row,
+  .glb-note,
+  .scene-lead,
+  .guide-footer {
+    color: #475569 !important;
+  }
+
+  .section-head h2,
+  .subpanel-head h3,
+  .panel-box h3,
+  .cast-name-row h3,
+  .scene-title,
+  .behavior-title,
+  .visitor-card h3 {
+    color: #0f172a !important;
+  }
+
+  .cast-desc,
+  .behavior-desc,
+  .bullet-list,
+  .visitor-card p,
+  .shortcut-row,
+  .beat-step,
+  .kpi-label {
+    color: #1e293b !important;
+  }
+
+  .version-tag {
+    background: #fef3c7 !important;
+    border-color: #d97706 !important;
+    color: #92400e !important;
+  }
+
+  .kpi-ribbon {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+    gap: 8px;
+    margin-bottom: 14px;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .kpi-card {
+    padding: 8px 10px;
+    background: #ffffff !important;
+    border-color: #cbd5e1 !important;
+    box-shadow: none !important;
+  }
+
+  .kpi-value {
+    font-size: 19px;
+    color: #b45309 !important;
+  }
+
+  .guide-section {
+    margin-bottom: 18px;
+  }
+
+  .section-head {
+    break-after: avoid;
+    page-break-after: avoid;
+    margin-bottom: 9px;
+  }
+
+  .section-head h2 {
+    font-size: 15px;
+    padding-bottom: 4px;
+    border-bottom: 1.5px solid #e2e8f0;
+  }
+
+  /* Clean print grids */
+  .cast-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  .scenes-grid {
+    grid-template-columns: 1fr !important;
+    gap: 10px;
+  }
+
+  .behaviors-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 9px;
+  }
+
+  .floorplan-grid,
+  .controls-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+
+  .visitors-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 9px;
+  }
+
+  /* Never slice cards or diagrams across page breaks */
+  .cast-card,
+  .panel-box,
+  .scene-card,
+  .behavior-card,
+  .visitor-card {
+    background: #ffffff !important;
+    border-color: #cbd5e1 !important;
+    box-shadow: none !important;
+    padding: 10px 12px;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .cast-avatar-svg {
+    background: #f8fafc !important;
+    width: 54px;
+    height: 54px;
+    flex-basis: 54px;
+  }
+
+  .role-pill,
+  .mini-tag {
+    background: #f1f5f9 !important;
+    border-color: #cbd5e1 !important;
+    color: #1e293b !important;
+  }
+
+  .swatch {
+    border-color: #64748b !important;
+  }
+
+  .stat-track {
+    background: #e2e8f0 !important;
+  }
+
+  .costume-box,
+  .scene-quote,
+  .rule-box {
+    background: #fffbeb !important;
+    border: 1px solid #fcd34d !important;
+    color: #78350f !important;
+  }
+
+  .costume-box strong {
+    color: #92400e !important;
+  }
+
+  .trigger-box {
+    background: #ecfdf5 !important;
+    border-color: #6ee7b7 !important;
+    color: #065f46 !important;
+  }
+
+  .cat-pill {
+    background: #eff6ff !important;
+    border-color: #93c5fd !important;
+    color: #1e40af !important;
+  }
+
+  .badge-chip {
+    background: #ecfdf5 !important;
+    border-color: #6ee7b7 !important;
+    color: #065f46 !important;
+  }
+
+  .badge-chip.gold {
+    background: #fef3c7 !important;
+    border-color: #f59e0b !important;
+    color: #92400e !important;
+  }
+
+  .beat-step,
+  .shortcut-row,
+  .bullet-list code {
+    background: #f8fafc !important;
+    border-color: #cbd5e1 !important;
+  }
+
+  kbd {
+    background: #fef3c7 !important;
+    border-color: #d97706 !important;
+    color: #78350f !important;
+  }
+
+  .visitor-role,
+  .inline-link {
+    color: #b45309 !important;
+    text-decoration: none;
+  }
+
+  .rel-svg {
+    min-width: 0 !important;
+    width: 100% !important;
+  }
+
+  .rel-node-box { fill: #ffffff !important; }
+  .node-title { fill: #0f172a !important; }
+  .node-sub { fill: #475569 !important; }
+  .rel-label.gold { fill: #92400e !important; }
+  .rel-label.teal { fill: #065f46 !important; }
+  .rel-label.sky { fill: #1e40af !important; }
+  .rel-label.rose { fill: #be123c !important; }
+
+  .map-bg-garden { fill: #ecfdf5 !important; stroke: #a7f3d0 !important; }
+  .map-bg-upstairs { fill: #f8fafc !important; stroke: #cbd5e1 !important; }
+  .map-zone-patio { fill: #f5f5f4 !important; stroke: #78716c !important; }
+  .map-room-kitchen { fill: #f1f5f9 !important; stroke: #334155 !important; }
+  .map-room-living { fill: #fefce8 !important; stroke: #334155 !important; }
+  .map-room-bath { fill: #f0f9ff !important; stroke: #334155 !important; }
+  .map-room-landing { fill: #f1f5f9 !important; stroke: #334155 !important; }
+  .map-room-bed1 { fill: #faf5ff !important; stroke: #334155 !important; }
+  .map-room-bed2 { fill: #f8fafc !important; stroke: #334155 !important; }
+
+  .map-sub-box { fill: #ffffff !important; opacity: 1 !important; stroke: #64748b !important; }
+  .map-sub-box.teal { fill: #ecfdf5 !important; stroke: #0d9488 !important; }
+  .map-sub-box.gold { fill: #fffbeb !important; stroke: #d97706 !important; }
+  .map-sub-box.sky { fill: #eff6ff !important; stroke: #2563eb !important; }
+  .map-sub-box.rose { fill: #fff1f2 !important; stroke: #e11d48 !important; }
+  .map-sub-box.purple { fill: #f3e8ff !important; stroke: #7e22ce !important; }
+
+  .map-stage-oval { fill: #fffbeb !important; stroke: #d97706 !important; }
+  .map-door-pill { fill: #0284c7 !important; }
+  .map-door-pill.front { fill: #d97706 !important; }
+  .map-zone-title { fill: #0f172a !important; }
+  .map-zone-sub { fill: #1e293b !important; }
+  .map-zone-tiny { fill: #1e293b !important; }
+  .map-pin { fill: #92400e !important; }
+
+  /* Start Set Scenes and House Map cleanly on fresh pages when appropriate */
+  [data-section-panel="scenes"],
+  [data-section-panel="house"] {
+    break-before: page;
+    page-break-before: always;
+  }
+
+  .guide-footer {
+    margin-top: 12px;
+    padding-top: 8px;
+    border-top-color: #cbd5e1 !important;
+  }
 }

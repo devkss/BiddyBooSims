@@ -855,6 +855,115 @@ clearSearchBtn.addEventListener('click', () => {
   renderVisitors();
 });
 
+// ==================== PRINT-FRIENDLY A4 PREVIEW & PDF DOWNLOAD ====================
+const printPreviewBtn = document.getElementById('btn-print-preview') as HTMLButtonElement | null;
+const printPdfBtn = document.getElementById('btn-print-pdf') as HTMLButtonElement | null;
+const printBanner = document.getElementById('print-preview-banner') as HTMLDivElement | null;
+const bannerPrintBtn = document.getElementById('btn-banner-print') as HTMLButtonElement | null;
+const bannerExitBtn = document.getElementById('btn-banner-exit') as HTMLButtonElement | null;
+
+let isPrintPreview = false;
+let savedStateBeforePrint: {
+  section: string;
+  actor: ActorFilterId;
+  query: string;
+  title: string;
+} | null = null;
+
+function expandFullGuideForPrint(): void {
+  if (!savedStateBeforePrint) {
+    savedStateBeforePrint = {
+      section: activeSection,
+      actor: activeActorFilter,
+      query: searchQuery,
+      title: document.title,
+    };
+  }
+  activeActorFilter = 'all';
+  searchQuery = '';
+  searchInput.value = '';
+  clearSearchBtn.classList.add('hidden');
+  setSection('all');
+  renderCast();
+  renderScenes();
+  renderBehaviorFilterBar();
+  renderBehaviors();
+  renderVisitors();
+  document.title = `BiddyBooSims — Cast, Behaviors & Scenes Guide (${APP_VERSION})`;
+}
+
+function restoreStateAfterPrint(): void {
+  if (!savedStateBeforePrint) return;
+  const prev = savedStateBeforePrint;
+  savedStateBeforePrint = null;
+  document.title = prev.title;
+  activeActorFilter = prev.actor;
+  searchQuery = prev.query;
+  searchInput.value = prev.query;
+  clearSearchBtn.classList.toggle('hidden', prev.query.length === 0);
+  setSection(prev.section);
+  renderCast();
+  renderScenes();
+  renderBehaviorFilterBar();
+  renderBehaviors();
+  renderVisitors();
+}
+
+function setPrintPreviewMode(active: boolean): void {
+  if (isPrintPreview === active) return;
+  isPrintPreview = active;
+  document.body.classList.toggle('print-preview-mode', active);
+  printBanner?.classList.toggle('hidden', !active);
+  printPreviewBtn?.classList.toggle('active-preview', active);
+  if (printPreviewBtn) {
+    printPreviewBtn.textContent = active ? '✕ Exit Print Preview' : '📄 Print Preview';
+  }
+  if (active) {
+    expandFullGuideForPrint();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  } else {
+    restoreStateAfterPrint();
+  }
+}
+
+function triggerPrintOrPdf(): void {
+  const wasPreview = isPrintPreview;
+  if (!wasPreview) {
+    expandFullGuideForPrint();
+  } else {
+    document.title = `BiddyBooSims — Cast, Behaviors & Scenes Guide (${APP_VERSION})`;
+  }
+  // Allow one animation frame so full expanded cards & light-paper styles settle before print snapshot
+  requestAnimationFrame(() => {
+    window.print();
+  });
+}
+
+window.addEventListener('beforeprint', () => {
+  if (!isPrintPreview) {
+    expandFullGuideForPrint();
+  } else {
+    document.title = `BiddyBooSims — Cast, Behaviors & Scenes Guide (${APP_VERSION})`;
+  }
+});
+
+window.addEventListener('afterprint', () => {
+  if (!isPrintPreview) {
+    restoreStateAfterPrint();
+  }
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && isPrintPreview) {
+    setPrintPreviewMode(false);
+  }
+});
+
+printPreviewBtn?.addEventListener('click', () => setPrintPreviewMode(!isPrintPreview));
+bannerExitBtn?.addEventListener('click', () => setPrintPreviewMode(false));
+printPdfBtn?.addEventListener('click', triggerPrintOrPdf);
+bannerPrintBtn?.addEventListener('click', triggerPrintOrPdf);
+
 // Initial render
 renderCast();
 renderScenes();

@@ -1,0 +1,93 @@
+# BiddyBooSims — Complete Cast, Behaviors & Set Scenes Reference (`V2.34`)
+
+> [!TIP]
+> Prefer a visual interactive poster? Open **`guide.html`** directly from the **📖 Cast & Guide** button in the top bar of the 3D Dollhouse!
+
+---
+
+## 1. Household Cast & Relationship Map
+
+```mermaid
+flowchart LR
+    Kandy["👓 Kandy\nPet Dad & Thor"]
+    Rani["👑 Queen Rani\nTortie Queen & Goddess"]
+    Raja["👼 Raja\nAngel Tabby & Speedster"]
+    Billie["👼 Billie\nAngel Guard & Commander"]
+    Milo["🎀 Milo\nMerle Chihuahua & Superdog"]
+    Ginger["🐱 Ginger Intruder\nCat-Flap Raider"]
+
+    Kandy -- "Devoted Door Butler & VIP Rubs" --> Rani
+    Kandy -- "Bongo Rubs & Laser Pointer" --> Raja
+    Kandy -- "Soothing Scritches" --> Billie
+    Kandy -- "Baby-Talk Tickles & Water Spray" --> Milo
+    Raja <-- "Best Pals Zoomies & Tug-of-War" --> Milo
+    Billie -- "Bowl Guardian & Tug-of-War" --> Milo
+    Billie -- "Police Halo Ejection!" --> Ginger
+    Rani -. "Mocks Belly Rolls & Drags Upside-Down" .-> Milo
+    Rani -. "Mocks Belly Rolls" .-> Raja
+    Rani -. "Mocks Belly Rolls" .-> Billie
+```
+
+| Character | Species & Height (`1.2×` pets) | Signature Accessories & Markings | Hero Costume (`Set Scene`) |
+| :--- | :--- | :--- | :--- |
+| **👓 Kandy** | Human (`1.80m`) | Salt-and-pepper hair & beard, black glasses, beige hoodie, jeans | ⚡ **Thor** (`1.86m`, armor, crimson cape, Mjölnir) |
+| **👑 Queen Rani** | Tortie Cat (`0.552m`) | Chestnut/charcoal coat, caramel cheek, creamy front-left paw, **24k Royal Tiara** | 🏛️ **Goddess of Olympus** (`2.0×` scale, silk chiton, laurel halo) |
+| **👼 Raja** | Tabby Cat (`0.552m`) | Silver-brown spots/stripes, pink sleep blep, **slim golden angel halo** | ⚡ **Speedster Raja** (crimson lightning suit & ear-fins) |
+| **👼 Billie** | Black Tomcat (`0.552m`) | Stocky black coat, left-ear V-notch, **slim golden / red-blue Police Halo** | 🛡️ **Security Commander** (armor, visor, cape, Security Dome) |
+| **🎀 Milo** | Blue-Merle Chihuahua (`0.524m` — 95% cat height) | Radar ears, white chest, **turquoise bow tie & green bell** | 🦸 **Super Milo** (tunic, red cape, 2m flight, laser eyes) |
+| **🐱 Ginger** | Visiting Tabby Cat (`0.552m`) | Cheeky orange mackerel tabby | *(Intruder villain in Billie's raid & Commander scene!)* |
+
+---
+
+## 2. All 5 Choreographed Thor's Hammer Set Scenes
+
+Click **Mjölnir** on the Living Room Filing Cabinet (`mjolnir_filing_cabinet_1`) to pick any scene on demand, or let them trigger autonomously during daytime! All 5 scenes gather the cast into wide Living Room spectator spots, lock the cinematic camera (press **`Esc`** or **🎥 Free Camera** anytime to orbit freely!), and apply staggered post-scene cooldown grace when finished.
+
+| # | Scene | Lead & Costume | Key Choreography & VFX Highlights |
+| :---: | :--- | :--- | :--- |
+| **1** | **⚡ The Power of Thor** | **Kandy** → *Thor* (`kandy_thor.glb`) | Lifts Mjölnir, recites the inscription, transforms in a lightning storm, **coils into an anticipation crouch**, rockets up in **superhero flight pose**, hovers at the top **whipping Mjölnir in a blazing spin**, then crashes down in a **three-point superhero one-knee slam**! |
+| **2** | **🏛️ Goddess Rani of Olympus** | **Queen Rani** → *Greek Goddess* (`rani_goddess.glb`) | Stands bipedally to tap Mjölnir (leaving it untouched), erupts into golden Olympus rays & scales to **2.0× divine Goddess stature** while Kandy & the pets bow, toss flowers, and kneel to kiss her extended royal paw! |
+| **3** | **⚡ Raja's Lightning Zoomies** | **Raja** → *Speedster* (`raja_speedster.glb`) | Transforms into a crimson speedster and blazes smooth high-speed **figure-of-8s across the Living Room furniture and walls** with golden lightning arcs and flame trails! |
+| **4** | **🛡️ Commander Billie vs. Ginger Intruder** | **Billie** → *Security Commander* (`billie_commander.glb`) | Sounds **RED ALERT**, raises a glowing translucent **Security Dome** around the Living Room, intercepts the sneaking Ginger Intruder, and marches him right out while everyone salutes! |
+| **5** | **🦸 Super Milo Takes Flight!** | **Milo** → *Super Milo* (`milo_superdog.glb`) | Soars **2 meters into the air** banking around the Living Room while everyone looks up in awe — then fires crimson **laser eyes** that accidentally toast Queen Rani to a smoky, crooked-tiara crisp! |
+
+---
+
+## 3. Complete Household & Outdoor Behaviors Matrix (17 Routines)
+
+### Kandy Routines (`KandyRoutinesModule`)
+| Behavior | Trigger (Manual & Auto) | Key Rules & Visual Details |
+| :--- | :--- | :--- |
+| **🚽 50/50 Toilet Routine** | Select Kandy → click Upstairs **Toilet** (`Random` / `Sit for Poo` / `Stand & Pee`), or autonomous | **Uninterruptible** (Rani's door demand waits!). Auto-cleans Raja's Bathroom TP mess first if present! **Sit-for-Poo**: trousers down around ankles over skin-matched boxers → **2.0s sit** → gentle slight forward lean wiping at **knee level** → trousers up → flush vortex → waits politely if Rani is on the Bathroom sink → soapy hand wash. **Stand-and-Pee**: 3s golden arched stream → flush → wash hands. |
+| **☕ Full Coffee Routine** | Select Kandy → click **Kitchen Right Counter** (`Random` / `Kitchen` / `Living Room`), or autonomous | Picks up electric kettle → fills under running kitchen tap stream → brews steaming mug → carries mug to Kitchen OR Living Room Sofa/Armchair → 5s slow sipping cycle → returns mug. |
+| **🚬 10-Second Smoke Break** | Select Kandy → click **Coffee Table** (`Grab Smoke`), or autonomous | Picks up cigarette from coffee table pack, sits down, raises cigarette, **tilts head gently back looking up** to blow expanding 3D translucent smoke rings. |
+| **🧹 Tabletop & Rack Tidy-Up** | Autonomous whenever a cat knocks props off tables/shelves | Walks over to knocked mugs, ashtrays, VR headsets, VR controllers, or gamepads and tidies them neatly back into place. |
+
+### Exterior Doors, Garden & Intruder (`DoorAndIntruderModule`)
+| Behavior | Trigger (Manual & Auto) | Key Rules & Visual Details |
+| :--- | :--- | :--- |
+| **👑 Queen Rani Royal Door Service** | Click **Front Door** or **Back Door** (or click Rani while waiting outside), or autonomous | Rani **refuses the cat flap** and waits strictly at the door. **Kandy only sprints to the door once Rani has actually arrived and is waiting** (never while she's still coming downstairs). In **Rain/Snow**, Rani peers out and dramatically turns back! Outside, Rani chases birds/squirrels or blooms **small red roses** on the lawn, then waits outside until Kandy opens the door to let her back in. |
+| **🚪 Back Door Cat Flap Garden Trips** | Select Raja, Billie, or Milo → click **Back Door**, or autonomous | Freely push through the swinging Kitchen cat flap onto the patio & green lawn to chase the flapping garden robin, pursue the bounding squirrel (Milo catches & releases!), or grow **yellow flowers** (Raja/Billie) / **striped candy sticks** (Milo). |
+| **🚨 Ginger Intruder & Officer Billie** | Click **Kitchen Cat Bowls** → *Trigger Ginger Intruder Raid*, or autonomous | Ginger sneaks in through the Back Door cat flap to raid the bowls. Kitchen residents flee in panic behind the sofa / front door. **Billie** smells him (even from another room!), activates his **flashing red-blue Police Halo + siren**, tells Ginger off, escorts him out the cat flap, and gets thanked by everyone! |
+
+### Pet Pranks, Play & Affection (`PetPranksAndMirrorModule`, `MiloAndTidyModule`, `BellyAndTugModule`, `PetBehaviorDirector`)
+| Behavior | Trigger (Manual & Auto) | Key Rules & Visual Details |
+| :--- | :--- | :--- |
+| **🐾 Belly-Up Floor Rolls & Kandy Rubs** | Click **any pet directly** → *Roll Belly-Up* or *Have Kandy Give Extra-Affectionate Rubs*, or autonomous | All 4 pets (`Rani, Raja, Billie, Milo`) roll onto their back on the floor with character-specific requests. **Queen Rani ignores/mocks other pets** and never obliges. Nearby **Raja, Billie, or Milo** walk over to nuzzle/pat while the roller kicks happily (`belly_roll_bliss`). **Kandy** kneels beside the pet with warm smiles and 4 completely distinct extra-affectionate styles! |
+| **🌈 Milo's Rainbow Tug-of-War** | Click **Rainbow Tug Rope** under TV or click **Milo** → *Play Rainbow Tug-of-War*, or autonomous | Milo fetches his braided rainbow rope beside his lime ball under the TV and invites **Raja, Billie, and Rani in strict nearest-first order**. If one refuses he tries the next; if **all 3 refuse**, he returns it under the TV and **sulks**. With **Billie or Raja**: moves to **Living Room center** for **3 quick 50/50 Best-of-3 rounds** with a live taut stretched rainbow rope between their mouths! With **Queen Rani**: she drags **upside-down Milo** across the Living Room floorboards and struts off laughing! Milo always returns the rope under the TV when finished. |
+| **🧸 Milo's 2× Brown Teddy Routine** | Select Milo → click **Brown Teddy Bear**, or autonomous *(NEVER if Kandy is in Living Room!)* | Carries his 2×-sized brown teddy to Living Room center for a 5s cheeky hump while nearby cats act disgusted. If Kandy walks in mid-routine, Kandy squirts Milo gently with a **3D water spray bottle** and Milo apologises & takes Teddy home; otherwise Milo finishes with a proud celebratory prance! |
+| **🧻 Raja's Bathroom TP Unravel Prank** | Select Raja → click Upstairs **Toilet**, or autonomous *(when Kandy isn't in Bathroom)* | Raja stands on hind legs batting the loo roll into a 3D white paper snowstorm and pounces in the pile. Kandy does **not** rush upstairs for it — instead, the next time Kandy walks into the Bathroom (randomly or for his toilet routine), he sweeps up Raja's mess **first** before carrying on! |
+| **🔴 Red Laser Pointer Frenzy** | Select Kandy or Raja → click **Coffee Table**, or autonomous | Kandy sweeps a glowing 3D red laser beam & dot across the Living Room floor & Coffee Table; Raja drops into butt-wiggle crouch-stalks and turbo pounces, Milo gets confused, and Queen Rani scoffs — until the dot crosses her paw for one sneaky swipe! |
+| **🪞 Queen Rani's Magic Bathroom Mirror** | Select Queen Rani → click **Bathroom Sink**, or autonomous | Rani jumps onto the sink, asks the enchanted mirror who's prettiest, sees glowing neighbour **Lacy** appear in the glass, scoffs indignantly, and pees on the mirror while Bathroom witnesses giggle! |
+| **🛏️ Milo Night/Morning Plaid Blanket** | Automatic at **Night** / **Morning** (toggle via `🕒 Time` HUD button) | At Night, Milo picks up his blue plaid blanket from under the TV, carries it upstairs to Bedroom 1, and snuggles inside the blanket mound; in the Morning he carries it back downstairs to the Living Room! |
+| **🛡️ Milo Protective Toy Guard** | Select Kandy or any cat → click Milo's **Blanket / Ball / Teddy / Rainbow Rope** to pinch, or autonomous | If anyone lifts Milo's toys, Milo sprints over barking angrily until the startled thief drops it, then Milo carries it proudly back home under the TV! |
+| **🥣 Billie Bowl Guardian & Tag Zoomies** | Autonomous (`PetBehaviorDirector`) | Billie catches Milo sneaking from the cat bowls and sends him back to his own turquoise bowl; Raja & Milo regularly erupt into high-speed indoor tag zoomies with springy leaps! |
+| **🐾 Cat Surface `BAP!` Knock-Offs** | Autonomous / click Coffee Table, PC Desk, Counter, or Baker's Rack as Raja/Billie | Raja & Billie leap up onto surfaces and bat mugs, ashtrays, VR headsets, VR controllers, and gamepads onto the floor (`BAP!`) — Queen Rani never bats the Baker's Rack! |
+
+---
+
+## 4. Autonomy Toggle & Manual Action Queue
+
+- **✨ Autonomy ON (default)**: Characters live independently — wandering rooms, sitting/napping, chatting via the Bio-Driven Conversation Generator, running all 17 household/outdoor routines, and occasionally firing Hammer Set Scenes.
+- **✨ Autonomy OFF**: Pauses all self-directed roaming, random chats, and autonomous triggers — turning the house into a peaceful manual sandbox where characters only act when *you* click them!
+- **⏳ Manual Action Queue (`ManualActionQueue`)**: Whether Autonomy is ON or OFF, clicking any action while a character is busy (e.g., on the stairs, in a scene, or finishing the toilet) **queues it next in FIFO order** with a toast notification instead of ignoring your click!

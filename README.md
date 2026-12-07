@@ -1,8 +1,43 @@
-# BiddyBooSims (3D Dollhouse Edition)
+# BiddyBooSims (3D Dollhouse Edition — V2.34)
 
-A stylized 3D *Sims*-inspired living dollhouse built with **Vite + TypeScript + Three.js**, featuring a 2-floor cutaway house, moveable furniture on a `0.5m` grid, multi-floor A\* pathfinding with smooth steering, smoothly animated 3D **Kandy & Queen Rani**, and a **Bio-Driven Conversation Generator + Conversation Lab**.
+A living 3D *Sims*-inspired cutaway dollhouse built with **Vite + TypeScript + Three.js**, featuring a 2-floor L-shaped home (`12.5m × 7.0m`, 6 rooms + front/back gardens), live Build/Move Mode on a `0.5m` grid, multi-floor A\* pathfinding with smooth steering, a **full 3D GLB cast** (with hot-swappable Hero Costumes & Classic rig fallback), **5 choreographed Thor's Hammer Set Scenes**, **15+ autonomous & click-triggered household routines**, a **60-second 3D DVR Instant Replay scrubber**, a **Bio-Driven Conversation Generator + Lab**, and an interactive **Cast, Behaviors & Scenes Visual Guide**.
 
-See [Docs/PROJECT_BIBLE.md](Docs/PROJECT_BIBLE.md) for the full cast, house blueprint, and phased roadmap.
+### Documentation & Companion Pages
+- **Live 3D Dollhouse**: `./index.html` (`http://127.0.0.1:5200/`)
+- **Visual Cast, Behaviors & Set Scenes Infographic**: `./guide.html` (also linked right from the top HUD bar as **📖 Cast & Guide**)
+- **Bio-Driven Conversation Lab**: `./lab.html` (linked from the top HUD bar)
+- **Master Project Bible**: [Docs/PROJECT_BIBLE.md](Docs/PROJECT_BIBLE.md)
+- **Complete Behaviors & Scenes Reference**: [Docs/BEHAVIORS_AND_SCENES.md](Docs/BEHAVIORS_AND_SCENES.md)
+- **3D GLB Models Inventory**: [public/assets/models/README.md](public/assets/models/README.md)
+- **Visitor Bio & Topic Format**: [Docs/Bio Format.txt](Docs/Bio%20Format.txt)
+
+---
+
+## Highlights (V2.34)
+
+- **Full 3D Cast (6 Characters + 5 Hero Costumes)**:
+  - **👓 Kandy** (Avaturn humanoid + Mixamo & Meshy daily-life mocap + sculpted 3D **Thor** costume & Mjölnir)
+  - **👑 Queen Rani** (fluffy tortie cat + golden Royal Tiara + **Goddess of Olympus** costume)
+  - **👼 Raja** (spotted tabby angel cat + slim floating golden halo + **Speedster** costume)
+  - **👼 Billie** (broad black angel tomcat + slim golden / red-blue **Police Halo** + **Security Commander** costume)
+  - **🎀 Milo** (blue-merle Chihuahua at 95% cat height + turquoise bow tie + **Superdog** cape & laser eyes)
+  - **🐱 Ginger Intruder** (visiting neighbourhood cat who sneaks in through the Back Door cat flap!)
+- **5 Choreographed Thor's Hammer Set Scenes** (click Mjölnir on the Living Room filing cabinet or let them fire autonomously):
+  1. ⚡ **Kandy — The Power of Thor** (crouch anticipation → skyward superhero flight → top hover hammer-spin → three-point knee slam)
+  2. 🏛️ **Queen Rani — Goddess of Olympus** (bipedal hammer tap → 2.0× divine Goddess glow → court bows & paw kisses)
+  3. ⚡ **Raja — Wall-Run Lightning Zoomies** (high-speed figure-of-8s across furniture & walls with lightning trails)
+  4. 🛡️ **Billie — Security Commander Takedown** (dome shield Red Alert vs. Ginger Intruder)
+  5. 🦸 **Milo — Super Milo 2m Flight & Lasers** (soars 2m aloft and accidentally toasts Queen Rani to a smoky crisp!)
+- **15+ Living Household Routines**:
+  - **Kandy**: 50/50 Toilet Routine (Sit-for-Poo w/ 2s sit, knee-level wipe, trousers-down, flush & sink wait vs. Stand-and-Pee), Full Coffee Routine (kettle → kitchen sink stream → brew → 5s sip → return mug), 10s Smoke Break with tilted-back smoke rings, Tabletop Tidy-Up, Bathroom TP Mess Auto-Clean (cleans Raja's mess first whenever entering Bathroom!), and Extra-Affectionate Per-Pet Belly Rubs.
+  - **Queen Rani**: Royal Front/Back Door Service (refuses cat flap, weather turn-back in rain/snow, Kandy only sprints once she's waiting at the door), Enchanted Magic Bathroom Mirror (Lacy reveal → royal outrage → bathroom witness giggles), and mocking other pets who roll belly-up!
+  - **Raja & Billie**: Independent Back Door Cat Flap garden excursions (chasing birds/squirrels, blooming garden flowers), Bathroom Toilet-Paper Unravel Prank (Raja), Red Laser Pointer Frenzy (Kandy + Raja + Rani's secret paw swipe), Baker's Rack & Tabletop `BAP!` knock-offs, Billie's Bowl Guardian, and Billie's Police-Halo Ginger Intruder Ejection (with Kitchen panic evacuation & post-chase praise!).
+  - **Milo**: **Rainbow Braided Tug-of-War** (fetches rope beside his lime ball under TV → asks Raja/Billie/Rani nearest-first → 3 quick 50/50 Best-of-3 rounds in center Living Room, OR Queen Rani drags upside-down Milo across the floor laughing, OR Milo returns rope & sulks if all 3 refuse!), **2× Brown Teddy Bear** cheeky Living Room routine (with Kandy water-spray interruption!), Night/Morning Plaid Blanket carry upstairs, Protective Toy Guard, Best-Pals Tag Zoomies with Raja, and Cat Flap garden candy-stick blooms.
+  - **All 4 Pets**: **Belly-Up Floor Rolls & Mutual Affection** (pets roll belly-up asking/demanding rubs; nearby Raja/Billie/Milo oblige in their own style; Queen Rani mocks & ignores; Kandy kneels for tailored extra-affectionate rubs).
+- **Manual Action Queue & Smart Autonomy**: Clicking any action while a character is busy queues it next in FIFO order (never silently ignored), while **Autonomy ON/OFF** toggles self-directed roaming, banter, and routines without disabling manual clicks.
+- **60-Second 3D DVR Instant Replay & Clickable Chat Log**: Pause, step `-5s`, scrub at `1× / 0.5×`, orbit freely during replay, or click any line in the last-60s Conversation Log to rewind directly to that moment!
+
+---
 
 ## Quick Start
 
@@ -11,22 +46,25 @@ npm install
 npm run dev
 ```
 
-- **3D Dollhouse**: `http://localhost:5173/`
+- **3D Dollhouse**: `http://localhost:5173/` (or `http://127.0.0.1:5200/` when run with `--port 5200`)
+- **Cast, Behaviors & Scenes Infographic**: `http://localhost:5173/guide.html`
 - **Conversation Lab**: `http://localhost:5173/lab.html`
 
 ## Scripts
 
 - `npm run dev` — Start local Vite development server
-- `npm test` — Run Vitest unit tests (multi-floor A\*, Build/Move validation, Bio-Driven Dialogue & Canon Validator)
-- `npm run build` — Type-check and build static production bundle into `dist/`
+- `npm test` — Run all Vitest test suites (`123+` tests covering multi-floor A\*, stair traffic, Build/Move & layout migrations, mesh bounds, performance budgets, replay, dialogue canon validator, all household routines, and Set Scenes)
+- `npm run build` — Type-check (`tsc --noEmit`) and build static production bundle into `dist/`
 
-## Controls
+## Controls & Shortcuts
 
-- **Orbit / Pan / Zoom**: Drag left-mouse / right-mouse / scroll wheel
-- **Walk / Interact**: Click any walkable floor tile or furniture piece
+- **Camera**: Left-drag orbit • Right-drag pan • Scroll zoom • **🎥 Reset View** button
+- **Interact / Queue Command**: Select a character in the bottom dock, then click any floor tile, smart furniture piece, exterior door, rainbow tug rope, Mjölnir cabinet, or click **any pet directly** for Belly Rubs & Tug-of-War
 - **Floors**: `1` Downstairs • `2` Upstairs • `3` Full Cutaway
-- **Build / Move Mode**: `B` toggle • Click furniture to pick up • `R` (or right-click) to rotate `90°` • `Esc` to cancel
+- **Walls**: `Walls: Auto` (Sims camera-facing cutaway) • `Down` • `Up`
+- **Build / Move Mode**: `B` toggle • Click furniture to pick up or choose from the searchable Catalog • `R` / Right-click to rotate `90°` • `Del` / `Backspace` remove • `Esc` cancel
+- **60s Instant Replay**: `Space` Play/Pause • `[` Step back 5s • `]` Step forward 5s • `Esc` Return to Live (or unlock Set Scene camera)
 
 ## Deployment (GitHub Pages)
 
-Pushing to `main` automatically runs tests, builds `dist/` with relative asset paths (`base: './'`), and publishes via `.github/workflows/deploy-pages.yml`. Enable **Settings → Pages → Source: GitHub Actions** in the GitHub repository.
+Pushing to `main` automatically runs tests, builds `dist/` with relative asset paths (`base: './'`), and publishes `index.html`, `lab.html`, and `guide.html` via `.github/workflows/deploy-pages.yml`. Enable **Settings → Pages → Source: GitHub Actions** in the GitHub repository.

@@ -1,0 +1,864 @@
+import { APP_VERSION } from './config/version';
+
+type ActorFilterId = 'all' | 'kandy' | 'rani' | 'raja' | 'billie' | 'milo' | 'ginger';
+
+interface CastCardData {
+  id: Exclude<ActorFilterId, 'all'>;
+  name: string;
+  emoji: string;
+  role: string;
+  speciesHeight: string;
+  accent: string;
+  swatches: Array<{ hex: string; label: string }>;
+  swatchCaption: string;
+  summary: string;
+  costume: string;
+  glbLabel: string;
+  stats: Array<{ label: string; value: number }>;
+  highlights: string[];
+  portraitSvg: string;
+}
+
+interface SceneCardData {
+  id: string;
+  icon: string;
+  title: string;
+  leadId: Exclude<ActorFilterId, 'all'>;
+  leadLabel: string;
+  accent: string;
+  quote: string;
+  costumeBadge: string;
+  vfxBadge: string;
+  steps: [string, string, string, string];
+}
+
+interface BehaviorCardData {
+  id: string;
+  icon: string;
+  title: string;
+  category: string;
+  actors: Array<Exclude<ActorFilterId, 'all'>>;
+  description: string;
+  manualTrigger: string;
+  specialRule: string;
+}
+
+interface VisitorPreviewData {
+  emoji: string;
+  name: string;
+  role: string;
+  summary: string;
+}
+
+const CAST_DATA: readonly CastCardData[] = [
+  {
+    id: 'kandy',
+    name: 'Kandy',
+    emoji: '👓',
+    role: 'Pet Dad & Royal Butler',
+    speciesHeight: 'Human • 1.80m GLB',
+    accent: '#f59e0b',
+    swatches: [
+      { hex: '#e09b6c', label: 'Tan skin' },
+      { hex: '#d5ba94', label: 'Beige hoodie' },
+      { hex: '#4f7da6', label: 'Blue jeans' },
+      { hex: '#1d1816', label: 'Glasses' },
+    ],
+    swatchCaption: 'Salt-and-pepper beard & glasses',
+    summary:
+      'Retired, chilled, and openly devoted to Queen Rani. Makes proper coffee, enjoys a smoke break, sweeps up pet pranks, and gives uniquely tailored belly rubs to all 4 pets.',
+    costume: '⚡ God of Thunder (Thor) — Sculpted Asgardian armor, crimson cape & lightning Mjölnir',
+    glbLabel: 'kandy_avaturn + kandy_thor',
+    stats: [
+      { label: 'Devotion to Rani', value: 100 },
+      { label: 'Patience', value: 92 },
+      { label: 'Marvel Fandom', value: 98 },
+      { label: 'Belly-Rub Skill', value: 100 },
+    ],
+    highlights: ['50/50 Toilet', 'Full Coffee Brew', 'Smoke Rings', 'Per-Pet Rubs', 'TP Auto-Clean'],
+    portraitSvg: `<svg viewBox="0 0 64 64" width="60" height="60" aria-hidden="true">
+      <circle cx="32" cy="28" r="16" fill="#e09b6c"/>
+      <path d="M16 25 C17 12 47 12 48 25 C44 19 20 19 16 25 Z" fill="#3b3737"/>
+      <path d="M19 32 C20 44 44 44 45 32 C41 37 23 37 19 32 Z" fill="#464446"/>
+      <rect x="19" y="24" width="11" height="7" rx="2" fill="#0f172a" stroke="#111" stroke-width="2"/>
+      <rect x="34" y="24" width="11" height="7" rx="2" fill="#0f172a" stroke="#111" stroke-width="2"/>
+      <line x1="30" y1="27" x2="34" y2="27" stroke="#111" stroke-width="2"/>
+      <path d="M14 58 C16 46 48 46 50 58 Z" fill="#d5ba94"/>
+    </svg>`,
+  },
+  {
+    id: 'rani',
+    name: 'Queen Rani',
+    emoji: '👑',
+    role: 'Queen of the House',
+    speciesHeight: 'Tortie Cat • 0.552m (1.2×)',
+    accent: '#ec4899',
+    swatches: [
+      { hex: '#8c4c24', label: 'Chestnut' },
+      { hex: '#423631', label: 'Charcoal' },
+      { hex: '#edd0a4', label: 'Cream left paw' },
+      { hex: '#fad24d', label: '24k Tiara' },
+    ],
+    swatchCaption: 'Tortie coat, creamy paw & tiara',
+    summary:
+      'Regal, aloof queen who refuses the cat flap, turns back from British rain, consults the Magic Bathroom Mirror, mocks other pets’ belly rolls, and drags upside-down Milo in tug-of-war!',
+    costume: '🏛️ Goddess Rani of Olympus — 2.0× scale, ivory & gold chiton, laurel sunburst halo',
+    glbLabel: 'rani_meshy + rani_goddess',
+    stats: [
+      { label: 'Royal Dignity', value: 100 },
+      { label: 'Sassy Attitude', value: 96 },
+      { label: 'Rain Tolerance', value: 4 },
+      { label: 'Obliging Others', value: 0 },
+    ],
+    highlights: ['Royal Door Service', 'Magic Mirror', 'Red Garden Roses', 'Drags Milo', 'Secret Laser Swipe'],
+    portraitSvg: `<svg viewBox="0 0 64 64" width="60" height="60" aria-hidden="true">
+      <polygon points="16,28 21,12 30,22" fill="#6e3a1c"/>
+      <polygon points="48,28 43,12 34,22" fill="#3a2e29"/>
+      <circle cx="32" cy="36" r="17" fill="#8c4c24"/>
+      <path d="M32 19 A17 17 0 0 1 49 36 L34 36 Z" fill="#423631"/>
+      <circle cx="24" cy="40" r="6" fill="#cfa06c" opacity="0.8"/>
+      <circle cx="25" cy="34" r="3" fill="#a4ca94"/>
+      <circle cx="39" cy="34" r="3" fill="#a4ca94"/>
+      <polygon points="22,20 26,11 32,16 38,11 42,20" fill="#fad24d" stroke="#b87400" stroke-width="1"/>
+      <circle cx="32" cy="15" r="2" fill="#f43f8e"/>
+    </svg>`,
+  },
+  {
+    id: 'raja',
+    name: 'Raja',
+    emoji: '👼',
+    role: 'Playful Angel Joker',
+    speciesHeight: 'Tabby Cat • 0.552m (1.2×)',
+    accent: '#eab308',
+    swatches: [
+      { hex: '#958b7e', label: 'Silver tabby' },
+      { hex: '#292421', label: 'Dark stripes' },
+      { hex: '#c8df5c', label: 'Chartreuse eyes' },
+      { hex: '#fde047', label: 'Slim Halo' },
+    ],
+    swatchCaption: 'Spotted tabby, pink blep & halo',
+    summary:
+      'High-energy prankster with a subtle slim floating golden halo. Unspools Bathroom loo roll, chases Kandy’s red laser dot, bats Baker’s Rack VR gear, and plays tag & tug-of-war with Milo.',
+    costume: '⚡ Speedster Raja — Crimson lightning suit, golden ear-fins & wall-run trails',
+    glbLabel: 'raja_meshy + raja_speedster',
+    stats: [
+      { label: 'Zoomies Speed', value: 100 },
+      { label: 'Mischief Level', value: 98 },
+      { label: 'Laser Focus', value: 95 },
+      { label: 'Cuddle Energy', value: 88 },
+    ],
+    highlights: ['Bathroom TP Prank', 'Red Laser Frenzy', 'Baker Rack BAP!', 'Tag & Tug w/ Milo', 'Cat Flap'],
+    portraitSvg: `<svg viewBox="0 0 64 64" width="60" height="60" aria-hidden="true">
+      <ellipse cx="32" cy="10" rx="14" ry="3.2" fill="none" stroke="#fde047" stroke-width="2.2"/>
+      <polygon points="17,30 21,15 30,24" fill="#958b7e"/>
+      <polygon points="47,30 43,15 34,24" fill="#958b7e"/>
+      <circle cx="32" cy="38" r="16" fill="#958b7e"/>
+      <path d="M26 24 L29 30 M32 23 L32 30 M38 24 L35 30" stroke="#292421" stroke-width="2.2" stroke-linecap="round"/>
+      <circle cx="25" cy="37" r="3" fill="#c8df5c"/>
+      <circle cx="39" cy="37" r="3" fill="#c8df5c"/>
+      <ellipse cx="32" cy="45" rx="3" ry="2.2" fill="#ee7c91"/>
+    </svg>`,
+  },
+  {
+    id: 'billie',
+    name: 'Billie',
+    emoji: '👼',
+    role: 'Strong Silent Guardian',
+    speciesHeight: 'Black Tomcat • 0.552m (1.2×)',
+    accent: '#64748b',
+    swatches: [
+      { hex: '#2a2629', label: 'Black fur' },
+      { hex: '#9dcab1', label: 'Seafoam eyes' },
+      { hex: '#fde047', label: 'Angel Halo' },
+      { hex: '#3b82f6', label: 'Police Halo' },
+    ],
+    swatchCaption: 'Left-ear notch & Police Halo',
+    summary:
+      'Broad, stoic angel tomcat with a heart of gold. Guards the cat bowls from sneaky Milo, activates a flashing red-blue Police Halo to eject Ginger Intruder, and plays fair Best-of-3 tug!',
+    costume: '🛡️ Security Commander Billie — Tactical visor, cape & glowing Security Dome',
+    glbLabel: 'billie_meshy + billie_commander',
+    stats: [
+      { label: 'Security Sense', value: 100 },
+      { label: 'Stoic Cool', value: 96 },
+      { label: 'Protective Heart', value: 98 },
+      { label: 'Words Spoken', value: 18 },
+    ],
+    highlights: ['Police Halo Patrol', 'Bowl Guardian', 'Best-of-3 Tug', 'Big-Brother Nuzzles', 'Cat Flap'],
+    portraitSvg: `<svg viewBox="0 0 64 64" width="60" height="60" aria-hidden="true">
+      <ellipse cx="32" cy="10" rx="14" ry="3.2" fill="none" stroke="#fde047" stroke-width="2.2"/>
+      <polygon points="15,32 19,16 29,24" fill="#2a2629"/>
+      <polygon points="49,32 45,16 35,24" fill="#2a2629"/>
+      <polygon points="17,19 21,21 19,23" fill="#0f172a"/>
+      <ellipse cx="32" cy="39" rx="18" ry="16" fill="#2a2629"/>
+      <circle cx="25" cy="37" r="3.2" fill="#9dcab1"/>
+      <circle cx="39" cy="37" r="3.2" fill="#9dcab1"/>
+      <path d="M28 45 Q32 43 36 45" stroke="#94a3b8" stroke-width="1.8" fill="none"/>
+    </svg>`,
+  },
+  {
+    id: 'milo',
+    name: 'Milo',
+    emoji: '🎀',
+    role: 'Yappy Bow-Tie Chihuahua',
+    speciesHeight: 'Dog • 0.524m (95% Cat Height)',
+    accent: '#14b8a6',
+    swatches: [
+      { hex: '#9097a2', label: 'Blue merle' },
+      { hex: '#d4ab7c', label: 'Tan cheeks' },
+      { hex: '#0d9488', label: 'Turquoise bow' },
+      { hex: '#ec4899', label: 'Pink knot' },
+    ],
+    swatchCaption: 'Radar ears & turquoise bow tie',
+    summary:
+      'Energetic blue-merle pup standing proud at 95% cat height. Fiercely guards his under-TV toys (2× Teddy, Blanket, Lime Ball, Rainbow Tug Rope), carries his blanket upstairs at night, and adores tummy tickles!',
+    costume: '🦸 Super Milo — Royal-blue tunic, crimson cape, 2m flight & laser eyes',
+    glbLabel: 'milo_meshy + milo_superdog',
+    stats: [
+      { label: 'Enthusiasm', value: 100 },
+      { label: 'Toy Guarding', value: 97 },
+      { label: 'Belly-Kick Speed', value: 100 },
+      { label: 'Subtlety w/ Teddy', value: 8 },
+    ],
+    highlights: ['Rainbow Tug-of-War', '2× Brown Teddy', 'Night Blanket Carry', 'Toy Guard', 'Garden Candy Sticks'],
+    portraitSvg: `<svg viewBox="0 0 64 64" width="60" height="60" aria-hidden="true">
+      <polygon points="10,24 18,12 27,26" fill="#9097a2"/>
+      <polygon points="54,24 46,12 37,26" fill="#9097a2"/>
+      <circle cx="32" cy="34" r="14" fill="#9097a2"/>
+      <circle cx="24" cy="36" r="5" fill="#d4ab7c" opacity="0.85"/>
+      <circle cx="40" cy="36" r="5" fill="#d4ab7c" opacity="0.85"/>
+      <circle cx="26" cy="32" r="2.8" fill="#1e1b18"/>
+      <circle cx="38" cy="32" r="2.8" fill="#1e1b18"/>
+      <circle cx="32" cy="37" r="2.4" fill="#1e1b18"/>
+      <polygon points="22,50 32,54 22,58" fill="#0d9488"/>
+      <polygon points="42,50 32,54 42,58" fill="#0d9488"/>
+      <circle cx="32" cy="54" r="3" fill="#ec4899"/>
+    </svg>`,
+  },
+  {
+    id: 'ginger',
+    name: 'Ginger Intruder',
+    emoji: '🐱',
+    role: 'Cheeky Cat-Flap Raider',
+    speciesHeight: 'Visiting Tabby • 0.552m (Lazy GLB)',
+    accent: '#f97316',
+    swatches: [
+      { hex: '#ea580c', label: 'Ginger coat' },
+      { hex: '#fed7aa', label: 'Cream muzzle' },
+      { hex: '#9a3412', label: 'Tabby stripes' },
+    ],
+    swatchCaption: 'Neighbourhood bowl raider',
+    summary:
+      'Audacious orange tabby from next door who sneaks in through the Kitchen Back Door cat flap to raid the cat bowls — triggering Kitchen evacuation panic until Officer Billie marches him straight back out!',
+    costume: '🚨 Wanted Intruder — Target of Officer Billie’s Police Halo & Commander Shield Scene',
+    glbLabel: 'ginger_meshy (lazy-loaded)',
+    stats: [
+      { label: 'Audacity', value: 100 },
+      { label: 'Sneakiness', value: 78 },
+      { label: 'Chance vs Billie', value: 0 },
+      { label: 'Escape Speed', value: 94 },
+    ],
+    highlights: ['Cat-Flap Bowl Raid', 'Spooks Kitchen Cast', 'Ejected by Billie', 'Commander Scene Cameo'],
+    portraitSvg: `<svg viewBox="0 0 64 64" width="60" height="60" aria-hidden="true">
+      <polygon points="16,28 21,13 30,23" fill="#ea580c"/>
+      <polygon points="48,28 43,13 34,23" fill="#ea580c"/>
+      <circle cx="32" cy="37" r="16" fill="#f97316"/>
+      <path d="M24 24 L27 30 M32 23 L32 30 M40 24 L37 30" stroke="#9a3412" stroke-width="2.4" stroke-linecap="round"/>
+      <circle cx="25" cy="36" r="3" fill="#fde047"/>
+      <circle cx="39" cy="36" r="3" fill="#fde047"/>
+      <ellipse cx="32" cy="43" rx="6" ry="4" fill="#fed7aa"/>
+    </svg>`,
+  },
+];
+
+const SCENES_DATA: readonly SceneCardData[] = [
+  {
+    id: 'kandy_thor',
+    icon: '⚡',
+    title: 'The Power of Thor',
+    leadId: 'kandy',
+    leadLabel: 'Lead: Kandy → Thor',
+    accent: '#38bdf8',
+    quote: '“Whosoever holds this hammer, if he be worthy, shall possess the power of Thor.”',
+    costumeBadge: 'kandy_thor.glb',
+    vfxBadge: 'Lightning Storm + Top Spin',
+    steps: [
+      'Lifts Mjölnir from cabinet & recites the Asgardian inscription',
+      'Thunderclap transform into 3D Thor + anticipation knee crouch',
+      'Rockets skyward in superhero flight & whips Mjölnir spinning at apex',
+      'Crashes down in an iconic three-point one-knee superhero slam!',
+    ],
+  },
+  {
+    id: 'rani_goddess',
+    icon: '🏛️',
+    title: 'Goddess Rani of Olympus',
+    leadId: 'rani',
+    leadLabel: 'Lead: Queen Rani → Goddess',
+    accent: '#ec4899',
+    quote: '“Kneel, mortals — Her Majesty requires flower petals and reverent paw kisses!”',
+    costumeBadge: 'rani_goddess.glb (2.0×)',
+    vfxBadge: 'Olympus Rays + Petals',
+    steps: [
+      'Stands bipedally to tap Mjölnir without even needing to lift it',
+      'Golden Olympus rays transform Rani into a 2.0× Greek Goddess',
+      'Kandy & all 3 pets bow repeatedly tossing celebratory blossoms',
+      'Subjects step forward to kneel and kiss Rani’s extended creamy paw!',
+    ],
+  },
+  {
+    id: 'raja_speedster',
+    icon: '⚡',
+    title: 'Raja’s Lightning Zoomies',
+    leadId: 'raja',
+    leadLabel: 'Lead: Raja → Speedster',
+    accent: '#eab308',
+    quote: '“Blink and you’ll miss me — warp-speed figure-of-8s across the walls!!”',
+    costumeBadge: 'raja_speedster.glb',
+    vfxBadge: 'Speed Bolts + Wall Flames',
+    steps: [
+      'Taps Mjölnir & sparks into his crimson Speedster hero suit',
+      'Launches cleanly into continuous non-stop high-speed figure-of-8s',
+      'Banks up across the Living Room furniture & walls trailing sparks',
+      'Skids to a triumphant center-stage bow to cheering applause!',
+    ],
+  },
+  {
+    id: 'billie_guardian',
+    icon: '🛡️',
+    title: 'Commander Billie vs. Ginger Intruder',
+    leadId: 'billie',
+    leadLabel: 'Lead: Billie → Security Commander',
+    accent: '#60a5fa',
+    quote: '“RED ALERT!! Perimeter dome online — move along, Ginger!”',
+    costumeBadge: 'billie_commander.glb',
+    vfxBadge: 'Security Dome + Red Alert',
+    steps: [
+      'Activates Security Commander armor, visor & glowing dome shield',
+      'Red Alert alarm sounds as Ginger Intruder tries sneaking inside',
+      'Commander Billie intercepts Ginger nose-to-nose at the perimeter',
+      'Marches Ginger back outside while Kandy & pets salute Officer Billie!',
+    ],
+  },
+  {
+    id: 'milo_superdog',
+    icon: '🦸',
+    title: 'Super Milo Takes Flight!',
+    leadId: 'milo',
+    leadLabel: 'Lead: Milo → Super Milo',
+    accent: '#14b8a6',
+    quote: '“UP, UP AND AWOO!! Oops—sorry about your tiara, Queen Rani!!”',
+    costumeBadge: 'milo_superdog.glb',
+    vfxBadge: '2m Flight + Laser Eyes',
+    steps: [
+      'Dons royal-blue tunic & crimson cape as everyone looks skyward',
+      'Soars 2 meters high banking superhero loops around the Living Room',
+      'Fires glowing crimson laser eyes — accidentally toasting Queen Rani!',
+      'Lands proudly while smoky, crooked-tiara Rani glares indignantly!',
+    ],
+  },
+];
+
+const BEHAVIORS_DATA: readonly BehaviorCardData[] = [
+  {
+    id: 'belly_rolls',
+    icon: '🐾',
+    title: 'All-Pets Belly-Up Floor Rolls & Kandy Rubs',
+    category: 'Pet Play & Affection',
+    actors: ['kandy', 'rani', 'raja', 'billie', 'milo'],
+    description:
+      'All 4 pets roll belly-up on the floor asking/demanding rubs. Nearby Raja, Billie, or Milo oblige with nuzzles while the roller kicks happily. Kandy kneels with 4 unique styles (royal velvet for Rani, bongo-belly for Raja, soothing scritches for Billie, baby-talk tickles for Milo)!',
+    manualTrigger: 'Click ANY pet directly → Roll Belly-Up or Have Kandy Give Extra-Affectionate Rubs!',
+    specialRule: 'Queen Rani ALWAYS ignores or mocks other rolling pets and NEVER obliges.',
+  },
+  {
+    id: 'rainbow_tug',
+    icon: '🌈',
+    title: 'Milo’s Rainbow Braided Tug-of-War',
+    category: 'Pet Play & Affection',
+    actors: ['milo', 'raja', 'billie', 'rani'],
+    description:
+      'Milo fetches his rainbow tug rope beside his lime ball under the TV and invites Raja, Billie, & Rani in nearest-first order. With Billie/Raja: 3 quick 50/50 Best-of-3 rounds in center Living Room with a live stretched rainbow rope! With Rani: she drags upside-down Milo across the floor laughing! If all 3 say no, Milo puts the rope back & sulks.',
+    manualTrigger: 'Click the Rainbow Tug Rope under the TV, or click Milo → Play Rainbow Tug-of-War!',
+    specialRule: 'Milo always carries the rainbow rope back to its home spot next to his lime ball under the TV.',
+  },
+  {
+    id: 'kandy_toilet',
+    icon: '🚽',
+    title: 'Kandy 50/50 Bathroom Toilet Routine',
+    category: 'Kandy Routine',
+    actors: ['kandy', 'rani', 'raja'],
+    description:
+      '50% Sit-for-Poo (trousers down over skin-matched boxers → 2s sit → gentle knee-level wipe → trousers up → flush → soapy hand wash) vs. 50% Stand-and-Pee (3s golden arc → flush → hand wash).',
+    manualTrigger: 'Select Kandy → click Upstairs Toilet (50/50, Sit for Poo, or Stand & Pee).',
+    specialRule: 'Uninterruptible (Rani waits!). Cleans Raja’s TP mess FIRST if present, and waits if Rani is on the sink!',
+  },
+  {
+    id: 'kandy_coffee',
+    icon: '☕',
+    title: 'Kandy Full Coffee Routine',
+    category: 'Kandy Routine',
+    actors: ['kandy'],
+    description:
+      'Grabs counter kettle → fills under running kitchen sink stream → brews steaming mug → carries it to Kitchen or Living Room Sofa/Armchair → 5s slow sipping cycle → returns mug.',
+    manualTrigger: 'Select Kandy → click Kitchen Right Counter (Random, Kitchen, or Living Room).',
+    specialRule: 'Pets in the room chime in with cheeky remarks while Kandy brews and sips.',
+  },
+  {
+    id: 'kandy_smoke',
+    icon: '🚬',
+    title: 'Kandy 10-Second Smoke Break',
+    category: 'Kandy Routine',
+    actors: ['kandy'],
+    description:
+      'Grabs a cigarette from the Living Room Coffee Table, sits comfortably, raises cigarette to mouth, and tilts his head gently back looking up to blow expanding 3D smoke rings.',
+    manualTrigger: 'Select Kandy → click Living Room Coffee Table → Grab Smoke.',
+    specialRule: 'Requires cigarette pack intact on coffee table (Kandy tidies it first if a cat knocked it off!).',
+  },
+  {
+    id: 'rani_door',
+    icon: '👑',
+    title: 'Queen Rani Royal Front/Back Door Service',
+    category: 'Door & Garden',
+    actors: ['rani', 'kandy'],
+    description:
+      'Rani refuses the cat flap and walks to the Front or Back Door to summon Kandy. Outside she chases birds/squirrels or blooms small red roses, then waits outside until Kandy opens the door.',
+    manualTrigger: 'Click Front or Back Door (or click Rani while she’s waiting outside!).',
+    specialRule: 'Kandy ONLY runs to the door once Rani has arrived & is waiting. Rani turns back in Rain/Snow!',
+  },
+  {
+    id: 'cat_flap',
+    icon: '🚪',
+    title: 'Back Door Cat Flap Garden Excursions',
+    category: 'Door & Garden',
+    actors: ['raja', 'billie', 'milo'],
+    description:
+      'Raja, Billie, and Milo freely push through the swinging Kitchen cat flap onto the patio & lawn to chase the flapping robin, pursue the bounding squirrel, or bloom yellow flowers / Milo candy sticks.',
+    manualTrigger: 'Select Raja, Billie, or Milo → click Kitchen Back Door.',
+    specialRule: 'Queen Rani NEVER uses the cat flap! Milo can even catch & release the garden squirrel.',
+  },
+  {
+    id: 'ginger_raid',
+    icon: '🚨',
+    title: 'Ginger Intruder & Officer Billie Police Halo',
+    category: 'Security',
+    actors: ['billie', 'ginger', 'kandy', 'rani', 'raja', 'milo'],
+    description:
+      'Ginger sneaks in via the cat flap to raid the cat bowls. Kitchen residents bolt in panic behind the sofa/front door while Officer Billie smells him from any room, activates his flashing red-blue Police Halo + siren, and marches Ginger right back out!',
+    manualTrigger: 'Click Kitchen Cat Bowls → Trigger Ginger Intruder Raid (Officer Billie!).',
+    specialRule: 'Everyone downstairs praises & thanks Officer Billie once Ginger flees past the patio.',
+  },
+  {
+    id: 'milo_teddy',
+    icon: '🧸',
+    title: 'Milo’s 2× Brown Teddy Living Room Routine',
+    category: 'Prank & Comedy',
+    actors: ['milo', 'kandy', 'rani', 'raja', 'billie'],
+    description:
+      'Milo carries his 2×-larger brown teddy bear to center Living Room for a cheeky 5s hump while nearby cats act disgusted. If Kandy walks in, he gently squirts Milo with a 3D water spray bottle; otherwise Milo celebrates with a happy prance!',
+    manualTrigger: 'Select Milo → click Brown Teddy Bear under TV (when Kandy isn’t in Living Room).',
+    specialRule: 'NEVER triggers while Kandy is currently inside the Living Room!',
+  },
+  {
+    id: 'raja_tp',
+    icon: '🧻',
+    title: 'Raja’s Bathroom Toilet-Paper Unravel Prank',
+    category: 'Prank & Comedy',
+    actors: ['raja', 'kandy'],
+    description:
+      'Raja sneaks upstairs, stands on his hind legs batting the South-wall loo roll into a 3D white tissue snowstorm, and pounces in the shredded pile.',
+    manualTrigger: 'Select Raja → click Upstairs Toilet (when Kandy isn’t in Bathroom).',
+    specialRule: 'Kandy does NOT rush up for it — he cleans Raja’s mess FIRST the next time he enters the Bathroom!',
+  },
+  {
+    id: 'laser_frenzy',
+    icon: '🔴',
+    title: 'Red Laser Pointer Frenzy',
+    category: 'Pet Play & Affection',
+    actors: ['kandy', 'raja', 'rani', 'milo'],
+    description:
+      'Kandy flicks on a glowing red laser beam darting across the Living Room floor & coffee table. Raja drops into butt-wiggle crouch-stalks & pounces, Milo gets confused, and Queen Rani sneaks one dainty swipe!',
+    manualTrigger: 'Select Kandy or Raja → click Living Room Coffee Table → Red Laser Pointer Frenzy!',
+    specialRule: 'Manual click cleanly interrupts casual idling and queues if Kandy or Raja is busy.',
+  },
+  {
+    id: 'magic_mirror',
+    icon: '🪞',
+    title: 'Queen Rani’s Enchanted Magic Mirror',
+    category: 'Prank & Comedy',
+    actors: ['rani', 'kandy', 'raja', 'billie', 'milo'],
+    description:
+      'Rani leaps onto the Bathroom sink to ask the enchanted mirror who’s prettiest — when glowing neighbour Lacy appears in the glass, Rani scoffs indignantly and pees on the mirror while Bathroom witnesses giggle!',
+    manualTrigger: 'Select Queen Rani → click Upstairs Bathroom Sink.',
+    specialRule: 'Kandy politely waits outside the sink until Rani jumps down before washing his hands.',
+  },
+  {
+    id: 'milo_blanket',
+    icon: '🛏️',
+    title: 'Milo Night / Morning Plaid Blanket Carry',
+    category: 'Pet Play & Affection',
+    actors: ['milo'],
+    description:
+      'At Night, Milo picks up his sky-blue plaid blanket from under the TV, carries it upstairs to Bedroom 1, and curls up inside the cozy blanket mound. In the Morning he carries it right back downstairs!',
+    manualTrigger: 'Cycle the bottom HUD 🕒 Time button to Night or Morning.',
+    specialRule: 'Protected under-TV home spot syncs dynamically even if moved in Build Mode.',
+  },
+  {
+    id: 'milo_guard',
+    icon: '🛡️',
+    title: 'Milo’s Protective Toy & Blanket Guard',
+    category: 'Security',
+    actors: ['milo', 'kandy', 'rani', 'raja', 'billie'],
+    description:
+      'If Kandy or any cat pinches Milo’s Blanket, Lime Ball, 2× Teddy, or Rainbow Tug Rope, furious Milo chases them down barking until the startled thief drops it, then carries it proudly back home!',
+    manualTrigger: 'Select Kandy or any cat → click Milo’s Blanket, Ball, Teddy, or Rainbow Rope to pinch.',
+    specialRule: 'Automatically restores carried items safely if interrupted by Build Mode or a Set Scene.',
+  },
+  {
+    id: 'bowl_guardian',
+    icon: '🥣',
+    title: 'Billie’s Kitchen Bowl Guardian',
+    category: 'Security',
+    actors: ['billie', 'milo'],
+    description:
+      'Whenever cheeky Milo tries sneaking nibbles from the cats’ bowls instead of his own turquoise bone bowl, stoic Billie marches over glaring (“HMPH.”) and sends Milo straight back to his corner!',
+    manualTrigger: 'Autonomous whenever Milo sneaks to the Kitchen Cat Bowls.',
+    specialRule: 'Cleanly yields if Officer Billie is called away for a Ginger Intruder raid.',
+  },
+  {
+    id: 'tag_zoomies',
+    icon: '💨',
+    title: 'Raja & Milo Best-Pals Tag Zoomies',
+    category: 'Pet Play & Affection',
+    actors: ['raja', 'milo'],
+    description:
+      'Raja and Milo erupt into high-speed indoor tag chases around the furniture with springy mid-sprint play leaps, bounce passes, and live score trash-talk!',
+    manualTrigger: 'Autonomous bursts every ~10–35 seconds while both are awake indoors.',
+    specialRule: 'Instantly cancels into scared Kitchen evacuation if Ginger Intruder enters the Kitchen.',
+  },
+  {
+    id: 'surface_bap',
+    icon: '🐾',
+    title: 'Cat Surface-Jump Knock-Offs (“BAP!”) & Tidy',
+    category: 'Prank & Comedy',
+    actors: ['raja', 'billie', 'kandy'],
+    description:
+      'Raja and Billie leap onto the Coffee Table, PC Desk, Kitchen Counter, and Marvel Baker’s Rack to bat mugs, ashtrays, VR headsets, VR controllers, and gamepads onto the floor — and Kandy later tidies them back!',
+    manualTrigger: 'Select Raja or Billie → click Coffee Table, PC Desk, Counter, or Baker’s Rack.',
+    specialRule: 'PC Tower & Printer stay anchored on the bottom shelf; Queen Rani never bats the Baker’s Rack.',
+  },
+];
+
+const VISITORS_DATA: readonly VisitorPreviewData[] = [
+  {
+    emoji: '⚒️',
+    name: 'Max',
+    role: 'Kandy’s 24yo Godson (Teaches in Japan)',
+    summary: 'West Ham shirt, Japanese bow (“Konnichiwa!”), Milo shadows him everywhere, football video games vs. Man Utd & Marvel movies.',
+  },
+  {
+    emoji: '🪷',
+    name: 'Suky',
+    role: 'Kandy’s Older Sister (Pink & Gold Sari)',
+    summary: 'Startled by pets (“Watch my sari!”), tidies with a feather duster, sips red wine reminiscing about Mum & Dad, and tries to arrange Kandy’s marriage.',
+  },
+  {
+    emoji: '🌷',
+    name: 'Lacy',
+    role: 'Pretty Neighbour & Hope’s Mum',
+    summary: 'Adored by Raja & Billie, builds LEGO flowers & floor puzzles — makes jealous Queen Rani storm out EVEN IN RAIN OR SNOW until she leaves (“Has she gone!”).',
+  },
+  {
+    emoji: '🕶️',
+    name: 'Gavin',
+    role: 'Kandy’s 59yo Best Mate (Shades Always On)',
+    summary: 'Triggers Music TV & Kitchen Disco, proclaims he cannot dance while sipping a frothy pint, and crawls home drunk leaving Kandy tipsy for 30s.',
+  },
+  {
+    emoji: '💐',
+    name: 'Maggie',
+    role: 'Milo & Max’s Mum • Dear Friend',
+    summary: 'Milo leaps straight into her arms for her whole visit while she pops the kettle on and brags proudly about her new Italian-quartz kitchen!',
+  },
+  {
+    emoji: '🦋',
+    name: 'Hope',
+    role: 'Kandy’s 10yo Goddaughter (Lacy’s Daughter)',
+    summary: 'Strict canon rule: calls him “Kandy” — NEVER “Uncle Kandy”! Rips Marvel Trading Card packs & plays VR Co-Op while smothered with love by Raja & Billie.',
+  },
+];
+
+// Sync version tags cleanly from single source of truth
+const versionEl = document.getElementById('app-version');
+const footerVersionEl = document.getElementById('footer-version');
+if (versionEl) versionEl.textContent = APP_VERSION;
+if (footerVersionEl) footerVersionEl.textContent = APP_VERSION;
+
+const castGrid = document.getElementById('cast-grid') as HTMLDivElement;
+const scenesGrid = document.getElementById('scenes-grid') as HTMLDivElement;
+const behaviorsGrid = document.getElementById('behaviors-grid') as HTMLDivElement;
+const behaviorFilterBar = document.getElementById('behavior-actor-filters') as HTMLDivElement;
+const visitorsGrid = document.getElementById('visitors-grid') as HTMLDivElement;
+const searchInput = document.getElementById('guide-search') as HTMLInputElement;
+const clearSearchBtn = document.getElementById('btn-clear-search') as HTMLButtonElement;
+const sectionTabs = document.getElementById('section-tabs') as HTMLDivElement;
+
+let activeSection = 'all';
+let activeActorFilter: ActorFilterId = 'all';
+let searchQuery = '';
+
+function matchesQuery(text: string): boolean {
+  if (!searchQuery) return true;
+  return text.toLowerCase().includes(searchQuery);
+}
+
+function renderCast(): void {
+  castGrid.innerHTML = '';
+  const visible = CAST_DATA.filter((c) =>
+    matchesQuery(
+      `${c.name} ${c.role} ${c.speciesHeight} ${c.summary} ${c.costume} ${c.highlights.join(' ')}`
+    )
+  );
+  if (visible.length === 0) {
+    castGrid.innerHTML = `<div class="empty-state">No cast profiles match “${escapeHtml(searchQuery)}”.</div>`;
+    return;
+  }
+
+  for (const c of visible) {
+    const card = document.createElement('article');
+    card.className = 'cast-card';
+    card.style.setProperty('--card-accent', c.accent);
+
+    const swatchesHtml = c.swatches
+      .map(
+        (s) =>
+          `<span class="swatch" style="background:${s.hex}" title="${escapeHtml(s.label)}"></span>`
+      )
+      .join('');
+
+    const statsHtml = c.stats
+      .map(
+        (st) => `
+        <div class="stat-item">
+          <div class="stat-label-row"><span>${escapeHtml(st.label)}</span><strong>${st.value}%</strong></div>
+          <div class="stat-track"><div class="stat-fill" style="width:${st.value}%"></div></div>
+        </div>`
+      )
+      .join('');
+
+    const tagsHtml = c.highlights
+      .map((h) => `<span class="mini-tag">${escapeHtml(h)}</span>`)
+      .join('');
+
+    card.innerHTML = `
+      <div class="cast-top">
+        <div class="cast-avatar-svg">${c.portraitSvg}</div>
+        <div>
+          <div class="cast-name-row">
+            <h3>${c.emoji} ${escapeHtml(c.name)}</h3>
+            <span class="role-pill">${escapeHtml(c.role)}</span>
+          </div>
+          <div class="cast-meta">${escapeHtml(c.speciesHeight)}</div>
+          <div class="swatch-row">${swatchesHtml}<span class="swatch-caption">${escapeHtml(c.swatchCaption)}</span></div>
+        </div>
+      </div>
+      <p class="cast-desc">${escapeHtml(c.summary)}</p>
+      <div class="costume-box"><strong>Hero Mode:</strong> ${escapeHtml(c.costume)}</div>
+      <div class="stat-bars">${statsHtml}</div>
+      <div class="tag-list">${tagsHtml}</div>
+      <div class="cast-footer">
+        <span class="glb-note">${escapeHtml(c.glbLabel)}</span>
+        <button class="filter-jump-btn" data-jump-actor="${c.id}">Show Behaviors →</button>
+      </div>
+    `;
+    castGrid.appendChild(card);
+  }
+
+  castGrid.querySelectorAll<HTMLButtonElement>('[data-jump-actor]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const actor = btn.dataset.jumpActor as ActorFilterId;
+      activeActorFilter = actor;
+      setSection('behaviors');
+      renderBehaviorFilterBar();
+      renderBehaviors();
+      document
+        .querySelector('[data-section-panel="behaviors"]')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
+}
+
+function renderScenes(): void {
+  scenesGrid.innerHTML = '';
+  const visible = SCENES_DATA.filter((sc) =>
+    matchesQuery(
+      `${sc.title} ${sc.leadLabel} ${sc.quote} ${sc.costumeBadge} ${sc.vfxBadge} ${sc.steps.join(' ')}`
+    )
+  );
+  if (visible.length === 0) {
+    scenesGrid.innerHTML = `<div class="empty-state">No Set Scenes match “${escapeHtml(searchQuery)}”.</div>`;
+    return;
+  }
+
+  for (const sc of visible) {
+    const card = document.createElement('article');
+    card.className = 'scene-card';
+    card.style.setProperty('--scene-accent', sc.accent);
+    const stepsHtml = sc.steps
+      .map(
+        (step, idx) => `
+        <div class="beat-step">
+          <div class="beat-num">Step ${idx + 1}</div>
+          <div>${escapeHtml(step)}</div>
+        </div>`
+      )
+      .join('');
+
+    card.innerHTML = `
+      <div class="scene-head">
+        <div>
+          <h3 class="scene-title">${sc.icon} ${escapeHtml(sc.title)}</h3>
+          <div class="scene-lead">${escapeHtml(sc.leadLabel)} • Trigger: Click Mjölnir Filing Cabinet (or Auto)</div>
+        </div>
+        <div class="tag-list">
+          <span class="badge-chip gold">${escapeHtml(sc.costumeBadge)}</span>
+          <span class="badge-chip">${escapeHtml(sc.vfxBadge)}</span>
+        </div>
+      </div>
+      <div class="scene-quote">${escapeHtml(sc.quote)}</div>
+      <div class="beat-timeline">${stepsHtml}</div>
+    `;
+    scenesGrid.appendChild(card);
+  }
+}
+
+function renderBehaviorFilterBar(): void {
+  const filters: Array<{ id: ActorFilterId; label: string }> = [
+    { id: 'all', label: `✨ All (${BEHAVIORS_DATA.length})` },
+    { id: 'kandy', label: '👓 Kandy' },
+    { id: 'rani', label: '👑 Queen Rani' },
+    { id: 'raja', label: '👼 Raja' },
+    { id: 'billie', label: '👼 Billie' },
+    { id: 'milo', label: '🎀 Milo' },
+    { id: 'ginger', label: '🐱 Ginger' },
+  ];
+  behaviorFilterBar.innerHTML = '';
+  for (const f of filters) {
+    const btn = document.createElement('button');
+    btn.className = 'actor-filter-btn' + (activeActorFilter === f.id ? ' active' : '');
+    btn.textContent = f.label;
+    btn.addEventListener('click', () => {
+      activeActorFilter = f.id;
+      renderBehaviorFilterBar();
+      renderBehaviors();
+    });
+    behaviorFilterBar.appendChild(btn);
+  }
+}
+
+function renderBehaviors(): void {
+  behaviorsGrid.innerHTML = '';
+  const visible = BEHAVIORS_DATA.filter((b) => {
+    if (activeActorFilter !== 'all' && !b.actors.includes(activeActorFilter)) return false;
+    return matchesQuery(
+      `${b.title} ${b.category} ${b.description} ${b.manualTrigger} ${b.specialRule} ${b.actors.join(' ')}`
+    );
+  });
+
+  if (visible.length === 0) {
+    behaviorsGrid.innerHTML = `<div class="empty-state">No behaviors match the current filter/search.</div>`;
+    return;
+  }
+
+  for (const b of visible) {
+    const card = document.createElement('article');
+    card.className = 'behavior-card';
+    card.innerHTML = `
+      <div class="behavior-top">
+        <h3 class="behavior-title">${b.icon} ${escapeHtml(b.title)}</h3>
+        <span class="cat-pill">${escapeHtml(b.category)}</span>
+      </div>
+      <p class="behavior-desc">${escapeHtml(b.description)}</p>
+      <div class="trigger-box"><strong>How to Trigger:</strong> ${escapeHtml(b.manualTrigger)}</div>
+      <div class="rule-box"><strong>Key Rule:</strong> ${escapeHtml(b.specialRule)}</div>
+    `;
+    behaviorsGrid.appendChild(card);
+  }
+}
+
+function renderVisitors(): void {
+  visitorsGrid.innerHTML = '';
+  const visible = VISITORS_DATA.filter((v) =>
+    matchesQuery(`${v.name} ${v.role} ${v.summary}`)
+  );
+  if (visible.length === 0) {
+    visitorsGrid.innerHTML = `<div class="empty-state">No Phase 3 visitors match “${escapeHtml(searchQuery)}”.</div>`;
+    return;
+  }
+  for (const v of visible) {
+    const card = document.createElement('article');
+    card.className = 'visitor-card';
+    card.innerHTML = `
+      <h3>${v.emoji} ${escapeHtml(v.name)}</h3>
+      <div class="visitor-role">${escapeHtml(v.role)}</div>
+      <p>${escapeHtml(v.summary)}</p>
+    `;
+    visitorsGrid.appendChild(card);
+  }
+}
+
+function setSection(section: string): void {
+  activeSection = section;
+  sectionTabs.querySelectorAll<HTMLButtonElement>('.tab-pill').forEach((btn) => {
+    const isAct = btn.dataset.section === section;
+    btn.classList.toggle('active', isAct);
+    btn.setAttribute('aria-selected', String(isAct));
+  });
+  document.querySelectorAll<HTMLElement>('[data-section-panel]').forEach((panel) => {
+    const pSec = panel.dataset.sectionPanel;
+    panel.classList.toggle('hidden', section !== 'all' && pSec !== section);
+  });
+}
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+sectionTabs.querySelectorAll<HTMLButtonElement>('.tab-pill').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    setSection(btn.dataset.section ?? 'all');
+  });
+});
+
+searchInput.addEventListener('input', () => {
+  searchQuery = searchInput.value.trim().toLowerCase();
+  clearSearchBtn.classList.toggle('hidden', searchQuery.length === 0);
+  if (searchQuery.length > 0 && activeSection !== 'all') {
+    setSection('all');
+  }
+  renderCast();
+  renderScenes();
+  renderBehaviors();
+  renderVisitors();
+});
+
+clearSearchBtn.addEventListener('click', () => {
+  searchInput.value = '';
+  searchQuery = '';
+  clearSearchBtn.classList.add('hidden');
+  renderCast();
+  renderScenes();
+  renderBehaviors();
+  renderVisitors();
+});
+
+// Initial render
+renderCast();
+renderScenes();
+renderBehaviorFilterBar();
+renderBehaviors();
+renderVisitors();
+setSection('all');

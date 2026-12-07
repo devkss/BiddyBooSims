@@ -306,98 +306,120 @@ export const CAT_FLAP_INSIDE_POS = { x: 3.5, y: 0, z: 4.52 };
 export const CAT_FLAP_OUTSIDE_POS = { x: 3.5, y: 0, z: 5.36 };
 export const GRASS_Y = -0.11;
 
-// Wide open green grass lawn chase routes (strictly clear of patio slab, bushes & house/fridge walls!)
+// Wide open green grass lawn chase routes:
+// - `back`: roams across the photo-matched enclosed West Garden Lawn (between West Patio & Summer House!)
+//   as well as clear South lawn lanes — strictly clear of patio furniture, fences, Summer House & Plum Tree!
+// - `front`: roams cleanly inside the enclosed pea-gravel Front Garden & open front gate/footpath verge
+//   — strictly clear of Wheelie Bins, brick wall, gate leaf & East Squirrel Feeder!
 export const LAWN_BIRD_ROUTES: Record<ExteriorDoorKind, Array<{ x: number; z: number }>> = {
   back: [
-    { x: 2.45, z: 7.85 },
-    { x: 5.15, z: 8.15 },
-    { x: 7.85, z: 8.35 },
-    { x: 9.85, z: 8.1 },
-    { x: 6.45, z: 9.05 },
-    { x: 3.15, z: 8.95 },
+    { x: -3.45, z: 2.25 },
+    { x: -5.45, z: 1.85 },
+    { x: -7.85, z: 2.35 },
+    { x: -8.15, z: 4.15 },
+    { x: -5.85, z: 4.35 },
+    { x: -3.55, z: 4.15 },
   ],
   front: [
-    { x: 13.75, z: 2.35 },
-    { x: 15.65, z: 3.15 },
-    { x: 14.95, z: 6.25 },
-    { x: 14.35, z: -0.55 },
-    { x: 15.75, z: 1.45 },
-    { x: 13.85, z: -1.15 },
+    { x: 13.95, z: 1.75 },
+    { x: 14.35, z: 3.15 },
+    { x: 13.85, z: 4.45 },
+    { x: 14.45, z: 4.85 },
+    { x: 15.85, z: 1.55 },
+    { x: 15.95, z: 3.65 },
   ],
 };
 
 export const LAWN_SQUIRREL_ROUTES: Record<ExteriorDoorKind, Array<{ x: number; z: number }>> = {
   back: [
-    { x: 2.55, z: 7.85 },
-    { x: 5.55, z: 8.15 },
-    { x: 8.35, z: 8.25 },
-    { x: 10.1, z: 8.85 },
-    { x: 6.75, z: 9.05 },
-    { x: 3.25, z: 8.9 },
+    { x: -3.55, z: 2.05 },
+    { x: -5.85, z: 1.95 },
+    { x: -8.05, z: 2.55 },
+    { x: -7.95, z: 4.25 },
+    { x: -5.45, z: 4.35 },
+    { x: -3.45, z: 3.85 },
   ],
   front: [
-    { x: 13.85, z: 2.25 },
-    { x: 15.65, z: 2.95 },
-    { x: 15.1, z: 5.85 },
-    { x: 14.35, z: -0.65 },
-    { x: 15.75, z: 1.55 },
-    { x: 13.9, z: -1.1 },
+    { x: 13.95, z: 1.85 },
+    { x: 14.35, z: 3.35 },
+    { x: 13.85, z: 4.55 },
+    { x: 14.4, z: 4.95 },
+    { x: 15.85, z: 1.65 },
+    { x: 15.9, z: 3.85 },
   ],
 };
 
 export const LAWN_SQUIRREL_ESCAPE: Record<ExteriorDoorKind, { x: number; z: number }> = {
-  back: { x: 1.15, z: 8.05 }, // Darts straight into the SW garden hedge bush!
-  front: { x: 13.7, z: 3.85 }, // Darts straight into the East garden hedge bush!
+  back: { x: -7.65, z: 5.55 }, // Darts straight into the West flowerbed garden bush by the Summer House!
+  front: { x: 13.95, z: 5.85 }, // Darts straight into the sunny Front-garden corner shrub!
 };
 
-// Wide spread of open green lawn spots (strictly clear of L-shaped house, fridge, patio,
-// stepping stones & remaining bushes) so yellow blooms, Queen Rani's red roses & Milo's
-// striped candy sticks visibly build up into a cheerful meadow across the garden!
+// Wide spread of open green lawn spots (West Garden Lawn + South Lawn for back door; clear Front yard for front door!)
+// Strictly clear of L-shaped house, patio furniture, brick walls, wheelie bins, Summer House, Plum Tree & Feeders!
 export const LAWN_POO_SPOTS: Record<ExteriorDoorKind, Array<{ x: number; z: number }>> = {
   back: [
-    { x: 2.65, z: 7.65 },
-    { x: 3.75, z: 7.75 },
-    { x: 4.95, z: 7.95 },
-    { x: 6.05, z: 8.05 },
-    { x: 7.15, z: 8.2 },
-    { x: 8.25, z: 7.95 },
-    { x: 9.35, z: 8.25 },
-    { x: 10.45, z: 8.0 },
-    { x: 2.45, z: 8.75 },
-    { x: 3.65, z: 8.85 },
-    { x: 4.95, z: 8.85 },
-    { x: 6.55, z: 9.0 },
-    { x: 8.65, z: 8.95 },
-    { x: 0.25, z: 7.55 },
-    { x: -0.65, z: 8.0 },
-    { x: -0.85, z: 6.45 },
+    // Enclosed West Garden Lawn (between West Patio & Summer House!)
+    { x: -3.55, z: 1.95 },
+    { x: -4.85, z: 2.15 },
+    { x: -6.25, z: 1.95 },
+    { x: -7.75, z: 2.25 },
+    { x: -8.15, z: 3.65 },
+    { x: -6.85, z: 4.35 },
+    { x: -5.25, z: 4.15 },
+    { x: -3.75, z: 4.35 },
+    { x: -5.85, z: 3.15 },
+    { x: -4.25, z: 3.05 },
+    // Open South Back Garden Lawn
+    { x: 2.65, z: 7.75 },
+    { x: 4.45, z: 7.95 },
+    { x: 6.25, z: 8.15 },
+    { x: 8.15, z: 8.05 },
+    { x: 9.65, z: 8.25 },
+    { x: 3.85, z: 8.85 },
   ],
   front: [
-    { x: 13.85, z: 2.25 },
-    { x: 14.95, z: 2.45 },
-    { x: 15.8, z: 3.1 },
-    { x: 15.1, z: 4.45 },
-    { x: 14.8, z: 5.55 },
-    { x: 15.75, z: 5.2 },
-    { x: 14.9, z: 6.85 },
-    { x: 13.45, z: 7.85 },
-    { x: 13.6, z: -0.35 },
-    { x: 14.6, z: -0.65 },
-    { x: 15.5, z: -0.15 },
-    { x: 13.35, z: -1.25 },
-    { x: 14.9, z: -1.4 },
-    { x: 15.8, z: 1.55 },
+    { x: 13.95, z: 1.75 },
+    { x: 14.35, z: 2.65 },
+    { x: 13.85, z: 3.65 },
+    { x: 14.35, z: 4.25 },
+    { x: 13.75, z: 4.85 },
+    { x: 14.45, z: 4.95 },
+    { x: 15.85, z: 1.45 },
+    { x: 15.95, z: 2.65 },
+    { x: 15.85, z: 4.25 },
+    { x: 15.95, z: 5.55 },
   ],
 };
 
-// Padded L-shaped house obstacle rectangles for outdoor lawn navigation so NO pet ever
-// walks through the transparent Living Room wall, Photo Fridge-Freezer, or Kitchen walls!
+// Padded L-shaped house & West garden obstacle rectangles so NO outdoor pet ever
+// walks through walls, patio coffee table/sofa, or the South timber garden fence!
 export const OUTDOOR_KITCHEN_OBSTACLE = { minX: -0.42, maxX: 5.42, minZ: -0.42, maxZ: 5.2 };
 export const OUTDOOR_LIVING_OBSTACLE = { minX: 4.62, maxX: 12.7, minZ: -0.42, maxZ: 7.38 };
+export const OUTDOOR_WEST_PATIO_FURNITURE_OBSTACLE = {
+  minX: -2.42,
+  maxX: -0.18,
+  minZ: 0.55,
+  maxZ: 4.35,
+};
+export const OUTDOOR_WEST_SOUTH_FENCE_OBSTACLE = {
+  minX: -9.65,
+  maxX: -2.55,
+  minZ: 5.18,
+  maxZ: 6.48,
+};
+export const OUTDOOR_FRONT_EAST_WALL_OBSTACLE = {
+  minX: 14.85,
+  maxX: 15.32,
+  minZ: 2.32,
+  maxZ: 7.02,
+};
 export const SW_LIVING_CORNER_GATE = { x: 4.32, y: GRASS_Y, z: 7.56 };
 export const SE_LIVING_CORNER_GATE = { x: 13.08, y: GRASS_Y, z: 7.56 };
 export const NE_LIVING_CORNER_GATE = { x: 13.08, y: GRASS_Y, z: -0.58 };
 export const SW_KITCHEN_CORNER_GATE = { x: -0.58, y: GRASS_Y, z: 5.45 };
+export const WEST_LAWN_ENTRY_GATE = { x: -2.85, y: GRASS_Y, z: 4.75 };
+export const FRONT_GATE_OUT = { x: 15.58, y: GRASS_Y, z: 1.55 };
+export const FRONT_GATE_IN = { x: 14.55, y: GRASS_Y, z: 1.55 };
 
 
 export const GINGER_SPAWN_POS = { x: -0.85, y: GRASS_Y, z: 6.45 };

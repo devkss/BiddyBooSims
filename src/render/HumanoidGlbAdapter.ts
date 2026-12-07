@@ -1014,9 +1014,10 @@ export class HumanoidGlbAdapter {
       }
       rightHand.add(anchor);
 
-      // 1. Lit Cigarette + Ember + Smoke Puffs
+      // 1. Lit Cigarette + Ember + Smoke Puffs (angled naturally between fingers so ember points forward/outward!)
       const cig = new THREE.Group();
       cig.name = 'GlbKandy_SmokingVFX';
+      cig.rotation.x = -0.42;
       cig.visible = false;
       const filter = new THREE.Mesh(
         new THREE.CylinderGeometry(0.0045, 0.0045, 0.024, 6),
@@ -1691,25 +1692,27 @@ export class HumanoidGlbAdapter {
     }
 
     // 5. Smoking cigarette VFX & smooth right-arm raise-to-mouth pose!
+    // Solved in character-space hanging ref (rx in (-PI, 0) stays strictly forward; +rz brings hand inward to mouth!)
+    // so Kandy's hand & cigarette glide cleanly right to his lips — never bent back past his shoulder!
     if (this.smokingGroup) {
       this.smokingGroup.visible = p.isSmoking;
       if (p.isSmoking) {
         const lift = p.smokeLiftAmt;
-        const restUpperX = p.state === 'sitting' ? -0.35 : -0.18;
-        const restForeX = p.state === 'sitting' ? -1.05 : -0.72;
+        const restUpperX = p.state === 'sitting' ? -0.34 : -0.18;
+        const restForeX = p.state === 'sitting' ? -1.15 : -0.78;
         this.setBoneCharPose(
           'RightArm',
-          THREE.MathUtils.lerp(restUpperX, -0.92, lift),
-          THREE.MathUtils.lerp(0, -0.12, lift),
-          THREE.MathUtils.lerp(-0.14, -0.22, lift),
+          THREE.MathUtils.lerp(restUpperX, -0.54, lift),
+          THREE.MathUtils.lerp(0, 0.06, lift),
+          THREE.MathUtils.lerp(-0.08, 0.19, lift),
           1,
           true
         );
         this.setBoneCharPose(
           'RightForeArm',
-          THREE.MathUtils.lerp(restForeX, -3.68, lift),
-          0,
-          THREE.MathUtils.lerp(0.08, 0.42, lift),
+          THREE.MathUtils.lerp(restForeX, -2.96, lift),
+          THREE.MathUtils.lerp(0, 0.04, lift),
+          THREE.MathUtils.lerp(0.08, 0.45, lift),
           1,
           true
         );

@@ -15,6 +15,12 @@ import {
   isRoutineAutoEnabled,
   sampleRoutineCooldown,
 } from './config/simConfig';
+import {
+  resolveSeason,
+  SEASON_META,
+  type SeasonKind,
+  type SeasonMode,
+} from './config/season';
 import { APP_VERSION } from './config/version';
 import { BioRegistry } from './dialogue/BioRegistry';
 import { ConversationGenerator } from './dialogue/ConversationGen';
@@ -566,10 +572,15 @@ function clearPendingChatAction(): void {
 
 let weather: WeatherKind = 'clear';
 let timeMode: TimeMode = 'auto';
+let seasonMode: SeasonMode = 'auto';
 let autonomyEnabled = true;
 let navDebugVisible = false;
 let selectedAgentId: HouseholdCharacterId = 'kandy';
 let ambientChatCooldown = 5.5;
+
+function getResolvedSeason(): SeasonKind {
+  return resolveSeason(seasonMode);
+}
 
 function getUkTimeOfDay(): TimeOfDay {
   if (timeMode !== 'auto') return timeMode;
@@ -582,6 +593,7 @@ function getUkTimeOfDay(): TimeOfDay {
 
 function updateSkyMood(): void {
   const tod = getUkTimeOfDay();
+  dollhouse.setGardenEnvironment(getResolvedSeason(), weather, tod);
   if (tod === 'night') {
     dollhouse.scene.background = new THREE.Color(
       weather === 'snow' ? 0x26354d : 0x1e293b
@@ -933,6 +945,23 @@ const hud = new HudController({
             : `🕒 Auto UK clock (${resolved})`
     );
   },
+  onCycleSeason: () => {
+    if (replaySession?.isReplayMode) {
+      hud.showToast('⏪ Return to Live to change the garden season!');
+      return;
+    }
+    const order: SeasonMode[] = ['auto', 'spring', 'summer', 'autumn', 'winter'];
+    seasonMode = order[(order.indexOf(seasonMode) + 1) % order.length];
+    const resolved = getResolvedSeason();
+    hud.setSeasonUI(seasonMode, resolved);
+    updateSkyMood();
+    const meta = SEASON_META[resolved];
+    hud.showToast(
+      seasonMode === 'auto'
+        ? `${meta.emoji} Auto UK Season (${meta.label}) — ${meta.plumDescription}`
+        : `${meta.emoji} ${meta.label} — ${meta.plumDescription}`
+    );
+  },
   onToggleSound: () => {
     const muted = soundEngine.toggleMute();
     hud.setSoundUI(muted);
@@ -982,6 +1011,7 @@ function refreshCatalogPlacedCounts(): void {
 }
 refreshCatalogPlacedCounts();
 hud.setTimeUI(timeMode, getUkTimeOfDay());
+hud.setSeasonUI(seasonMode, getResolvedSeason());
 updateSkyMood();
 
 // Track the 5 core household residents for the HUD ready indicator (visiting Ginger lazy-loads on first raid!)
@@ -1452,6 +1482,13 @@ const testHarnessDeps: TestHarnessDeps = {
   setTimeMode: (m) => {
     timeMode = m;
     hud.setTimeUI(timeMode, getUkTimeOfDay());
+    updateSkyMood();
+  },
+  getSeasonMode: () => seasonMode,
+  getResolvedSeason: () => getResolvedSeason(),
+  setSeasonMode: (m) => {
+    seasonMode = m;
+    hud.setSeasonUI(seasonMode, getResolvedSeason());
     updateSkyMood();
   },
   getFloorMode: () => dollhouse.getFloorMode(),

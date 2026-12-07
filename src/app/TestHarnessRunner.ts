@@ -1,4 +1,5 @@
 import type { FloorIndex, TileCoord } from '../config/houseLayout';
+import type { SeasonKind, SeasonMode } from '../config/season';
 import {
   getSimConfig,
   getSimTraceLog,
@@ -228,6 +229,9 @@ export interface TestHarnessDeps {
   getTimeMode: () => HarnessTimeMode;
   getResolvedTime: () => TimeOfDay;
   setTimeMode: (mode: HarnessTimeMode) => void;
+  getSeasonMode?: () => SeasonMode;
+  getResolvedSeason?: () => SeasonKind;
+  setSeasonMode?: (mode: SeasonMode) => void;
   getFloorMode: () => FloorViewMode;
   setFloorMode: (mode: FloorViewMode) => void;
   getAutonomy: () => boolean;

@@ -1,4 +1,4 @@
-# BiddyBooSims — Complete Cast, Behaviors & Set Scenes Reference (`V2.37`)
+# BiddyBooSims — Complete Cast, Behaviors & Set Scenes Reference (`V2.40`)
 
 > [!TIP]
 > Prefer a visual interactive poster with the full **⚖️ Priority & Interruption Rules** matrix and A4 PDF export? Open **`guide.html`** from the top-right **🔐 Admin → Cast & Guide** menu!

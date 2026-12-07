@@ -1,4 +1,4 @@
-# BiddyBooSims — 3D `.glb` Assets Inventory (`V2.37`)
+# BiddyBooSims — 3D `.glb` Assets Inventory (`V2.38`)
 
 All character, hero costume, animation library, and signature hero prop `.glb` files live in this folder and are wired declaratively in [`src/config/assetManifest.ts`](../../../src/config/assetManifest.ts). Every model is compressed with **WebP textures** for fast startup, and hero costumes + visiting Ginger load **lazily on demand**.
 

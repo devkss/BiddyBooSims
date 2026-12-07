@@ -171,6 +171,14 @@ export class WorldInteractionController {
     return kind ?? null;
   }
 
+  private raycastBmwConvertible(): boolean {
+    const { dollhouse, cameraRig } = this.deps;
+    const carRoot = dollhouse.garden.bmwCar.root;
+    if (!carRoot.visible) return false;
+    this.raycaster.setFromCamera(this.pointerNDC, cameraRig.camera);
+    return this.raycaster.intersectObject(carRoot, true).length > 0;
+  }
+
   private raycastClickedRani(): boolean {
     const raniRig = this.deps.rigs.get('rani');
     if (!raniRig || !raniRig.root.visible) return false;
@@ -597,6 +605,35 @@ export class WorldInteractionController {
           activityDirector.summonKandyToLetRaniIn(navGrid, agentById, agents, activityCallbacks),
         immediateToast: `👑 Kandy is heading to open the ${doorLabel} for Queen Rani!`,
       });
+      return;
+    }
+
+    // Click the parked Alpine White 2009 BMW 335i E93 Convertible on the East street -> Roof Down / Up!
+    // Strictly decorative & unreachable by characters/pets — user-controlled hardtop fold only.
+    if (this.raycastBmwConvertible()) {
+      const car = dollhouse.garden.bmwCar;
+      const roofState = car.getRoofState();
+      const willPutDown = roofState.target === 'up';
+      hud.showActionMenu(e.clientX, e.clientY, '🚗 2009 BMW 335i E93 (YC09 XUF)', [
+        {
+          label: willPutDown
+            ? roofState.isMoving
+              ? '☀️ Reverse — Put Hardtop Roof Down'
+              : '☀️ Put Convertible Roof Down'
+            : roofState.isMoving
+              ? '🌂 Reverse — Put Hardtop Roof Back Up'
+              : '🌂 Put Convertible Roof Back Up',
+          onClick: () => {
+            const next = car.toggleRoof();
+            activityCallbacks.playSound?.('car_roof_motor');
+            hud.showToast(
+              next === 'down'
+                ? '🚗 Folding the BMW 335i E93 3-piece hardtop roof down… ☀️'
+                : '🚗 Raising the BMW 335i E93 3-piece hardtop roof back up… 🌂'
+            );
+          },
+        },
+      ]);
       return;
     }
 

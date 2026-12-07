@@ -924,11 +924,11 @@ export class CharacterRig {
         const restUpperZ = -0.12;
         const restForeX = state === 'sitting' ? -0.55 : -0.32;
 
-        const mouthUpperX = -1.36;
-        const mouthUpperY = -0.34;
+        const mouthUpperX = -1.24;
+        const mouthUpperY = 0.22;
         const mouthUpperZ = 0.24;
-        const mouthForeX = -1.32;
-        const mouthForeZ = 0.26;
+        const mouthForeX = -1.02;
+        const mouthForeZ = 0.28;
 
         this.kandyArmRUpper.rotation.set(
           THREE.MathUtils.lerp(restUpperX, mouthUpperX, liftAmt),

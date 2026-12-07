@@ -1,4 +1,5 @@
 import { OBJECT_CATALOG, type SmartObjectDef } from '../config/objectCatalog';
+import { SEASON_META, type SeasonKind, type SeasonMode } from '../config/season';
 import type { TimeOfDay, WeatherKind } from '../dialogue/types';
 import type { HouseholdCharacterId } from '../render/CharacterRig';
 import type { FloorViewMode } from '../render/DollhouseScene';
@@ -21,6 +22,7 @@ export interface HudHandlers {
   onSparkChat: () => void;
   onCycleWeather: () => void;
   onCycleTime: () => void;
+  onCycleSeason?: () => void;
   onToggleSound: () => void;
   onToggleKandyModel?: () => void;
   onReleaseSceneCamera?: () => void;
@@ -57,6 +59,7 @@ export class HudController {
   private chatBtn = document.getElementById('btn-chat-now') as HTMLButtonElement;
   private weatherBtn = document.getElementById('btn-weather') as HTMLButtonElement;
   private timeBtn = document.getElementById('btn-time') as HTMLButtonElement | null;
+  private seasonBtn = document.getElementById('btn-season') as HTMLButtonElement | null;
   private soundBtn = document.getElementById('btn-sound') as HTMLButtonElement | null;
   private kandyModelBtn = document.getElementById('btn-kandy-model') as HTMLButtonElement | null;
   private navDebugBtn = document.getElementById('btn-debug-nav') as HTMLButtonElement;
@@ -113,6 +116,7 @@ export class HudController {
     this.chatBtn.addEventListener('click', () => handlers.onSparkChat());
     this.weatherBtn.addEventListener('click', () => handlers.onCycleWeather());
     this.timeBtn?.addEventListener('click', () => handlers.onCycleTime());
+    this.seasonBtn?.addEventListener('click', () => handlers.onCycleSeason?.());
     this.soundBtn?.addEventListener('click', () => handlers.onToggleSound());
     this.kandyModelBtn?.addEventListener('click', () => handlers.onToggleKandyModel?.());
     this.sceneFreeCamBtn?.addEventListener('click', () => handlers.onReleaseSceneCamera?.());
@@ -321,6 +325,19 @@ export class HudController {
     };
     this.timeBtn.textContent = labelMap[mode];
     this.timeBtn.classList.toggle('active', mode === 'night');
+  }
+
+  setSeasonUI(mode: SeasonMode, resolved: SeasonKind): void {
+    if (!this.seasonBtn) return;
+    const meta = SEASON_META[resolved];
+    if (mode === 'auto') {
+      this.seasonBtn.textContent = `${meta.emoji} Auto`;
+      this.seasonBtn.classList.remove('active');
+    } else {
+      this.seasonBtn.textContent = `${meta.emoji} ${meta.label}`;
+      this.seasonBtn.classList.add('active');
+    }
+    this.seasonBtn.title = `Garden Season: ${meta.label} (${mode === 'auto' ? 'Auto UK' : 'Manual'}) — ${meta.plumDescription}`;
   }
 
   setSceneBannerUI(active: boolean, title = '', subtitle = '', cameraLocked = false): void {

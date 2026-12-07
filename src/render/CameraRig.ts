@@ -38,7 +38,7 @@ export class CameraRig {
     this.controls.maxPolarAngle = Math.PI * 0.46;
     this.controls.minPolarAngle = Math.PI * 0.12;
     this.controls.minDistance = 2.2;
-    this.controls.maxDistance = 30;
+    this.controls.maxDistance = 38;
     this.controls.panSpeed = 0.85;
     this.controls.rotateSpeed = 0.72;
 
@@ -149,9 +149,9 @@ export class CameraRig {
     const t = 1 - Math.exp(-6 * dt);
     this.controls.target.y += (this.desiredTargetY - this.controls.target.y) * t;
 
-    // Gently keep pan within dollhouse yard
-    this.controls.target.x = THREE.MathUtils.clamp(this.controls.target.x, -1.5, 14.2);
-    this.controls.target.z = THREE.MathUtils.clamp(this.controls.target.z, -1.5, 8.5);
+    // Gently keep pan across the full West Summer House garden, Dollhouse & East Front Street (BMW E93!)
+    this.controls.target.x = THREE.MathUtils.clamp(this.controls.target.x, -11.5, 19.2);
+    this.controls.target.z = THREE.MathUtils.clamp(this.controls.target.z, -2.5, 9.5);
     this.controls.update();
   }
 }

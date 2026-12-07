@@ -1,4 +1,4 @@
-# BiddyBooSims (3D Dollhouse Edition — V2.37)
+# BiddyBooSims (3D Dollhouse Edition — V2.40)
 
 A living 3D *Sims*-inspired cutaway dollhouse built with **Vite + TypeScript + Three.js**, featuring a 2-floor L-shaped home (`12.5m × 7.0m`, 6 rooms + front/back gardens), live Build/Move Mode on a `0.5m` grid, multi-floor A\* pathfinding with smooth steering, a **full 3D GLB cast** (with hot-swappable Hero Costumes & Classic rig fallback), **5 choreographed Thor's Hammer Set Scenes**, **15+ autonomous & click-triggered household routines**, a **60-second 3D DVR Instant Replay scrubber**, a **Bio-Driven Conversation Generator + Lab**, and an interactive **Cast, Behaviors & Scenes Visual Guide**.
 
@@ -14,7 +14,15 @@ A living 3D *Sims*-inspired cutaway dollhouse built with **Vite + TypeScript + T
 
 ---
 
-## Highlights (V2.37)
+## Highlights (V2.40)
+
+- **Interactive 2009 Alpine White BMW 335i E93 Convertible (`YC09 XUF`)**: Parked outside on the East UK Resident Permit street bay (strictly decorative & unreachable by characters/pets) with sculpted M-Sport bodywork, twin chrome kidney grilles, Corona Angel-Eye headlights, 19" gunmetal Style 225M alloys, twin 335i chrome exhausts, and detailed UK right-hand-drive 4-seat leather cabin — click the car anytime to smoothly animate its **3-piece retractable hardtop** down into the reverse-hinged boot and back up again with electro-hydraulic servo SFX!
+
+- **Photo-Matched Victorian House Exterior, West Summer House Garden & East Front Street**:
+  - **Clean Victorian Stock Brickwork All Around**: World-aligned yellow-buff Cambridgeshire stock brick with signature double-course red-terracotta horizontal string bands, red-terracotta window & door header lintels, dark slate exterior sills, and crisp `#34` house number plaque beside the Front Door.
+  - **Photo-Matched West Back Garden & Summer House**: Extended Yorkstone flagstone patio terrace outside the Kitchen with grey slatted aluminum coffee table (lantern kettle + teal lidded bowl), grey cushioned outdoor patio sofa & rattan armchair; stepped Victorian brick North garden wall + timber fence draped with **warm Dusk/Night glowing festoon globe string lights** (emissive only, 0 extra `PointLight`s); South reddish-terracotta gravel border, bark-mulch flowerbed, spiky burgundy Cordyline palm & picket-top slatted fence; **putty-sage modern flat-roofed Summer House** with 3-bay French glass doors (warm cosy lamp-lit glow at Evening/Night!) + matching vertical-plank side shed door; and **outdoor cats & Milo freely roaming onto the new enclosed West Lawn**!
+  - **Photo-Matched East Front Garden, Gravel Drive & British Street**: Enclosed light pea-gravel front garden, 5 dark charcoal riven slate stepping stones leading from the swung-open dark-stained wooden garden gate to the Front Door, charcoal-grey & warm brown British wheelie bins under the Georgian front window, low Victorian buff-brick boundary wall with red-terracotta coping, weathered street footpath (with inset iron utility cover) & tarmac road, plus the North pea-gravel side driveway & parked compact red hatchback car!
+  - **Botanical Alpha-Cutout Foliage & Wildlife Feeders**: Upgraded 4-Season **Victoria Plum Tree** (plus tall background garden tree) and all 8 garden shrubs to crossed botanical leafy sprig cards (`InstancedMesh`, `alphaTest`) — Spring 5-petal white-pink blossoms & petals → Summer ripe purple plums → Autumn amber/crimson canopy & fallen leaves → Winter bare frosted boughs — alongside the Pitched-Roof Wooden Bird Table, Hanging Seed Bird Feeders, Shepherd's Crook Feeder Station, and Squirrel Nut Feeders!
 
 - **Full 3D Cast (6 Characters + 5 Hero Costumes)**:
   - **👓 Kandy** (Avaturn humanoid + Mixamo & Meshy daily-life mocap + sculpted 3D **Thor** costume & Mjölnir)
@@ -54,7 +62,7 @@ npm run dev
 ## Scripts
 
 - `npm run dev` — Start local Vite development server
-- `npm test` — Run all Vitest test suites (`136+` tests covering multi-floor A\*, stair traffic, Build/Move & layout migrations, mesh bounds, performance budgets, replay, dialogue canon validator, Admin auth, live `SimConfig` knobs & Test Harness scenarios, all household routines, and Set Scenes)
+- `npm test` — Run all Vitest test suites (`141+` tests covering multi-floor A\*, stair traffic, Build/Move & layout migrations, mesh bounds, performance budgets, replay, dialogue canon validator, Admin auth, live `SimConfig` knobs & Test Harness scenarios, realistic 4-season garden clearance & draw budget, all household routines, and Set Scenes)
 - `npm run build` — Type-check (`tsc --noEmit`) and build static production bundle into `dist/`
 
 ## Controls & Shortcuts

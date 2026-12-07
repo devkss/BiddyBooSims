@@ -1,3 +1,4 @@
+import type { SeasonMode } from '../config/season';
 import {
   applySimPreset,
   clearSimTraceLog,
@@ -768,6 +769,7 @@ export class SimStudioController {
     const d = this.opts.deps;
     const curWeather = d.getWeather();
     const curTime = d.getTimeMode();
+    const curSeason: SeasonMode = d.getSeasonMode?.() ?? 'auto';
     const curFloor = d.getFloorMode();
     const curAuto = d.getAutonomy();
 
@@ -862,6 +864,17 @@ export class SimStudioController {
                 .map(
                   (t) =>
                     `<button type="button" class="studio-micro-chip ${curTime === t ? 'active' : ''}" data-h-time="${t}">${t === 'morning' ? '🌅' : t === 'afternoon' ? '☀️' : t === 'evening' ? '🌆' : t === 'night' ? '🌙' : '🕒'}</button>`
+                )
+                .join('')}
+            </div>
+          </div>
+          <div class="studio-env-group">
+            <span class="studio-tiny-meta">Season (Plum Tree &amp; Garden)</span>
+            <div class="studio-speed-chips">
+              ${(['spring', 'summer', 'autumn', 'winter', 'auto'] as SeasonMode[])
+                .map(
+                  (s) =>
+                    `<button type="button" class="studio-micro-chip ${curSeason === s ? 'active' : ''}" data-h-season="${s}" title="${s}">${s === 'spring' ? '🌸 Spr' : s === 'summer' ? '☀️ Sum' : s === 'autumn' ? '🍂 Aut' : s === 'winter' ? '❄️ Win' : '🕒 Auto'}</button>`
                 )
                 .join('')}
             </div>
@@ -986,6 +999,13 @@ export class SimStudioController {
       });
     });
 
+    this.bodyEl.querySelectorAll<HTMLButtonElement>('[data-h-season]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        d.setSeasonMode?.(btn.dataset.hSeason as SeasonMode);
+        this.renderHarnessTab();
+      });
+    });
+
     this.bodyEl.querySelectorAll<HTMLButtonElement>('[data-h-floor]').forEach((btn) => {
       btn.addEventListener('click', () => {
         d.setFloorMode(btn.dataset.hFloor as FloorViewMode);
@@ -1076,6 +1096,10 @@ export class SimStudioController {
     });
     this.bodyEl.querySelectorAll<HTMLButtonElement>('[data-h-time]').forEach((b) => {
       b.classList.toggle('active', b.dataset.hTime === snap.timeMode);
+    });
+    const curSeasonMode = d.getSeasonMode?.() ?? 'auto';
+    this.bodyEl.querySelectorAll<HTMLButtonElement>('[data-h-season]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.hSeason === curSeasonMode);
     });
     this.bodyEl.querySelectorAll<HTMLButtonElement>('[data-h-floor]').forEach((b) => {
       b.classList.toggle('active', b.dataset.hFloor === curFloor);

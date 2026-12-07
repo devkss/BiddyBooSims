@@ -11,6 +11,8 @@ import type { NavGrid } from '../NavGrid';
 import { findNearestUnoccupiedWalkableTile } from '../Occupancy';
 import type { WorldRegistry } from '../WorldRegistry';
 import {
+  FRONT_GATE_IN,
+  FRONT_GATE_OUT,
   GRASS_Y,
   LAWN_BIRD_ROUTES,
   LAWN_POO_SPOTS,
@@ -18,11 +20,15 @@ import {
   LAWN_SQUIRREL_ROUTES,
   MIN_OUTDOOR_CHASE_GAP_M,
   NE_LIVING_CORNER_GATE,
+  OUTDOOR_FRONT_EAST_WALL_OBSTACLE,
   OUTDOOR_KITCHEN_OBSTACLE,
   OUTDOOR_LIVING_OBSTACLE,
+  OUTDOOR_WEST_PATIO_FURNITURE_OBSTACLE,
+  OUTDOOR_WEST_SOUTH_FENCE_OBSTACLE,
   SE_LIVING_CORNER_GATE,
   SW_KITCHEN_CORNER_GATE,
   SW_LIVING_CORNER_GATE,
+  WEST_LAWN_ENTRY_GATE,
   type ActivityAgents,
   type ActivityCallbacks,
   type ActivityState,
@@ -206,8 +212,21 @@ export function glideOutdoorAroundHouse(
       } else {
         steerTarget = NE_LIVING_CORNER_GATE;
       }
+    } else if (segmentIntersectsRect2D(ax, az, bx, bz, OUTDOOR_FRONT_EAST_WALL_OBSTACLE)) {
+      steerTarget = bx > ax ? FRONT_GATE_OUT : FRONT_GATE_IN;
+    } else if (
+      ax < -2.45 &&
+      (segmentIntersectsRect2D(ax, az, bx, bz, OUTDOOR_WEST_PATIO_FURNITURE_OBSTACLE) ||
+        segmentIntersectsRect2D(ax, az, bx, bz, OUTDOOR_WEST_SOUTH_FENCE_OBSTACLE))
+    ) {
+      steerTarget = WEST_LAWN_ENTRY_GATE;
     } else if (segmentIntersectsRect2D(ax, az, bx, bz, OUTDOOR_KITCHEN_OBSTACLE)) {
       steerTarget = SW_KITCHEN_CORNER_GATE;
+    } else if (
+      segmentIntersectsRect2D(ax, az, bx, bz, OUTDOOR_WEST_PATIO_FURNITURE_OBSTACLE) ||
+      segmentIntersectsRect2D(ax, az, bx, bz, OUTDOOR_WEST_SOUTH_FENCE_OBSTACLE)
+    ) {
+      steerTarget = WEST_LAWN_ENTRY_GATE;
     }
 
     const reachedSteer = glideAgentToward(agent, steerTarget, speed, dt);

@@ -11,6 +11,9 @@ import {
   type FloorIndex,
   type RoomZone,
 } from '../config/houseLayout';
+import { getUkSeasonFromDate, type SeasonKind } from '../config/season';
+import type { TimeOfDay, WeatherKind } from '../dialogue/types';
+import { GardenEnvironment } from './GardenEnvironment';
 import { WallCutawaySystem, type WallCutawayMode } from './WallCutaway';
 import { disposeObject3D } from './resourceManager';
 import {
@@ -33,6 +36,7 @@ export class DollhouseScene {
     new THREE.Group(),
   ];
   readonly floorPickPlanes: [THREE.Mesh, THREE.Mesh];
+  readonly garden: GardenEnvironment;
   readonly vfx: DollhouseVfxController;
 
   private floorMode: FloorViewMode = 'both';
@@ -47,10 +51,10 @@ export class DollhouseScene {
 
   constructor() {
     this.scene.background = new THREE.Color(0xcdeaff);
-    this.scene.fog = new THREE.Fog(0xdaf0ff, 26, 52);
+    this.scene.fog = new THREE.Fog(0xdaf0ff, 36, 78);
 
     this.setupLighting();
-    this.buildGardenGround();
+    this.garden = new GardenEnvironment(this.scene, getUkSeasonFromDate());
 
     this.floorContainers[0].name = 'Floor_0_Container';
     this.floorContainers[1].name = 'Floor_1_Container';
@@ -105,12 +109,14 @@ export class DollhouseScene {
     this.scene.add(hemi);
 
     const sun = new THREE.DirectionalLight(0xfff4df, 1.35);
-    sun.position.set(16, 22, 14);
+    sun.position.set(18, 24, 16);
+    sun.target.position.set(2.0, 0, 3.5);
+    this.scene.add(sun.target);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.camera.near = 2;
-    sun.shadow.camera.far = 48;
-    const d = 13;
+    sun.shadow.camera.far = 62;
+    const d = 21;
     sun.shadow.camera.left = -d;
     sun.shadow.camera.right = d;
     sun.shadow.camera.top = d;
@@ -137,65 +143,12 @@ export class DollhouseScene {
     this.scene.add(this.vfxLightSecondary);
   }
 
-  private buildGardenGround(): void {
-    const worldW = GRID_WIDTH * TILE_SIZE;
-    const worldD = GRID_DEPTH * TILE_SIZE;
-
-    // Lush stylized lawn base
-    const grass = new THREE.Mesh(
-      new THREE.CylinderGeometry(16.5, 17.5, 0.3, 40),
-      new THREE.MeshStandardMaterial({ color: 0x7cb96b, roughness: 0.95 })
-    );
-    grass.position.set(worldW / 2, -0.26, worldD / 2);
-    grass.receiveShadow = true;
-    this.scene.add(grass);
-
-    // True L-shaped foundation plinth under Left Wing (X:0..10, Z:0..10) + Right Wing (X:10..25, Z:0..14)
-    const plinthMat = new THREE.MeshStandardMaterial({ color: 0x9aa3ad, roughness: 0.9 });
-    const plinthLeft = new THREE.Mesh(new THREE.BoxGeometry(5.35, 0.24, 5.45), plinthMat);
-    plinthLeft.position.set(2.55, -0.13, 2.5);
-    plinthLeft.receiveShadow = true;
-    const plinthRight = new THREE.Mesh(new THREE.BoxGeometry(7.95, 0.24, 7.45), plinthMat);
-    plinthRight.position.set(8.75, -0.13, 3.5);
-    plinthRight.receiveShadow = true;
-    this.scene.add(plinthLeft, plinthRight);
-
-    // Outdoor Back Patio tucked neatly into the L-shaped back recess (X: 0..10, Z: 10..14)
-    // directly outside the South Kitchen Back Door (Z=10, X: 6..8)!
-    const patio = new THREE.Mesh(
-      new THREE.BoxGeometry(4.75, 0.08, 1.9),
-      new THREE.MeshStandardMaterial({ color: 0xc9b9a3, roughness: 0.88 })
-    );
-    patio.position.set(2.42, -0.08, 6.02);
-    patio.receiveShadow = true;
-    this.scene.add(patio);
-
-    // East Front garden stepping stones leading out from the "KANDY" Front Door (X=25, Z: 1..3 -> z=1.0m)
-    const stoneMat = new THREE.MeshStandardMaterial({ color: 0xd9d2c5, roughness: 0.85 });
-    for (let i = 0; i < 4; i++) {
-      const stone = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.05, 1.15), stoneMat);
-      stone.position.set(worldW + 0.58 + i * 0.65, -0.07, 1.0);
-      stone.receiveShadow = true;
-      this.scene.add(stone);
-    }
-
-    // Cute cartoon garden hedges & bushes flanking the L-shaped dollhouse
-    const bushMat = new THREE.MeshStandardMaterial({ color: 0x4b8f4c, roughness: 0.9 });
-    const bushSpots: Array<[number, number, number]> = [
-      [-1.3, 0.4, 1.1],
-      [-1.4, 0.35, 4.3],
-      [worldW + 1.2, 0.42, 3.8],
-      [worldW + 1.1, 0.36, 6.2],
-      [1.2, 0.38, worldD + 1.05],
-    ];
-    for (const [bx, by, bz] of bushSpots) {
-      const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55, 1), bushMat);
-      bush.scale.set(1.15, 0.82, 1.0);
-      bush.position.set(bx, by - 0.1, bz);
-      bush.castShadow = true;
-      bush.receiveShadow = true;
-      this.scene.add(bush);
-    }
+  setGardenEnvironment(
+    season: SeasonKind,
+    weather: WeatherKind,
+    timeOfDay: TimeOfDay = 'afternoon'
+  ): void {
+    this.garden.setEnvironment(season, weather, timeOfDay);
   }
 
   private buildFloorSlabs(): void {
@@ -284,7 +237,8 @@ export class DollhouseScene {
     yTop: number,
     topMat: THREE.Material
   ): void {
-    const sideMat = new THREE.MeshStandardMaterial({ color: 0xc2b29e, roughness: 0.9 });
+    // Warm Victorian buff-brick fascia tone along exterior floor slab edges so both brick storeys blend cleanly!
+    const sideMat = new THREE.MeshStandardMaterial({ color: 0xbba57d, roughness: 0.88 });
     const geo = new THREE.BoxGeometry(w * TILE_SIZE, SLAB_THICKNESS, h * TILE_SIZE);
     const mesh = new THREE.Mesh(geo, [
       sideMat,
@@ -838,6 +792,7 @@ export class DollhouseScene {
       }
     }
 
+    this.garden.update(dt);
     this.vfx.update(dt);
   }
 }

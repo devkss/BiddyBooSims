@@ -66,7 +66,8 @@ export type SoundEffectId =
   | 'tp_unravel'
   | 'cat_chatter'
   | 'laser_click'
-  | 'mirror_magic';
+  | 'mirror_magic'
+  | 'car_roof_motor';
 
 const MIN_INTERVAL_MS: Partial<Record<SoundEffectId, number>> = {
   meow_rani: 650,
@@ -514,6 +515,9 @@ export class SoundEngine {
         break;
       case 'mirror_magic':
         this.synthMirrorMagic(ctx, t);
+        break;
+      case 'car_roof_motor':
+        this.synthCarRoofMotor(ctx, t);
         break;
     }
   }
@@ -1783,5 +1787,36 @@ export class SoundEngine {
       osc.start(nt);
       osc.stop(nt + 0.72);
     }
+  }
+
+  /** Smooth electro-hydraulic convertible roof pump whirr + crisp header latch click for BMW 335i E93! */
+  private synthCarRoofMotor(ctx: AudioContext, t: number): void {
+    // Initial soft unlock click
+    this.synthPop(ctx, t, 460, 210, 0.045, 0.14);
+
+    // Smooth dual-harmonic electro-hydraulic servo whirr (~3.6s gentle hum)
+    const hum = ctx.createOscillator();
+    hum.type = 'sawtooth';
+    hum.frequency.setValueAtTime(165, t + 0.05);
+    hum.frequency.linearRampToValueAtTime(215, t + 0.9);
+    hum.frequency.linearRampToValueAtTime(192, t + 2.4);
+    hum.frequency.linearRampToValueAtTime(155, t + 3.5);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(480, t);
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t + 0.04);
+    g.gain.linearRampToValueAtTime(0.075 * this.masterGain, t + 0.25);
+    g.gain.setValueAtTime(0.07 * this.masterGain, t + 3.15);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 3.6);
+
+    hum.connect(lp).connect(g).connect(this.getOutputNode(ctx));
+    hum.start(t + 0.04);
+    hum.stop(t + 3.65);
+
+    // Final crisp BMW roof confirmation latch click & soft chime
+    this.synthPop(ctx, t + 3.65, 520, 260, 0.055, 0.18);
   }
 }

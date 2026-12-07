@@ -13,6 +13,10 @@ import {
   buildFrontDoorAssembly,
 } from './models/exteriorDoors';
 import {
+  createTerracottaBrickTexture,
+  createVictorianHouseBrickTexture,
+} from './textures/GardenTextureFactory';
+import {
   FLOOR_HEIGHT,
   GRID_DEPTH,
   GRID_WIDTH,
@@ -213,6 +217,53 @@ function makeSignTexture(
   return tex;
 }
 
+function createVictorianExteriorBrickMaterial(): THREE.MeshStandardMaterial {
+  if (typeof document === 'undefined') {
+    return makeWallMaterial(0xc8b38a);
+  }
+  const tex = createVictorianHouseBrickTexture();
+  return new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: tex,
+    roughness: 0.86,
+    metalness: 0.02,
+  });
+}
+
+function createTerracottaArchMaterial(): THREE.MeshStandardMaterial {
+  if (typeof document === 'undefined') {
+    return makeWallMaterial(0xb95b42);
+  }
+  const tex = createTerracottaBrickTexture();
+  return new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: tex,
+    roughness: 0.84,
+    metalness: 0.02,
+  });
+}
+
+function createHouseNumberPlaqueTexture(numText: string): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#365878';
+  ctx.fillRect(0, 0, 128, 96);
+  ctx.strokeStyle = '#e5e7eb';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(5, 5, 118, 86);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 54px "Georgia", serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(numText, 64, 51);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export class WallCutawaySystem {
   readonly floorGroups: [THREE.Group, THREE.Group] = [
     new THREE.Group(),
@@ -220,6 +271,10 @@ export class WallCutawaySystem {
   ];
   private wallParts: AnimatedWallPart[] = [];
   private bathWallTileMat: THREE.MeshStandardMaterial;
+  private exteriorBrickMat: THREE.MeshStandardMaterial;
+  private terracottaArchMat: THREE.MeshStandardMaterial;
+  private slateSillMat: THREE.MeshStandardMaterial;
+  private houseNumberTex: THREE.CanvasTexture | null = null;
   private kandyFrontDoorSignTex: THREE.Texture | null = null;
   private doorPivots: Partial<Record<'front' | 'back', THREE.Group>> = {};
   private doorTargets: Record<'front' | 'back', number> = { front: 0, back: 0 };
@@ -238,6 +293,14 @@ export class WallCutawaySystem {
     this.floorGroups[0].name = 'Walls_Floor_0';
     this.floorGroups[1].name = 'Walls_Floor_1';
     this.bathWallTileMat = createBathWallTileMaterial();
+    this.exteriorBrickMat = createVictorianExteriorBrickMaterial();
+    this.terracottaArchMat = createTerracottaArchMaterial();
+    this.slateSillMat = new THREE.MeshStandardMaterial({
+      color: 0x3b4046,
+      roughness: 0.72,
+      metalness: 0.05,
+    });
+    this.houseNumberTex = createHouseNumberPlaqueTexture('31');
     this.kandyFrontDoorSignTex = loadKandyFrontDoorSignTexture();
     for (const seg of WALL_SEGMENTS) {
       this.buildWallSegment(seg);
@@ -255,8 +318,11 @@ export class WallCutawaySystem {
     const fullGroup = new THREE.Group();
     const cutawayGroup = new THREE.Group();
     const innerMat = makeWallMaterial(def.innerColor);
-    const outerMat =
-      def.outerColor !== def.innerColor ? makeWallMaterial(def.outerColor) : innerMat;
+    const outerMat = def.exterior
+      ? this.exteriorBrickMat
+      : def.outerColor !== def.innerColor
+        ? makeWallMaterial(def.outerColor)
+        : innerMat;
     const bathTileMat = def.innerPattern === 'bath_wall_tiles' ? this.bathWallTileMat : null;
 
     // Select crisp per-face materials:
@@ -280,14 +346,15 @@ export class WallCutawaySystem {
         wallMat = [posXMat, negXMat, innerMat, innerMat, innerMat, innerMat];
       }
     } else if (def.exterior && outerMat !== innerMat) {
+      const capMat = makeWallMaterial(0xc4ae86);
       if (isHorizontal) {
         const posZMat = def.outwardNormal.z > 0 ? outerMat : innerMat;
         const negZMat = def.outwardNormal.z < 0 ? outerMat : innerMat;
-        wallMat = [innerMat, innerMat, innerMat, innerMat, posZMat, negZMat];
+        wallMat = [capMat, capMat, capMat, innerMat, posZMat, negZMat];
       } else {
         const posXMat = def.outwardNormal.x > 0 ? outerMat : innerMat;
         const negXMat = def.outwardNormal.x < 0 ? outerMat : innerMat;
-        wallMat = [posXMat, negXMat, innerMat, innerMat, innerMat, innerMat];
+        wallMat = [posXMat, negXMat, capMat, innerMat, capMat, capMat];
       }
     } else if (!def.exterior && outerMat !== innerMat) {
       wallMat = !isHorizontal
@@ -357,19 +424,53 @@ export class WallCutawaySystem {
       target.add(mesh);
     };
 
-    const useWallUV = bathTileMat !== null;
+    const useWallUV = bathTileMat !== null || def.exterior;
+    // Extend Floor 0 exterior walls seamlessly to FLOOR_HEIGHT (3.00m) so outer Victorian
+    // brickwork wraps cleanly across the Floor 1 slab band with zero horizontal slit!
+    const segWallTop = def.floor === 0 && def.exterior ? FLOOR_HEIGHT : WALL_HEIGHT;
+    // Helper to place exterior Victorian brick lintels & dark slate sills strictly on the outward face!
+    const addExteriorTrim = (
+      startTile: number,
+      endTile: number,
+      yBottom: number,
+      yTop: number,
+      mat: THREE.Material,
+      protrude = 0.024
+    ) => {
+      const span = (endTile - startTile) * TILE_SIZE;
+      const height = yTop - yBottom;
+      if (span <= 0.001 || height <= 0.001) return;
+      const depth = 0.036;
+      const geo = isHorizontal
+        ? new THREE.BoxGeometry(span, height, depth)
+        : new THREE.BoxGeometry(depth, height, span);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      const midTile = (startTile + endTile) / 2;
+      const offset = WALL_THICKNESS / 2 + protrude - depth / 2;
+      const wx = isHorizontal
+        ? (Math.min(def.x1, def.x2) + midTile) * TILE_SIZE
+        : def.x1 * TILE_SIZE + def.outwardNormal.x * offset;
+      const wz = isHorizontal
+        ? def.z1 * TILE_SIZE + def.outwardNormal.z * offset
+        : (Math.min(def.z1, def.z2) + midTile) * TILE_SIZE;
+      mesh.position.set(wx, baseY + yBottom + height / 2, wz);
+      fullGroup.add(mesh);
+    };
+
     let cursor = 0;
     for (const op of openings) {
       // Solid section before opening
       if (op.start > cursor) {
-        addBox(fullGroup, cursor, op.start, 0, WALL_HEIGHT, wallMat, WALL_THICKNESS, useWallUV);
+        addBox(fullGroup, cursor, op.start, 0, segWallTop, wallMat, WALL_THICKNESS, useWallUV);
         addBox(cutawayGroup, cursor, op.start, 0, WALL_CUTAWAY_HEIGHT, wallMat, WALL_THICKNESS, useWallUV);
       }
 
       if (op.kind === 'window') {
         // Sill + Header + Window Glass (frosted privacy glass in Bathroom!) + White Casement Frame
         addBox(fullGroup, op.start, op.end, 0, 1.04, wallMat, WALL_THICKNESS, useWallUV);
-        addBox(fullGroup, op.start, op.end, 2.18, WALL_HEIGHT, wallMat, WALL_THICKNESS, useWallUV);
+        addBox(fullGroup, op.start, op.end, 2.18, segWallTop, wallMat, WALL_THICKNESS, useWallUV);
         addBox(
           fullGroup,
           op.start,
@@ -384,6 +485,12 @@ export class WallCutawaySystem {
         addBox(fullGroup, op.start, op.end, 2.15, 2.21, frameMat, WALL_THICKNESS + 0.04);
         addBox(fullGroup, op.start, op.start + 0.09, 1.04, 2.18, frameMat, WALL_THICKNESS + 0.03);
         addBox(fullGroup, op.end - 0.09, op.end, 1.04, 2.18, frameMat, WALL_THICKNESS + 0.03);
+
+        // Victorian red-terracotta soldier-brick lintel arch + dark charcoal stone sill on exterior facade!
+        if (def.exterior) {
+          addExteriorTrim(op.start - 0.14, op.end + 0.14, 2.19, 2.38, this.terracottaArchMat, 0.022);
+          addExteriorTrim(op.start - 0.12, op.end + 0.12, 0.96, 1.03, this.slateSillMat, 0.042);
+        }
 
         const layout = op.paneLayout ?? 'double_vertical';
         const mid = (op.start + op.end) / 2;
@@ -511,9 +618,22 @@ export class WallCutawaySystem {
         addBox(cutawayGroup, op.start, op.end, 0, WALL_CUTAWAY_HEIGHT, wallMat, WALL_THICKNESS, useWallUV);
       } else if (op.kind === 'door') {
         // Header above door
-        addBox(fullGroup, op.start, op.end, 2.18, WALL_HEIGHT, wallMat, WALL_THICKNESS, useWallUV);
+        addBox(fullGroup, op.start, op.end, 2.18, segWallTop, wallMat, WALL_THICKNESS, useWallUV);
 
         if (def.exterior) {
+          // Victorian red-terracotta brick arch header above exterior doors (matching Photo 1!)
+          addExteriorTrim(op.start - 0.15, op.end + 0.15, 2.18, 2.38, this.terracottaArchMat, 0.024);
+
+          // Tiny blue-and-silver house number plaque ("34") right beside the Front Door
+          if (op.label === 'KANDY' && this.houseNumberTex) {
+            const plaqueMat = new THREE.MeshStandardMaterial({
+              map: this.houseNumberTex,
+              roughness: 0.42,
+              metalness: 0.18,
+            });
+            addExteriorTrim(op.end + 0.18, op.end + 0.46, 1.56, 1.67, plaqueMat, 0.018);
+          }
+
           // Photo-matched 3D White UPVC Exterior Doors with real frosted glass cutouts!
           // - Front Door (`label === 'KANDY'`): 4-panel moulded door w/ semi-circular sunburst frosted glass arch,
           //   brass letterbox & handle, plus the illustrated cross-stitch "KANDY" sign centered above!
@@ -584,7 +704,7 @@ export class WallCutawaySystem {
     }
 
     if (cursor < totalTiles) {
-      addBox(fullGroup, cursor, totalTiles, 0, WALL_HEIGHT, wallMat, WALL_THICKNESS, useWallUV);
+      addBox(fullGroup, cursor, totalTiles, 0, segWallTop, wallMat, WALL_THICKNESS, useWallUV);
       addBox(cutawayGroup, cursor, totalTiles, 0, WALL_CUTAWAY_HEIGHT, wallMat, WALL_THICKNESS, useWallUV);
     }
 

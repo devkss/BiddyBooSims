@@ -2,7 +2,18 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="BiddyBooSims" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#141a27" />
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="apple-touch-icon" href="./icon.svg" />
     <title>BiddyBooSims — 3D Dollhouse (Phase 2)</title>
     <link rel="stylesheet" href="/src/styles/main.css" />
   </head>
@@ -18,22 +29,45 @@
           <div>
             <div class="brand-title-row">
               <span class="brand-title">BiddyBooSims</span>
-              <span id="app-version" class="version-tag">V2.44</span>
+              <span id="app-version" class="version-tag">V2.45</span>
             </div>
             <div class="brand-sub">Phase 2 • Set Scenes &amp; Living House</div>
           </div>
         </div>
 
         <div class="pill-group" role="group" aria-label="Floor View">
-          <button class="pill-btn" data-floor-mode="downstairs">Downstairs</button>
-          <button class="pill-btn" data-floor-mode="upstairs">Upstairs</button>
-          <button class="pill-btn active" data-floor-mode="both">Full Cutaway</button>
+          <button class="pill-btn" data-floor-mode="downstairs">
+            <span class="lbl-full">Downstairs</span><span class="lbl-short">1F</span>
+          </button>
+          <button class="pill-btn" data-floor-mode="upstairs">
+            <span class="lbl-full">Upstairs</span><span class="lbl-short">2F</span>
+          </button>
+          <button class="pill-btn active" data-floor-mode="both">
+            <span class="lbl-full">Full Cutaway</span><span class="lbl-short">All</span>
+          </button>
         </div>
 
-        <div class="pill-group" role="group" aria-label="Wall Cutaway">
+        <div class="pill-group wall-pill-group" role="group" aria-label="Wall Cutaway">
           <button class="pill-btn active" data-wall-mode="auto">Walls: Auto</button>
           <button class="pill-btn" data-wall-mode="down">Down</button>
           <button class="pill-btn" data-wall-mode="up">Up</button>
+        </div>
+
+        <!-- Mobile-only single cycling Wall Cutaway pill & active character status chip -->
+        <button
+          id="btn-mobile-wall-cycle"
+          type="button"
+          class="mobile-wall-cycle-btn"
+          title="Cycle Wall Cutaway (Auto / Down / Up)"
+        >
+          🧱 Auto
+        </button>
+
+        <div id="mobile-active-status" class="mobile-active-status" aria-live="polite">
+          <span id="mobile-active-avatar" class="mobile-active-avatar">👓</span>
+          <span id="mobile-active-name" class="mobile-active-name">Kandy</span>
+          <span class="mobile-active-sep">•</span>
+          <span id="mobile-active-text" class="mobile-active-text">Relaxing downstairs</span>
         </div>
 
         <div class="top-actions">
@@ -42,6 +76,34 @@
           </button>
         </div>
       </header>
+
+      <!-- Mobile-Only Right Vertical Rail (Phone) / Compact Top-Right Tool Cluster (Tablet) -->
+      <nav id="mobile-right-rail" class="mobile-right-rail" aria-label="Quick Mobile Controls">
+        <button id="btn-mobile-chat" type="button" class="mobile-rail-btn" title="Spark Household Chat" aria-label="Spark Household Chat">
+          💬
+        </button>
+        <button id="btn-mobile-replay" type="button" class="mobile-rail-btn" title="Toggle 60s Instant Replay" aria-label="Toggle 60s Instant Replay">
+          ⏪
+          <span id="mobile-replay-dot" class="mobile-rail-dot hidden" aria-hidden="true"></span>
+        </button>
+        <button id="btn-mobile-controls" type="button" class="mobile-rail-btn" title="Open Controls Drawer" aria-label="Open Controls Drawer">
+          ⚙️
+        </button>
+        <button id="btn-mobile-cinema" type="button" class="mobile-rail-btn" title="Hide HUD for Full 3D View" aria-label="Hide HUD for Full 3D View">
+          👁️
+        </button>
+      </nav>
+
+      <!-- Mobile-Only Floating Restore Pill (shown only when Cinema Hide-HUD mode is active) -->
+      <button
+        id="btn-mobile-cinema-restore"
+        type="button"
+        class="mobile-cinema-restore"
+        title="Show Controls"
+        aria-label="Show Controls"
+      >
+        👁️
+      </button>
 
       <!-- Password-Protected Admin Overlay (Passcode Gate + Admin Menu Screen) -->
       <div id="admin-overlay" class="admin-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="admin-dialog-title">
@@ -295,7 +357,11 @@
           </button>
         </div>
 
-        <div class="sim-controls">
+        <div class="sim-controls" id="sim-controls">
+          <div class="sim-controls-mobile-head">
+            <span class="sim-controls-mobile-title">⚙️ House Controls</span>
+            <button id="btn-mobile-controls-close" type="button" class="sim-controls-mobile-close" aria-label="Close Controls">✕</button>
+          </div>
           <button id="btn-autonomy" class="sim-btn active" title="Toggle Autonomous Roaming">
             ✨ Autonomy: ON
           </button>
@@ -323,8 +389,31 @@
           <button id="btn-reset-cam" class="sim-btn" title="Reset Dollhouse Camera">
             🎥 Reset View
           </button>
+          <button id="btn-mobile-fullscreen" type="button" class="sim-btn mobile-only-ctrl" title="Toggle Fullscreen Landscape">
+            ⛶ Fullscreen
+          </button>
+          <button id="btn-mobile-admin" type="button" class="sim-btn mobile-only-ctrl mobile-admin-link" title="Open Password-Protected Admin Menu">
+            🔐 Admin Menu
+          </button>
         </div>
       </footer>
+
+      <!-- Portrait Orientation Blocker (Shown ONLY on touch phones/tablets held upright) -->
+      <div id="portrait-gate" class="portrait-gate" role="dialog" aria-modal="true" aria-labelledby="portrait-gate-title">
+        <div class="portrait-gate-card">
+          <div class="portrait-gate-phone" aria-hidden="true">
+            <span class="portrait-phone-body">📱</span>
+            <span class="portrait-rotate-arrow">↻</span>
+          </div>
+          <h2 id="portrait-gate-title">Rotate to Landscape</h2>
+          <p class="portrait-gate-sub">
+            <strong>BiddyBooSims 3D Dollhouse</strong> is designed for widescreen landscape play on phones &amp; tablets.
+          </p>
+          <p class="portrait-gate-tip">
+            💡 Tip: Use <strong>Add to Home Screen</strong> for full-screen play without browser bars!
+          </p>
+        </div>
+      </div>
 
       <!-- Subtle Toast -->
       <div id="hud-toast" class="hud-toast hidden"></div>

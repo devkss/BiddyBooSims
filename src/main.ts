@@ -59,7 +59,13 @@ import {
 import { WorldRegistry, type PlacedObject } from './sim/WorldRegistry';
 import { AdminModalController } from './ui/AdminModalController';
 import { HudController, type TimeMode } from './ui/HudController';
+import {
+  MobileViewportController,
+  classifyViewportLayout,
+  getMobileGpuProfile,
+} from './ui/MobileViewportController';
 import { SimStudioController } from './ui/SimStudioController';
+import type { WallCutawayMode } from './render/WallCutaway';
 
 // ---------- 1. Renderer & Scene Bootstrap ----------
 const versionEl = document.getElementById('app-version');
@@ -68,8 +74,32 @@ if (versionEl) versionEl.textContent = APP_VERSION;
 const host = document.getElementById('canvas-host') as HTMLDivElement;
 const speechLayer = document.getElementById('speech-layer') as HTMLDivElement;
 
+// Pre-detect phone touch GPU profile before WebGL/Scene bootstrap (Desktop & Tablet stay at full 2x DPR & 2048 shadows!)
+const initialTouchPrimary =
+  typeof window !== 'undefined' &&
+  typeof window.matchMedia === 'function' &&
+  window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+const initialQueryMobile = (() => {
+  try {
+    const m = new URLSearchParams(window.location.search).get('mobile');
+    return m === '1' || m === 'true' || m === 'phone' || m === 'tablet' ? 'mobile' : 'auto';
+  } catch {
+    return 'auto' as const;
+  }
+})();
+const initialLayoutMode = classifyViewportLayout({
+  width: window.innerWidth,
+  height: window.innerHeight,
+  isCoarseTouchPrimary: initialTouchPrimary,
+  queryOverride: initialQueryMobile,
+});
+const initialGpuProfile = getMobileGpuProfile(
+  initialLayoutMode,
+  Math.min(window.innerWidth, window.innerHeight) <= 540
+);
+
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, initialGpuProfile.maxPixelRatio));
 renderer.setSize(host.clientWidth, host.clientHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -77,7 +107,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.06;
 host.appendChild(renderer.domElement);
 
-const dollhouse = new DollhouseScene();
+const dollhouse = new DollhouseScene({ shadowMapSize: initialGpuProfile.shadowMapSize });
 const furnitureCutaway = new FurnitureCutawayController();
 const cameraRig = new CameraRig(renderer.domElement, host.clientWidth / host.clientHeight);
 
@@ -303,15 +333,17 @@ for (const sceneDef of HAMMER_SCENES) {
 activityDirector.syncHomePositions(worldRegistry);
 
 // Unlock Web Audio context smoothly on the first valid user gesture; keep listeners attached
-// until AudioContext actually reaches 'running' (avoids burning unlock on Shift/Tab/Esc).
+// until AudioContext actually reaches 'running' (avoids burning unlock on Shift/Tab/Esc and supports iOS Safari touchend).
 const unlockAudioUntilRunning = () => {
   soundEngine.unlock();
   if (soundEngine.isUnlocked) {
     window.removeEventListener('pointerdown', unlockAudioUntilRunning);
+    window.removeEventListener('touchend', unlockAudioUntilRunning);
     window.removeEventListener('keydown', unlockAudioUntilRunning);
   }
 };
 window.addEventListener('pointerdown', unlockAudioUntilRunning);
+window.addEventListener('touchend', unlockAudioUntilRunning, { passive: true });
 window.addEventListener('keydown', unlockAudioUntilRunning);
 
 const kandyRigRef = rigs.get('kandy');
@@ -858,6 +890,7 @@ const hud = new HudController({
   },
   onWallMode: (mode) => {
     dollhouse.setWallMode(mode);
+    mobileViewport?.setWallModeLabel(mode);
   },
   onToggleBuildMode: () => toggleBuildMode(),
   onRotateHeld: () => buildTool.rotate90(),
@@ -893,7 +926,8 @@ const hud = new HudController({
     selectedAgentId = id;
     const agent = agentById[id];
     cameraRig.focusPoint(agent.position.x, agent.position.y, agent.position.z);
-    hud.showToast(`Selected ${agent.displayName} — Click any floor tile or furniture!`);
+    const verb = mobileViewport?.isTouchLayout ? 'Tap' : 'Click';
+    hud.showToast(`Selected ${agent.displayName} — ${verb} any floor tile or furniture!`);
   },
   onToggleAutonomy: () => {
     autonomyEnabled = !autonomyEnabled;
@@ -1217,7 +1251,49 @@ new WorldInteractionController({
   closeAdminOverlay: () => adminModal.close(),
   isSimStudioOpen: () => Boolean(simStudio?.isOpen),
   closeSimStudio: () => simStudio?.close(),
+  onCanvasPointerDown: () => {
+    mobileViewport?.dismissFloatingDrawers();
+  },
 });
+
+const mobileViewport: MobileViewportController = new MobileViewportController({
+  onSparkChat: () => {
+    if (replaySession?.isReplayMode) {
+      hud.showToast('⏪ Return to Live to spark a new household chat!');
+      return;
+    }
+    triggerHouseholdChat(undefined, true);
+    ambientChatCooldown = 16;
+  },
+  onCycleWallMode: () => {
+    const order: WallCutawayMode[] = ['auto', 'down', 'up'];
+    const current = dollhouse.getWallMode();
+    const next = order[(order.indexOf(current) + 1) % order.length];
+    dollhouse.setWallMode(next);
+    hud.setWallModeActive(next);
+    hud.showToast(
+      next === 'auto'
+        ? '🧱 Walls: Auto cutaway'
+        : next === 'down'
+          ? '🧱 Walls: Cut down for full room view'
+          : '🧱 Walls: Full height up'
+    );
+    return next;
+  },
+  onOpenAdmin: () => {
+    adminModal.open();
+  },
+  onViewportChanged: (_layout, gpu) => {
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, gpu.maxPixelRatio));
+    if (host.clientWidth > 0 && host.clientHeight > 0) {
+      cameraRig.resize(host.clientWidth, host.clientHeight);
+      renderer.setSize(host.clientWidth, host.clientHeight);
+    }
+    hud.hideObjectMenu();
+  },
+  onToast: (msg) => hud.showToast(msg),
+});
+mobileViewport.setWallModeLabel(dollhouse.getWallMode());
 
 // ---------- 7. Kickoff Welcome Walk & Fixed-Delta Animation Loop ----------
 // Send Kandy & the pets moving right away so the whole 5-star household feels alive!
@@ -1534,6 +1610,13 @@ simStudio = new SimStudioController({
 function animate(): void {
   requestAnimationFrame(animate);
   const rawDt = Math.min(clock.getDelta(), 0.05);
+
+  // Pause simulation & GPU rendering cleanly while a touch phone/tablet is held upright in Portrait!
+  if (mobileViewport.isPortraitBlocked) {
+    return;
+  }
+
+  mobileViewport.setReplayActiveBadge(Boolean(replaySession?.isReplayMode));
 
   // ---- REPLAY MODE: Pause live simulation safely & render scrubbed 60s DVR frame with 100% free camera! ----
   if (replaySession?.renderReplayTick(rawDt)) {

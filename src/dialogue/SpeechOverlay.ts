@@ -525,44 +525,82 @@ export class SpeechOverlay {
     this.lastViewportH = viewportHeight;
     this.boundsRefreshTimer = 0.25;
 
+    const isTouchLayout =
+      typeof document !== 'undefined' &&
+      document.documentElement.classList.contains('mobile-touch');
+    const isPhoneRail =
+      typeof document !== 'undefined' &&
+      document.documentElement.classList.contains('mobile-phone-landscape');
+    const isCinemaMode =
+      typeof document !== 'undefined' &&
+      document.documentElement.classList.contains('mobile-cinema-mode');
+
     let minX = 12;
     let maxX = viewportWidth - 12;
-    let minTop = 76;
-    let maxBottom = viewportHeight - 124;
+    let minTop = isTouchLayout ? (isCinemaMode ? 12 : 46) : 76;
+    let maxBottom = isTouchLayout ? viewportHeight - 14 : viewportHeight - 124;
 
     if (typeof document !== 'undefined') {
-      const topSelectors = ['.hud-top', '#scene-banner', '#build-banner'];
-      for (const sel of topSelectors) {
-        const el = document.querySelector<HTMLElement>(sel);
-        if (!el || el.classList.contains('hidden')) continue;
-        const rect = el.getBoundingClientRect();
-        if (rect.height > 0 && rect.bottom > 0) {
-          minTop = Math.max(minTop, rect.bottom + 10);
+      if (!isCinemaMode) {
+        const topSelectors = ['.hud-top', '#scene-banner', '#build-banner'];
+        for (const sel of topSelectors) {
+          const el = document.querySelector<HTMLElement>(sel);
+          if (!el || el.classList.contains('hidden')) continue;
+          const rect = el.getBoundingClientRect();
+          if (rect.height > 0 && rect.bottom > 0 && rect.width > 0) {
+            minTop = Math.max(minTop, rect.bottom + 8);
+          }
         }
-      }
 
-      const bottomSelectors = ['.hud-bottom', '#replay-bar'];
-      for (const sel of bottomSelectors) {
-        const el = document.querySelector<HTMLElement>(sel);
-        if (!el || el.classList.contains('hidden')) continue;
-        const rect = el.getBoundingClientRect();
-        if (rect.height > 0 && rect.top < viewportHeight) {
-          maxBottom = Math.min(maxBottom, rect.top - 12);
+        if (isPhoneRail) {
+          // On Phone Landscape, cast avatars sit on the left rail & quick tools on the right rail (zero bottom bar!)
+          const castDock = document.querySelector<HTMLElement>('.cast-dock');
+          if (castDock) {
+            const rect = castDock.getBoundingClientRect();
+            if (rect.width > 0 && rect.height > 0 && rect.right < viewportWidth * 0.4) {
+              minX = Math.max(minX, rect.right + 8);
+            }
+          }
+          const rightRail = document.getElementById('mobile-right-rail');
+          if (rightRail) {
+            const rect = rightRail.getBoundingClientRect();
+            if (rect.width > 0 && rect.height > 0 && rect.left > viewportWidth * 0.6) {
+              maxX = Math.min(maxX, rect.left - 8);
+            }
+          }
+          // Only reserve bottom space on Phone Landscape when the collapsible Replay Bar is open!
+          const replayBar = document.getElementById('replay-bar');
+          if (replayBar && !replayBar.classList.contains('hidden')) {
+            const rect = replayBar.getBoundingClientRect();
+            if (rect.height > 0 && rect.top < viewportHeight && rect.top > 0) {
+              maxBottom = Math.min(maxBottom, rect.top - 10);
+            }
+          }
+        } else {
+          const bottomSelectors = ['.hud-bottom', '#replay-bar'];
+          for (const sel of bottomSelectors) {
+            const el = document.querySelector<HTMLElement>(sel);
+            if (!el || el.classList.contains('hidden')) continue;
+            const rect = el.getBoundingClientRect();
+            if (rect.height > 0 && rect.top < viewportHeight) {
+              maxBottom = Math.min(maxBottom, rect.top - 12);
+            }
+          }
         }
-      }
 
-      const catalog = document.getElementById('catalog-drawer');
-      if (catalog && !catalog.classList.contains('hidden')) {
-        const rect = catalog.getBoundingClientRect();
-        if (rect.width > 0 && rect.left < viewportWidth) {
-          maxX = Math.min(maxX, rect.left - 12);
+        const catalog = document.getElementById('catalog-drawer');
+        if (catalog && !catalog.classList.contains('hidden')) {
+          const rect = catalog.getBoundingClientRect();
+          if (rect.width > 0 && rect.left < viewportWidth) {
+            maxX = Math.min(maxX, rect.left - 12);
+          }
         }
       }
     }
 
     // Guarantee non-inverted safe area even on very short/narrow windows
-    maxX = Math.max(minX + 180, maxX);
-    maxBottom = Math.max(minTop + 84, maxBottom);
+    maxX = Math.max(minX + 160, maxX);
+    maxBottom = Math.max(minTop + 72, maxBottom);
     this.cachedBounds = { minX, maxX, minTop, maxBottom };
   }
 

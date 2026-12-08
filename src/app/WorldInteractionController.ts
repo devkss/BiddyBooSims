@@ -56,6 +56,7 @@ export interface WorldInteractionDeps {
   closeAdminOverlay?: () => void;
   isSimStudioOpen?: () => boolean;
   closeSimStudio?: () => void;
+  onCanvasPointerDown?: () => void;
 }
 
 /**
@@ -68,6 +69,10 @@ export class WorldInteractionController {
   private readonly pointerNDC = new THREE.Vector2();
   private downX = 0;
   private downY = 0;
+  private downPointerId: number | null = null;
+  private downPointerType: string = 'mouse';
+  private activePointers = new Set<number>();
+  private hadMultiTouch = false;
 
   constructor(deps: WorldInteractionDeps) {
     this.deps = deps;
@@ -506,8 +511,25 @@ export class WorldInteractionController {
     const { renderer, buildTool, host, cameraRig, dollhouse, hud } = this.deps;
 
     renderer.domElement.addEventListener('pointerdown', (e) => {
-      this.downX = e.clientX;
-      this.downY = e.clientY;
+      this.activePointers.add(e.pointerId);
+      if (this.activePointers.size > 1) {
+        this.hadMultiTouch = true;
+      } else {
+        this.hadMultiTouch = false;
+        this.downPointerId = e.pointerId;
+        this.downPointerType = e.pointerType || 'mouse';
+        this.downX = e.clientX;
+        this.downY = e.clientY;
+      }
+      this.deps.onCanvasPointerDown?.();
+    });
+
+    renderer.domElement.addEventListener('pointercancel', (e) => {
+      this.activePointers.delete(e.pointerId);
+      if (this.activePointers.size === 0) {
+        this.hadMultiTouch = false;
+        this.downPointerId = null;
+      }
     });
 
     renderer.domElement.addEventListener('pointermove', (e) => {
@@ -529,10 +551,14 @@ export class WorldInteractionController {
     renderer.domElement.addEventListener('pointerup', (e) => this.handlePointerUp(e));
     window.addEventListener('keydown', (e) => this.handleKeyDown(e));
 
-    window.addEventListener('resize', () => {
-      cameraRig.resize(host.clientWidth, host.clientHeight);
-      renderer.setSize(host.clientWidth, host.clientHeight);
-    });
+    const handleResize = () => {
+      if (host.clientWidth > 0 && host.clientHeight > 0) {
+        cameraRig.resize(host.clientWidth, host.clientHeight);
+        renderer.setSize(host.clientWidth, host.clientHeight);
+      }
+    };
+    window.addEventListener('resize', handleResize);
+    window.visualViewport?.addEventListener('resize', handleResize);
 
     // Keep unused reference guard clean
     void dollhouse;
@@ -540,9 +566,22 @@ export class WorldInteractionController {
   }
 
   private handlePointerUp(e: PointerEvent): void {
-    if (e.button !== 0) return;
+    this.activePointers.delete(e.pointerId);
+    const wasMultiTouch = this.hadMultiTouch;
+    const matchedDown = this.downPointerId === null || this.downPointerId === e.pointerId;
+    if (this.activePointers.size === 0) {
+      this.hadMultiTouch = false;
+      this.downPointerId = null;
+    }
+    // Never fire a click/tap when finishing a 2-finger pinch-zoom or 2-finger pan gesture!
+    if (wasMultiTouch || !matchedDown) return;
+
+    const isTouch = (e.pointerType || this.downPointerType) === 'touch';
+    if (!isTouch && e.button !== 0) return;
+
     const moved = Math.hypot(e.clientX - this.downX, e.clientY - this.downY);
-    if (moved > 6) return;
+    const maxTapSlop = isTouch ? 14 : 6;
+    if (moved > maxTapSlop) return;
 
     const {
       hud,

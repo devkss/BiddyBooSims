@@ -49,11 +49,11 @@ export class DollhouseScene {
   private vfxLightPrimary!: THREE.PointLight;
   private vfxLightSecondary!: THREE.PointLight;
 
-  constructor() {
+  constructor(opts?: { shadowMapSize?: 1024 | 2048 }) {
     this.scene.background = new THREE.Color(0xcdeaff);
     this.scene.fog = new THREE.Fog(0xdaf0ff, 36, 78);
 
-    this.setupLighting();
+    this.setupLighting(opts?.shadowMapSize ?? 2048);
     this.garden = new GardenEnvironment(this.scene, getUkSeasonFromDate());
 
     this.floorContainers[0].name = 'Floor_0_Container';
@@ -104,7 +104,7 @@ export class DollhouseScene {
     );
   }
 
-  private setupLighting(): void {
+  private setupLighting(shadowMapSize: 1024 | 2048 = 2048): void {
     const hemi = new THREE.HemisphereLight(0xfffaf0, 0x84a57e, 0.92);
     this.scene.add(hemi);
 
@@ -113,7 +113,7 @@ export class DollhouseScene {
     sun.target.position.set(2.0, 0, 3.5);
     this.scene.add(sun.target);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
     sun.shadow.camera.near = 2;
     sun.shadow.camera.far = 62;
     const d = 21;

@@ -1,0 +1,19 @@
+{
+  "name": "BiddyBooSims — 3D Dollhouse",
+  "short_name": "BiddyBooSims",
+  "description": "Interactive 2-floor 3D cutaway dollhouse featuring Kandy, Queen Rani, Raja, Billie & Milo.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#0f172a",
+  "theme_color": "#141a27",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

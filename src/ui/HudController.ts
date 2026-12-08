@@ -5,8 +5,17 @@ import type { HouseholdCharacterId } from '../render/CharacterRig';
 import type { FloorViewMode } from '../render/DollhouseScene';
 import type { WallCutawayMode } from '../render/WallCutaway';
 import type { ResolvedInteractionSlot } from '../sim/WorldRegistry';
+import { clampMenuRect } from './MobileViewportController';
 
 export type TimeMode = 'auto' | TimeOfDay;
+
+const AGENT_CHIP_META: Record<HouseholdCharacterId, { emoji: string; name: string }> = {
+  kandy: { emoji: '👓', name: 'Kandy' },
+  rani: { emoji: '👑', name: 'Rani' },
+  raja: { emoji: '👼', name: 'Raja' },
+  billie: { emoji: '👼', name: 'Billie' },
+  milo: { emoji: '🎀', name: 'Milo' },
+};
 
 export interface HudHandlers {
   onFloorMode: (mode: FloorViewMode) => void;
@@ -76,6 +85,10 @@ export class HudController {
   private objectMenu = document.getElementById('object-menu') as HTMLDivElement;
   private objectMenuTitle = document.getElementById('object-menu-title') as HTMLDivElement;
   private objectMenuActions = document.getElementById('object-menu-actions') as HTMLDivElement;
+  private mobileActiveAvatar = document.getElementById('mobile-active-avatar') as HTMLSpanElement | null;
+  private mobileActiveName = document.getElementById('mobile-active-name') as HTMLSpanElement | null;
+  private mobileActiveText = document.getElementById('mobile-active-text') as HTMLSpanElement | null;
+  private selectedAgentId: HouseholdCharacterId = 'kandy';
 
   private toastTimer = 0;
 
@@ -271,9 +284,15 @@ export class HudController {
   }
 
   setSelectedAgent(id: HouseholdCharacterId): void {
+    this.selectedAgentId = id;
     document.querySelectorAll<HTMLButtonElement>('[data-select-agent]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.selectAgent === id);
     });
+    const meta = AGENT_CHIP_META[id];
+    if (this.mobileActiveAvatar) this.mobileActiveAvatar.textContent = meta.emoji;
+    if (this.mobileActiveName) this.mobileActiveName.textContent = meta.name;
+    const status = this.lastAgentStatuses[id] ?? this.statusEls[id]?.textContent ?? '';
+    if (this.mobileActiveText && status) this.mobileActiveText.textContent = status;
   }
 
   setBuildModeUI(
@@ -386,8 +405,35 @@ export class HudController {
       if (this.statusEls[id] && this.lastAgentStatuses[id] !== next) {
         this.statusEls[id].textContent = next;
         this.lastAgentStatuses[id] = next;
+        if (id === this.selectedAgentId && this.mobileActiveText) {
+          this.mobileActiveText.textContent = next;
+        }
       }
     });
+  }
+
+  private positionObjectMenu(screenX: number, screenY: number, fallbackWidth: number, fallbackHeight: number): void {
+    const isPhoneRail = document.documentElement.classList.contains('mobile-phone-landscape');
+    const isTouch = document.documentElement.classList.contains('mobile-touch');
+    this.objectMenu.classList.remove('hidden');
+    const menuWidth = this.objectMenu.offsetWidth || fallbackWidth;
+    const menuHeight = this.objectMenu.offsetHeight || fallbackHeight;
+    const vw = window.visualViewport?.width || window.innerWidth;
+    const vh = window.visualViewport?.height || window.innerHeight;
+    const pos = clampMenuRect({
+      anchorX: screenX,
+      anchorY: screenY,
+      menuWidth,
+      menuHeight,
+      viewportWidth: vw,
+      viewportHeight: vh,
+      padLeft: isPhoneRail ? 58 : 12,
+      padRight: isPhoneRail ? 58 : 12,
+      padTop: isTouch ? 48 : 70,
+      padBottom: isTouch ? 14 : 18,
+    });
+    this.objectMenu.style.left = `${pos.left}px`;
+    this.objectMenu.style.top = `${pos.top}px`;
   }
 
   showObjectMenu(
@@ -413,11 +459,7 @@ export class HudController {
       this.objectMenuActions.appendChild(btn);
     }
 
-    const left = Math.min(window.innerWidth - 235, Math.max(12, screenX + 10));
-    const top = Math.min(window.innerHeight - 170, Math.max(70, screenY - 12));
-    this.objectMenu.style.left = `${left}px`;
-    this.objectMenu.style.top = `${top}px`;
-    this.objectMenu.classList.remove('hidden');
+    this.positionObjectMenu(screenX, screenY, 225, 56 + slots.length * 40);
   }
 
   showActionMenu(
@@ -446,12 +488,7 @@ export class HudController {
       this.objectMenuActions.appendChild(btn);
     }
 
-    const estimatedHeight = 56 + actions.length * 40;
-    const left = Math.min(window.innerWidth - 285, Math.max(12, screenX + 10));
-    const top = Math.min(window.innerHeight - estimatedHeight - 18, Math.max(70, screenY - 12));
-    this.objectMenu.style.left = `${left}px`;
-    this.objectMenu.style.top = `${top}px`;
-    this.objectMenu.classList.remove('hidden');
+    this.positionObjectMenu(screenX, screenY, 270, 56 + actions.length * 40);
   }
 
   hideObjectMenu(): void {

@@ -23,7 +23,9 @@ body,
   padding: 0;
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
+  overscroll-behavior: none;
   font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
   background: linear-gradient(180deg, #98d4ff 0%, #dff3ff 55%, #d6efc7 100%);
   color: var(--text-main);
@@ -32,12 +34,15 @@ body,
 #canvas-host {
   position: absolute;
   inset: 0;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 #canvas-host canvas {
   display: block;
   width: 100%;
   height: 100%;
+  touch-action: none;
 }
 
 /* Speech bubble projection layer */
@@ -595,6 +600,10 @@ body,
   position: absolute;
   z-index: 30;
   min-width: 175px;
+  max-width: min(300px, calc(100vw - 24px));
+  max-height: calc(100dvh - 80px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   padding: 8px;
   border-radius: 16px;
   background: var(--bg-glass-strong);
@@ -2467,4 +2476,657 @@ body,
   border: 1px dashed rgba(148, 163, 184, 0.35);
   background: rgba(15, 23, 42, 0.6);
   color: #cbd5e1;
+}
+
+/* ==================== MOBILE & TABLET LANDSCAPE MODE (DESKTOP 100% UNCHANGED) ==================== */
+
+/* Mobile-only elements stay strictly hidden on Desktop */
+.lbl-short,
+.mobile-wall-cycle-btn,
+.mobile-active-status,
+.mobile-right-rail,
+.mobile-cinema-restore,
+.sim-controls-mobile-head,
+.mobile-only-ctrl,
+.portrait-gate {
+  display: none;
+}
+
+/* ---- Portrait-Only Blocker Gate (Touch Phones & Tablets held upright) ---- */
+@keyframes portraitPhoneSpin {
+  0%,
+  20% {
+    transform: rotate(0deg);
+  }
+  55%,
+  80% {
+    transform: rotate(-90deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+.portrait-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  align-items: center;
+  justify-content: center;
+  padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right))
+    max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+  background: radial-gradient(circle at 50% 35%, rgba(30, 41, 59, 0.96), rgba(9, 13, 24, 0.99));
+  color: var(--text-main);
+  text-align: center;
+}
+
+.portrait-gate-card {
+  width: min(340px, 100%);
+  padding: 28px 24px;
+  border-radius: 24px;
+  background: rgba(20, 26, 39, 0.94);
+  border: 1.5px solid rgba(245, 185, 66, 0.48);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+
+.portrait-gate-phone {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 74px;
+  height: 74px;
+  margin-bottom: 14px;
+  border-radius: 20px;
+  background: rgba(245, 185, 66, 0.14);
+  border: 1px solid rgba(245, 185, 66, 0.45);
+}
+
+.portrait-phone-body {
+  font-size: 38px;
+  display: inline-block;
+  animation: portraitPhoneSpin 2.6s ease-in-out infinite;
+}
+
+.portrait-rotate-arrow {
+  position: absolute;
+  right: 6px;
+  top: 4px;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--accent-gold);
+}
+
+.portrait-gate-card h2 {
+  margin: 0 0 8px;
+  font-size: 21px;
+  font-weight: 800;
+  color: #fef3c7;
+}
+
+.portrait-gate-sub {
+  margin: 0 0 14px;
+  font-size: 13.5px;
+  line-height: 1.48;
+  color: var(--text-muted);
+}
+
+.portrait-gate-tip {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(52, 211, 153, 0.12);
+  border: 1px solid rgba(52, 211, 153, 0.32);
+  font-size: 12px;
+  line-height: 1.4;
+  color: #a7f3d0;
+}
+
+/* Show Portrait Gate immediately on coarse-touch portrait devices (zero FOUC!) or via controller class */
+@media (hover: none) and (pointer: coarse) and (orientation: portrait) {
+  .portrait-gate {
+    display: flex;
+  }
+}
+
+html.mobile-portrait-gate .portrait-gate {
+  display: flex;
+}
+
+/* ---- Shared Touch Landscape Base (Phone + Tablet) ---- */
+html.mobile-touch .brand-pill,
+html.mobile-touch .pill-group,
+html.mobile-touch .action-pill,
+html.mobile-touch .cast-card,
+html.mobile-touch .sim-btn,
+html.mobile-touch .replay-bar,
+html.mobile-touch .replay-log-panel,
+html.mobile-touch .object-menu,
+html.mobile-touch .scene-banner {
+  /* Disable heavy CSS backdrop blur over live 60fps WebGL on mobile GPUs for crisp framerate */
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: rgba(16, 22, 34, 0.88);
+}
+
+html.mobile-touch .wall-pill-group,
+html.mobile-touch .top-actions {
+  display: none;
+}
+
+html.mobile-touch .mobile-wall-cycle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-glass);
+  background: rgba(16, 22, 34, 0.88);
+  color: var(--text-main);
+  padding: 6px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: var(--shadow-soft);
+  -webkit-tap-highlight-color: transparent;
+}
+
+html.mobile-touch .mobile-wall-cycle-btn:active {
+  transform: scale(0.95);
+  background: rgba(245, 185, 66, 0.24);
+  border-color: var(--accent-gold);
+}
+
+html.mobile-touch .mobile-rail-btn {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  border: 1.5px solid var(--border-glass);
+  background: rgba(16, 22, 34, 0.88);
+  color: var(--text-main);
+  font-size: 17px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: var(--shadow-soft);
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.1s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+html.mobile-touch .mobile-rail-btn:active {
+  transform: scale(0.92);
+}
+
+html.mobile-touch .mobile-rail-btn.active {
+  border-color: var(--accent-gold);
+  background: rgba(245, 185, 66, 0.24);
+  color: #fef3c7;
+}
+
+html.mobile-touch .mobile-rail-btn.replay-live-alert {
+  border-color: rgba(251, 113, 133, 0.85);
+}
+
+html.mobile-touch .mobile-rail-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent-rose);
+  box-shadow: 0 0 8px rgba(251, 113, 133, 0.9);
+}
+
+html.mobile-touch .mobile-rail-dot.hidden {
+  display: none;
+}
+
+/* Collapsible 60s Replay Bar & Log on Touch Devices (hidden until user taps ⏪!) */
+html.mobile-touch:not(.mobile-replay-open) #replay-bar,
+html.mobile-touch:not(.mobile-replay-open) #replay-log-panel {
+  display: none !important;
+}
+
+/* Floating ⚙️ Controls Drawer (reuses existing .sim-controls with zero duplicate state!) */
+html.mobile-touch .sim-controls {
+  display: none;
+  position: fixed;
+  z-index: 34;
+  width: min(296px, calc(100vw - 124px));
+  max-height: calc(100dvh - 64px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 18px;
+  background: rgba(15, 20, 32, 0.96);
+  border: 1.5px solid rgba(245, 185, 66, 0.42);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.52);
+  pointer-events: auto;
+}
+
+html.mobile-touch.mobile-controls-open .hud-bottom {
+  z-index: 34;
+}
+
+html.mobile-touch.mobile-controls-open .sim-controls {
+  display: grid;
+}
+
+html.mobile-touch .sim-controls-mobile-head {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 6px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+html.mobile-touch .sim-controls-mobile-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #fde68a;
+  letter-spacing: 0.02em;
+}
+
+html.mobile-touch .sim-controls-mobile-close {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-main);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+html.mobile-touch .sim-controls #btn-chat-now {
+  /* Already 1-tap on the right rail! */
+  display: none;
+}
+
+html.mobile-touch .sim-controls .sim-btn {
+  min-width: 0;
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 8px;
+  font-size: 11.5px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: none;
+}
+
+html.mobile-touch .sim-controls .sim-btn.active {
+  background: rgba(96, 165, 250, 0.28);
+  border-color: var(--accent-sky);
+}
+
+html.mobile-touch .sim-controls .mobile-only-ctrl {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+html.mobile-touch .sim-controls .mobile-admin-link {
+  grid-column: 1 / -1;
+  margin-top: 2px;
+  min-height: 32px;
+  padding: 5px 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px dashed rgba(148, 163, 184, 0.34);
+}
+
+/* Touch-friendly Object Context Action Menu */
+html.mobile-touch .object-menu {
+  min-width: 196px;
+  max-width: min(290px, calc(100vw - 124px));
+  max-height: calc(100dvh - 68px);
+  padding: 8px;
+}
+
+html.mobile-touch .object-menu-btn {
+  min-height: 38px;
+  padding: 8px 11px;
+  font-size: 12.5px;
+}
+
+/* Pure Cinema Mode (👁️): hide ALL HUD chrome for ~97% pure 3D dollhouse viewing! */
+html.mobile-touch.mobile-cinema-mode .hud-top,
+html.mobile-touch.mobile-cinema-mode .hud-bottom,
+html.mobile-touch.mobile-cinema-mode #mobile-right-rail,
+html.mobile-touch.mobile-cinema-mode #replay-bar,
+html.mobile-touch.mobile-cinema-mode #replay-log-panel,
+html.mobile-touch.mobile-cinema-mode #scene-banner {
+  display: none !important;
+}
+
+html.mobile-touch.mobile-cinema-mode .mobile-cinema-restore {
+  display: inline-flex;
+  position: fixed;
+  top: max(8px, env(safe-area-inset-top));
+  right: max(10px, env(safe-area-inset-right));
+  z-index: 36;
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(245, 185, 66, 0.55);
+  background: rgba(16, 22, 34, 0.68);
+  color: #fde68a;
+  font-size: 16px;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: var(--shadow-soft);
+}
+
+/* ==================== PHONE LANDSCAPE: LEFT/RIGHT SIDE-RAILS (ZERO BOTTOM BAR, ~90% FREE 3D VIEW) ==================== */
+html.mobile-phone-landscape .hud-top {
+  top: max(6px, env(safe-area-inset-top));
+  left: max(54px, calc(env(safe-area-inset-left) + 46px));
+  right: max(54px, calc(env(safe-area-inset-right) + 46px));
+  flex-wrap: nowrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+html.mobile-phone-landscape .brand-pill {
+  padding: 4px 8px;
+  gap: 5px;
+}
+
+html.mobile-phone-landscape .brand-badge {
+  font-size: 15px;
+}
+
+html.mobile-phone-landscape .brand-title,
+html.mobile-phone-landscape .brand-sub {
+  display: none;
+}
+
+html.mobile-phone-landscape .version-tag {
+  font-size: 10px;
+  padding: 2px 6px;
+}
+
+html.mobile-phone-landscape .pill-group {
+  padding: 3px;
+  gap: 2px;
+}
+
+html.mobile-phone-landscape .pill-btn {
+  padding: 5px 10px;
+  font-size: 11.5px;
+}
+
+html.mobile-phone-landscape .pill-btn .lbl-full {
+  display: none;
+}
+
+html.mobile-phone-landscape .pill-btn .lbl-short {
+  display: inline;
+}
+
+html.mobile-phone-landscape .mobile-wall-cycle-btn {
+  padding: 5px 10px;
+  font-size: 11.5px;
+}
+
+html.mobile-phone-landscape .mobile-active-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 215px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(16, 22, 34, 0.86);
+  border: 1px solid rgba(245, 185, 66, 0.36);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  box-shadow: var(--shadow-soft);
+}
+
+html.mobile-phone-landscape .mobile-active-name {
+  font-weight: 800;
+  color: #fde68a;
+  flex-shrink: 0;
+}
+
+html.mobile-phone-landscape .mobile-active-sep {
+  color: rgba(255, 255, 255, 0.35);
+  flex-shrink: 0;
+}
+
+html.mobile-phone-landscape .mobile-active-text {
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 680px) {
+  html.mobile-phone-landscape .mobile-active-status {
+    display: none;
+  }
+}
+
+/* Zero bottom bar on Phone Landscape: .hud-bottom becomes a pass-through wrapper! */
+html.mobile-phone-landscape .hud-bottom {
+  position: fixed;
+  inset: 0;
+  bottom: auto;
+  width: 0;
+  height: 0;
+  padding: 0;
+  pointer-events: none;
+}
+
+/* Left Vertical Edge Rail: 5 compact squircle cast avatars */
+html.mobile-phone-landscape .cast-dock {
+  position: fixed;
+  left: max(8px, env(safe-area-inset-left));
+  top: 50%;
+  transform: translateY(-50%);
+  width: auto;
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  gap: 6px;
+  padding: 0;
+  overflow: visible;
+  z-index: 24;
+  pointer-events: auto;
+}
+
+html.mobile-phone-landscape .cast-card {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  padding: 2px;
+  border-radius: 13px;
+  justify-content: center;
+  gap: 0;
+}
+
+html.mobile-phone-landscape .cast-card:hover {
+  transform: none;
+}
+
+html.mobile-phone-landscape .cast-card.active {
+  border-color: var(--accent-gold);
+  box-shadow: 0 0 0 2px rgba(245, 185, 66, 0.35), var(--shadow-soft);
+}
+
+html.mobile-phone-landscape .cast-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  font-size: 16px;
+}
+
+html.mobile-phone-landscape .cast-meta {
+  display: none;
+}
+
+/* Right Vertical Edge Rail: 4 symmetric quick icon buttons */
+html.mobile-phone-landscape .mobile-right-rail {
+  display: flex;
+  position: fixed;
+  right: max(8px, env(safe-area-inset-right));
+  top: 50%;
+  transform: translateY(-50%);
+  flex-direction: column;
+  gap: 6px;
+  z-index: 25;
+}
+
+/* Floating Controls Drawer anchored neatly beside the Right Rail */
+html.mobile-phone-landscape .sim-controls {
+  right: max(56px, calc(env(safe-area-inset-right) + 54px));
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+/* Collapsible Replay Bar along the bottom between the two side rails */
+html.mobile-phone-landscape.mobile-replay-open #replay-bar {
+  bottom: max(6px, env(safe-area-inset-bottom));
+  width: min(620px, calc(100vw - 120px));
+  padding: 4px 8px;
+  gap: 5px;
+}
+
+html.mobile-phone-landscape.mobile-replay-open .replay-btn {
+  padding: 4px 8px;
+  font-size: 11px;
+}
+
+html.mobile-phone-landscape.mobile-replay-open #replay-log-panel {
+  bottom: max(46px, calc(env(safe-area-inset-bottom) + 42px));
+  width: min(460px, calc(100vw - 120px));
+  max-height: calc(100dvh - 102px);
+}
+
+html.mobile-phone-landscape .scene-banner {
+  top: max(42px, calc(env(safe-area-inset-top) + 38px));
+  padding: 4px 12px;
+  gap: 8px;
+}
+
+html.mobile-phone-landscape .scene-banner-title,
+html.mobile-phone-landscape .scene-banner-sub {
+  font-size: 11px;
+}
+
+html.mobile-phone-landscape .hud-toast {
+  bottom: max(10px, env(safe-area-inset-bottom));
+  padding: 6px 13px;
+  font-size: 11.5px;
+  max-width: calc(100vw - 124px);
+  text-align: center;
+}
+
+html.mobile-phone-landscape.mobile-replay-open .hud-toast {
+  bottom: max(50px, calc(env(safe-area-inset-bottom) + 46px));
+}
+
+/* Sleek compact speech bubbles on Phone Landscape so Living Room multi-chat fits crisply */
+html.mobile-phone-landscape .speech-bubble {
+  max-width: 175px;
+  padding: 5px 9px;
+  border-radius: 13px;
+  font-size: 11.2px;
+  line-height: 1.22;
+}
+
+html.mobile-phone-landscape .speech-speaker {
+  font-size: 9.5px;
+}
+
+/* ==================== TABLET LANDSCAPE: COMPACT SINGLE-ROW CHROME (~85% FREE 3D VIEW) ==================== */
+html.mobile-tablet-landscape .hud-top {
+  top: max(10px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  right: max(196px, calc(env(safe-area-inset-right) + 188px));
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+html.mobile-tablet-landscape .brand-pill {
+  padding: 5px 11px;
+  gap: 7px;
+}
+
+html.mobile-tablet-landscape .brand-sub {
+  display: none;
+}
+
+html.mobile-tablet-landscape .mobile-right-rail {
+  display: flex;
+  position: fixed;
+  top: max(10px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  flex-direction: row;
+  gap: 6px;
+  z-index: 25;
+}
+
+html.mobile-tablet-landscape .sim-controls {
+  top: max(58px, calc(env(safe-area-inset-top) + 50px));
+  right: max(12px, env(safe-area-inset-right));
+}
+
+html.mobile-tablet-landscape .hud-bottom {
+  bottom: max(10px, env(safe-area-inset-bottom));
+  left: max(12px, env(safe-area-inset-left));
+  right: max(12px, env(safe-area-inset-right));
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+html.mobile-tablet-landscape .cast-dock {
+  width: auto;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  gap: 8px;
+}
+
+html.mobile-tablet-landscape .cast-card {
+  width: auto;
+  flex: 0 0 auto;
+  padding: 6px 11px 6px 7px;
+}
+
+html.mobile-tablet-landscape .cast-card:not(.active) .cast-state {
+  display: none;
+}
+
+html.mobile-tablet-landscape .cast-card.active {
+  width: 196px;
+  flex: 0 0 196px;
+}
+
+html.mobile-tablet-landscape.mobile-replay-open #replay-bar {
+  bottom: max(66px, calc(env(safe-area-inset-bottom) + 58px));
+  width: min(740px, calc(100vw - 28px));
+}
+
+html.mobile-tablet-landscape.mobile-replay-open #replay-log-panel {
+  bottom: max(116px, calc(env(safe-area-inset-bottom) + 108px));
+  max-height: 250px;
+}
+
+html.mobile-tablet-landscape .hud-toast {
+  bottom: max(68px, calc(env(safe-area-inset-bottom) + 60px));
+}
+
+html.mobile-tablet-landscape.mobile-replay-open .hud-toast {
+  bottom: max(118px, calc(env(safe-area-inset-bottom) + 110px));
 }

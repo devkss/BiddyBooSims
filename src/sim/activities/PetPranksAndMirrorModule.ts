@@ -288,6 +288,17 @@ export class PetPranksAndMirrorModule {
       ) {
         this.host.teardownMiloGuard(agents, registry, callbacks);
       }
+      if (this.state.tugPhase !== 'idle' && this.state.tugPartnerId === 'raja') {
+        this.host.teardownMiloTugRope(agents, registry, callbacks, grid);
+      }
+      if (
+        this.state.bellyPhase !== 'idle' &&
+        (this.state.bellyPetId === 'raja' ||
+          this.state.bellyHelperId === 'raja' ||
+          this.state.bellyHelperId === 'kandy')
+      ) {
+        this.host.teardownBellyRoll(agents);
+      }
       const rajaFlap = this.state.catFlapTrips.get('raja');
       if (rajaFlap) {
         if (rajaFlap.phase === 'to_flap_in' && !raja.isOutdoors) {
@@ -1365,7 +1376,8 @@ export class PetPranksAndMirrorModule {
         rani.floor === 0 &&
         rani.currentRoom === 'living_room' &&
         !rani.isOutdoors &&
-        !rani.onStairs
+        !rani.onStairs &&
+        !rani.inScriptOverride
       ) {
         this.state.laserRaniScoffDone = true;
         callbacks.showBubble(
@@ -1384,7 +1396,11 @@ export class PetPranksAndMirrorModule {
         milo.floor === 0 &&
         milo.currentRoom === 'living_room' &&
         !milo.isOutdoors &&
-        !milo.onStairs
+        !milo.onStairs &&
+        !milo.inScriptOverride &&
+        this.state.tugPhase === 'idle' &&
+        this.state.teddyPhase === 'idle' &&
+        this.state.blanketPhase === 'idle'
       ) {
         this.state.laserMiloCommentDone = true;
         callbacks.showBubble(
@@ -1540,7 +1556,10 @@ export class PetPranksAndMirrorModule {
       agents.raja.catAction = 'none';
       agents.raja.speedMultiplier = 1.0;
       agents.raja.clearScriptOverride();
-      agents.rani.catAction = 'none';
+      // Only clear Rani's paw_swipe — never wipe an active belly_roll, tug_pull, or mirror_admire!
+      if (agents.rani.catAction === 'paw_swipe') {
+        agents.rani.catAction = 'none';
+      }
     }
     this.state.laserPhase = 'idle';
     this.state.laserTimer = 0;

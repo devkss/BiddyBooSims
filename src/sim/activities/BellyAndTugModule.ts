@@ -100,6 +100,29 @@ function isAgentFreeForBelly(
   ) {
     if (state.kitchenRefugees.has(agent.id)) return false;
   }
+  if (state.tugPhase !== 'idle' && (agent.id === 'milo' || state.tugPartnerId === agent.id)) {
+    return false;
+  }
+  if (state.bellyPhase !== 'idle' && (state.bellyPetId === agent.id || state.bellyHelperId === agent.id)) {
+    return false;
+  }
+  if (
+    state.laserPhase !== 'idle' &&
+    (agent.id === 'kandy' ||
+      agent.id === 'raja' ||
+      (agent.id === 'rani' && state.laserPhase === 'rani_tease'))
+  ) {
+    return false;
+  }
+  if (state.doorPhase !== 'idle' && agent.id === 'rani') {
+    return false;
+  }
+  if (state.guardPhase !== 'idle' && (agent.id === 'milo' || state.guardThief?.id === agent.id)) {
+    return false;
+  }
+  if (agent.id === 'milo' && (state.blanketPhase !== 'idle' || state.teddyPhase !== 'idle')) {
+    return false;
+  }
   return true;
 }
 
@@ -641,10 +664,12 @@ export class BellyAndTugModule {
       milo.carriedItem = 'none';
       milo.miloAction = 'none';
       milo.inFreeformMotion = false;
-      milo.clearScriptOverride();
-      milo.state = 'idle';
-      if (grid) {
-        this.groundAgentSafely(milo, grid);
+      if (!milo.isOutdoors && !s.catFlapTrips.has('milo')) {
+        milo.clearScriptOverride();
+        milo.state = 'idle';
+        if (grid) {
+          this.groundAgentSafely(milo, grid);
+        }
       }
     }
 
@@ -652,10 +677,15 @@ export class BellyAndTugModule {
       const partner = agents[s.tugPartnerId];
       partner.catAction = 'none';
       partner.inFreeformMotion = false;
-      partner.clearScriptOverride();
-      partner.state = 'idle';
-      if (grid) {
-        this.groundAgentSafely(partner, grid);
+      const partnerOnCatFlap =
+        (s.tugPartnerId === 'raja' || s.tugPartnerId === 'billie') &&
+        s.catFlapTrips.has(s.tugPartnerId);
+      if (!partner.isOutdoors && !partnerOnCatFlap) {
+        partner.clearScriptOverride();
+        partner.state = 'idle';
+        if (grid) {
+          this.groundAgentSafely(partner, grid);
+        }
       }
     }
 
@@ -717,6 +747,13 @@ export class BellyAndTugModule {
     }
 
     const { milo } = agents;
+
+    // Safety invariant: never run indoor Tug-of-War if Milo went outdoors or entered a cat-flap trip
+    if (milo.isOutdoors || s.catFlapTrips.has('milo')) {
+      this.teardownMiloTugRope(agents, registry, callbacks, grid);
+      s.tugCooldown = 28;
+      return;
+    }
 
     // 1. Milo walking to fetch rainbow tug rope from home under TV
     if (s.tugPhase === 'to_rope') {
@@ -828,8 +865,10 @@ export class BellyAndTugModule {
 
       const catMeta = AFFECTION_ACTOR_META[catId];
       if (!accepted) {
-        callbacks.showBubble(catId, catMeta.label, catMeta.color, pickCatTugRefuse(catId), 3.0);
-        if (catMeta.sfx) callbacks.playSound?.(catMeta.sfx);
+        if (canPlay) {
+          callbacks.showBubble(catId, catMeta.label, catMeta.color, pickCatTugRefuse(catId), 3.0);
+          if (catMeta.sfx) callbacks.playSound?.(catMeta.sfx);
+        }
         s.tugCandidateIdx++;
         this.tugCandidateDispatched = false;
         if (s.tugCandidateIdx >= s.tugCandidates.length) {
@@ -844,6 +883,7 @@ export class BellyAndTugModule {
       // Accepted! Head together to the center of the Living Room!
       s.tugPartnerId = catId;
       if (cat.getActiveSlot()) cat.vacateActiveSlot(grid, allAgents);
+      milo.inScriptOverride = true;
       cat.inScriptOverride = true;
       callbacks.showBubble(catId, catMeta.label, catMeta.color, pickCatTugAccept(catId), 3.2);
       if (catMeta.sfx) callbacks.playSound?.(catMeta.sfx);
@@ -873,12 +913,53 @@ export class BellyAndTugModule {
         return;
       }
       const partner = agents[partnerId];
+      const partnerOnCatFlap =
+        (partnerId === 'raja' || partnerId === 'billie') && s.catFlapTrips.has(partnerId);
+      if (partner.isOutdoors || partnerOnCatFlap || milo.isOutdoors || s.catFlapTrips.has('milo')) {
+        this.teardownMiloTugRope(agents, registry, callbacks, grid);
+        s.tugCooldown = 28;
+        return;
+      }
       s.tugTimer -= dt;
 
-      const miloReady = milo.floor === 0 && !milo.onStairs && !milo.isJumping && milo.path.length === 0;
-      const catReady = partner.floor === 0 && !partner.onStairs && !partner.isJumping && partner.path.length === 0;
+      const miloDistCenter = Math.hypot(
+        milo.position.x - s.tugMiloCenter.x,
+        milo.position.z - s.tugMiloCenter.z
+      );
+      const catDistCenter = Math.hypot(
+        partner.position.x - s.tugCatCenter.x,
+        partner.position.z - s.tugCatCenter.z
+      );
 
-      if ((miloReady && catReady) || s.tugTimer <= 0) {
+      // If either pet stopped short before reaching center Living Room, re-dispatch cleanly instead of teleporting!
+      if (milo.path.length === 0 && !milo.onStairs && !milo.isJumping && miloDistCenter > 1.35) {
+        milo.walkToTile(grid, this.tugCenterMiloTile, 'Heading to Living Room for tug-of-war! 🌈', allAgents);
+      }
+      if (partner.path.length === 0 && !partner.onStairs && !partner.isJumping && catDistCenter > 1.35) {
+        partner.walkToTile(grid, this.tugCenterCatTile, 'Heading to Living Room for tug-of-war! 🌈', allAgents);
+      }
+
+      const miloReady =
+        milo.floor === 0 &&
+        !milo.onStairs &&
+        !milo.isJumping &&
+        milo.path.length === 0 &&
+        miloDistCenter <= 1.35;
+      const catReady =
+        partner.floor === 0 &&
+        !partner.onStairs &&
+        !partner.isJumping &&
+        partner.path.length === 0 &&
+        catDistCenter <= 1.35;
+
+      if (s.tugTimer <= 0 && (!miloReady || !catReady)) {
+        // One of the pets couldn't reach Living Room center in time — abort cleanly instead of teleporting across rooms!
+        this.teardownMiloTugRope(agents, registry, callbacks, grid);
+        s.tugCooldown = 28;
+        return;
+      }
+
+      if (miloReady && catReady) {
         milo.stopWalking(true);
         partner.stopWalking(true);
         milo.floor = 0;

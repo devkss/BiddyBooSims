@@ -470,6 +470,7 @@ export interface CatFlapTrip {
   outdoorRun: OutdoorActivityRun | null;
   timer: number;
   hardTimeout: number;
+  repathRetries?: number;
 }
 
 export type GingerIntruderPhase =
@@ -805,4 +806,11 @@ export interface ActivityHost {
   teardownKandyCoffee(agents: ActivityAgents, callbacks: ActivityCallbacks): void;
   teardownRajaLaserFrenzy(agents: ActivityAgents, callbacks: ActivityCallbacks): void;
   pauseTpCleanupKeepMess(agents: ActivityAgents, callbacks: ActivityCallbacks): void;
+  teardownBellyRoll(agents: ActivityAgents): void;
+  teardownMiloTugRope(
+    agents: ActivityAgents,
+    registry: WorldRegistry,
+    callbacks: ActivityCallbacks,
+    grid?: NavGrid
+  ): void;
 }

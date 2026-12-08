@@ -110,6 +110,9 @@ export class HouseholdActivityDirector {
         this.pranks.teardownRajaLaserFrenzy(agents, callbacks),
       pauseTpCleanupKeepMess: (agents, callbacks) =>
         this.pranks.pauseTpCleanupKeepMess(agents, callbacks),
+      teardownBellyRoll: (agents) => this.bellyAndTug.teardownBellyRoll(agents),
+      teardownMiloTugRope: (agents, registry, callbacks, grid) =>
+        this.bellyAndTug.teardownMiloTugRope(agents, registry, callbacks, grid),
     };
 
     this.doors = new DoorAndIntruderModule(this.state, this.outdoor, host);

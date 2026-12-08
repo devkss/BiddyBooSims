@@ -354,6 +354,31 @@ export class DoorAndIntruderModule {
   }
 
   /**
+   * True when a small pet is currently owned by ANY indoor household routine so Cat Flap trips
+   * never hijack a pet mid-Tug-of-War, mid-Belly-Roll, mid-Laser, mid-Teddy, mid-Blanket, or mid-Guard!
+   */
+  private isPetBusyInHouseholdRoutine(petId: CatFlapPetId): boolean {
+    const s = this.state;
+    if (s.tugPhase !== 'idle' && (petId === 'milo' || s.tugPartnerId === petId)) return true;
+    if (s.bellyPhase !== 'idle' && (s.bellyPetId === petId || s.bellyHelperId === petId)) return true;
+    if (petId === 'milo' && (s.blanketPhase !== 'idle' || s.guardPhase !== 'idle' || s.teddyPhase !== 'idle')) {
+      return true;
+    }
+    if (s.guardPhase !== 'idle' && s.guardThief?.id === petId) return true;
+    if (
+      petId === 'raja' &&
+      (s.laserPhase !== 'idle' || (s.rajaTpPhase !== 'idle' && s.rajaTpPhase !== 'mess_waiting'))
+    ) {
+      return true;
+    }
+    if (petId === 'billie' && s.gingerIntruderPhase !== 'idle' && !s.billiePoliceDutyFinished) {
+      return true;
+    }
+    if (petId !== 'billie' && s.kitchenRefugees.has(petId)) return true;
+    return false;
+  }
+
+  /**
    * Allows Raja, Billie, OR Milo (all small pets EXCEPT Queen Rani!) to freely push through
    * the Kitchen Back Door microchip cat flap onto the Back Patio and push back in whenever they like!
    * Strictly refuses Queen Rani (she is too proud for a cat flap and demands Kandy open the Back Door).
@@ -388,7 +413,16 @@ export class DoorAndIntruderModule {
       return false;
     }
 
-    if (pet.onStairs || pet.inScriptOverride || pet.isOutdoors) return false;
+    if (
+      pet.onStairs ||
+      pet.inScriptOverride ||
+      pet.isOutdoors ||
+      pet.inFreeformMotion ||
+      pet.isJumping ||
+      this.isPetBusyInHouseholdRoutine(petId)
+    ) {
+      return false;
+    }
     if (pet.getActiveSlot()) pet.vacateActiveSlot(grid, allAgents);
 
     const approach =
@@ -413,6 +447,7 @@ export class DoorAndIntruderModule {
       outdoorRun: null,
       timer: 0,
       hardTimeout: 32,
+      repathRetries: 0,
     });
     const color = petId === 'raja' ? '#ca8a04' : petId === 'milo' ? '#0d9488' : '#334155';
     const icon = isMilo ? '🎀' : '👼';
@@ -959,12 +994,17 @@ export class DoorAndIntruderModule {
       this.state.catFlapTrips.size === 0 &&
       this.state.gingerIntruderPhase === 'idle'
     ) {
-      const candidates: CharacterAgent[] = [agents.raja, agents.billie];
-      if (this.state.blanketPhase === 'idle' && this.state.guardPhase === 'idle') {
-        candidates.push(agents.milo);
-      }
+      const candidates: CharacterAgent[] = [agents.raja, agents.billie, agents.milo];
       const eligible = candidates.filter(
-        (c) => !c.onStairs && !c.inScriptOverride && !c.isOutdoors && c.floor === 0
+        (c) =>
+          !c.onStairs &&
+          !c.inScriptOverride &&
+          !c.isOutdoors &&
+          !c.inFreeformMotion &&
+          !c.isJumping &&
+          c.state !== 'napping' &&
+          c.floor === 0 &&
+          !this.isPetBusyInHouseholdRoutine(c.id as CatFlapPetId)
       );
       if (eligible.length > 0) {
         const chosen = eligible[Math.floor(Math.random() * eligible.length)];
@@ -990,10 +1030,20 @@ export class DoorAndIntruderModule {
       }
 
       if (trip.phase === 'to_flap_in') {
+        // STRICT SAFETY: Never switch `isOutdoors = true` until the pet is physically in the Kitchen
+        // right beside the Back Door cat flap — an empty path in another room must repath or abort,
+        // NEVER glide straight through furniture and walls at outdoor grass height!
+        const distToFlap = Math.hypot(
+          cat.position.x - CAT_FLAP_INSIDE_POS.x,
+          cat.position.z - CAT_FLAP_INSIDE_POS.z
+        );
         const nearFlap =
           cat.floor === 0 &&
-          Math.hypot(cat.position.x - CAT_FLAP_INSIDE_POS.x, cat.position.z - CAT_FLAP_INSIDE_POS.z) < 0.75;
-        if (nearFlap || cat.path.length === 0) {
+          cat.currentRoom === 'kitchen' &&
+          !cat.onStairs &&
+          !cat.isJumping &&
+          distToFlap < 0.95;
+        if (nearFlap) {
           cat.stopWalking(false);
           cat.isOutdoors = true;
           cat.state = 'walking';
@@ -1003,6 +1053,25 @@ export class DoorAndIntruderModule {
           this.state.catFlapCloseTimer = 0.75;
           trip.phase = 'pushing_out';
           trip.hardTimeout = 26;
+        } else if (cat.path.length === 0 && !cat.onStairs && !cat.isJumping) {
+          const retries = trip.repathRetries ?? 0;
+          const approach =
+            findNearestUnoccupiedWalkableTile(grid, CAT_FLAP_IN_TILE, allAgents, cat.id, 2) ??
+            CAT_FLAP_IN_TILE;
+          if (
+            retries < 2 &&
+            cat.walkToTile(
+              grid,
+              approach,
+              catId === 'milo' ? 'Scampering for the cat flap! 🎀' : 'Heading for the cat flap! 👼',
+              allAgents
+            )
+          ) {
+            trip.repathRetries = retries + 1;
+          } else {
+            // Path genuinely blocked or preempted while still indoors — cancel cleanly without going outdoors!
+            this.finishCatFlapTrip(cat, callbacks);
+          }
         }
         continue;
       }
@@ -1507,6 +1576,18 @@ export class DoorAndIntruderModule {
         (id === 'milo' || (id === 'kandy' && this.state.teddyPhase === 'caught_spray'))
       ) {
         this.host.teardownMiloTeddyRoutine(agents, registry, callbacks, grid);
+      }
+      if (
+        this.state.tugPhase !== 'idle' &&
+        (id === 'milo' || this.state.tugPartnerId === id)
+      ) {
+        this.host.teardownMiloTugRope(agents, registry, callbacks, grid);
+      }
+      if (
+        this.state.bellyPhase !== 'idle' &&
+        (this.state.bellyPetId === id || this.state.bellyHelperId === id)
+      ) {
+        this.host.teardownBellyRoll(agents);
       }
       if (id === 'raja' || id === 'milo') {
         const trip = this.state.catFlapTrips.get(id);

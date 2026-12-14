@@ -1,8 +1,8 @@
-# BiddyBooSims 3D — Master Project Bible (Living Edition — V2.48)
+# BiddyBooSims 3D — Master Project Bible (Living Edition — V2.49)
 
 > [!NOTE]
-> **Living Document Status (`V2.48`)**: Phases 0, 1, 2, and Phase 4 (full 2-floor 6-room dollhouse with clean Victorian stock brickwork all around, photo-matched West Back Garden + Summer House + festoon lights + botanical 4-season Victoria Plum Tree + wildlife feeders, photo-matched East Front Garden + slate path + wooden gate + wheelie bins + street & driveway + clickable **2009 Alpine White BMW 335i E93 Convertible** with folding hardtop, 15 **Meshopt + WebP**-compressed 3D GLB models + 5 Hero Costumes, instanced lawn flowers & zero-recompile furniture cutaway, **Mobile & Tablet Landscape Side-Rail HUD + PWA Manifest + Fullscreen**, **`AgentLeaseManager`** priority-arbitrated script locks + stair-safe teardowns, 15+ living household routines, 5 Thor's Hammer Set Scenes, 60-second Instant Replay DVR with full Tug-of-War/Police-Light/BMW-roof parity & pause sync, Manual Action Queue, Build/Move Mode + real `WorldRegistry`/`NavGrid`-validated `LayoutStorage` migrations, Web Audio SoundEngine, Password-Protected **🔐 Admin** menu, Unified 2-Tab Live **🎛️ SIM Controls & 🧪 Test Harness** Studio, Priority & Interruption Rules reference, and Bio-Driven Conversation Lab) are **built and tested (`188+` Vitest tests)**.
-> **Phase 3 (Human Visitors & Multi-Visitor Pairs)** remains the next major milestone — see Section 3 for the locked-in visitor canon & rules, and see [BEHAVIORS_AND_SCENES.md](BEHAVIORS_AND_SCENES.md) or the interactive **`guide.html`** visual infographic for the complete trigger-by-trigger reference of everything currently live.
+> **Living Document Status (`V2.49`)**: Phases 0, 1, 2, Phase 4, and the **Phase 3 Human Visitors Foundation** (`castRegistry`, dynamic `ActorRegistry`, parametric humanoid visitor rigs for Max/Suky/Lacey/Gavin/Maggie/Hope, sparse visitor-aware 3D DVR Replay, visitor-safe `SleepBubbleController`, species-based `ChatDiscovery` with 3-way human groups, `happy-dom` DOM controller tests, and 180s deterministic seeded 4-director soak testing) are **built and tested (`204` Vitest tests across `25` suites)**.
+> **Phase 3 (Live Human Visitor Arrivals & Paired Visits)** is next — all structural registries, parametric 3D rigs, sparse replay, sleep bubbles, and chat discovery seams are now live and verified; see Section 3 for the locked-in visitor canon & rules, and see [BEHAVIORS_AND_SCENES.md](BEHAVIORS_AND_SCENES.md) or the interactive **`guide.html`** visual infographic for the complete trigger-by-trigger reference.
 
 ---
 
@@ -10,7 +10,7 @@
 
 ### Origin & Evolution
 - **Classic Edition (`www.biddyboo.co.uk` — safely parked at `V1.24` in `BiddyBooCoUK`)**: Started as a 2D Saturday-morning cartoon cutaway screensaver and grew into a beloved living-house sim.
-- **3D Dollhouse Edition (`BiddyBooSims`, currently `V2.48`)**: A clean-slate **Vite + TypeScript + Three.js (`0.174`)** 3D *Sims*-inspired living dollhouse focused tightly on Kandy's real-life 2-floor home, pets, and upcoming visitors — deploying 100% statically to GitHub Pages.
+- **3D Dollhouse Edition (`BiddyBooSims`, currently `V2.49`)**: A clean-slate **Vite + TypeScript + Three.js (`0.174`)** 3D *Sims*-inspired living dollhouse focused tightly on Kandy's real-life 2-floor home, pets, and upcoming visitors — deploying 100% statically to GitHub Pages.
 
 ### Implemented Technical Pillars
 1. **2-Floor L-Shaped 3D Cutaway Dollhouse (`12.5m × 7.0m`, `0.5m` Tile Grid)**:
@@ -33,8 +33,9 @@
      - `BellyAndTugModule` (All-Pets Belly-Up Floor Rolls & Affection/Kandy Rubs, Milo's Rainbow Tug-of-War)
    - `PetBehaviorDirector` handles Billie's Bowl Guardian & Raja+Milo Best-Pals Tag Zoomies.
    - `SetSceneDirector` (`scenes/hammerScenes.ts`) orchestrates full-cast choreographed Set Scenes with smooth gather, camera lock (freeable with `Esc`), VFX, and staggered post-scene cooldown grace.
-   - `AgentLeaseManager` (`LOCK_PRIORITY`) arbitrates exclusive script ownership across `HouseholdActivityDirector`, `PetBehaviorDirector`, and `SetSceneDirector`, preventing cross-routine lock-stealing and preserving mid-staircase climbs via `CharacterAgent.releaseScriptSafely()`.
-   - `ReplayRecorder` + `ReplaySessionController` provide a rolling **60-second 3D DVR scrubber** (`-5s`, pause, `1× / 0.5×`, clickable Conversation Log rewind) with full Tug-of-War rope, Police Halo light, and visual-only BMW E93 convertible roof pose parity.
+   - `AgentLeaseManager` (`LOCK_PRIORITY`) arbitrates exclusive script ownership across `HouseholdActivityDirector`, `PetBehaviorDirector`, and `SetSceneDirector`, preventing cross-routine lock-stealing, preserving mid-staircase climbs via `CharacterAgent.releaseScriptSafely()`, and yielding autonomous Tier 4 starts whenever Tier 3 `ManualActionQueue` has a queued player command.
+   - `CAST_REGISTRY` (`src/config/castRegistry.ts`) + `ActorRegistry` (`src/sim/ActorRegistry.ts`) + parametric humanoid classic rigs (`ClassicCharacterBuilders`) + species-based `ChatDiscovery` (`src/sim/ChatDiscovery.ts`) + sparse visitor-aware `ReplayRecorder` / `ReplaySessionController` form the Phase 3 Visitors Foundation.
+   - `ReplayRecorder` + `ReplaySessionController` provide a rolling **60-second 3D DVR scrubber** (`-5s`, pause, `1× / 0.5×`, clickable Conversation Log rewind) with sparse dynamic visitor hydration and full Tug-of-War rope, Police Halo light, and visual-only BMW E93 convertible roof pose parity.
 
 ---
 

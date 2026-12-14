@@ -225,6 +225,27 @@ export class CharacterAgent {
     this.inFreeformMotion = false;
   }
 
+  /**
+   * Releases script ownership without corrupting an active mid-staircase climb.
+   * When `this.onStairs === true`, `state` (`climbing_up`/`climbing_down`), stair waypoints,
+   * and elevation stay intact so the agent finishes climbing onto the landing cleanly!
+   */
+  releaseScriptSafely(opts: { stopWalk?: boolean; resetStateToIdle?: boolean } = {}): void {
+    const wasOnStairs = this.onStairs;
+    this.clearScriptOverride();
+    if (!wasOnStairs) {
+      const stopWalk = opts.stopWalk !== false;
+      const resetState = opts.resetStateToIdle !== false;
+      if (stopWalk) {
+        this.stopWalking(resetState);
+      }
+      if (resetState) {
+        this.state = 'idle';
+        this.speed = 0;
+      }
+    }
+  }
+
   /** Current parabolic vertical offset (meters) during an energetic zoomie/tag or pass-over leap */
   get leapHeight(): number {
     if (!this.playLeap) return 0;

@@ -1,5 +1,11 @@
 import * as THREE from 'three';
 import { CHARACTER_ASSET_MANIFEST } from '../config/assetManifest';
+import {
+  getCastDescriptor,
+  type CastMemberId,
+  type CoreResidentId,
+  type RigDescriptor,
+} from '../config/castRegistry';
 import type { AgentActivityState } from '../sim/CharacterAgent';
 import type { ClassicRigRefs } from './classic/ClassicCharacterBuilders';
 import { getSparkleTexture, stdMat } from './classic/classicMaterials';
@@ -18,8 +24,8 @@ import { QuadrupedGlbAdapter } from './QuadrupedGlbAdapter';
 const _tmpCarryWorld = new THREE.Vector3();
 
 export type RigClipName = 'idle' | 'walk' | 'climb' | 'sit' | 'nap' | 'eat' | 'talk';
-export type HouseholdCharacterId = 'kandy' | 'rani' | 'raja' | 'billie' | 'milo';
-export type CharacterRigId = HouseholdCharacterId | 'ginger';
+export type HouseholdCharacterId = CoreResidentId;
+export type CharacterRigId = CastMemberId;
 export type CarriedPropKind =
   | 'none'
   | 'milo_blanket'
@@ -132,6 +138,8 @@ export class CharacterRig {
   private actions = new Map<RigClipName, THREE.AnimationAction>();
   private currentClip: RigClipName = 'idle';
   private characterId: CharacterRigId;
+  private readonly descriptor: RigDescriptor;
+  private readonly isHumanoid: boolean;
 
   /** Optional callback fired when a zero-risk external GLB pilot finishes loading */
   onGlbPilotReady?: () => void;
@@ -160,8 +168,8 @@ export class CharacterRig {
   private tiaraActivity = 0;
   private tiaraPhase = 0;
 
-  // Lightweight carried-prop socket (Milo blanket/ball/teddy, Kandy coffee mug) & smoking VFX
-  private carrySocket = new THREE.Group();
+  // Lightweight carried-prop socket (Milo blanket/ball/teddy, Kandy/visitor coffee mug) & smoking VFX
+  readonly carrySocket = new THREE.Group();
   private carriedItem: CarriedPropKind = 'none';
   private carriedMeshes: Partial<Record<Exclude<CarriedPropKind, 'none'>, THREE.Group>> = {};
   private smokingGroup: THREE.Group | null = null;
@@ -277,26 +285,28 @@ export class CharacterRig {
 
   constructor(characterId: CharacterRigId, options?: CharacterRigOptions) {
     this.characterId = characterId;
+    this.descriptor = getCastDescriptor(characterId);
+    this.isHumanoid = this.descriptor.archetype === 'humanoid';
     this.root.name = `Character_${characterId}`;
     this.root.add(this.rigContainer);
     this.root.add(this.headSocket);
     this.root.add(this.carrySocket);
     this.carrySocket.position.set(
-      characterId === 'kandy' ? 0.3 : 0,
-      characterId === 'kandy' ? 0.88 : characterId === 'milo' ? 0.2 : 0.28,
-      characterId === 'kandy' ? 0.26 : characterId === 'milo' ? 0.26 : 0.34
+      this.descriptor.carrySocketPos.x,
+      this.descriptor.carrySocketPos.y,
+      this.descriptor.carrySocketPos.z
     );
 
-    this.baseHeadY = characterId === 'kandy' ? 1.88 : characterId === 'milo' ? 0.62 : 0.76;
+    this.baseHeadY = this.descriptor.headSocketY;
     this.headSocket.position.set(0, this.baseHeadY, 0);
 
     if (syncClassicBuilder) {
       this.mountClassicRig(syncClassicBuilder(characterId));
     }
 
-    if (characterId === 'kandy') {
+    if (this.descriptor.capabilities.canSmoke) {
       this.buildSmokingEffect();
-    } else {
+    } else if (!this.isHumanoid) {
       this.buildPetEmotionEffects();
     }
 
@@ -343,7 +353,7 @@ export class CharacterRig {
     this.rigContainer.add(built.mesh);
 
     // Cache universal bone refs for procedural Set Scene poses (bowing, knee slam, paw kiss, bipedal tap!)
-    if (this.characterId === 'kandy') {
+    if (this.isHumanoid) {
       this.kandyHips = (built.mesh.getObjectByName('k_hips') as THREE.Group) ?? null;
       this.kandyTorso = (built.mesh.getObjectByName('k_torso') as THREE.Group) ?? null;
       this.kandyLegLThigh = (built.mesh.getObjectByName('k_legL_thigh') as THREE.Group) ?? null;
@@ -392,7 +402,7 @@ export class CharacterRig {
   }
 
   private syncClassicVisualState(): void {
-    if (this.characterId === 'kandy') {
+    if (this.descriptor.capabilities.hasBespokeKandyRoutines) {
       for (const part of this.kandyCasualParts) {
         part.visible = !this.isThorCostume;
       }
@@ -524,17 +534,21 @@ export class CharacterRig {
     if (this.baseGlbRequested) return;
     if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
     const entry = CHARACTER_ASSET_MANIFEST[this.characterId];
-    if (!entry?.glbUrl) return;
+    if (!entry?.glbUrl) {
+      // Cast members without an external GLB (e.g. Phase 3 parametric human visitors) render via Classic rig immediately.
+      void this.ensureClassicRigLoaded();
+      return;
+    }
     this.baseGlbRequested = true;
     const loader = getSharedGltfLoader();
 
-    // Humanoid GLB pilot (Kandy): load everyday Avaturn Kandy + shared Mixamo/Meshy mocap pack!
-    if (this.characterId === 'kandy' || entry.animLibraryUrl) {
+    // Humanoid GLB pilot (Kandy & any future GLB human visitors): scale to descriptor.targetHeight!
+    if (this.isHumanoid || entry.animLibraryUrl) {
       void HumanoidGlbAdapter.load(loader, entry.glbUrl, entry.animLibraryUrl, {
         extraAnimLibraries: entry.extraAnimLibraries,
         scale: entry.scale ?? 1,
         yOffset: entry.yOffset ?? 0,
-        targetHeight: 1.80,
+        targetHeight: this.descriptor.targetHeight,
         clipMap: entry.clipMap,
       })
         .then((adapter) => {
@@ -552,8 +566,7 @@ export class CharacterRig {
     }
 
     // Quadruped GLB pilot (Queen Rani, Raja, Billie, Milo, Ginger): load non-destructively alongside Classic pet rig!
-    // Milo stands at 95% of the cats' height (0.437m vs 0.46m -> 0.524m vs 0.552m at 1.2x scale!)
-    const targetPetHeight = this.characterId === 'milo' ? 0.437 : 0.46;
+    const targetPetHeight = this.descriptor.targetHeight;
     void QuadrupedGlbAdapter.load(loader, this.characterId, entry.glbUrl, {
       scale: entry.scale ?? 1,
       yOffset: entry.yOffset ?? 0,
@@ -585,7 +598,7 @@ export class CharacterRig {
     if (!entry) return;
     const loader = getSharedGltfLoader();
 
-    if ((this.characterId === 'kandy' || entry.animLibraryUrl) && entry.thorGlbUrl) {
+    if ((this.isHumanoid || entry.animLibraryUrl) && entry.thorGlbUrl) {
       this.costumeGlbRequested = true;
       void HumanoidGlbAdapter.load(loader, entry.thorGlbUrl, entry.animLibraryUrl, {
         extraAnimLibraries: entry.extraAnimLibraries,
@@ -609,7 +622,7 @@ export class CharacterRig {
 
     if (entry.costumeGlbUrl) {
       this.costumeGlbRequested = true;
-      const targetPetHeight = this.characterId === 'milo' ? 0.437 : 0.46;
+      const targetPetHeight = this.descriptor.targetHeight;
       void QuadrupedGlbAdapter.load(loader, this.characterId, entry.costumeGlbUrl, {
         scale: entry.scale ?? 1,
         yOffset: entry.yOffset ?? 0,
@@ -766,7 +779,7 @@ export class CharacterRig {
     let smokePhase = 0;
     let smokeLiftAmt = 0;
     let smokeInhaling = false;
-    if (this.characterId === 'kandy' && this.isSmoking) {
+    if (this.descriptor.capabilities.canSmoke && this.isSmoking) {
       const CYCLE = 3.1;
       this.smokeCycleTimer += dt;
       if (this.smokeCycleTimer >= CYCLE) {
@@ -824,7 +837,7 @@ export class CharacterRig {
     }
 
     // Shared action elapsed timers & Mjölnir raise blend (read by BOTH Classic & GLB adapters!)
-    if (this.characterId === 'kandy') {
+    if (this.descriptor.capabilities.hasBespokeKandyRoutines) {
       if (this.scenePose === 'none' && this.mjolnirMode === 'none' && this.kandyAction !== 'none') {
         this.kandyActionElapsed += dt;
       }
@@ -1105,7 +1118,7 @@ export class CharacterRig {
     }
 
     // 3b. Classic Kandy Toilet, Hand-Wash, Kettle-Fill, Coffee-Sip & Sprint Animations!
-    if (this.characterId === 'kandy' && this.scenePose === 'none' && this.mjolnirMode === 'none') {
+    if (this.descriptor.capabilities.hasBespokeKandyRoutines && this.scenePose === 'none' && this.mjolnirMode === 'none') {
       if (this.kandyToiletPaperMesh) {
         this.kandyToiletPaperMesh.visible = this.kandyAction === 'toilet_wipe';
       }
@@ -1563,7 +1576,7 @@ export class CharacterRig {
     }
 
     // 4c. Procedural Set Scene Choreography Poses (bipedal paw-tap, bows, knee slam, paw kiss, salute, speed_run, super_fly, look_up!)
-    if (this.scenePose === 'thor_crouch' && this.characterId === 'kandy' && this.kandyHips && this.kandyTorso) {
+    if (this.scenePose === 'thor_crouch' && this.isHumanoid && this.kandyHips && this.kandyTorso) {
       // Deep coiled superhero anticipation crouch right before rocketing skyward!
       this.kandyHips.position.set(0, 0.6, 0);
       this.kandyTorso.rotation.set(0.38, -0.1, 0);
@@ -1576,7 +1589,7 @@ export class CharacterRig {
       if (this.kandyArmLFore) this.kandyArmLFore.rotation.set(-0.46, 0, 0);
     } else if (
       (this.scenePose === 'thor_flight' || this.scenePose === 'thor_hover_spin') &&
-      this.characterId === 'kandy' &&
+      this.isHumanoid &&
       this.kandyHips &&
       this.kandyTorso
     ) {
@@ -1591,7 +1604,7 @@ export class CharacterRig {
       if (this.kandyLegRShin) this.kandyLegRShin.rotation.set(0.28, 0, 0);
       if (this.kandyArmLUpper) this.kandyArmLUpper.rotation.set(0.36, 0, 0.36);
       if (this.kandyArmLFore) this.kandyArmLFore.rotation.set(-0.32, 0, 0);
-    } else if (this.scenePose === 'superhero_knee' && this.characterId === 'kandy' && this.kandyHips && this.kandyTorso) {
+    } else if (this.scenePose === 'superhero_knee' && this.isHumanoid && this.kandyHips && this.kandyTorso) {
       // Classic iconic Thor / Iron Man Three-Point Superhero One-Knee Slam Landing!
       this.kandyHips.position.set(0, 0.5, 0);
       this.kandyTorso.rotation.set(0.46, -0.22, 0.05);
@@ -1613,7 +1626,7 @@ export class CharacterRig {
       }
     } else if (this.scenePose === 'kiss_paw') {
       const dip = 0.5 + 0.5 * Math.sin(this.elapsed * 5.2);
-      if (this.characterId === 'kandy' && this.kandyHips && this.kandyTorso) {
+      if (this.isHumanoid && this.kandyHips && this.kandyTorso) {
         // Kandy drops respectfully to one knee and leans forward to kiss Goddess Rani's royal paw!
         this.kandyHips.position.set(0, 0.62, 0);
         this.kandyTorso.rotation.set(0.58 + dip * 0.12, 0, 0);
@@ -1663,7 +1676,7 @@ export class CharacterRig {
       if (this.quadLegBR) this.quadLegBR.rotation.set(1.28, 0, -0.05);
     } else if (this.scenePose === 'salute') {
       if (
-        this.characterId === 'kandy' &&
+        this.isHumanoid &&
         this.kandyArmRUpper &&
         this.kandyArmRFore &&
         this.kandyTorso
@@ -1679,7 +1692,7 @@ export class CharacterRig {
       }
     } else if (this.scenePose === 'look_up') {
       // Everyone cranes their head skyward to watch Super Milo soaring 2m high (or Raja wall-running)!
-      if (this.characterId === 'kandy' && this.kandyHead) {
+      if (this.isHumanoid && this.kandyHead) {
         this.kandyHead.rotation.set(-0.56, Math.sin(this.elapsed * 2.5) * 0.1, 0);
       } else if (this.quadHead && this.quadBody) {
         this.quadBody.rotation.set(-0.18, 0, 0);
@@ -1690,7 +1703,7 @@ export class CharacterRig {
       const tossWave = Math.max(0, Math.sin(this.elapsed * 3.1 + 0.65));
       const isTossing = this.scenePose === 'bow_and_toss';
 
-      if (this.characterId === 'kandy' && this.kandyTorso) {
+      if (this.isHumanoid && this.kandyTorso) {
         this.kandyTorso.rotation.x = 0.14 + bowWave * 0.62;
         if (this.kandyHead) {
           this.kandyHead.rotation.x = 0.14 + bowWave * 0.24;
@@ -1724,7 +1737,7 @@ export class CharacterRig {
     // 5. Gently bob carried item while walking & apply expressive emotion offsets (Angry / Startled / Awe / Tucked)!
     if (this.carriedItem !== 'none') {
       const baseCarryY =
-        this.characterId === 'kandy' ? (state === 'sitting' ? 0.72 : 0.88) : this.characterId === 'milo' ? 0.2 : 0.28;
+        state === 'sitting' ? this.descriptor.carrySittingY : this.descriptor.carrySocketPos.y;
       this.carrySocket.position.y = baseCarryY + (isMoving ? Math.sin(this.elapsed * 11) * 0.018 : 0);
     }
 
@@ -2059,7 +2072,7 @@ export class CharacterRig {
     // Kandy holds kettle, coffee mug, spray bottle & laser pointer directly in his articulated right hand!
     if (
       item === 'none' ||
-      (this.characterId === 'kandy' &&
+      (this.descriptor.capabilities.hasBespokeKandyRoutines &&
         (item === 'kettle' ||
           item === 'coffee_mug' ||
           item === 'spray_bottle' ||
@@ -2101,13 +2114,13 @@ export class CharacterRig {
 
   /** Toggles Kandy's trousers down around ankles showing modest bare legs (zero genitals!) while on the loo */
   setKandyTrousersDown(down: boolean): void {
-    if (this.characterId !== 'kandy' || this.kandyTrousersDown === down) return;
+    if (!this.descriptor.capabilities.hasBespokeKandyRoutines || this.kandyTrousersDown === down) return;
     this.kandyTrousersDown = down;
     this.syncKandyLegVisibility();
   }
 
   private syncKandyLegVisibility(): void {
-    if (this.characterId !== 'kandy') return;
+    if (!this.descriptor.capabilities.hasBespokeKandyRoutines) return;
     const showBare = this.kandyTrousersDown && !this.isThorCostume;
     for (const part of this.kandyJeansParts) {
       part.visible = !showBare && !this.isThorCostume;
@@ -2170,6 +2183,7 @@ export class CharacterRig {
   }
 
   setSmoking(active: boolean): void {
+    if (!this.descriptor.capabilities.canSmoke) return;
     if (active && !this.isSmoking) {
       this.smokeCycleTimer = 0;
       this.exhaledInCycle = false;

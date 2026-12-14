@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getCastDescriptor, type RigDescriptor } from '../../config/castRegistry';
 import type { CharacterRigId, RigClipName } from '../CharacterRig';
 import { buildCoffeeMugMesh, buildKettleMesh } from '../models/householdProps';
 import { buildMjolnirHandheldMesh } from '../models/marvelCollectorFurniture';
@@ -187,6 +188,9 @@ class ClassicCharacterBuilder {
         break;
       case 'ginger':
         built = this.buildGingerIntruderProcedural();
+        break;
+      default:
+        built = this.buildParametricHumanoidProcedural(getCastDescriptor(this.characterId));
         break;
     }
 
@@ -752,6 +756,365 @@ class ClassicCharacterBuilder {
     buildLeg(-1, 'k_legL');
     buildLeg(1, 'k_legR');
 
+    return {
+      mesh: fig,
+      clips: this.buildHumanoidClips(),
+    };
+  }
+
+  /**
+   * Parametric stylized humanoid builder for Phase 3 Human Visitors
+   * (Max, Suky, Lacey, Gavin, Maggie, Hope) driven directly from `CAST_REGISTRY`.
+   * Reuses the shared `k_*` bone hierarchy and `buildHumanoidClips()` so walking,
+   * stair climbing, sitting, napping, talking, and Set Scene poses work out of the box.
+   */
+  private buildParametricHumanoidProcedural(descriptor: RigDescriptor): {
+    mesh: THREE.Group;
+    clips: Record<RigClipName, THREE.AnimationClip>;
+  } {
+    const palette = descriptor.classicPalette ?? {
+      skinHex: 0xe6bc98,
+      hairHex: 0x3f342d,
+      topHex: 0x64748b,
+      bottomHex: 0x334155,
+      shoeHex: 0x1e293b,
+      glasses: 'none' as const,
+      hairStyle: 'short' as const,
+      outfitKind: 'casual' as const,
+    };
+
+    const skinMat = stdMat(palette.skinHex, 0.72);
+    const hairMat = stdMat(palette.hairHex, 0.84);
+    const hairHighlightMat = stdMat(palette.hairHighlightHex ?? palette.hairHex, 0.8);
+    const topMat = stdMat(palette.topHex, 0.86);
+    const topAccentMat = stdMat(palette.topAccentHex ?? palette.topHex, 0.82);
+    const bottomMat = stdMat(palette.bottomHex, 0.84);
+    const shoeMat = stdMat(palette.shoeHex, 0.65);
+    const soleMat = stdMat(palette.soleHex ?? 0xf1f5f9, 0.72);
+
+    const outfitKind = palette.outfitKind ?? 'casual';
+    const hairStyle = palette.hairStyle ?? 'short';
+    const isSkirtOrDress = outfitKind === 'skirt' || outfitKind === 'dress' || outfitKind === 'sari';
+    const isShorts = outfitKind === 'shorts';
+    const isChild = descriptor.targetHeight < 1.5;
+
+    const fig = new THREE.Group();
+    fig.name = `${descriptor.id}_root`;
+    // Scale uniformly from Kandy's 1.80m reference bone space so canon height differences
+    // (Hope 1.40m < Maggie/Suky/Lacey ~1.65-1.68m < Gavin 1.78m < Kandy 1.80m < Max 1.85m)
+    // apply cleanly while keeping keyframed clip tracks identical.
+    fig.scale.setScalar(descriptor.targetHeight / 1.8);
+
+    const hips = new THREE.Group();
+    hips.name = 'k_hips';
+    hips.position.set(0, 0.88, 0);
+    fig.add(hips);
+
+    // Pelvis / Waistband / Skirt or Dress flare
+    const pelvis = new THREE.Mesh(
+      new THREE.BoxGeometry(isChild ? 0.34 : 0.37, 0.16, 0.23),
+      bottomMat
+    );
+    pelvis.castShadow = true;
+    hips.add(pelvis);
+
+    if (isSkirtOrDress) {
+      const skirtHeight = outfitKind === 'sari' ? 0.72 : outfitKind === 'dress' ? 0.46 : 0.36;
+      const skirtRadiusTop = 0.19;
+      const skirtRadiusBottom = outfitKind === 'sari' ? 0.24 : 0.27;
+      const skirt = new THREE.Mesh(
+        new THREE.CylinderGeometry(skirtRadiusTop, skirtRadiusBottom, skirtHeight, 12),
+        bottomMat
+      );
+      skirt.position.set(0, -skirtHeight * 0.5 + 0.04, 0);
+      skirt.scale.set(1.06, 1, 0.76);
+      skirt.castShadow = true;
+      hips.add(skirt);
+
+      if (outfitKind === 'sari' || outfitKind === 'dress') {
+        const hemTrim = new THREE.Mesh(
+          new THREE.CylinderGeometry(
+            skirtRadiusBottom * 0.99,
+            skirtRadiusBottom * 1.02,
+            0.055,
+            12
+          ),
+          topAccentMat
+        );
+        hemTrim.position.set(0, -skirtHeight + 0.065, 0);
+        hemTrim.scale.set(1.06, 1, 0.76);
+        hips.add(hemTrim);
+      }
+    }
+
+    // Torso
+    const torso = new THREE.Group();
+    torso.name = 'k_torso';
+    torso.position.set(0, 0.08, 0);
+    hips.add(torso);
+
+    const chestWidth = isChild ? 0.38 : 0.42;
+    const chest = new THREE.Mesh(new THREE.BoxGeometry(chestWidth, 0.52, 0.25), topMat);
+    chest.position.set(0, 0.27, 0);
+    chest.castShadow = true;
+    torso.add(chest);
+
+    // Outfit-specific torso accents
+    if (palette.topAccentHex !== undefined) {
+      if (outfitKind === 'sari') {
+        // Diagonal gold-bordered silk sari pallu draped across chest & over left shoulder
+        const sariDrape = new THREE.Group();
+        sariDrape.name = 'visitor_sari_drape';
+        const palluBand = new THREE.Mesh(
+          new THREE.BoxGeometry(0.14, 0.56, 0.275),
+          topAccentMat
+        );
+        palluBand.position.set(-0.04, 0.28, 0.005);
+        palluBand.rotation.z = -0.44;
+        const palluTail = new THREE.Mesh(
+          new THREE.BoxGeometry(0.16, 0.44, 0.05),
+          topMat
+        );
+        palluTail.position.set(-0.15, 0.22, -0.15);
+        const palluBorder = new THREE.Mesh(
+          new THREE.BoxGeometry(0.165, 0.06, 0.055),
+          topAccentMat
+        );
+        palluBorder.position.set(-0.15, 0.02, -0.15);
+        sariDrape.add(palluBand, palluTail, palluBorder);
+        torso.add(sariDrape);
+      } else if (outfitKind === 'skirt') {
+        // Delicate white scalloped lace collar for Lacey
+        const collar = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.14, 0.17, 0.065, 10),
+          topAccentMat
+        );
+        collar.position.set(0, 0.51, 0.01);
+        collar.scale.set(1.12, 1, 0.85);
+        torso.add(collar);
+      } else if (outfitKind === 'shorts') {
+        // Football jersey collar + horizontal chest accent band (Max West Ham claret & blue!)
+        const collar = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.05, 0.265), topAccentMat);
+        collar.position.set(0, 0.51, 0);
+        const chestBand = new THREE.Mesh(
+          new THREE.BoxGeometry(chestWidth + 0.01, 0.075, 0.26),
+          topAccentMat
+        );
+        chestBand.position.set(0, 0.36, 0);
+        torso.add(collar, chestBand);
+      } else if (outfitKind === 'dress') {
+        // Waist sash & floral trim accents
+        const sash = new THREE.Mesh(
+          new THREE.BoxGeometry(chestWidth + 0.015, 0.06, 0.265),
+          topAccentMat
+        );
+        sash.position.set(0, 0.07, 0);
+        torso.add(sash);
+      } else {
+        // Striped shirt / butterfly chest emblem
+        const stripe = new THREE.Mesh(
+          new THREE.BoxGeometry(chestWidth + 0.01, 0.065, 0.26),
+          topAccentMat
+        );
+        stripe.position.set(0, 0.33, 0);
+        const stripe2 = stripe.clone();
+        stripe2.position.y = 0.19;
+        torso.add(stripe, stripe2);
+      }
+    }
+
+    // Head
+    const head = new THREE.Group();
+    head.name = 'k_head';
+    head.position.set(0, 0.56, 0);
+    torso.add(head);
+    this.kandyHead = head;
+
+    const mouthSocket = new THREE.Object3D();
+    mouthSocket.name = 'k_mouthSocket';
+    mouthSocket.position.set(0, 0.135, 0.15);
+    head.add(mouthSocket);
+    this.kandyMouthSocket = mouthSocket;
+
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.1, 10), skinMat);
+    neck.position.set(0, 0.03, 0);
+    head.add(neck);
+
+    const skull = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.28, 0.25), skinMat);
+    skull.position.set(0, 0.2, 0);
+    skull.castShadow = true;
+    head.add(skull);
+
+    // Hair styles driven by descriptor.classicPalette.hairStyle
+    const hairTop = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.09, 0.27), hairMat);
+    hairTop.position.set(0, 0.33, -0.005);
+    head.add(hairTop);
+
+    if (palette.hairHighlightHex !== undefined) {
+      const highlight = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.092, 0.13), hairHighlightMat);
+      highlight.position.set(-0.08, 0.332, 0.03);
+      head.add(highlight);
+    }
+
+    if (hairStyle === 'long' || hairStyle === 'sari_drape') {
+      const backHair = new THREE.Mesh(new THREE.BoxGeometry(0.285, 0.34, 0.085), hairMat);
+      backHair.position.set(0, 0.16, -0.115);
+      backHair.castShadow = true;
+      const sideL = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.26, 0.12), hairMat);
+      sideL.position.set(-0.145, 0.2, -0.02);
+      const sideR = sideL.clone();
+      sideR.position.x = 0.145;
+      head.add(backHair, sideL, sideR);
+    } else if (hairStyle === 'ponytail') {
+      const ponytail = new THREE.Group();
+      ponytail.name = 'visitor_ponytail';
+      const tie = new THREE.Mesh(new THREE.TorusGeometry(0.038, 0.014, 8, 12), topAccentMat);
+      tie.position.set(0, 0.26, -0.145);
+      const plume = new THREE.Mesh(new THREE.ConeGeometry(0.068, 0.26, 8), hairMat);
+      plume.position.set(0, 0.15, -0.2);
+      plume.rotation.x = 0.42;
+      plume.castShadow = true;
+      ponytail.add(tie, plume);
+      head.add(ponytail);
+    }
+
+    if (palette.beard) {
+      const beard = new THREE.Mesh(new THREE.BoxGeometry(0.265, 0.095, 0.12), hairMat);
+      beard.position.set(0, 0.1, 0.08);
+      head.add(beard);
+    }
+
+    // Eyes & optional glasses / signature sunglasses (Gavin!)
+    const eyeMat = stdMat(0x1f2937, 0.2);
+    for (const side of [-1, 1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.017, 8, 8), eyeMat);
+      eye.position.set(side * 0.06, 0.222, 0.128);
+      head.add(eye);
+    }
+
+    if (palette.glasses === 'sunglasses' || palette.glasses === 'rect') {
+      const glassesGroup = new THREE.Group();
+      glassesGroup.name =
+        palette.glasses === 'sunglasses' ? 'visitor_sunglasses' : 'visitor_glasses';
+      const frameMat = stdMat(0x111827, 0.22, 0.35);
+      const lensMat =
+        palette.glasses === 'sunglasses'
+          ? new THREE.MeshStandardMaterial({
+              color: 0x0f172a,
+              roughness: 0.08,
+              metalness: 0.45,
+              transparent: true,
+              opacity: 0.94,
+            })
+          : new THREE.MeshStandardMaterial({
+              color: 0xe0f2fe,
+              transparent: true,
+              opacity: 0.35,
+              roughness: 0.1,
+            });
+      for (const side of [-1, 1]) {
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(0.108, 0.064, 0.028), frameMat);
+        frame.position.set(side * 0.064, 0.222, 0.134);
+        const lens = new THREE.Mesh(new THREE.BoxGeometry(0.086, 0.046, 0.032), lensMat);
+        lens.position.set(side * 0.064, 0.222, 0.136);
+        glassesGroup.add(frame, lens);
+      }
+      const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.016, 0.026), frameMat);
+      bridge.position.set(0, 0.228, 0.136);
+      glassesGroup.add(bridge);
+      head.add(glassesGroup);
+    }
+
+    // Articulated Arms
+    const sleeveMat = outfitKind === 'shorts' ? topAccentMat : topMat;
+    const foreArmMat = outfitKind === 'shorts' || outfitKind === 'dress' || outfitKind === 'sari'
+      ? skinMat
+      : topMat;
+
+    const buildArm = (side: -1 | 1, namePrefix: string) => {
+      const upper = new THREE.Group();
+      upper.name = `${namePrefix}_upper`;
+      upper.position.set(side * (chestWidth * 0.5 + 0.06), 0.46, 0);
+      torso.add(upper);
+
+      const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.26, 0.12), sleeveMat);
+      sleeve.position.set(0, -0.12, 0);
+      sleeve.castShadow = true;
+      upper.add(sleeve);
+
+      const fore = new THREE.Group();
+      fore.name = `${namePrefix}_fore`;
+      fore.position.set(0, -0.25, 0);
+      upper.add(fore);
+
+      const lowerArm = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.22, 0.105), foreArmMat);
+      lowerArm.position.set(0, -0.1, 0);
+      lowerArm.castShadow = true;
+      fore.add(lowerArm);
+
+      const handGroup = new THREE.Group();
+      handGroup.name = `${namePrefix}_hand`;
+      handGroup.position.set(0, -0.23, 0);
+      fore.add(handGroup);
+
+      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.052, 10, 10), skinMat);
+      handGroup.add(hand);
+
+      if (side === -1) {
+        this.kandyArmLUpper = upper;
+        this.kandyArmLFore = fore;
+      } else {
+        this.kandyArmRUpper = upper;
+        this.kandyArmRFore = fore;
+        this.kandyRightHand = handGroup;
+      }
+    };
+    buildArm(-1, 'k_armL');
+    buildArm(1, 'k_armR');
+
+    // Articulated Legs
+    const thighMat = isShorts || outfitKind === 'casual' ? bottomMat : skinMat;
+    const shinMat = outfitKind === 'casual' ? bottomMat : skinMat;
+    const buildLeg = (side: -1 | 1, namePrefix: string) => {
+      const thigh = new THREE.Group();
+      thigh.name = `${namePrefix}_thigh`;
+      thigh.position.set(side * 0.105, -0.06, 0);
+      hips.add(thigh);
+
+      const thighMesh = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.4, 0.16), thighMat);
+      thighMesh.position.set(0, -0.2, 0);
+      thighMesh.castShadow = true;
+      thigh.add(thighMesh);
+
+      const shin = new THREE.Group();
+      shin.name = `${namePrefix}_shin`;
+      shin.position.set(0, -0.4, 0);
+      thigh.add(shin);
+
+      const shinMesh = new THREE.Mesh(new THREE.BoxGeometry(0.135, 0.36, 0.145), shinMat);
+      shinMesh.position.set(0, -0.17, 0);
+      shinMesh.castShadow = true;
+      shin.add(shinMesh);
+
+      const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.09, 0.25), shoeMat);
+      shoe.position.set(0, -0.37, 0.042);
+      shoe.castShadow = true;
+      shin.add(shoe);
+
+      const sole = new THREE.Mesh(new THREE.BoxGeometry(0.155, 0.028, 0.26), soleMat);
+      sole.position.set(0, -0.415, 0.042);
+      shin.add(sole);
+    };
+    buildLeg(-1, 'k_legL');
+    buildLeg(1, 'k_legR');
+
+    return {
+      mesh: fig,
+      clips: this.buildHumanoidClips(),
+    };
+  }
+
+  private buildHumanoidClips(): Record<RigClipName, THREE.AnimationClip> {
     // Build smooth keyframed AnimationClips for THREE.AnimationMixer
     const idleClip = new THREE.AnimationClip('idle', 2.4, [
       posTrack('k_hips', [0, 1.2, 2.4], [[0, 0.88, 0], [0, 0.90, 0], [0, 0.88, 0]]),
@@ -966,16 +1329,13 @@ class ClassicCharacterBuilder {
     ]);
 
     return {
-      mesh: fig,
-      clips: {
-        idle: idleClip,
-        walk: walkClip,
-        climb: climbClip,
-        sit: sitClip,
-        nap: napClip,
-        eat: idleClip,
-        talk: talkClip,
-      },
+      idle: idleClip,
+      walk: walkClip,
+      climb: climbClip,
+      sit: sitClip,
+      nap: napClip,
+      eat: idleClip,
+      talk: talkClip,
     };
   }
 

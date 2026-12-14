@@ -121,7 +121,7 @@ export interface ReplayVfxSnapshot {
 
 export interface ReplayFrame {
   timeSec: number;
-  agents: Record<CharacterRigId, ReplayAgentSnapshot>;
+  agents: Record<string, ReplayAgentSnapshot>;
   bubbles: ReplayBubbleSnapshot[];
   sleepBubbles: ReplaySleepBubbleSnapshot[];
   props: ReplayPropSnapshot[];

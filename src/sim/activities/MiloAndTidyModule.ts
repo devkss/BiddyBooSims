@@ -289,7 +289,7 @@ export class MiloAndTidyModule {
       }
 
       if (timeOfDay === 'night' && blanket.floor === 0) {
-        if (!isRoutineAutoEnabled('miloBlanket')) return;
+        if (!isRoutineAutoEnabled('miloBlanket') || this.state.isAgentReservedForManual('milo')) return;
         const approach =
           registry.resolveSlots(blanket, 'dog')[0]?.approachTile ??
           findNearestUnoccupiedWalkableTile(
@@ -331,7 +331,7 @@ export class MiloAndTidyModule {
           }
         }
       } else if (timeOfDay !== 'night' && blanket.floor === 1) {
-        if (!isRoutineAutoEnabled('miloBlanket')) return;
+        if (!isRoutineAutoEnabled('miloBlanket') || this.state.isAgentReservedForManual('milo')) return;
         // Morning / daytime: bring blanket back downstairs to original Living Room starting spot!
         if (milo.getActiveSlot()) milo.vacateActiveSlot(grid, allAgents);
         const approach =
@@ -594,6 +594,7 @@ export class MiloAndTidyModule {
     if (this.state.guardPhase === 'idle') {
       if (
         autonomyEnabled &&
+        !this.state.isAgentReservedForManual('milo') &&
         isRoutineAutoEnabled('miloGuard') &&
         this.state.guardAutoCooldown <= 0 &&
         this.state.blanketPhase === 'idle' &&
@@ -607,6 +608,7 @@ export class MiloAndTidyModule {
           .filter((o) => MILO_PROTECTED_DEFS.has(o.def.defId) && o.floor === 0);
         const candidates = [agents.raja, agents.kandy, agents.rani, agents.billie].filter(
           (a) =>
+            !this.state.isAgentReservedForManual(a.id) &&
             !a.onStairs &&
             !a.inScriptOverride &&
             !a.isOutdoors &&
@@ -1049,6 +1051,7 @@ export class MiloAndTidyModule {
 
     if (
       autonomyEnabled &&
+      !this.state.isAgentReservedForManual('kandy') &&
       isRoutineAutoEnabled('kandyTidy') &&
       this.state.tidyCooldown <= 0 &&
       !kandy.onStairs &&

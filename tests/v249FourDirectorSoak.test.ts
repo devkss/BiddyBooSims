@@ -301,7 +301,7 @@ function runFourDirectorSoak(durationSec: number, seed: number): SoakSummary {
         worldRegistry,
         activityAgents,
         agents,
-        true,
+        !manualActionQueue.hasPendingChannel('scene'),
         currentTime,
         setSceneCallbacks
       );
@@ -335,7 +335,8 @@ function runFourDirectorSoak(durationSec: number, seed: number): SoakSummary {
           bubblesEmitted += 1;
         },
         agents,
-        () => {}
+        () => {},
+        (id) => manualActionQueue.hasPendingFor(id as HouseholdCharacterId)
       );
 
       activityDirector.update(

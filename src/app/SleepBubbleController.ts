@@ -25,6 +25,17 @@ export class SleepBubbleController {
     agents: readonly CharacterAgent[],
     speechOverlay: SpeechOverlay
   ): void {
+    // Prune departed / unregistered actors (e.g. Phase 3 visitors leaving) so no ghost sleep bubbles linger
+    if (this.trackers.size > 0) {
+      const activeIds = new Set(agents.map((a) => a.id));
+      for (const staleId of [...this.trackers.keys()]) {
+        if (!activeIds.has(staleId)) {
+          this.trackers.delete(staleId);
+          speechOverlay.setSleepBubble(staleId, null);
+        }
+      }
+    }
+
     for (const agent of agents) {
       const id = agent.id;
       const floorVisible =

@@ -1083,6 +1083,7 @@ export class DoorAndIntruderModule {
       const candidates: CharacterAgent[] = [agents.raja, agents.billie, agents.milo];
       const eligible = candidates.filter(
         (c) =>
+          !this.state.isAgentReservedForManual(c.id) &&
           !c.onStairs &&
           !c.inScriptOverride &&
           !c.isOutdoors &&

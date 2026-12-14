@@ -1,7 +1,7 @@
 # BiddyBooSims 3D — Master Project Bible (Living Edition — V2.49)
 
 > [!NOTE]
-> **Living Document Status (`V2.49`)**: Phases 0, 1, 2, Phase 4, and the **Phase 3 Human Visitors Foundation** (`castRegistry`, dynamic `ActorRegistry`, parametric humanoid visitor rigs for Max/Suky/Lacey/Gavin/Maggie/Hope, sparse visitor-aware 3D DVR Replay, visitor-safe `SleepBubbleController`, species-based `ChatDiscovery` with 3-way human groups, `happy-dom` DOM controller tests, and 180s deterministic seeded 4-director soak testing) are **built and tested (`204` Vitest tests across `25` suites)**.
+> **Living Document Status (`V2.49`)**: Phases 0, 1, 2, Phase 4, and the **Phase 3 Human Visitors Foundation** (`castRegistry`, dynamic `ActorRegistry`, parametric humanoid visitor rigs for Max/Suky/Lacey/Gavin/Maggie/Hope, sparse visitor-aware 3D DVR Replay, visitor-safe `SleepBubbleController`, species-based `ChatDiscovery` with 3-way human groups, `happy-dom` DOM controller tests, and 180s deterministic seeded 4-director soak testing) are **built and tested (`205` Vitest tests across `25` suites)**.
 > **Phase 3 (Live Human Visitor Arrivals & Paired Visits)** is next — all structural registries, parametric 3D rigs, sparse replay, sleep bubbles, and chat discovery seams are now live and verified; see Section 3 for the locked-in visitor canon & rules, and see [BEHAVIORS_AND_SCENES.md](BEHAVIORS_AND_SCENES.md) or the interactive **`guide.html`** visual infographic for the complete trigger-by-trigger reference.
 
 ---

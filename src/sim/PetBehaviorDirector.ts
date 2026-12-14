@@ -134,14 +134,25 @@ export class PetBehaviorDirector {
     autonomyEnabled: boolean,
     showBubble: PetBubbleCallback,
     allAgents: readonly CharacterAgent[] = [billie, milo, raja],
-    playSound?: (id: SoundEffectId) => void
+    playSound?: (id: SoundEffectId) => void,
+    isAgentReservedForManual?: (agentId: string) => boolean
   ): void {
     if (this.bowlGuardCooldown > 0) this.bowlGuardCooldown -= dt;
     if (this.playCooldown > 0) this.playCooldown -= dt;
 
     this.updateBowlGuardian(dt, grid, registry, billie, milo, raja, showBubble, allAgents, playSound);
     if (autonomyEnabled) {
-      this.updateRajaMiloPlay(dt, grid, billie, milo, raja, showBubble, allAgents, playSound);
+      this.updateRajaMiloPlay(
+        dt,
+        grid,
+        billie,
+        milo,
+        raja,
+        showBubble,
+        allAgents,
+        playSound,
+        isAgentReservedForManual
+      );
     } else if (this.playActive) {
       // Never leave Raja & Milo soft-locked in scriptOverride / 1.72x speed when Autonomy is toggled OFF!
       this.teardownPlayChase(raja, milo);
@@ -439,7 +450,8 @@ export class PetBehaviorDirector {
     raja: CharacterAgent,
     showBubble: PetBubbleCallback,
     allAgents: readonly CharacterAgent[],
-    playSound?: (id: SoundEffectId) => void
+    playSound?: (id: SoundEffectId) => void,
+    isAgentReservedForManual?: (agentId: string) => boolean
   ): void {
     if (this.bowlGuardPhase !== 'idle') return;
 
@@ -448,7 +460,11 @@ export class PetBehaviorDirector {
         raja.position.x - milo.position.x,
         raja.position.z - milo.position.z
       );
+      const reservedForManual = Boolean(
+        isAgentReservedForManual?.('raja') || isAgentReservedForManual?.('milo')
+      );
       if (
+        !reservedForManual &&
         isRoutineAutoEnabled('playChase') &&
         this.playCooldown <= 0 &&
         raja.floor === milo.floor &&

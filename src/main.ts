@@ -1416,7 +1416,8 @@ function stepLiveSimulation(dt: number, syncVisuals: boolean, snapLive = false):
         speechOverlay.showSingleBubble(speakerId, label, color, text, dur ?? 2.6);
       },
       agents,
-      (id) => soundEngine.play(id)
+      (id) => soundEngine.play(id),
+      (id) => manualActionQueue.hasPendingFor(id as HouseholdCharacterId)
     );
 
     activityDirector.update(

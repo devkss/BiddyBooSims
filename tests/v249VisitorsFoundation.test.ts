@@ -10,9 +10,15 @@ import { SleepBubbleController } from '../src/app/SleepBubbleController';
 import { pickSleepBubbleChoice } from '../src/dialogue/sleepDreams';
 import { CharacterRig } from '../src/render/CharacterRig';
 import { ActorRegistry } from '../src/sim/ActorRegistry';
+import { AgentLeaseManager } from '../src/sim/AgentLeaseManager';
 import { CharacterAgent } from '../src/sim/CharacterAgent';
 import { classifyChatActivity, discoverChatCandidates } from '../src/sim/ChatDiscovery';
+import { HouseholdActivityDirector, type ActivityAgents, type ActivityCallbacks } from '../src/sim/HouseholdActivityDirector';
+import { NavGrid } from '../src/sim/NavGrid';
+import { PetBehaviorDirector } from '../src/sim/PetBehaviorDirector';
 import { ReplayRecorder, type ReplayAgentSnapshot, type ReplayFrame } from '../src/sim/ReplayRecorder';
+import { TabletopPropManager } from '../src/sim/TabletopPropManager';
+import { WorldRegistry } from '../src/sim/WorldRegistry';
 import { createSeededRng, simRandom, withSeededRng } from '../src/sim/rng';
 
 describe('Track 4 (V2.49) — Phase 3 Visitors Foundation', () => {
@@ -366,6 +372,108 @@ describe('Track 4 (V2.49) — Phase 3 Visitors Foundation', () => {
     expect(recorded[0].id).toBe('max');
     expect(recorded[0].kind).toBe('sleep');
     expect(recorded[0].text?.length).toBeGreaterThan(0);
+
+    // Pro Review Fix #1: When sleeping visitor departs (unregistered / removed from agents),
+    // SleepBubbleController MUST clear their sleep bubble and prune the stale tracker!
+    controller.update(0.1, 'afternoon', false, 'both', [], mockOverlay);
+    expect(recorded).toHaveLength(2);
+    expect(recorded[1]).toEqual({ id: 'max', kind: null, text: undefined });
+  });
+
+  it('Pro Review Fix #2: PetBehaviorDirector and all HouseholdActivityDirector autonomous modules respect isAgentReservedForManual', () => {
+    const grid = new NavGrid();
+    const world = new WorldRegistry(grid, true);
+    const props = new TabletopPropManager(false);
+    const leases = new AgentLeaseManager();
+    const petDirector = new PetBehaviorDirector(leases);
+    const activityDirector = new HouseholdActivityDirector(leases);
+
+    const mkAgent = (id: 'kandy' | 'rani' | 'raja' | 'billie' | 'milo', x: number, z: number) => {
+      const d = getCastDescriptor(id);
+      return new CharacterAgent({
+        id: d.id,
+        displayName: d.displayName,
+        species: d.species,
+        startTile: { floor: 0, x, z },
+        maxSpeed: d.maxSpeed,
+        radius: d.radius,
+        energyLevel: d.energyLevel,
+      });
+    };
+
+    const agents: ActivityAgents = {
+      kandy: mkAgent('kandy', 17, 5),
+      rani: mkAgent('rani', 19, 5),
+      raja: mkAgent('raja', 16, 5),
+      billie: mkAgent('billie', 18, 5),
+      milo: mkAgent('milo', 15, 5),
+    };
+    const allAgents = [agents.kandy, agents.rani, agents.raja, agents.billie, agents.milo];
+    const callbacks: ActivityCallbacks = {
+      showBubble: () => {},
+      setDoorOpen: () => {},
+      runTransientWorldMutation: (fn) => fn(),
+    };
+
+    // 1. PetBehaviorDirector play_chase MUST yield when Raja or Milo is reserved for a queued manual action
+    for (let i = 0; i < 40; i++) {
+      petDirector.update(
+        1.0,
+        grid,
+        world,
+        agents.billie,
+        agents.milo,
+        agents.raja,
+        true,
+        () => {},
+        allAgents,
+        undefined,
+        (id) => id === 'raja'
+      );
+    }
+    expect(petDirector.isPlayChaseActive).toBe(false);
+
+    // 2. HouseholdActivityDirector autonomous Cat Flap, Milo Blanket, Milo Guard, and Kandy Tidy
+    // MUST yield when those agents are reserved for queued Tier 3 manual commands!
+    props.knockProp(props.getAll()[0].id, 'raja');
+    activityDirector.zeroAllAutoCooldowns();
+    activityDirector.update(
+      0.1,
+      grid,
+      world,
+      props,
+      agents,
+      allAgents,
+      true,
+      'night',
+      'clear',
+      callbacks,
+      false,
+      () => true
+    );
+    expect(activityDirector.isMiloBlanketRoutineActive).toBe(false);
+    expect(activityDirector.isMiloGuardActive).toBe(false);
+    expect(agents.kandy.path.length).toBe(0);
+
+    // Also verify daytime Cat Flap autonomous trips yield when reserved
+    activityDirector.zeroAllAutoCooldowns();
+    activityDirector.update(
+      0.1,
+      grid,
+      world,
+      props,
+      agents,
+      allAgents,
+      true,
+      'afternoon',
+      'clear',
+      callbacks,
+      false,
+      () => true
+    );
+    expect(activityDirector.isCatUsingCatFlap('raja')).toBe(false);
+    expect(activityDirector.isCatUsingCatFlap('billie')).toBe(false);
+    expect(activityDirector.isCatUsingCatFlap('milo')).toBe(false);
   });
 
   it('Task 3: ChatDiscovery classifies human visitors by species (never pet_moment) and discovers 3-way human groups', () => {

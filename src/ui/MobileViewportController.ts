@@ -197,6 +197,9 @@ export class MobileViewportController {
   private cinemaMode = false;
   private isInReplayPlayback = false;
   private resizeRafId: number | null = null;
+  private orientationTimerId: number | null = null;
+  private readonly abortController = new AbortController();
+  private readonly onCoarseChange = () => this.scheduleRefresh();
 
   constructor(handlers: MobileViewportHandlers) {
     this.handlers = handlers;
@@ -448,61 +451,131 @@ export class MobileViewportController {
   }
 
   private bindEvents(): void {
-    this.chatBtn?.addEventListener('click', () => {
-      this.dismissFloatingDrawers();
-      this.handlers.onSparkChat();
-    });
+    const signal = this.abortController.signal;
 
-    this.replayBtn?.addEventListener('click', () => {
-      this.setControlsOpen(false);
-      this.setReplayOpen(!this.replayOpen);
-    });
+    this.chatBtn?.addEventListener(
+      'click',
+      () => {
+        this.dismissFloatingDrawers();
+        this.handlers.onSparkChat();
+      },
+      { signal }
+    );
 
-    this.controlsBtn?.addEventListener('click', () => {
-      this.setControlsOpen(!this.controlsOpen);
-    });
+    this.replayBtn?.addEventListener(
+      'click',
+      () => {
+        this.setControlsOpen(false);
+        this.setReplayOpen(!this.replayOpen);
+      },
+      { signal }
+    );
 
-    this.controlsCloseBtn?.addEventListener('click', () => {
-      this.setControlsOpen(false);
-    });
+    this.controlsBtn?.addEventListener(
+      'click',
+      () => {
+        this.setControlsOpen(!this.controlsOpen);
+      },
+      { signal }
+    );
 
-    this.cinemaBtn?.addEventListener('click', () => {
-      this.setCinemaMode(!this.cinemaMode);
-    });
+    this.controlsCloseBtn?.addEventListener(
+      'click',
+      () => {
+        this.setControlsOpen(false);
+      },
+      { signal }
+    );
 
-    this.cinemaRestoreBtn?.addEventListener('click', () => {
-      this.setCinemaMode(false);
-    });
+    this.cinemaBtn?.addEventListener(
+      'click',
+      () => {
+        this.setCinemaMode(!this.cinemaMode);
+      },
+      { signal }
+    );
 
-    this.wallCycleBtn?.addEventListener('click', () => {
-      const nextMode = this.handlers.onCycleWallMode();
-      this.setWallModeLabel(nextMode);
-    });
+    this.cinemaRestoreBtn?.addEventListener(
+      'click',
+      () => {
+        this.setCinemaMode(false);
+      },
+      { signal }
+    );
 
-    this.fullscreenBtn?.addEventListener('click', () => {
-      void this.toggleFullscreen();
-    });
+    this.wallCycleBtn?.addEventListener(
+      'click',
+      () => {
+        const nextMode = this.handlers.onCycleWallMode();
+        this.setWallModeLabel(nextMode);
+      },
+      { signal }
+    );
 
-    this.mobileAdminBtn?.addEventListener('click', () => {
-      this.setControlsOpen(false);
-      this.handlers.onOpenAdmin();
-    });
+    this.fullscreenBtn?.addEventListener(
+      'click',
+      () => {
+        void this.toggleFullscreen();
+      },
+      { signal }
+    );
 
-    window.addEventListener('resize', () => this.scheduleRefresh());
-    window.addEventListener('orientationchange', () => {
-      this.scheduleRefresh();
-      // Mobile browsers sometimes settle visualViewport height ~150ms after orientationchange
-      window.setTimeout(() => this.refreshLayout(true), 180);
-    });
-    window.visualViewport?.addEventListener('resize', () => this.scheduleRefresh());
-    this.coarseQuery?.addEventListener?.('change', () => this.scheduleRefresh());
-    document.addEventListener('fullscreenchange', () => {
-      this.updateFullscreenButtonSupport();
-      this.scheduleRefresh();
-    });
-    document.addEventListener('webkitfullscreenchange', () => {
-      this.updateFullscreenButtonSupport();
-      this.scheduleRefresh();
-    });
+    this.mobileAdminBtn?.addEventListener(
+      'click',
+      () => {
+        this.setControlsOpen(false);
+        this.handlers.onOpenAdmin();
+      },
+      { signal }
+    );
+
+    window.addEventListener('resize', () => this.scheduleRefresh(), { signal });
+    window.addEventListener(
+      'orientationchange',
+      () => {
+        this.scheduleRefresh();
+        if (this.orientationTimerId !== null) {
+          window.clearTimeout(this.orientationTimerId);
+        }
+        // Mobile browsers sometimes settle visualViewport height ~150ms after orientationchange
+        this.orientationTimerId = window.setTimeout(() => {
+          this.orientationTimerId = null;
+          this.refreshLayout(true);
+        }, 180);
+      },
+      { signal }
+    );
+    window.visualViewport?.addEventListener('resize', () => this.scheduleRefresh(), { signal });
+    this.coarseQuery?.addEventListener?.('change', this.onCoarseChange);
+    document.addEventListener(
+      'fullscreenchange',
+      () => {
+        this.updateFullscreenButtonSupport();
+        this.scheduleRefresh();
+      },
+      { signal }
+    );
+    document.addEventListener(
+      'webkitfullscreenchange',
+      () => {
+        this.updateFullscreenButtonSupport();
+        this.scheduleRefresh();
+      },
+      { signal }
+    );
+  }
+
+  /** Detaches all DOM/window listeners and cancels any pending resize rAF/timers. */
+  dispose(): void {
+    this.abortController.abort();
+    this.coarseQuery?.removeEventListener?.('change', this.onCoarseChange);
+    if (this.resizeRafId !== null) {
+      window.cancelAnimationFrame(this.resizeRafId);
+      this.resizeRafId = null;
+    }
+    if (this.orientationTimerId !== null) {
+      window.clearTimeout(this.orientationTimerId);
+      this.orientationTimerId = null;
+    }
   }
 }

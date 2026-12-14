@@ -19,7 +19,8 @@ export function getSparkleTexture(): THREE.CanvasTexture | undefined {
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d');
+  if (!ctx) return undefined;
   const mid = size / 2;
 
   // Soft warm golden-white core glow

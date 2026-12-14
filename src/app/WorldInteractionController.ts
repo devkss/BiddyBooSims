@@ -178,10 +178,17 @@ export class WorldInteractionController {
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerNDC = new THREE.Vector2();
   private readonly gestureTracker = new PointerGestureTracker();
+  private readonly abortController = new AbortController();
 
   constructor(deps: WorldInteractionDeps) {
     this.deps = deps;
     this.bindEvents();
+  }
+
+  /** Detaches all canvas and window event listeners cleanly. */
+  dispose(): void {
+    this.abortController.abort();
+    this.gestureTracker.resetAll();
   }
 
   private updatePointerNDC(e: PointerEvent | MouseEvent): void {
@@ -658,38 +665,59 @@ export class WorldInteractionController {
 
   private bindEvents(): void {
     const { renderer, buildTool, host, cameraRig, dollhouse, hud } = this.deps;
+    const signal = this.abortController.signal;
 
-    renderer.domElement.addEventListener('pointerdown', (e) => {
-      this.gestureTracker.onPointerDown(e.pointerId, e.pointerType || 'mouse', e.clientX, e.clientY);
-      this.deps.onCanvasPointerDown?.();
-    });
+    renderer.domElement.addEventListener(
+      'pointerdown',
+      (e) => {
+        this.gestureTracker.onPointerDown(e.pointerId, e.pointerType || 'mouse', e.clientX, e.clientY);
+        this.deps.onCanvasPointerDown?.();
+      },
+      { signal }
+    );
 
-    window.addEventListener('pointercancel', (e) => {
-      this.gestureTracker.onPointerCancel(e.pointerId);
-    });
+    window.addEventListener(
+      'pointercancel',
+      (e) => {
+        this.gestureTracker.onPointerCancel(e.pointerId);
+      },
+      { signal }
+    );
 
-    window.addEventListener('blur', () => {
-      this.gestureTracker.resetAll();
-    });
+    window.addEventListener(
+      'blur',
+      () => {
+        this.gestureTracker.resetAll();
+      },
+      { signal }
+    );
 
-    renderer.domElement.addEventListener('pointermove', (e) => {
-      if (!buildTool.active || !buildTool.isHoldingAnything) return;
-      this.updatePointerNDC(e);
-      const hit = this.raycastFloor();
-      if (hit) {
-        buildTool.updateHoverPoint(hit.point, hit.floor);
-      }
-    });
+    renderer.domElement.addEventListener(
+      'pointermove',
+      (e) => {
+        if (!buildTool.active || !buildTool.isHoldingAnything) return;
+        this.updatePointerNDC(e);
+        const hit = this.raycastFloor();
+        if (hit) {
+          buildTool.updateHoverPoint(hit.point, hit.floor);
+        }
+      },
+      { signal }
+    );
 
-    renderer.domElement.addEventListener('contextmenu', (e) => {
-      if (buildTool.active && buildTool.isHoldingAnything) {
-        e.preventDefault();
-        buildTool.rotate90();
-      }
-    });
+    renderer.domElement.addEventListener(
+      'contextmenu',
+      (e) => {
+        if (buildTool.active && buildTool.isHoldingAnything) {
+          e.preventDefault();
+          buildTool.rotate90();
+        }
+      },
+      { signal }
+    );
 
-    window.addEventListener('pointerup', (e) => this.handlePointerUp(e));
-    window.addEventListener('keydown', (e) => this.handleKeyDown(e));
+    window.addEventListener('pointerup', (e) => this.handlePointerUp(e), { signal });
+    window.addEventListener('keydown', (e) => this.handleKeyDown(e), { signal });
 
     const handleResize = () => {
       if (host.clientWidth > 0 && host.clientHeight > 0) {
@@ -697,8 +725,8 @@ export class WorldInteractionController {
         renderer.setSize(host.clientWidth, host.clientHeight);
       }
     };
-    window.addEventListener('resize', handleResize);
-    window.visualViewport?.addEventListener('resize', handleResize);
+    window.addEventListener('resize', handleResize, { signal });
+    window.visualViewport?.addEventListener('resize', handleResize, { signal });
 
     // Keep unused reference guard clean
     void dollhouse;

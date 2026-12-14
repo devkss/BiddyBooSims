@@ -5,7 +5,8 @@ import {
   type InitialPlacement,
   type RotationDeg,
 } from '../config/objectCatalog';
-import { getRotatedFootprint, type PlacedObject } from './WorldRegistry';
+import { NavGrid } from './NavGrid';
+import { WorldRegistry, type PlacedObject } from './WorldRegistry';
 
 export const LAYOUT_STORAGE_KEY = 'biddyboosims:furniture_layout:v1.20';
 
@@ -487,66 +488,70 @@ function isValidFloor(value: unknown): value is FloorIndex {
   return value === 0 || value === 1;
 }
 
-function placementFootprintFitsHouse(p: InitialPlacement): boolean {
-  const def = OBJECT_CATALOG[p.defId];
-  if (!def) return false;
-  const fp = getRotatedFootprint(def, p.rotation);
-  for (let dz = 0; dz < fp.h; dz++) {
-    for (let dx = 0; dx < fp.w; dx++) {
-      if (!isInsideHouse(p.x + dx, p.z + dz)) return false;
-    }
-  }
-  return true;
-}
-
-function placementsOverlap(a: InitialPlacement, b: InitialPlacement): boolean {
-  if (a.floor !== b.floor) return false;
-  const defA = OBJECT_CATALOG[a.defId];
-  const defB = OBJECT_CATALOG[b.defId];
-  if (!defA || !defB) return false;
-  // Stackable items sharing a stack (e.g. Bambu spools) or walk-over rugs/props can coexist
-  if (defA.stackable && defB.stackable && a.defId === b.defId) return false;
-  const fpA = getRotatedFootprint(defA, a.rotation);
-  const fpB = getRotatedFootprint(defB, b.rotation);
-  return (
-    a.x < b.x + fpB.w &&
-    a.x + fpA.w > b.x &&
-    a.z < b.z + fpB.h &&
-    a.z + fpA.h > b.z
-  );
-}
-
 /**
- * If a newly migrated item collides with a custom user placement on the same floor,
- * searches outward for the nearest unoccupied in-house tile so the migrated item
- * never silently vanishes during WorldRegistry.loadPlacements().
+ * Validates newly migrated items against the real `WorldRegistry` + `NavGrid` rules
+ * (house bounds, staircase/chimney exclusions, interior wall edges, reserved clearances,
+ * `wallMounted` separation, and `stackable` limits). If a newly migrated item collides with
+ * a custom user placement or invalid cell, searches outward for the nearest valid tile so
+ * the migrated item never silently vanishes during `WorldRegistry.loadPlacements()`.
  */
-function resolveMigrationCollision(
-  candidate: InitialPlacement,
-  allPlacements: readonly InitialPlacement[]
+function resolveMigrationCollisions(
+  allPlacements: InitialPlacement[],
+  newlyInjectedIds: ReadonlySet<string>
 ): void {
-  const others = allPlacements.filter((p) => p.instanceId !== candidate.instanceId);
-  const hasConflict = (x: number, z: number): boolean => {
-    const probe: InitialPlacement = { ...candidate, x, z };
-    if (!placementFootprintFitsHouse(probe)) return true;
-    return others.some((o) => placementsOverlap(probe, o));
-  };
+  const existingBeforeNew = allPlacements.filter((p) => !newlyInjectedIds.has(p.instanceId));
+  const scratchGrid = new NavGrid();
+  const scratchWorld = new WorldRegistry(scratchGrid, false, existingBeforeNew);
 
-  if (!hasConflict(candidate.x, candidate.z)) return;
+  for (const candidate of allPlacements) {
+    if (!newlyInjectedIds.has(candidate.instanceId)) continue;
+    const def = OBJECT_CATALOG[candidate.defId];
+    if (!def) continue;
 
-  for (let radius = 1; radius <= 8; radius++) {
-    for (let dz = -radius; dz <= radius; dz++) {
-      for (let dx = -radius; dx <= radius; dx++) {
-        if (Math.abs(dx) !== radius && Math.abs(dz) !== radius) continue;
-        const nx = candidate.x + dx;
-        const nz = candidate.z + dz;
-        if (!hasConflict(nx, nz)) {
-          candidate.x = nx;
-          candidate.z = nz;
-          return;
+    if (
+      !scratchWorld.validateObjectPlacement(
+        def,
+        candidate.floor,
+        candidate.x,
+        candidate.z,
+        candidate.rotation
+      ).valid
+    ) {
+      let resolved = false;
+      for (let radius = 1; radius <= 8 && !resolved; radius++) {
+        for (let dz = -radius; dz <= radius && !resolved; dz++) {
+          for (let dx = -radius; dx <= radius && !resolved; dx++) {
+            if (Math.abs(dx) !== radius && Math.abs(dz) !== radius) continue;
+            const nx = candidate.x + dx;
+            const nz = candidate.z + dz;
+            if (
+              scratchWorld.validateObjectPlacement(
+                def,
+                candidate.floor,
+                nx,
+                nz,
+                candidate.rotation
+              ).valid
+            ) {
+              candidate.x = nx;
+              candidate.z = nz;
+              resolved = true;
+            }
+          }
         }
       }
     }
+
+    scratchWorld.placeNew(
+      candidate.instanceId,
+      candidate.defId,
+      candidate.floor,
+      candidate.x,
+      candidate.z,
+      candidate.rotation,
+      false,
+      candidate.colorHex
+    );
   }
 }
 
@@ -673,13 +678,9 @@ export function loadLayoutPlacements(
       }
     }
 
-    // Guard newly migrated items against colliding with custom user furniture placements!
+    // Guard newly migrated items against colliding with custom user placements, stairs, chimney, or walls!
     if (newlyInjectedIds.size > 0) {
-      for (const item of valid) {
-        if (newlyInjectedIds.has(item.instanceId)) {
-          resolveMigrationCollision(item, valid);
-        }
-      }
+      resolveMigrationCollisions(valid, newlyInjectedIds);
     }
 
     // Persist migration marker immediately so deleting the migrated item later stays deleted!

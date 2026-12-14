@@ -11,6 +11,11 @@ import {
   type ActivityAgents,
   type ActivityCallbacks,
 } from '../src/sim/HouseholdActivityDirector';
+import {
+  LAYOUT_STORAGE_KEY,
+  getRegisteredMigrationIds,
+  loadLayoutPlacements,
+} from '../src/sim/LayoutStorage';
 import { NavGrid } from '../src/sim/NavGrid';
 import { PetBehaviorDirector } from '../src/sim/PetBehaviorDirector';
 import {
@@ -784,5 +789,82 @@ describe('Track 3 (V2.48) — AgentLeaseManager, Stair-Safe Teardowns, Replay, S
     controller.exitReplayMode();
     expect(dollhouseSpy.setBmwRoofReplayPose).toHaveBeenLastCalledWith(null);
     });
+  });
+
+  it('Task 4: LayoutStorage migration respects wallMounted separation and never nudges migrated items onto stairs, chimney, or interior walls', () => {
+    const makeMockStorage = () => {
+      const store = new Map<string, string>();
+      return {
+        get length() {
+          return store.size;
+        },
+        clear: () => store.clear(),
+        getItem: (k: string) => store.get(k) ?? null,
+        key: (i: number) => [...store.keys()][i] ?? null,
+        removeItem: (k: string) => {
+          store.delete(k);
+        },
+        setItem: (k: string, v: string) => {
+          store.set(k, v);
+        },
+      } as Storage;
+    };
+
+    const allMigIds = getRegisteredMigrationIds();
+
+    // 1. Wall-mounted item (maker_pegboard_1 at floor 0, x=24, z=11, rot=90) migrating above custom floor furniture at (24,11)
+    // MUST stay at its exact valid wall spot (24,11) instead of being falsely treated as a floor collision!
+    {
+      const storage = makeMockStorage();
+      storage.setItem(
+        LAYOUT_STORAGE_KEY,
+        JSON.stringify({
+          version: 1,
+          savedAt: Date.now(),
+          placements: [
+            { instanceId: 'custom_pot_under_peg', defId: 'terracotta_pot', floor: 0, x: 24, z: 11, rotation: 0 },
+          ],
+          appliedMigrations: allMigIds.filter((id) => id !== 'v1.40_maker_pegboard'),
+        })
+      );
+
+      const loaded = loadLayoutPlacements(storage)!;
+      const peg = loaded.find((p) => p.instanceId === 'maker_pegboard_1');
+      expect(peg).toBeDefined();
+      expect(peg).toMatchObject({ floor: 0, x: 24, z: 11, rotation: 90 });
+
+      const g = new NavGrid();
+      const w = new WorldRegistry(g, true, loaded);
+      expect(w.get('maker_pegboard_1')).toBeDefined();
+      expect(w.get('custom_pot_under_peg')).toBeDefined();
+    }
+
+    // 2. Floor item (milo_blanket_1 at floor 0, x=13, z=0) colliding with a custom user item at (13,0)
+    // right beside the staircase/reserved tiles MUST NOT be nudged onto an invalid staircase/wall tile
+    // (every migrated item MUST survive WorldRegistry construction without silently vanishing!).
+    {
+      const storage = makeMockStorage();
+      // Occupy (13,0) so milo_blanket_1 must search outward; spiral checks dz=-1 (out), then dz=0, dx=-1 -> (12,0) which is STAIRS!
+      storage.setItem(
+        LAYOUT_STORAGE_KEY,
+        JSON.stringify({
+          version: 1,
+          savedAt: Date.now(),
+          placements: [
+            { instanceId: 'custom_blocker_13_0', defId: 'terracotta_pot', floor: 0, x: 13, z: 0, rotation: 0 },
+          ],
+          appliedMigrations: allMigIds.filter((id) => id !== 'v1.58_living_milo_blanket'),
+        })
+      );
+
+      const loaded = loadLayoutPlacements(storage)!;
+      const blanket = loaded.find((p) => p.instanceId === 'milo_blanket_1');
+      expect(blanket).toBeDefined();
+
+      const g = new NavGrid();
+      const w = new WorldRegistry(g, true, loaded);
+      expect(w.get('milo_blanket_1')).toBeDefined();
+      expect(w.get('custom_blocker_13_0')).toBeDefined();
+    }
   });
 });

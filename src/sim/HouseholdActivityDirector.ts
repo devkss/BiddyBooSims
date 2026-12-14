@@ -886,10 +886,14 @@ export class HouseholdActivityDirector {
     timeOfDay: TimeOfDay,
     weather: WeatherKind,
     callbacks: ActivityCallbacks,
-    suppressAutoTriggers = false
+    suppressAutoTriggers = false,
+    isAgentReservedForManual?: (agentId: string) => boolean
   ): void {
     const allowAuto = autonomyEnabled && !suppressAutoTriggers;
     const s = this.state;
+    const prevReserved = s.isAgentReservedForManual;
+    s.isAgentReservedForManual = isAgentReservedForManual ?? (() => false);
+    try {
 
     if (s.doorCooldown > 0) s.doorCooldown -= dt;
     if (s.catFlapAutoCooldown > 0) s.catFlapAutoCooldown -= dt;
@@ -1053,5 +1057,8 @@ export class HouseholdActivityDirector {
       timeOfDay,
       callbacks
     );
+    } finally {
+      s.isAgentReservedForManual = prevReserved;
+    }
   }
 }

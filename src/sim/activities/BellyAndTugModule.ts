@@ -274,6 +274,7 @@ export class BellyAndTugModule {
         s.gingerIntruderPhase === 'idle'
       ) {
         const candidates = ALL_AFFECTION_PETS.filter((id) => {
+          if (s.isAgentReservedForManual(id)) return false;
           const p = getPetAgent(agents, id);
           if (!isAgentFreeForBelly(s, p, false)) return false;
           if (id === 'milo' && (s.tugPhase !== 'idle' || s.teddyPhase !== 'idle' || s.blanketPhase !== 'idle')) {
@@ -362,6 +363,7 @@ export class BellyAndTugModule {
         if (hId === petId) continue;
         const helper = getHelperAgent(agents, hId);
         const isPreferred = s.bellyPreferredHelperId === hId;
+        if (!isPreferred && s.isAgentReservedForManual(hId)) continue;
         if (!isAgentFreeForBelly(s, helper, isPreferred)) continue;
         if (
           hId === 'milo' &&
@@ -766,6 +768,7 @@ export class BellyAndTugModule {
     if (s.tugPhase === 'idle') {
       if (
         autonomyEnabled &&
+        !s.isAgentReservedForManual('milo') &&
         isRoutineAutoEnabled('tugRope') &&
         timeOfDay !== 'night' &&
         s.tugCooldown <= 0 &&

@@ -1430,7 +1430,8 @@ function stepLiveSimulation(dt: number, syncVisuals: boolean, snapLive = false):
       currentTime,
       weather,
       activityCallbacks,
-      silenceOtherDirectors
+      silenceOtherDirectors,
+      (id) => manualActionQueue.hasPendingFor(id as HouseholdCharacterId)
     );
   }
 

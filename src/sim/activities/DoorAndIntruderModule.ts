@@ -640,6 +640,8 @@ export class DoorAndIntruderModule {
     if (this.state.doorPhase === 'idle') {
       if (
         autonomyEnabled &&
+        !this.state.isAgentReservedForManual('rani') &&
+        !this.state.isAgentReservedForManual('kandy') &&
         isRoutineAutoEnabled('raniDoor') &&
         this.state.doorCooldown <= 0 &&
         !rani.inScriptOverride &&

@@ -260,6 +260,7 @@ export class KandyRoutinesModule {
     if (this.state.smokePhase === 'idle') {
       if (
         autonomyEnabled &&
+        !this.state.isAgentReservedForManual('kandy') &&
         isRoutineAutoEnabled('smoke') &&
         this.state.smokeCooldown <= 0 &&
         !kandy.onStairs &&
@@ -363,6 +364,7 @@ export class KandyRoutinesModule {
     if (this.state.toiletPhase === 'idle') {
       if (
         autonomyEnabled &&
+        !this.state.isAgentReservedForManual('kandy') &&
         isRoutineAutoEnabled('toilet') &&
         this.state.toiletCooldown <= 0 &&
         !kandy.onStairs &&
@@ -883,6 +885,7 @@ export class KandyRoutinesModule {
     if (this.state.coffeePhase === 'idle') {
       if (
         autonomyEnabled &&
+        !this.state.isAgentReservedForManual('kandy') &&
         isRoutineAutoEnabled('coffee') &&
         this.state.coffeeCooldown <= 0 &&
         !kandy.onStairs &&

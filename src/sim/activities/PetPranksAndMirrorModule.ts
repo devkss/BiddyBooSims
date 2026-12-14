@@ -511,6 +511,7 @@ export class PetPranksAndMirrorModule {
         kandy.floor === 0 && kandy.currentRoom === 'living_room' && !kandy.isOutdoors;
       if (
         autonomyEnabled &&
+        !this.state.isAgentReservedForManual('milo') &&
         isRoutineAutoEnabled('miloTeddy') &&
         timeOfDay !== 'night' &&
         this.state.teddyCooldown <= 0 &&
@@ -961,6 +962,7 @@ export class PetPranksAndMirrorModule {
     if (this.state.rajaTpPhase === 'idle') {
       if (
         autonomyEnabled &&
+        !this.state.isAgentReservedForManual('raja') &&
         isRoutineAutoEnabled('rajaTp') &&
         timeOfDay !== 'night' &&
         this.state.rajaTpCooldown <= 0 &&
@@ -1334,6 +1336,8 @@ export class PetPranksAndMirrorModule {
     if (this.state.laserPhase === 'idle') {
       if (
         autonomyEnabled &&
+        !this.state.isAgentReservedForManual('kandy') &&
+        !this.state.isAgentReservedForManual('raja') &&
         isRoutineAutoEnabled('laser') &&
         timeOfDay !== 'night' &&
         this.state.laserCooldown <= 0 &&
@@ -1675,6 +1679,7 @@ export class PetPranksAndMirrorModule {
     if (this.state.raniMirrorPhase === 'idle') {
       if (
         autonomyEnabled &&
+        !this.state.isAgentReservedForManual('rani') &&
         isRoutineAutoEnabled('raniMirror') &&
         timeOfDay !== 'night' &&
         this.state.raniMirrorCooldown <= 0 &&

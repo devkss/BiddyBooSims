@@ -686,6 +686,9 @@ export class ActivityState {
   tugForcedDecisions: Partial<Record<TugCatId, boolean>> | null = null;
   tugForcedRoundWinners: ReadonlyArray<'milo' | 'cat'> | null = null;
 
+  /** Per-tick predicate supplied by main.ts/ManualActionQueue so autonomous Tier 4 routines yield to queued Tier 3 player commands. */
+  isAgentReservedForManual: (agentId: string) => boolean = () => false;
+
   /**
    * Applies staggered minimum cooldown grace periods (`baseSec`..`baseSec+7s`) across all
    * autonomous household routines so routines resume organically one by one after a Set Scene

@@ -8,5 +8,5 @@
 - For tests and builds inside the sandbox, similarly prefer direct literal Node invocations (`C:\Progra~1\nodejs\node.exe node_modules/vitest/vitest.mjs run`, `C:\Progra~1\nodejs\node.exe node_modules/typescript/bin/tsc --noEmit`, `C:\Progra~1\nodejs\node.exe node_modules/vite/bin/vite.js build`).
 
 ## Git & Version Control
-- Never run `git commit`, `git tag`, or `git push` unless the user explicitly asks you to — the user manages commits, tags, and pushes manually via GitHub Desktop.
-- When the user asks to "tag" a version (e.g. "Tag V2.0"), update the app version labels (`src/config/version.ts`, `package.json`, `index.html`, `lab.html`) rather than creating a git tag.
+- You have full permission to run `git commit`, `git tag`, and `git push` cleanly at task and version milestones (use clean, descriptive commit messages and commit only verified green changes).
+- When tagging a version (e.g. `V2.48`), update the app version labels (`src/config/version.ts`, `package.json`, `index.html`, `lab.html`, `guide.html`) and create the matching Git tag (e.g. `v2.48`).

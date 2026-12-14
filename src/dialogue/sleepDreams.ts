@@ -1,6 +1,7 @@
+import type { CastMemberId } from '../config/castRegistry';
 import type { TimeOfDay } from './types';
 
-export type SleepCharacterId = 'kandy' | 'rani' | 'raja' | 'billie' | 'milo';
+export type SleepCharacterId = CastMemberId | (string & {});
 export type SleepBubbleKind = 'sleep' | 'dream';
 
 export interface SleepBubbleChoice {
@@ -17,20 +18,29 @@ export const NIGHT_DREAM_BED_DEFS: ReadonlySet<string> = new Set([
   'royal_pet_bed',
 ]);
 
-/** Gentle sleeping / snoring emoji badges shown whenever a cat, Milo, or Kandy is snoozing */
-export const SLEEP_SNORE_EMOJIS: Readonly<Record<SleepCharacterId, readonly string[]>> = {
+export const DEFAULT_SLEEP_EMOJIS: readonly string[] = ['💤', '😴 💤', '💤 😴'];
+export const DEFAULT_DREAM_EMOJIS: readonly string[] = ['💭 😴 ✨', '💭 ☕ 🏡', '💭 🐾 💛'];
+
+/** Gentle sleeping / snoring emoji badges shown whenever any resident or visitor is snoozing */
+export const SLEEP_SNORE_EMOJIS: Readonly<Record<string, readonly string[]>> = {
   kandy: ['💤', '😴 💤', '💤 😴'],
   rani: ['💤 👑', '😴 💤', '💤', '💤 😸'],
   raja: ['💤', '😴 💤', '💤 🐾', '💤 😸'],
   billie: ['💤', '😴 💤', '💤 🐾'],
   milo: ['💤 🎀', '😴 💤', '💤 🐾'],
+  max: ['💤 ⚒️', '😴 💤', '💤 ⚽'],
+  suky: ['💤 🪷', '😴 💤', '💤 🍷'],
+  lacy: ['💤 🌷', '😴 💤', '💤 🧩'],
+  gavin: ['💤 🕶️', '😴 💤', '💤 🎸'],
+  maggie: ['💤 💐', '😴 💤', '💤 🐾'],
+  hope: ['💤 🦋', '😴 💤', '💤 ✨'],
 };
 
 /**
  * Character-personality nighttime dream bubbles when sleeping upstairs in beds or under blanket!
  * Every dream reflects that character's bio, favourite toys, powers & quirks.
  */
-export const PERSONALITY_DREAM_EMOJIS: Readonly<Record<SleepCharacterId, readonly string[]>> = {
+export const PERSONALITY_DREAM_EMOJIS: Readonly<Record<string, readonly string[]>> = {
   kandy: [
     '💭 ☕ 🔨 ⚡', // Morning brew & Thor's Hammer!
     '💭 🦸‍♂️ 🕷️ 🃏', // Marvel comics & trading cards!
@@ -66,6 +76,12 @@ export const PERSONALITY_DREAM_EMOJIS: Readonly<Record<SleepCharacterId, readonl
     '💭 🦸‍♂️ 🐶 ✨', // Super Milo flying 2m above the Living Room!
     '💭 🦴 🥩 🎀', // Doggy treats & belly rubs!
   ],
+  max: ['💭 ⚒️ ⚽ 🇯🇵', '💭 🍜 🐶 🎀', '💭 🎮 ⚽ 🏆'],
+  suky: ['💭 🪷 🍷 ✨', '💭 🧹 👑 🐱', '💭 ☕ 🏡 💛'],
+  lacy: ['💭 🧱 🧩 🌷', '💭 🐱 🎀 💛', '💭 🎨 🏡 ✨'],
+  gavin: ['💭 🕶️ 🎸 🍺', '💭 📺 🎵 🎶', '💭 🐾 🛋️ 😎'],
+  maggie: ['💭 💐 🐶 🎀', '💭 ☕ 🍰 🏡', '💭 🐾 💛 🌸'],
+  hope: ['💭 🦋 🃏 🦸‍♂️', '💭 🥽 🎮 ✨', '💭 🐱 🐶 🎀'],
 };
 
 /**
@@ -87,7 +103,7 @@ export function isEligibleForNightDream(
 
 /**
  * Picks the next sleeping/snoring emoji or nighttime personality dream bubble,
- * avoiding immediate repeats for variety.
+ * avoiding immediate repeats and safely falling back for any visitor or unknown actor ID.
  */
 export function pickSleepBubbleChoice(
   characterId: SleepCharacterId,
@@ -95,9 +111,10 @@ export function pickSleepBubbleChoice(
   lastText?: string,
   rand: () => number = Math.random
 ): SleepBubbleChoice {
-  const pool = wantDream
-    ? PERSONALITY_DREAM_EMOJIS[characterId]
-    : SLEEP_SNORE_EMOJIS[characterId];
+  const rawPool = wantDream
+    ? PERSONALITY_DREAM_EMOJIS[characterId] ?? DEFAULT_DREAM_EMOJIS
+    : SLEEP_SNORE_EMOJIS[characterId] ?? DEFAULT_SLEEP_EMOJIS;
+  const pool = rawPool.length > 0 ? rawPool : wantDream ? DEFAULT_DREAM_EMOJIS : DEFAULT_SLEEP_EMOJIS;
   const filtered = pool.length > 1 && lastText ? pool.filter((item) => item !== lastText) : pool;
   const idx = Math.floor(rand() * filtered.length) % filtered.length;
   return {

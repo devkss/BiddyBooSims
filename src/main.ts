@@ -39,6 +39,7 @@ import { disposeObject3D } from './render/resourceManager';
 import { ActorRegistry } from './sim/ActorRegistry';
 import { AgentLeaseManager } from './sim/AgentLeaseManager';
 import { CharacterAgent } from './sim/CharacterAgent';
+import { classifyChatActivity, discoverChatCandidates } from './sim/ChatDiscovery';
 import {
   HouseholdActivityDirector,
   type ActivityCallbacks,
@@ -650,7 +651,7 @@ const ROOM_TO_DIALOGUE_ROOM: Record<string, DialogueRoom> = {
  * builds live object/prop context, makes speakers face each other, and dispatches any linked physical action.
  * Exception: Queen Rani may shout across rooms to ask to go out (`triggerRaniDoorService`)!
  */
-function triggerHouseholdChat(forcedCast?: HouseholdCharacterId[], fromUserButton = false): boolean {
+function triggerHouseholdChat(forcedCast?: string[], fromUserButton = false): boolean {
   if (setSceneDirector.isFullCastScene) {
     if (fromUserButton) {
       hud.showToast(`🎬 ${setSceneDirector.activeSceneTitle} is in progress — enjoy the show!`);
@@ -665,12 +666,17 @@ function triggerHouseholdChat(forcedCast?: HouseholdCharacterId[], fromUserButto
     !a.inFreeformMotion &&
     !setSceneDirector.isParticipant(a.id);
 
-  const indoorFree = agents.filter(isChatEligible);
+  const indoorFree = actorRegistry
+    .getActiveAgents()
+    .filter((a) => a.id !== 'ginger' && isChatEligible(a));
 
-  let speakers: HouseholdCharacterId[] | null = null;
+  let speakers: string[] | null = null;
   if (forcedCast && forcedCast.length >= 2) {
-    const forcedAgents = forcedCast.map((id) => agentById[id]);
+    const forcedAgents = forcedCast
+      .map((id) => actorRegistry.getAgent(id))
+      .filter((a): a is CharacterAgent => Boolean(a));
     const sameRoom =
+      forcedAgents.length === forcedCast.length &&
       forcedAgents.every(isChatEligible) &&
       forcedAgents.every((a) => a.currentRoom === forcedAgents[0].currentRoom);
     if (sameRoom) {
@@ -679,39 +685,7 @@ function triggerHouseholdChat(forcedCast?: HouseholdCharacterId[], fromUserButto
   }
 
   if (!speakers) {
-    // Group indoor characters by exact room
-    const byRoom = new Map<string, CharacterAgent[]>();
-    for (const a of indoorFree) {
-      const list = byRoom.get(a.currentRoom) ?? [];
-      list.push(a);
-      byRoom.set(a.currentRoom, list);
-    }
-
-    const candidateGroups: HouseholdCharacterId[][] = [];
-    for (const roomAgents of byRoom.values()) {
-      if (roomAgents.length < 2) continue;
-      // Special 3-cat Kitchen Conspiracy when all 3 cats are actually in the Kitchen together!
-      const catsHere = roomAgents.filter((a) => a.species === 'cat');
-      if (roomAgents[0].currentRoom === 'kitchen' && catsHere.length === 3) {
-        candidateGroups.push(['rani', 'raja', 'billie']);
-      }
-      // Every co-located pair within 4.8m in the same room!
-      for (let i = 0; i < roomAgents.length; i++) {
-        for (let j = i + 1; j < roomAgents.length; j++) {
-          const a = roomAgents[i];
-          const b = roomAgents[j];
-          if (Math.hypot(a.position.x - b.position.x, a.position.z - b.position.z) <= 4.8) {
-            // Put Kandy first if present so topic packs match cleanly
-            const pair: HouseholdCharacterId[] =
-              b.id === 'kandy'
-                ? [b.id as HouseholdCharacterId, a.id as HouseholdCharacterId]
-                : [a.id as HouseholdCharacterId, b.id as HouseholdCharacterId];
-            candidateGroups.push(pair);
-          }
-        }
-      }
-    }
-
+    const candidateGroups = discoverChatCandidates(indoorFree, 4.8);
     if (candidateGroups.length > 0) {
       speakers = candidateGroups[Math.floor(Math.random() * candidateGroups.length)];
     } else {
@@ -726,16 +700,21 @@ function triggerHouseholdChat(forcedCast?: HouseholdCharacterId[], fromUserButto
     }
   }
 
-  const lead = agentById[speakers[0]];
-  const partner = agentById[speakers[1]];
+  const speakerAgents = speakers
+    .map((id) => actorRegistry.getAgent(id))
+    .filter((a): a is CharacterAgent => Boolean(a));
+  if (speakerAgents.length < 2) return false;
+
+  const lead = speakerAgents[0];
+  const partner = speakerAgents[1];
   const simRoom = lead.currentRoom;
   const room = ROOM_TO_DIALOGUE_ROOM[simRoom] ?? 'living_room';
 
   // Pause & face each other briefly so conversations feel genuinely interactive!
   lead.pauseForConversation(4.0, partner.position);
   partner.pauseForConversation(4.0, lead.position);
-  if (speakers[2]) {
-    agentById[speakers[2]].pauseForConversation(4.0, lead.position);
+  for (let i = 2; i < speakerAgents.length; i++) {
+    speakerAgents[i].pauseForConversation(4.0, lead.position);
   }
 
   // Build exact live world & room object/prop awareness
@@ -762,12 +741,11 @@ function triggerHouseholdChat(forcedCast?: HouseholdCharacterId[], fromUserButto
     }
   }
 
-  const allPets = speakers.every((id) => id !== 'kandy');
   const conv = convGen.generate(speakers, {
     room,
     weather,
     timeOfDay: getUkTimeOfDay(),
-    activity: allPets ? 'pet_moment' : room === 'kitchen' ? 'tea_coffee' : 'hanging_out',
+    activity: classifyChatActivity(speakerAgents, room),
     presentObjects,
     roomObjects,
     intactProps,
@@ -1279,6 +1257,7 @@ replaySession = new ReplaySessionController({
   gingerRig,
   agentsById: agentById,
   gingerAgent,
+  actorRegistry,
   liveVfxState,
 });
 
@@ -1564,7 +1543,7 @@ function stepLiveSimulation(dt: number, syncVisuals: boolean, snapLive = false):
       currentTime,
       silenceOtherDirectors,
       dollhouse.getFloorMode(),
-      agents,
+      actorRegistry.getActiveAgents().filter((a) => a.id !== 'ginger'),
       speechOverlay
     );
   }
@@ -1832,7 +1811,8 @@ function animate(): void {
           ? new THREE.Vector3(miloAgent.position.x, miloAgent.position.y + 0.34, miloAgent.position.z)
           : null;
       }
-      const rig = rigs.get(speakerId as HouseholdCharacterId);
+      const rig =
+        actorRegistry.getRig(speakerId) ?? rigs.get(speakerId as HouseholdCharacterId);
       if (!rig || !rig.root.visible) return null;
       return rig.getHeadWorldPosition();
     },
@@ -1842,7 +1822,7 @@ function animate(): void {
         soundEngine.play('meow_ginger');
         return;
       }
-      const target = agents.find((a) => a.id === speakerId);
+      const target = actorRegistry.getAgent(speakerId) ?? agents.find((a) => a.id === speakerId);
       target?.setTalking(durationSec);
       if (speakerId === 'rani') soundEngine.play('meow_rani');
       else if (speakerId === 'raja') soundEngine.play('meow_raja');

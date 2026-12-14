@@ -6,6 +6,7 @@ import type { CharacterRig, HouseholdCharacterId } from '../render/CharacterRig'
 import type { DollhouseScene, FloorViewMode } from '../render/DollhouseScene';
 import type { FurnitureCutawayController } from '../render/FurnitureCutaway';
 import type { BuildModeTool } from '../render/BuildModeTool';
+import type { ActorRegistry } from '../sim/ActorRegistry';
 import type { CharacterAgent } from '../sim/CharacterAgent';
 import type { HouseholdActivityDirector } from '../sim/HouseholdActivityDirector';
 import type { PetBehaviorDirector } from '../sim/PetBehaviorDirector';
@@ -43,6 +44,7 @@ export interface ReplaySessionDeps {
   gingerRig: CharacterRig;
   agentsById: Record<HouseholdCharacterId, CharacterAgent>;
   gingerAgent: CharacterAgent;
+  actorRegistry?: ActorRegistry;
   liveVfxState: ReplayVfxSnapshot;
 }
 
@@ -210,19 +212,44 @@ export class ReplaySessionController {
     this.replaySnapNextFrame = false;
 
     if (frame) {
-      for (const id of ['kandy', 'rani', 'raja', 'billie', 'milo'] as const) {
-        this.applyRigReplaySnapshot(rigs.get(id)!, frame.agents[id], animDt, floorMode, snapReplay);
+      const { actorRegistry } = this.deps;
+      if (actorRegistry) {
+        for (const entry of actorRegistry.getActive()) {
+          if (!entry.rig) continue;
+          const snap = frame.agents[entry.id];
+          if (snap) {
+            this.applyRigReplaySnapshot(entry.rig, snap, animDt, floorMode, snapReplay);
+          } else {
+            // Visitor was not present at this recorded timestamp — hide cleanly during rewind!
+            entry.rig.root.visible = false;
+          }
+        }
+      } else {
+        for (const id of ['kandy', 'rani', 'raja', 'billie', 'milo'] as const) {
+          const rig = rigs.get(id);
+          const snap = frame.agents[id];
+          if (rig && snap) {
+            this.applyRigReplaySnapshot(rig, snap, animDt, floorMode, snapReplay);
+          } else if (rig) {
+            rig.root.visible = false;
+          }
+        }
+        const gingerSnap = frame.agents.ginger;
+        if (gingerSnap) {
+          this.applyRigReplaySnapshot(gingerRig, gingerSnap, animDt, floorMode, snapReplay);
+        } else {
+          gingerRig.root.visible = false;
+        }
       }
-      this.applyRigReplaySnapshot(gingerRig, frame.agents.ginger, animDt, floorMode, snapReplay);
       propManager.applyReplaySnapshots(frame.props, worldRegistry);
       this.applyVisualVfxSnapshot(frame.vfx);
       speechOverlay.applyReplaySnapshot(frame.bubbles, frame.sleepBubbles);
       hud.updateAgentStatuses({
-        kandy: frame.agents.kandy.statusLabel,
-        rani: frame.agents.rani.statusLabel,
-        raja: frame.agents.raja.statusLabel,
-        billie: frame.agents.billie.statusLabel,
-        milo: frame.agents.milo.statusLabel,
+        kandy: frame.agents.kandy?.statusLabel ?? '',
+        rani: frame.agents.rani?.statusLabel ?? '',
+        raja: frame.agents.raja?.statusLabel ?? '',
+        billie: frame.agents.billie?.statusLabel ?? '',
+        milo: frame.agents.milo?.statusLabel ?? '',
       });
     }
 
@@ -252,10 +279,7 @@ export class ReplaySessionController {
             center.z - -0.11 * Math.sin(rad) + -0.34 * Math.cos(rad)
           );
         }
-        if (speakerId === 'ginger') {
-          return gingerRig.root.visible ? gingerRig.getHeadWorldPosition() : null;
-        }
-        if (speakerId === 'milo' && frame?.agents.milo.isTuckedUnderBlanket) {
+        if (speakerId === 'milo' && frame?.agents.milo?.isTuckedUnderBlanket) {
           const p = frame.agents.milo.position;
           const visible =
             floorMode === 'both' ||
@@ -263,7 +287,9 @@ export class ReplaySessionController {
             (floorMode === 'upstairs' && frame.agents.milo.floor === 1);
           return visible ? new THREE.Vector3(p.x, p.y + 0.34, p.z) : null;
         }
-        const rig = rigs.get(speakerId as HouseholdCharacterId);
+        const rig =
+          this.deps.actorRegistry?.getRig(speakerId) ??
+          (speakerId === 'ginger' ? gingerRig : rigs.get(speakerId as HouseholdCharacterId));
         if (!rig || !rig.root.visible) return null;
         return rig.getHeadWorldPosition();
       },
@@ -487,16 +513,26 @@ export class ReplaySessionController {
 
     const gingerVisibleNow =
       activityDirector.isGingerVisible || setSceneDirector.isGingerSceneVisible;
+    const { actorRegistry } = this.deps;
+    const agents: Record<string, ReplayAgentSnapshot> = {};
+    if (actorRegistry) {
+      for (const entry of actorRegistry.getActive()) {
+        agents[entry.id] = buildAgentSnap(
+          entry.agent,
+          entry.id === 'ginger' ? gingerVisibleNow : true
+        );
+      }
+    } else {
+      agents.kandy = buildAgentSnap(agentsById.kandy, true);
+      agents.rani = buildAgentSnap(agentsById.rani, true);
+      agents.raja = buildAgentSnap(agentsById.raja, true);
+      agents.billie = buildAgentSnap(agentsById.billie, true);
+      agents.milo = buildAgentSnap(agentsById.milo, true);
+      agents.ginger = buildAgentSnap(gingerAgent, gingerVisibleNow);
+    }
     return {
       timeSec,
-      agents: {
-        kandy: buildAgentSnap(agentsById.kandy, true),
-        rani: buildAgentSnap(agentsById.rani, true),
-        raja: buildAgentSnap(agentsById.raja, true),
-        billie: buildAgentSnap(agentsById.billie, true),
-        milo: buildAgentSnap(agentsById.milo, true),
-        ginger: buildAgentSnap(gingerAgent, gingerVisibleNow),
-      },
+      agents,
       bubbles: speechOverlay.getActiveBubbleSnapshots(),
       sleepBubbles: speechOverlay.getSleepBubbleSnapshots(),
       props: propManager.getReplaySnapshots(),

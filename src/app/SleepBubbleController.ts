@@ -1,8 +1,4 @@
-import {
-  isEligibleForNightDream,
-  pickSleepBubbleChoice,
-  type SleepCharacterId,
-} from '../dialogue/sleepDreams';
+import { isEligibleForNightDream, pickSleepBubbleChoice } from '../dialogue/sleepDreams';
 import type { SpeechOverlay } from '../dialogue/SpeechOverlay';
 import type { TimeOfDay } from '../dialogue/types';
 import type { FloorViewMode } from '../render/DollhouseScene';
@@ -16,10 +12,10 @@ interface SleepTrackerState {
 
 /**
  * Manages lightweight floating sleeping/snoring emojis and upstairs nighttime
- * personality dream thought-bubbles for all 5 household residents.
+ * personality dream thought-bubbles for all active residents and visitors.
  */
 export class SleepBubbleController {
-  private readonly trackers = new Map<SleepCharacterId, SleepTrackerState>();
+  private readonly trackers = new Map<string, SleepTrackerState>();
 
   update(
     dt: number,
@@ -30,7 +26,7 @@ export class SleepBubbleController {
     speechOverlay: SpeechOverlay
   ): void {
     for (const agent of agents) {
-      const id = agent.id as SleepCharacterId;
+      const id = agent.id;
       const floorVisible =
         floorMode === 'both' ||
         (floorMode === 'downstairs' && agent.floor === 0) ||

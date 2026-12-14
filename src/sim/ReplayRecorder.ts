@@ -333,11 +333,27 @@ export class ReplayRecorder {
     const t = Math.max(0, Math.min(1, (targetSec - a.timeSec) / span));
     const snap = t < 0.5 ? a : b;
 
-    const agentIds: CharacterRigId[] = ['kandy', 'rani', 'raja', 'billie', 'milo', 'ginger'];
-    const blendedAgents = {} as Record<CharacterRigId, ReplayAgentSnapshot>;
+    const agentIds = new Set<string>([...Object.keys(a.agents), ...Object.keys(b.agents)]);
+    const blendedAgents: Record<string, ReplayAgentSnapshot> = {};
     for (const id of agentIds) {
       const aa = a.agents[id];
       const ab = b.agents[id];
+      if (!aa && ab) {
+        // Dynamic visitor arrived in frame B: include cleanly once past midpoint
+        if (t >= 0.5) {
+          blendedAgents[id] = { ...ab, position: { ...ab.position } };
+        }
+        continue;
+      }
+      if (aa && !ab) {
+        // Dynamic visitor departed after frame A: include cleanly while before midpoint
+        if (t < 0.5) {
+          blendedAgents[id] = { ...aa, position: { ...aa.position } };
+        }
+        continue;
+      }
+      if (!aa || !ab) continue;
+
       const base = t < 0.5 ? aa : ab;
       const distSq =
         (ab.position.x - aa.position.x) ** 2 +

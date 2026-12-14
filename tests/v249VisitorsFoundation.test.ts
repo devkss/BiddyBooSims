@@ -6,9 +6,13 @@ import {
   HUMAN_VISITOR_IDS,
   getCastDescriptor,
 } from '../src/config/castRegistry';
+import { SleepBubbleController } from '../src/app/SleepBubbleController';
+import { pickSleepBubbleChoice } from '../src/dialogue/sleepDreams';
 import { CharacterRig } from '../src/render/CharacterRig';
 import { ActorRegistry } from '../src/sim/ActorRegistry';
 import { CharacterAgent } from '../src/sim/CharacterAgent';
+import { classifyChatActivity, discoverChatCandidates } from '../src/sim/ChatDiscovery';
+import { ReplayRecorder, type ReplayAgentSnapshot, type ReplayFrame } from '../src/sim/ReplayRecorder';
 import { createSeededRng, simRandom, withSeededRng } from '../src/sim/rng';
 
 describe('Track 4 (V2.49) — Phase 3 Visitors Foundation', () => {
@@ -189,5 +193,215 @@ describe('Track 4 (V2.49) — Phase 3 Visitors Foundation', () => {
     // Kandy's own bespoke parts remain intact
     expect(kandyRig.root.getObjectByName('Kandy_ThorHelmet')).toBeTruthy();
     expect(kandyRig.root.getObjectByName('Kandy_HeldCoffeeMug')).toBeTruthy();
+  });
+
+  it('Task 3: ReplayRecorder.sampleAt handles sparse visitor frames cleanly across arrival and departure', () => {
+    const makeSnap = (id: ReplayAgentSnapshot['id'], x: number): ReplayAgentSnapshot => ({
+      id,
+      visible: true,
+      floor: 0,
+      position: { x, y: 0, z: 4 },
+      yaw: 0,
+      state: 'walking',
+      speed: 1.5,
+      isEnergeticZoomies: false,
+      leapHeight: 0,
+      leapProgress: -1,
+      stepOverProgress: -1,
+      carriedItem: 'none',
+      isSmoking: false,
+      kandyTrousersDown: false,
+      kandyAction: 'none',
+      miloAction: 'none',
+      catAction: 'none',
+      costume: 'normal',
+      scenePose: 'none',
+      scenePitch: 0,
+      sceneRoll: 0,
+      targetScale: 1,
+      mjolnirMode: 'none',
+      isAngry: false,
+      isStartled: false,
+      isInAwe: false,
+      isSecurityMode: false,
+      isTuckedUnderBlanket: false,
+      laserEyes: false,
+      statusLabel: 'Active',
+    });
+
+    const baseVfx = {
+      frontDoorOpen: false,
+      backDoorOpen: false,
+      catFlapDir: 0 as const,
+      cabinetMjolnirVisible: true,
+      counterKettleVisible: true,
+      miloUnderBlanketMound: false,
+      bathTapActive: false,
+      kitchenTapActive: false,
+      toiletPeeActive: false,
+      tpMessAmount: 0,
+      tpMessFluttering: false,
+      redLaserActive: false,
+      magicMirrorGlow: 0,
+      magicMirrorLacyOpacity: 0,
+      magicMirrorPeeActive: false,
+      birdActive: false,
+      squirrelActive: false,
+      thorLightningActive: false,
+      olympusActive: false,
+      rajaSpeedActive: false,
+      rajaFlamesLevel: 0 as const,
+      billieShieldActive: false,
+      billieRedAlert: false,
+      miloFlightActive: false,
+      miloLaserActive: false,
+      sceneTranslucent: false,
+      tugRopeActive: false,
+      policeLightActive: false,
+      bmwRoofProgress: 0,
+    };
+
+    const recorder = new ReplayRecorder(60, 10);
+    // Frame 0 (t=0.1s): core 6 only (no Max yet)
+    recorder.record(0.1, (timeSec): ReplayFrame => ({
+      timeSec,
+      agents: {
+        kandy: makeSnap('kandy', 10),
+        rani: makeSnap('rani', 11),
+        raja: makeSnap('raja', 12),
+        billie: makeSnap('billie', 13),
+        milo: makeSnap('milo', 14),
+        ginger: makeSnap('ginger', 5),
+      },
+      bubbles: [],
+      sleepBubbles: [],
+      props: [],
+      vfx: baseVfx,
+    }));
+
+    // Frame 1 (t=0.2s): Max has arrived at x=16
+    recorder.record(0.1, (timeSec): ReplayFrame => ({
+      timeSec,
+      agents: {
+        kandy: makeSnap('kandy', 11),
+        rani: makeSnap('rani', 11),
+        raja: makeSnap('raja', 12),
+        billie: makeSnap('billie', 13),
+        milo: makeSnap('milo', 14),
+        ginger: makeSnap('ginger', 5),
+        max: makeSnap('max', 16),
+      },
+      bubbles: [],
+      sleepBubbles: [],
+      props: [],
+      vfx: baseVfx,
+    }));
+
+    // Frame 2 (t=0.3s): Max walked to x=17
+    recorder.record(0.1, (timeSec): ReplayFrame => ({
+      timeSec,
+      agents: {
+        kandy: makeSnap('kandy', 12),
+        rani: makeSnap('rani', 11),
+        raja: makeSnap('raja', 12),
+        billie: makeSnap('billie', 13),
+        milo: makeSnap('milo', 14),
+        ginger: makeSnap('ginger', 5),
+        max: makeSnap('max', 17),
+      },
+      bubbles: [],
+      sleepBubbles: [],
+      props: [],
+      vfx: baseVfx,
+    }));
+
+    // Before midpoint between Frame 0 and Frame 1 (t=0.125): Max was not present yet
+    const beforeArrival = recorder.sampleAt(0.125)!;
+    expect(beforeArrival.agents.max).toBeUndefined();
+    expect(beforeArrival.agents.kandy.position.x).toBeCloseTo(10.25, 2);
+
+    // After midpoint between Frame 0 and Frame 1 (t=0.175): Max appears cleanly
+    const afterArrival = recorder.sampleAt(0.175)!;
+    expect(afterArrival.agents.max).toBeDefined();
+    expect(afterArrival.agents.max.position.x).toBeCloseTo(16, 2);
+
+    // Between Frame 1 and Frame 2 (t=0.25): Max interpolates smoothly from 16 -> 17
+    const midWalk = recorder.sampleAt(0.25)!;
+    expect(midWalk.agents.max).toBeDefined();
+    expect(midWalk.agents.max.position.x).toBeCloseTo(16.5, 2);
+  });
+
+  it('Task 3: SleepBubbleController and pickSleepBubbleChoice handle visitors and unknown IDs safely', () => {
+    for (const id of [...HUMAN_VISITOR_IDS, 'guest_unknown']) {
+      const sleepChoice = pickSleepBubbleChoice(id, false);
+      const dreamChoice = pickSleepBubbleChoice(id, true);
+      expect(sleepChoice.kind).toBe('sleep');
+      expect(sleepChoice.text.length).toBeGreaterThan(0);
+      expect(dreamChoice.kind).toBe('dream');
+      expect(dreamChoice.text.length).toBeGreaterThan(0);
+    }
+
+    const controller = new SleepBubbleController();
+    const maxDesc = getCastDescriptor('max');
+    const maxAgent = new CharacterAgent({
+      id: maxDesc.id,
+      displayName: maxDesc.displayName,
+      species: maxDesc.species,
+      startTile: { floor: 0, x: 18, z: 5 },
+      maxSpeed: maxDesc.maxSpeed,
+      radius: maxDesc.radius,
+      energyLevel: maxDesc.energyLevel,
+    });
+    maxAgent.state = 'napping';
+
+    const recorded: Array<{ id: string; kind: string | null; text?: string }> = [];
+    const mockOverlay = {
+      setSleepBubble: (id: string, kind: 'sleep' | 'dream' | null, text?: string) => {
+        recorded.push({ id, kind, text });
+      },
+    } as unknown as Parameters<SleepBubbleController['update']>[5];
+
+    controller.update(0.1, 'afternoon', false, 'both', [maxAgent], mockOverlay);
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0].id).toBe('max');
+    expect(recorded[0].kind).toBe('sleep');
+    expect(recorded[0].text?.length).toBeGreaterThan(0);
+  });
+
+  it('Task 3: ChatDiscovery classifies human visitors by species (never pet_moment) and discovers 3-way human groups', () => {
+    const mk = (id: 'kandy' | 'max' | 'gavin' | 'rani' | 'raja' | 'billie', x: number, z: number) => {
+      const d = getCastDescriptor(id);
+      return new CharacterAgent({
+        id: d.id,
+        displayName: d.displayName,
+        species: d.species,
+        startTile: { floor: 0, x, z },
+        maxSpeed: d.maxSpeed,
+        radius: d.radius,
+        energyLevel: d.energyLevel,
+      });
+    };
+
+    const kandy = mk('kandy', 17, 5);
+    const max = mk('max', 18, 5);
+    const gavin = mk('gavin', 19, 5);
+
+    // Two human visitors without Kandy MUST NOT be classified as 'pet_moment'!
+    expect(classifyChatActivity([max, gavin], 'living_room')).toBe('hanging_out');
+    expect(classifyChatActivity([max, gavin], 'kitchen')).toBe('tea_coffee');
+
+    // Three co-located humans in Living Room produce a 3-way candidate group with Kandy first
+    const humanCandidates = discoverChatCandidates([max, gavin, kandy]);
+    expect(humanCandidates).toContainEqual(['kandy', 'max', 'gavin']);
+    expect(humanCandidates).toContainEqual(['kandy', 'max']);
+    expect(humanCandidates).toContainEqual(['max', 'gavin']);
+
+    // Three co-located cats in Kitchen keep the Kitchen Conspiracy & 'pet_moment'
+    const rani = mk('rani', 5, 5);
+    const raja = mk('raja', 6, 5);
+    const billie = mk('billie', 7, 5);
+    expect(classifyChatActivity([rani, raja, billie], 'kitchen')).toBe('pet_moment');
+    const catCandidates = discoverChatCandidates([rani, raja, billie]);
+    expect(catCandidates).toContainEqual(['rani', 'raja', 'billie']);
   });
 });

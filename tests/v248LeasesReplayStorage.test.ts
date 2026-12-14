@@ -920,4 +920,178 @@ describe('Track 3 (V2.48) — AgentLeaseManager, Stair-Safe Teardowns, Replay, S
     expect(serialized).not.toMatch(/\bLacy\b/);
     expect(serialized).toMatch(/\bLacey\b/);
   });
+
+  it('Pro Review #1: Door Service Kandy lease fires onPreempt teardown AND Kitchen evacuation acquires lease BEFORE walkToTile', () => {
+    // Part A: Preempting Kandy while Kandy holds door_service tears down doorPhase & releases Rani
+    {
+      const h = createSimHarness();
+      h.agents.rani.position = { x: 11.6, y: 0, z: 0.75 }; // At front door inside
+      h.agents.kandy.position = { x: 9.0, y: 0, z: 3.0 };
+      expect(
+        h.activity.triggerRaniDoorService(h.grid, h.agents, h.allAgents, h.callbacks, 'front')
+      ).toBe(true);
+      expect(h.leases.isOwnedBy(h.agents.kandy, 'door_service')).toBe(true);
+      expect(h.activity.doorServicePhase).toBe('summoning');
+
+      // Emergency preemption on Kandy MUST tear down Door Service cleanly!
+      expect(
+        h.leases.tryAcquire(h.agents.kandy, {
+          ownerId: 'ginger_raid',
+          priority: LOCK_PRIORITY.emergency,
+          allowPreempt: true,
+        })
+      ).toBe(true);
+      expect(h.activity.doorServicePhase).toBe('idle');
+      expect(h.leases.isOwnedBy(h.agents.rani, 'door_service')).toBe(false);
+    }
+
+    // Part B: Rani in Kitchen during rani_approaching_out evacuated by Ginger keeps her flee path on the SAME tick!
+    {
+      const h = createSimHarness();
+      h.agents.rani.position = { x: 3.75, y: 0, z: 2.25 }; // Kitchen, away from back door
+      h.agents.billie.position = { x: 8.5, y: 0, z: 3.5 }; // Living Room (not in Kitchen)
+      expect(
+        h.activity.triggerRaniDoorService(h.grid, h.agents, h.allAgents, h.callbacks, 'back')
+      ).toBe(true);
+      expect(h.activity.doorServicePhase).toBe('rani_approaching_out');
+
+      // Put Ginger inside Kitchen (`to_bowls`) so evacuateKitchenResidents runs for Rani
+      const state = (h.activity as unknown as { state: Record<string, unknown> }).state;
+      state.gingerIntruderPhase = 'to_bowls';
+      state.gingerHardTimeout = 30;
+      h.agents.ginger!.isOutdoors = false;
+      h.agents.ginger!.position = { x: 2.75, y: 0, z: 3.75 };
+      h.activity.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'afternoon', 'clear', h.callbacks);
+
+      expect(h.leases.isOwnedBy(h.agents.rani, 'ginger_raid')).toBe(true);
+      expect(h.activity.doorServicePhase).toBe('idle');
+      // Flee path MUST NOT have been wiped by a late teardownDoorService onPreempt!
+      expect(h.agents.rani.path.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('Pro Review #2: Preempting a pet out of Play-Chase resets speedMultiplier on BOTH pets cleanly', () => {
+    const h = createSimHarness();
+    h.agents.raja.position = { x: 7.75, y: 0, z: 3.25 };
+    h.agents.milo.position = { x: 8.25, y: 0, z: 3.25 };
+    expect(
+      h.pet.triggerPlayChase(h.grid, h.agents.raja, h.agents.milo, h.callbacks.showBubble, h.allAgents)
+    ).toBe(true);
+    expect(h.agents.raja.speedMultiplier).toBeGreaterThan(1.5);
+    expect(h.agents.milo.speedMultiplier).toBeGreaterThan(1.5);
+
+    // Preempt Raja via higher-priority emergency lease
+    expect(
+      h.leases.tryAcquire(h.agents.raja, {
+        ownerId: 'ginger_raid',
+        priority: LOCK_PRIORITY.emergency,
+        allowPreempt: true,
+      })
+    ).toBe(true);
+
+    expect(h.pet.isPlayChaseActive).toBe(false);
+    expect(h.agents.raja.speedMultiplier).toBe(1.0);
+    expect(h.agents.milo.speedMultiplier).toBe(1.0);
+    expect(h.leases.hasLease(h.agents.milo)).toBe(false);
+  });
+
+  it('Pro Review #3: SetSceneDirector start_motion acquires Ginger lease BEFORE mutating position/isOutdoors/inFreeformMotion', () => {
+    const h = createSimHarness();
+    const ginger = h.agents.ginger!;
+    // Register an active ginger_raid lease whose onPreempt calls teardownGingerIntruder (which sets isOutdoors=true & moves ginger to spawn!)
+    expect(
+      h.activity.triggerGingerIntruder(h.grid, h.world, h.agents, h.allAgents, h.callbacks)
+    ).toBe(true);
+    expect(h.leases.isOwnedBy(ginger, 'ginger_raid')).toBe(true);
+
+    // Register a minimal 1-beat scene that immediately runs start_motion(ginger_intrude)
+    h.setScene.registerScene({
+      id: 'test_ginger_preempt_scene',
+      title: 'Test Ginger Motion Preempt',
+      icon: '🛡️',
+      leadId: 'billie',
+      participants: ['billie'],
+      stageSpots: {
+        billie: { tile: { floor: 0, x: 15, z: 5 }, facingYaw: 0 },
+      },
+      beats: [
+        {
+          kind: 'start_motion',
+          actor: 'ginger',
+          motionKind: 'ginger_intrude',
+        } as never,
+      ],
+    } as never);
+
+    // Directly drive executeBeat with a valid 'start_motion' beat on ginger
+    const execBeat = (
+      h.setScene as unknown as {
+        executeBeat: (
+          beat: { type: 'start_motion'; actor: 'ginger'; kind: 'ginger_intrude' },
+          def: { leadId: 'billie' },
+          grid: NavGrid,
+          agents: ActivityAgents,
+          allAgents: readonly CharacterAgent[],
+          callbacks: { showBubble: ReturnType<typeof vi.fn> }
+        ) => boolean;
+      }
+    ).executeBeat.bind(h.setScene);
+
+    execBeat(
+      { type: 'start_motion', actor: 'ginger', kind: 'ginger_intrude' },
+      { leadId: 'billie' },
+      h.grid,
+      h.agents,
+      h.allAgents,
+      { showBubble: vi.fn() }
+    );
+
+    expect(h.leases.isOwnedBy(ginger, 'set_scene')).toBe(true);
+    expect(ginger.isOutdoors).toBe(false);
+    expect(ginger.inFreeformMotion).toBe(true);
+    expect(ginger.position.x).toBeCloseTo(4.85, 2);
+  });
+
+  it('Pro Review #4: v1.39_bambu_spool_stack resolves custom furniture collisions and keeps all 6 spools stacked on a valid tile', () => {
+    const store = new Map<string, string>();
+    const storage = {
+      get length() {
+        return store.size;
+      },
+      clear: () => store.clear(),
+      getItem: (k: string) => store.get(k) ?? null,
+      key: (i: number) => [...store.keys()][i] ?? null,
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+    } as Storage;
+
+    const allMigIds = getRegisteredMigrationIds();
+    storage.setItem(
+      LAYOUT_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        savedAt: Date.now(),
+        placements: [
+          // User already placed a custom pot on (23, 13) before v1.39 spools existed!
+          { instanceId: 'custom_pot_23_13', defId: 'terracotta_pot', floor: 0, x: 23, z: 13, rotation: 0 },
+        ],
+        appliedMigrations: allMigIds.filter((id) => id !== 'v1.39_bambu_spool_stack'),
+      })
+    );
+
+    const loaded = loadLayoutPlacements(storage)!;
+    const g = new NavGrid();
+    const w = new WorldRegistry(g, true, loaded);
+    const spools = w.getAll().filter((o) => o.def.defId === 'bambu_spool');
+    expect(spools.length).toBe(6);
+    expect(w.get('custom_pot_23_13')).toBeDefined();
+    // All 6 migrated spools should stay neatly stacked together on the same valid tile!
+    const uniqueTiles = new Set(spools.map((s) => `${s.floor}:${s.x},${s.z}`));
+    expect(uniqueTiles.size).toBe(1);
+    expect(spools.map((s) => s.stackLevel).sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5]);
+  });
 });

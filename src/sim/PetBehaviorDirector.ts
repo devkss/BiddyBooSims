@@ -335,13 +335,20 @@ export class PetBehaviorDirector {
   }
 
   private teardownBowlGuard(billie: CharacterAgent, milo: CharacterAgent): void {
+    const hadBowlGuard = this.bowlGuardPhase !== 'idle';
+    const miloCouldBeOwned = hadBowlGuard && this.bowlGuardPhase !== 'billie_holding';
     this.bowlGuardPhase = 'idle';
     this.bowlGuardTimer = 0;
     this.bowlGuardHardTimeout = 0;
     // Owner-scoped release: releasing Milo is a guaranteed no-op if Bowl Guard already
     // released him during `billie_holding` and Milo started Tug-of-War or Cat Flap!
-    this.leases.release(billie, 'bowl_guard');
-    this.leases.release(milo, 'bowl_guard');
+    // Fallback `releaseScriptSafely()` runs when a pet was just preempted (`!hasLease`).
+    if (!this.leases.release(billie, 'bowl_guard') && hadBowlGuard && !this.leases.hasLease(billie)) {
+      billie.releaseScriptSafely();
+    }
+    if (!this.leases.release(milo, 'bowl_guard') && miloCouldBeOwned && !this.leases.hasLease(milo)) {
+      milo.releaseScriptSafely();
+    }
   }
 
   /**
@@ -587,20 +594,26 @@ export class PetBehaviorDirector {
   }
 
   private teardownPlayChase(raja: CharacterAgent, milo: CharacterAgent): void {
+    const wasActive = this.playActive;
     this.playActive = false;
     this.playRemaining = 0;
     this.playNextDashTimer = 0;
     this.playTagCooldown = 0;
-    this.leases.release(raja, 'play_chase', {
-      clearOverride: !raja.isOutdoors && !raja.inFreeformMotion,
-      stopWalk: false,
-      resetStateToIdle: false,
-    });
-    this.leases.release(milo, 'play_chase', {
-      clearOverride: !milo.isOutdoors && !milo.inFreeformMotion,
-      stopWalk: false,
-      resetStateToIdle: false,
-    });
+    for (const pet of [raja, milo]) {
+      const canResetOverride = !pet.isOutdoors && !pet.inFreeformMotion;
+      const released = this.leases.release(pet, 'play_chase', {
+        clearOverride: canResetOverride,
+        stopWalk: false,
+        resetStateToIdle: false,
+      });
+      const wasPreempted = !released && wasActive && !this.leases.hasLease(pet);
+      if (released || wasPreempted) {
+        pet.speedMultiplier = 1.0;
+        if (wasPreempted && canResetOverride) {
+          pet.releaseScriptSafely({ stopWalk: false, resetStateToIdle: false });
+        }
+      }
+    }
   }
 
   private findAdjacentOpenTile(

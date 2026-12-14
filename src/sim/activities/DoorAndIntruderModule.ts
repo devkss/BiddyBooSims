@@ -105,10 +105,11 @@ export class DoorAndIntruderModule {
 
   private dispatchKandyToOpenDoorOut(
     grid: NavGrid,
-    kandy: CharacterAgent,
+    agents: ActivityAgents,
     allAgents: readonly CharacterAgent[],
     callbacks: ActivityCallbacks
   ): boolean {
+    const { kandy } = agents;
     if (this.state.toiletPhase !== 'idle') return false;
     if (kandy.onStairs || kandy.isOutdoors || kandy.inScriptOverride) return false;
 
@@ -130,6 +131,7 @@ export class DoorAndIntruderModule {
       !this.state.leases.tryAcquire(kandy, {
         ownerId: 'door_service',
         priority: LOCK_PRIORITY.door,
+        onPreempt: () => this.teardownDoorService(agents, callbacks, grid),
       })
     ) {
       return false;
@@ -165,7 +167,7 @@ export class DoorAndIntruderModule {
     preferredOutdoorActivity?: OutdoorCatActivity
   ): boolean {
     if (this.state.doorPhase !== 'idle') return false;
-    const { kandy, rani } = agents;
+    const { rani } = agents;
 
     // STRICT RULE: Queen Rani NEVER interrupts Kandy mid-toilet routine (when toiletUninterruptible is ON)!
     // Queue her door call so Kandy sprints downstairs to open the door right after washing his hands!
@@ -264,7 +266,7 @@ export class DoorAndIntruderModule {
     // (unless `raniDoorWaitBeforeKandyRuns` is toggled OFF in SIM Controls!).
     if (raniAlreadyHere || !getSimConfig().interruptions.raniDoorWaitBeforeKandyRuns) {
       this.state.doorPhase = 'summoning';
-      this.dispatchKandyToOpenDoorOut(grid, kandy, allAgents, callbacks);
+      this.dispatchKandyToOpenDoorOut(grid, agents, allAgents, callbacks);
     } else {
       this.state.doorPhase = 'rani_approaching_out';
     }
@@ -357,6 +359,7 @@ export class DoorAndIntruderModule {
       !this.state.leases.tryAcquire(kandy, {
         ownerId: 'door_service',
         priority: LOCK_PRIORITY.door,
+        onPreempt: () => this.teardownDoorService(agents, callbacks, grid),
       })
     ) {
       return false;
@@ -683,7 +686,7 @@ export class DoorAndIntruderModule {
         this.state.doorPhase = 'summoning';
         this.state.doorHardTimeout = 36;
         this.state.doorReminderTimer = 7.5;
-        this.dispatchKandyToOpenDoorOut(grid, kandy, allAgents, callbacks);
+        this.dispatchKandyToOpenDoorOut(grid, agents, allAgents, callbacks);
       }
       return;
     }
@@ -705,7 +708,7 @@ export class DoorAndIntruderModule {
 
       // Now that Rani IS waiting at the door, summon Kandy as soon as he is free (never interrupting toilet/stairs!)
       if (raniHere && !this.state.kandySummonedForOut) {
-        if (!this.dispatchKandyToOpenDoorOut(grid, kandy, allAgents, callbacks)) {
+        if (!this.dispatchKandyToOpenDoorOut(grid, agents, allAgents, callbacks)) {
           this.state.doorReminderTimer -= dt;
           if (this.state.doorReminderTimer <= 0) {
             this.state.doorReminderTimer = 8.0;
@@ -911,6 +914,7 @@ export class DoorAndIntruderModule {
             this.state.leases.tryAcquire(kandy, {
               ownerId: 'door_service',
               priority: LOCK_PRIORITY.door,
+              onPreempt: () => this.teardownDoorService(agents, callbacks, grid),
             })
           ) {
             kandy.speedMultiplier = kandyStartsUpstairs ? 1.68 : 1.0;
@@ -950,6 +954,7 @@ export class DoorAndIntruderModule {
         this.state.leases.tryAcquire(kandy, {
           ownerId: 'door_service',
           priority: LOCK_PRIORITY.door,
+          onPreempt: () => this.teardownDoorService(agents, callbacks, grid),
         })
       ) {
         this.state.kandySummonedForReturn = false;
@@ -1742,7 +1747,8 @@ export class DoorAndIntruderModule {
           hideSpot.spotKind === 'sofa'
             ? 'Running behind the sofa! 🙀'
             : 'Running to the front door! 🙀';
-        if (!agent.walkToTile(grid, hideSpot.hideTile, label, allAgents)) continue;
+        // Acquire emergency lease BEFORE walkToTile so any lower-priority onPreempt teardown
+        // (e.g. teardownDoorService calling releaseScriptSafely -> stopWalking) finishes FIRST!
         if (
           !this.state.leases.tryAcquire(agent, {
             ownerId: 'ginger_raid',
@@ -1750,6 +1756,10 @@ export class DoorAndIntruderModule {
             allowPreempt: true,
           })
         ) {
+          continue;
+        }
+        if (!agent.walkToTile(grid, hideSpot.hideTile, label, allAgents)) {
+          this.state.leases.release(agent, 'ginger_raid');
           continue;
         }
 

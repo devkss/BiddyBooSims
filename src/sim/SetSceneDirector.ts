@@ -1374,6 +1374,15 @@ export class SetSceneDirector {
         const actorId: SceneGuestId = beat.actor === 'lead' ? def.leadId : beat.actor;
         const actor = this.getGuestAgent(actorId, agents);
         if (!actor) return false;
+        // Acquire 'set_scene' lease BEFORE mutating Ginger's position/isOutdoors/inFreeformMotion
+        // so any preempted 'ginger_raid' teardown finishes first and cannot overwrite scene state!
+        if (actorId === 'ginger') {
+          this.leases.tryAcquire(actor, {
+            ownerId: 'set_scene',
+            priority: LOCK_PRIORITY.scene,
+            allowPreempt: true,
+          });
+        }
         actor.stopWalking(false);
         actor.inFreeformMotion = true;
         if (beat.kind === 'raja_wall_figure8') {
@@ -1383,11 +1392,6 @@ export class SetSceneDirector {
           this.gingerSceneVisible = true;
           actor.floor = 0;
           actor.isOutdoors = false;
-          this.leases.tryAcquire(actor, {
-            ownerId: 'set_scene',
-            priority: LOCK_PRIORITY.scene,
-            allowPreempt: true,
-          });
           if (beat.kind === 'ginger_intrude') {
             actor.position = { x: 4.85, y: 0, z: 2.75 };
             actor.state = 'walking';

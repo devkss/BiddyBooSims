@@ -18,7 +18,11 @@ interface DefaultPlacementMigration {
 
 interface LayoutTransformMigration {
   id: string;
-  apply: (valid: InitialPlacement[], seenIds: Set<string>) => void;
+  apply: (
+    valid: InitialPlacement[],
+    seenIds: Set<string>,
+    newlyInjectedIds: Set<string>
+  ) => void;
 }
 
 /**
@@ -245,13 +249,14 @@ const POSITION_MIGRATIONS: ReadonlyArray<LayoutTransformMigration> = [
   {
     // V1.39 added 6 individual stackable Bambu filament spools in SE alcove (23, 13)
     id: 'v1.39_bambu_spool_stack',
-    apply: (valid, seenIds) => {
+    apply: (valid, seenIds, newlyInjectedIds) => {
       const hasSpoolsOnF0 = valid.some((p) => p.floor === 0 && p.defId === 'bambu_spool');
       if (hasSpoolsOnF0) return;
       for (const sp of INITIAL_PLACEMENTS) {
         if (sp.defId === 'bambu_spool' && !seenIds.has(sp.instanceId)) {
           seenIds.add(sp.instanceId);
           valid.push({ ...sp });
+          newlyInjectedIds.add(sp.instanceId);
         }
       }
     },
@@ -503,10 +508,36 @@ function resolveMigrationCollisions(
   const scratchGrid = new NavGrid();
   const scratchWorld = new WorldRegistry(scratchGrid, false, existingBeforeNew);
 
-  for (const candidate of allPlacements) {
-    if (!newlyInjectedIds.has(candidate.instanceId)) continue;
+  // Order newly injected items with lower stackLevel first so stackable groups (e.g. Bambu spools)
+  // resolve cleanly from bottom-to-top and keep their shared target tile if nudged!
+  const candidates = allPlacements
+    .filter((p) => newlyInjectedIds.has(p.instanceId))
+    .sort((a, b) => (a.stackLevel ?? 0) - (b.stackLevel ?? 0));
+
+  const stackGroupResolvedTile = new Map<string, { x: number; z: number }>();
+
+  for (const candidate of candidates) {
     const def = OBJECT_CATALOG[candidate.defId];
     if (!def) continue;
+
+    const stackGroupKey = def.stackable
+      ? `${candidate.defId}@${candidate.floor}:${candidate.x},${candidate.z}`
+      : null;
+    if (stackGroupKey && stackGroupResolvedTile.has(stackGroupKey)) {
+      const resolved = stackGroupResolvedTile.get(stackGroupKey)!;
+      if (
+        scratchWorld.validateObjectPlacement(
+          def,
+          candidate.floor,
+          resolved.x,
+          resolved.z,
+          candidate.rotation
+        ).valid
+      ) {
+        candidate.x = resolved.x;
+        candidate.z = resolved.z;
+      }
+    }
 
     if (
       !scratchWorld.validateObjectPlacement(
@@ -542,7 +573,7 @@ function resolveMigrationCollisions(
       }
     }
 
-    scratchWorld.placeNew(
+    const res = scratchWorld.placeNew(
       candidate.instanceId,
       candidate.defId,
       candidate.floor,
@@ -552,6 +583,15 @@ function resolveMigrationCollisions(
       false,
       candidate.colorHex
     );
+    if (res.valid) {
+      const placed = scratchWorld.get(candidate.instanceId);
+      if (placed && def.stackable) {
+        candidate.stackLevel = placed.stackLevel;
+        if (stackGroupKey && !stackGroupResolvedTile.has(stackGroupKey)) {
+          stackGroupResolvedTile.set(stackGroupKey, { x: candidate.x, z: candidate.z });
+        }
+      }
+    }
   }
 }
 
@@ -672,7 +712,7 @@ export function loadLayoutPlacements(
     // Apply any one-time declarative position/orientation migrations in strict chronological order
     for (const mig of POSITION_MIGRATIONS) {
       if (!applied.has(mig.id)) {
-        mig.apply(valid, seenIds);
+        mig.apply(valid, seenIds, newlyInjectedIds);
         applied.add(mig.id);
         migrated = true;
       }

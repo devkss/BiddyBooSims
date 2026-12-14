@@ -1,4 +1,8 @@
+import { CAST_REGISTRY, type CastMemberId } from '../config/castRegistry';
+
 export type PriorityTierKey = 'tier-lock' | 'tier-scene' | 'tier-manual' | 'tier-routine' | 'tier-ambient';
+
+const castSpeed = (id: CastMemberId): string => `${CAST_REGISTRY[id].maxSpeed.toFixed(2)} m/s`;
 
 export interface PriorityTierSpec {
   tier: string;
@@ -93,7 +97,7 @@ export const CHARACTER_RULES_DATA: readonly CharacterRulesGroup[] = [
     emoji: '👓',
     name: 'Kandy',
     accent: '#f59e0b',
-    subtitle: 'Human • Base speed 1.75 m/s • Never interrupted in Bathroom privacy',
+    subtitle: `Human • Base speed ${castSpeed('kandy')} • Never interrupted in Bathroom privacy`,
     rules: [
       {
         name: '🚽 50/50 Toilet Routine',
@@ -152,7 +156,7 @@ export const CHARACTER_RULES_DATA: readonly CharacterRulesGroup[] = [
     emoji: '👑',
     name: 'Queen Rani',
     accent: '#ec4899',
-    subtitle: 'Tortie Cat • Base speed 1.32 m/s • Refuses Cat Flap & Rain/Snow',
+    subtitle: `Tortie Cat • Base speed ${castSpeed('rani')} • Refuses Cat Flap & Rain/Snow`,
     rules: [
       {
         name: '👑 Royal Front/Back Door Service',
@@ -191,7 +195,7 @@ export const CHARACTER_RULES_DATA: readonly CharacterRulesGroup[] = [
     emoji: '👼',
     name: 'Raja',
     accent: '#eab308',
-    subtitle: 'Angel Tabby • Base speed 2.05 m/s • High energy & mischief',
+    subtitle: `Angel Tabby • Base speed ${castSpeed('raja')} • High energy & mischief`,
     rules: [
       {
         name: '🚪 Back Door Cat Flap Garden Trips',
@@ -230,7 +234,7 @@ export const CHARACTER_RULES_DATA: readonly CharacterRulesGroup[] = [
     emoji: '👼',
     name: 'Billie',
     accent: '#64748b',
-    subtitle: 'Angel Guard Tomcat • Base speed 1.15 m/s • Security Chief',
+    subtitle: `Angel Guard Tomcat • Base speed ${castSpeed('billie')} • Security Chief`,
     rules: [
       {
         name: '🚨 Officer Billie vs. Ginger Intruder',
@@ -269,7 +273,7 @@ export const CHARACTER_RULES_DATA: readonly CharacterRulesGroup[] = [
     emoji: '🎀',
     name: 'Milo',
     accent: '#14b8a6',
-    subtitle: 'Blue-Merle Pup • Base speed 2.15 m/s • 95% Cat Height • Toy Protector',
+    subtitle: `Blue-Merle Pup • Base speed ${castSpeed('milo')} • 95% Cat Height • Toy Protector`,
     rules: [
       {
         name: '🌈 Rainbow Braided Tug-of-War',

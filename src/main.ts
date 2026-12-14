@@ -23,6 +23,7 @@ import {
   type SeasonKind,
   type SeasonMode,
 } from './config/season';
+import { CAST_REGISTRY, CORE_RESIDENT_IDS, type CastMemberId } from './config/castRegistry';
 import { APP_VERSION } from './config/version';
 import { BioRegistry } from './dialogue/BioRegistry';
 import { ConversationGenerator } from './dialogue/ConversationGen';
@@ -35,6 +36,7 @@ import { CharacterRig, type HouseholdCharacterId } from './render/CharacterRig';
 import { FurnitureCutawayController } from './render/FurnitureCutaway';
 import { createFurnitureMeshGroup } from './render/FurnitureMesh';
 import { disposeObject3D } from './render/resourceManager';
+import { ActorRegistry } from './sim/ActorRegistry';
 import { AgentLeaseManager } from './sim/AgentLeaseManager';
 import { CharacterAgent } from './sim/CharacterAgent';
 import {
@@ -195,61 +197,28 @@ const propManager = new TabletopPropManager(true);
 dollhouse.floorContainers[0].add(propManager.rootGroup);
 propManager.update(0, worldRegistry);
 
-// ---------- 3. Full Household Cast: Kandy + Queen Rani, Raja, Billie & Milo ----------
-const kandyAgent = new CharacterAgent({
-  id: 'kandy',
-  displayName: 'Kandy',
-  species: 'human',
-  startTile: { floor: 0, x: 17, z: 6 },
-  maxSpeed: 1.75,
-  radius: 0.24,
-  energyLevel: 'normal',
-});
-kandyAgent.statusLabel = 'Enjoying retired life';
+// ---------- 3. Full Household Cast: Kandy + Queen Rani, Raja, Billie & Milo (from CAST_REGISTRY) ----------
+const actorRegistry = new ActorRegistry();
+const spawnFromCast = (id: CastMemberId): CharacterAgent => {
+  const desc = CAST_REGISTRY[id];
+  const agent = new CharacterAgent({
+    id: desc.id,
+    displayName: desc.displayName,
+    species: desc.species,
+    startTile: desc.startTile,
+    maxSpeed: desc.maxSpeed,
+    radius: desc.radius,
+    energyLevel: desc.energyLevel,
+  });
+  agent.statusLabel = desc.defaultStatusLabel;
+  return agent;
+};
 
-const raniAgent = new CharacterAgent({
-  id: 'rani',
-  displayName: 'Queen Rani',
-  species: 'cat',
-  startTile: { floor: 0, x: 20, z: 4 },
-  maxSpeed: 1.32,
-  radius: 0.16,
-  energyLevel: 'chill',
-});
-raniAgent.statusLabel = 'Surveying her kingdom';
-
-const rajaAgent = new CharacterAgent({
-  id: 'raja',
-  displayName: 'Raja',
-  species: 'cat',
-  startTile: { floor: 0, x: 15, z: 6 },
-  maxSpeed: 2.05,
-  radius: 0.16,
-  energyLevel: 'high',
-});
-rajaAgent.statusLabel = 'Ready for zoomies';
-
-const billieAgent = new CharacterAgent({
-  id: 'billie',
-  displayName: 'Billie',
-  species: 'cat',
-  startTile: { floor: 0, x: 5, z: 6 },
-  maxSpeed: 1.15,
-  radius: 0.18,
-  energyLevel: 'chill',
-});
-billieAgent.statusLabel = 'Surveying the Kitchen';
-
-const miloAgent = new CharacterAgent({
-  id: 'milo',
-  displayName: 'Milo',
-  species: 'dog',
-  startTile: { floor: 0, x: 19, z: 7 },
-  maxSpeed: 2.15,
-  radius: 0.14,
-  energyLevel: 'high',
-});
-miloAgent.statusLabel = 'Ready to play with Raja!';
+const kandyAgent = spawnFromCast('kandy');
+const raniAgent = spawnFromCast('rani');
+const rajaAgent = spawnFromCast('raja');
+const billieAgent = spawnFromCast('billie');
+const miloAgent = spawnFromCast('milo');
 
 const agentById: Record<HouseholdCharacterId, CharacterAgent> = {
   kandy: kandyAgent,
@@ -258,15 +227,7 @@ const agentById: Record<HouseholdCharacterId, CharacterAgent> = {
   billie: billieAgent,
   milo: miloAgent,
 };
-const gingerAgent = new CharacterAgent({
-  id: 'ginger',
-  displayName: 'Ginger Intruder',
-  species: 'cat',
-  startTile: { floor: 0, x: 7, z: 9 },
-  maxSpeed: 1.75,
-  radius: 0.16,
-  energyLevel: 'high',
-});
+const gingerAgent = spawnFromCast('ginger');
 gingerAgent.isOutdoors = true;
 gingerAgent.inScriptOverride = true;
 
@@ -283,22 +244,29 @@ const agents: CharacterAgent[] = [
   miloAgent,
 ];
 
-const rigs = new Map<HouseholdCharacterId, CharacterRig>([
-  ['kandy', new CharacterRig('kandy')],
-  ['rani', new CharacterRig('rani')],
-  ['raja', new CharacterRig('raja')],
-  ['billie', new CharacterRig('billie')],
-  ['milo', new CharacterRig('milo')],
-]);
+const rigs = new Map<HouseholdCharacterId, CharacterRig>(
+  CORE_RESIDENT_IDS.map((id) => [id, new CharacterRig(id)])
+);
 
-for (const rig of rigs.values()) {
+for (const id of CORE_RESIDENT_IDS) {
+  const rig = rigs.get(id)!;
   dollhouse.scene.add(rig.root);
+  actorRegistry.register({
+    descriptor: CAST_REGISTRY[id],
+    agent: agentById[id],
+    rig,
+  });
 }
 
 // Lazy-load visiting Ginger Intruder's 3D GLB on first raid / Billie scene instead of at cold boot!
 const gingerRig = new CharacterRig('ginger', { deferGlbLoad: true });
 gingerRig.root.visible = false;
 dollhouse.scene.add(gingerRig.root);
+actorRegistry.register({
+  descriptor: CAST_REGISTRY.ginger,
+  agent: gingerAgent,
+  rig: gingerRig,
+});
 
 // ---------- 4. Context-Aware Conversation Engine + Pet & Household Activity Directors ----------
 const bioRegistry = new BioRegistry();

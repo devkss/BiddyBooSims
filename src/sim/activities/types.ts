@@ -240,6 +240,8 @@ export interface MiloTugOptions {
   forcedDecisions?: Partial<Record<TugCatId, boolean>>;
   /** Optional per-round winner sequence for 3-round Billie/Raja tug-of-war */
   forcedRoundWinners?: ReadonlyArray<'milo' | 'cat'>;
+  /** Manual user commands may wake Milo cleanly from a nap (autonomous stays false). */
+  allowNapping?: boolean;
 }
 
 export const LASER_DOT_SPOTS: ReadonlyArray<{ x: number; y: number; z: number }> = [

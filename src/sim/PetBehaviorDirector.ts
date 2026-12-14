@@ -137,6 +137,9 @@ export class PetBehaviorDirector {
     this.updateBowlGuardian(dt, grid, registry, billie, milo, raja, showBubble, allAgents, playSound);
     if (autonomyEnabled) {
       this.updateRajaMiloPlay(dt, grid, billie, milo, raja, showBubble, allAgents, playSound);
+    } else if (this.playActive) {
+      // Never leave Raja & Milo soft-locked in scriptOverride / 1.72x speed when Autonomy is toggled OFF!
+      this.teardownPlayChase(raja, milo);
     }
   }
 

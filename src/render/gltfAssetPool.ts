@@ -1,3 +1,4 @@
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 /**
@@ -8,11 +9,17 @@ import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
  * and parsed at most ONCE even when multiple callers request it concurrently.
  */
 const sharedLoader = new GLTFLoader();
+sharedLoader.setMeshoptDecoder(MeshoptDecoder);
 const gltfCache = new Map<string, Promise<GLTF>>();
 
-/** Returns the shared singleton `GLTFLoader` instance. */
+/** Returns the shared singleton `GLTFLoader` instance (with `MeshoptDecoder` pre-wired). */
 export function getSharedGltfLoader(): GLTFLoader {
   return sharedLoader;
+}
+
+/** Returns true when a `GLTFLoader` has `MeshoptDecoder` configured for `EXT_meshopt_compression`. */
+export function isMeshoptDecoderConfigured(loader: GLTFLoader = sharedLoader): boolean {
+  return Boolean((loader as unknown as { meshoptDecoder?: unknown }).meshoptDecoder);
 }
 
 /**

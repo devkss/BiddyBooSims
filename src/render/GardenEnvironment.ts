@@ -681,6 +681,7 @@ export class GardenEnvironment {
       }
     }
 
+    this.plumBranchSnowGroup.name = 'PlumBranchSnowGroup';
     this.plumBranchSnowGroup.visible = false;
     this.plumCanopyPivot.add(this.plumBranchSnowGroup);
 
@@ -1386,10 +1387,16 @@ export class GardenEnvironment {
       this.plumFruitMesh.visible = false;
       this.plumSpringPetalsMesh.visible = false;
       this.plumAutumnGroundMesh.visible = false;
-      this.plumBranchSnowGroup.visible = snowing || true; // Subtle winter frost/snow ridge along winter boughs
+      this.plumBranchSnowGroup.visible = true; // Subtle winter frost/snow ridge along winter boughs
       (this.plumBranchSnowGroup.children as THREE.Mesh[]).forEach((m) => {
-        (m.material as THREE.MeshStandardMaterial).opacity = snowing ? 1.0 : 0.45;
-        (m.material as THREE.MeshStandardMaterial).transparent = !snowing;
+        const mat = m.material as THREE.MeshStandardMaterial;
+        const nextTransparent = !snowing;
+        const prevTransparent = mat.transparent;
+        mat.opacity = snowing ? 1.0 : 0.45;
+        mat.transparent = nextTransparent;
+        if (nextTransparent !== prevTransparent) {
+          mat.needsUpdate = true;
+        }
       });
     } else {
       this.plumCanopyMesh.visible = true;
@@ -1399,6 +1406,17 @@ export class GardenEnvironment {
       this.plumFruitMesh.visible = season === 'summer';
       this.plumAutumnGroundMesh.visible = season === 'autumn';
       this.plumBranchSnowGroup.visible = snowing;
+      if (snowing) {
+        (this.plumBranchSnowGroup.children as THREE.Mesh[]).forEach((m) => {
+          const mat = m.material as THREE.MeshStandardMaterial;
+          const prevTransparent = mat.transparent;
+          mat.opacity = 1.0;
+          mat.transparent = false;
+          if (prevTransparent) {
+            mat.needsUpdate = true;
+          }
+        });
+      }
 
       const springColors = [0x6db54c, 0x86cc5e, 0x5aa041, 0x98db70];
       const summerColors = [0x438a40, 0x54a04c, 0x65b255, 0x387837];

@@ -153,13 +153,14 @@ export class BellyAndTugModule {
     agents: ActivityAgents,
     allAgents: readonly CharacterAgent[],
     callbacks: ActivityCallbacks,
-    preferredHelperId?: AffectionHelperId
+    preferredHelperId?: AffectionHelperId,
+    allowNapping = false
   ): boolean {
     const s = this.state;
     if (s.bellyPhase !== 'idle') return false;
 
     const pet = getPetAgent(agents, petId);
-    if (!isAgentFreeForBelly(s, pet, false)) return false;
+    if (!isAgentFreeForBelly(s, pet, allowNapping)) return false;
     if (petId === 'milo' && (s.tugPhase !== 'idle' || s.teddyPhase !== 'idle' || s.blanketPhase !== 'idle' || s.guardPhase !== 'idle')) {
       return false;
     }
@@ -344,7 +345,8 @@ export class BellyAndTugModule {
       for (const hId of helperCandidates) {
         if (hId === petId) continue;
         const helper = getHelperAgent(agents, hId);
-        if (!isAgentFreeForBelly(s, helper, false)) continue;
+        const isPreferred = s.bellyPreferredHelperId === hId;
+        if (!isAgentFreeForBelly(s, helper, isPreferred)) continue;
         if (
           hId === 'milo' &&
           (s.tugPhase !== 'idle' || s.teddyPhase !== 'idle' || s.blanketPhase !== 'idle')
@@ -358,7 +360,6 @@ export class BellyAndTugModule {
           continue;
         }
 
-        const isPreferred = s.bellyPreferredHelperId === hId;
         if (!isPreferred && helper.floor !== pet.floor) continue;
 
         const dist =
@@ -581,7 +582,7 @@ export class BellyAndTugModule {
     }
 
     const { milo } = agents;
-    if (!isAgentFreeForBelly(s, milo, false)) return false;
+    if (!isAgentFreeForBelly(s, milo, Boolean(options?.allowNapping))) return false;
 
     const ropeObj = registry.getAll().find((o) => o.def.defId === 'milo_tug_rope');
     if (!ropeObj) return false;

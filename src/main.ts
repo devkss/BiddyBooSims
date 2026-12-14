@@ -3,8 +3,10 @@ import { SoundEngine } from './audio/SoundEngine';
 import { ManualActionQueue } from './app/ManualActionQueue';
 import { ReplaySessionController } from './app/ReplaySessionController';
 import { SleepBubbleController } from './app/SleepBubbleController';
-import { TestHarnessRunner, type TestHarnessDeps } from './app/TestHarnessRunner';
+import type { TestHarnessDeps } from './app/TestHarnessRunner';
+import { attachWebGlContextGuard } from './app/WebGlContextGuard';
 import { WorldInteractionController } from './app/WorldInteractionController';
+import { isAdminSessionUnlocked } from './config/adminAuth';
 import {
   getRoomAtTile,
   type FloorIndex,
@@ -57,14 +59,14 @@ import {
   type KnockableSurfaceDefId,
 } from './sim/TabletopPropManager';
 import { WorldRegistry, type PlacedObject } from './sim/WorldRegistry';
-import { AdminModalController } from './ui/AdminModalController';
+import type { AdminModalController, SimStudioTab } from './ui/AdminModalController';
 import { HudController, type TimeMode } from './ui/HudController';
 import {
   MobileViewportController,
   classifyViewportLayout,
   getMobileGpuProfile,
 } from './ui/MobileViewportController';
-import { SimStudioController } from './ui/SimStudioController';
+import type { SimStudioController } from './ui/SimStudioController';
 import type { WallCutawayMode } from './render/WallCutaway';
 
 // ---------- 1. Renderer & Scene Bootstrap ----------
@@ -107,6 +109,18 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.06;
 host.appendChild(renderer.domElement);
 
+let showWebGlContextToast: ((msg: string) => void) | null = null;
+const webglContextGuard = attachWebGlContextGuard(renderer.domElement, {
+  onLost: () => {
+    showWebGlContextToast?.('⚠️ Graphics paused (WebGL context lost) — restoring automatically…');
+  },
+  onRestored: () => {
+    renderer.shadowMap.needsUpdate = true;
+    renderer.setSize(host.clientWidth, host.clientHeight);
+    showWebGlContextToast?.('✅ 3D graphics restored!');
+  },
+});
+
 const dollhouse = new DollhouseScene({ shadowMapSize: initialGpuProfile.shadowMapSize });
 const furnitureCutaway = new FurnitureCutawayController();
 const cameraRig = new CameraRig(renderer.domElement, host.clientWidth / host.clientHeight);
@@ -134,6 +148,7 @@ function syncFurnitureMeshTransform(placed: PlacedObject): void {
 }
 
 function rebuildAllFurnitureMeshes(): void {
+  furnitureCutaway.clear();
   for (const mesh of furnitureMeshes.values()) {
     mesh.parent?.remove(mesh);
     disposeObject3D(mesh);
@@ -166,6 +181,7 @@ function syncDynamicFurnitureMeshes(): void {
   }
   for (const [id, mesh] of [...furnitureMeshes.entries()]) {
     if (!liveIds.has(id)) {
+      furnitureCutaway.release(id);
       mesh.parent?.remove(mesh);
       disposeObject3D(mesh);
       furnitureMeshes.delete(id);
@@ -332,19 +348,20 @@ for (const sceneDef of HAMMER_SCENES) {
 }
 activityDirector.syncHomePositions(worldRegistry);
 
-// Unlock Web Audio context smoothly on the first valid user gesture; keep listeners attached
-// until AudioContext actually reaches 'running' (avoids burning unlock on Shift/Tab/Esc and supports iOS Safari touchend).
-const unlockAudioUntilRunning = () => {
+// Keep lightweight passive gesture & visibility listeners so Web Audio unlocks on first gesture
+// AND automatically recovers after iOS Safari 'interrupted' states (backgrounding / phone calls).
+const ensureAudioUnlocked = () => {
+  if (soundEngine.isUnlocked) return;
   soundEngine.unlock();
-  if (soundEngine.isUnlocked) {
-    window.removeEventListener('pointerdown', unlockAudioUntilRunning);
-    window.removeEventListener('touchend', unlockAudioUntilRunning);
-    window.removeEventListener('keydown', unlockAudioUntilRunning);
-  }
 };
-window.addEventListener('pointerdown', unlockAudioUntilRunning);
-window.addEventListener('touchend', unlockAudioUntilRunning, { passive: true });
-window.addEventListener('keydown', unlockAudioUntilRunning);
+window.addEventListener('pointerdown', ensureAudioUnlocked, { passive: true });
+window.addEventListener('touchend', ensureAudioUnlocked, { passive: true });
+window.addEventListener('keydown', ensureAudioUnlocked, { passive: true });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    ensureAudioUnlocked();
+  }
+});
 
 const kandyRigRef = rigs.get('kandy');
 if (kandyRigRef) {
@@ -931,6 +948,9 @@ const hud = new HudController({
   },
   onToggleAutonomy: () => {
     autonomyEnabled = !autonomyEnabled;
+    if (!autonomyEnabled) {
+      petDirector.cancelPlayChase(rajaAgent, miloAgent);
+    }
     hud.setAutonomyUI(autonomyEnabled);
   },
   onSparkChat: () => {
@@ -1035,6 +1055,7 @@ const hud = new HudController({
     cameraRig.resetView();
   },
 });
+showWebGlContextToast = (msg) => hud.showToast(msg);
 
 function refreshCatalogPlacedCounts(): void {
   const counts: Record<string, number> = {};
@@ -1089,6 +1110,7 @@ const buildTool = new BuildModeTool(dollhouse.scene, worldRegistry, furnitureMes
   onObjectDeleted: (instanceId, objectName) => {
     const mesh = furnitureMeshes.get(instanceId);
     if (mesh) {
+      furnitureCutaway.release(instanceId);
       mesh.parent?.remove(mesh);
       disposeObject3D(mesh);
       furnitureMeshes.delete(instanceId);
@@ -1127,7 +1149,7 @@ function toggleBuildMode(): void {
   dollhouse.setBuildGridVisible(next);
   replaySession?.setBarVisible(!next);
   hud.hideObjectMenu();
-  adminModal.refreshBuildModeState();
+  adminModal?.refreshBuildModeState();
   if (next) {
     refreshCatalogPlacedCounts();
     hud.showToast('Build/Move Mode: Click furniture to move/remove, or add new items from the Catalog!');
@@ -1135,21 +1157,83 @@ function toggleBuildMode(): void {
 }
 
 let simStudio: SimStudioController | null = null;
+let simStudioPromise: Promise<SimStudioController> | null = null;
+let adminModal: AdminModalController | null = null;
+let adminModalPromise: Promise<AdminModalController> | null = null;
 
-const adminModal = new AdminModalController({
-  onLaunchBuildMode: () => toggleBuildMode(),
-  onOpenSimStudio: (tab) => simStudio?.open(tab),
-  onToast: (msg) => hud.showToast(msg),
-  isBuildModeActive: () => buildTool.active,
-  isSimStudioOpen: () => Boolean(simStudio?.isActiveOrMinimized),
-});
+function ensureSimStudioLoaded(): Promise<SimStudioController> {
+  if (simStudio) return Promise.resolve(simStudio);
+  if (!simStudioPromise) {
+    simStudioPromise = Promise.all([
+      import('./app/TestHarnessRunner'),
+      import('./ui/SimStudioController'),
+    ])
+      .then(([{ TestHarnessRunner }, { SimStudioController }]) => {
+        const harness = new TestHarnessRunner(testHarnessDeps);
+        simStudio = new SimStudioController({
+          harness,
+          deps: testHarnessDeps,
+          onVisibilityChanged: () => adminModal?.refreshBuildModeState(),
+        });
+        return simStudio;
+      })
+      .catch((err) => {
+        simStudioPromise = null;
+        throw err;
+      });
+  }
+  return simStudioPromise;
+}
+
+function ensureAdminModalLoaded(): Promise<AdminModalController> {
+  if (adminModal) return Promise.resolve(adminModal);
+  if (!adminModalPromise) {
+    adminModalPromise = import('./ui/AdminModalController')
+      .then(({ AdminModalController }) => {
+        adminModal = new AdminModalController({
+          onLaunchBuildMode: () => toggleBuildMode(),
+          onOpenSimStudio: (tab: SimStudioTab) => {
+            void ensureSimStudioLoaded()
+              .then((studio) => studio.open(tab))
+              .catch(() => hud.showToast('❌ Could not load SIM Studio right now.'));
+          },
+          onToast: (msg) => hud.showToast(msg),
+          isBuildModeActive: () => buildTool.active,
+          isSimStudioOpen: () => Boolean(simStudio?.isActiveOrMinimized),
+          skipAdminButtonBind: true,
+        });
+        return adminModal;
+      })
+      .catch((err) => {
+        adminModalPromise = null;
+        throw err;
+      });
+  }
+  return adminModalPromise;
+}
+
+function openAdminModal(afterUnlock?: () => void): void {
+  void ensureAdminModalLoaded()
+    .then((modal) => modal.open(afterUnlock))
+    .catch(() => hud.showToast('❌ Could not load Admin menu right now.'));
+}
+
+// Keep top-bar Admin button responsive & accurately badged before lazy-loading AdminModalController
+const topAdminBtn = document.getElementById('btn-admin') as HTMLButtonElement | null;
+if (topAdminBtn) {
+  if (isAdminSessionUnlocked()) {
+    topAdminBtn.classList.add('unlocked');
+    topAdminBtn.textContent = '🔓 Admin';
+  }
+  topAdminBtn.addEventListener('click', () => openAdminModal());
+}
 
 function requestBuildModeToggle(): void {
-  if (buildTool.active || adminModal.isUnlocked) {
+  if (buildTool.active || (adminModal?.isUnlocked ?? isAdminSessionUnlocked())) {
     toggleBuildMode();
     return;
   }
-  adminModal.open(() => toggleBuildMode());
+  openAdminModal(() => toggleBuildMode());
 }
 
 // Instant NavGrid, agent re-routing, and persistent localStorage save whenever furniture changes!
@@ -1247,8 +1331,8 @@ new WorldInteractionController({
   manualActionQueue,
   getSelectedAgentId: () => selectedAgentId,
   toggleBuildMode: requestBuildModeToggle,
-  isAdminOverlayOpen: () => adminModal.isOpen,
-  closeAdminOverlay: () => adminModal.close(),
+  isAdminOverlayOpen: () => Boolean(adminModal?.isOpen),
+  closeAdminOverlay: () => adminModal?.close(),
   isSimStudioOpen: () => Boolean(simStudio?.isOpen),
   closeSimStudio: () => simStudio?.close(),
   onCanvasPointerDown: () => {
@@ -1281,7 +1365,7 @@ const mobileViewport: MobileViewportController = new MobileViewportController({
     return next;
   },
   onOpenAdmin: () => {
-    adminModal.open();
+    openAdminModal();
   },
   onViewportChanged: (_layout, gpu) => {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, gpu.maxPixelRatio));
@@ -1600,19 +1684,12 @@ const testHarnessDeps: TestHarnessDeps = {
   },
 };
 
-const testHarnessRunner = new TestHarnessRunner(testHarnessDeps);
-simStudio = new SimStudioController({
-  harness: testHarnessRunner,
-  deps: testHarnessDeps,
-  onVisibilityChanged: () => adminModal.refreshBuildModeState(),
-});
-
 function animate(): void {
   requestAnimationFrame(animate);
   const rawDt = Math.min(clock.getDelta(), 0.05);
 
-  // Pause simulation & GPU rendering cleanly while a touch phone/tablet is held upright in Portrait!
-  if (mobileViewport.isPortraitBlocked) {
+  // Pause simulation & GPU rendering cleanly while a touch phone/tablet is held upright in Portrait or WebGL context is lost!
+  if (mobileViewport.isPortraitBlocked || webglContextGuard.isContextLost()) {
     return;
   }
 

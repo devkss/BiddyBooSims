@@ -347,6 +347,23 @@ export class HouseholdActivityDirector {
     return this.state.miloItemHomes.get(instanceId);
   }
 
+  /**
+   * Returns true if a movable pet toy currently exists in `WorldRegistry` OR is transiently
+   * being carried by an active routine (so queued commands wait instead of dropping mid-carry).
+   */
+  hasToyInWorldOrActiveRoutine(
+    defId: 'milo_tug_rope' | 'milo_teddy' | 'milo_blanket' | 'milo_ball',
+    registry: WorldRegistry
+  ): boolean {
+    if (registry.getAll().some((o) => o.def.defId === defId)) return true;
+    const s = this.state;
+    if (s.tugPhase !== 'idle' && s.tugHome?.defId === defId) return true;
+    if (s.teddyPhase !== 'idle' && s.teddyHome?.defId === defId) return true;
+    if (s.guardPhase !== 'idle' && s.guardItem?.defId === defId) return true;
+    if (s.blanketPhase !== 'idle' && defId === 'milo_blanket') return true;
+    return false;
+  }
+
   cancelAll(
     agents: ActivityAgents,
     registry: WorldRegistry,
@@ -757,9 +774,17 @@ export class HouseholdActivityDirector {
     registry: WorldRegistry,
     agents: ActivityAgents,
     allAgents: readonly CharacterAgent[],
-    callbacks: ActivityCallbacks
+    callbacks: ActivityCallbacks,
+    allowNapping = false
   ): boolean {
-    return this.pranks.triggerMiloTeddyRoutine(grid, registry, agents, allAgents, callbacks);
+    return this.pranks.triggerMiloTeddyRoutine(
+      grid,
+      registry,
+      agents,
+      allAgents,
+      callbacks,
+      allowNapping
+    );
   }
 
   triggerRajaToiletPaper(
@@ -810,7 +835,8 @@ export class HouseholdActivityDirector {
     agents: ActivityAgents,
     allAgents: readonly CharacterAgent[],
     callbacks: ActivityCallbacks,
-    preferredHelperId?: AffectionHelperId
+    preferredHelperId?: AffectionHelperId,
+    allowNapping = false
   ): boolean {
     return this.bellyAndTug.triggerPetBellyRoll(
       petId,
@@ -818,7 +844,8 @@ export class HouseholdActivityDirector {
       agents,
       allAgents,
       callbacks,
-      preferredHelperId
+      preferredHelperId,
+      allowNapping
     );
   }
 

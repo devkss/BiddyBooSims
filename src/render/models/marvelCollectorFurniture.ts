@@ -35,7 +35,7 @@ function loadSculptedMjolnirTemplate(): Promise<THREE.Group> | null {
       const tpl = gltf.scene;
       tpl.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
-          obj.castShadow = true;
+          obj.castShadow = false;
           obj.receiveShadow = true;
           const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
           for (const m of mats) {
@@ -739,7 +739,7 @@ function buildMjolnirHammerAssembly(): THREE.Group {
     new THREE.BoxGeometry(headLen, headThick, headDepth),
     uruSideMat
   );
-  headCore.castShadow = true;
+  headCore.castShadow = false;
   headCore.receiveShadow = true;
   proceduralFallback.add(headCore);
 
@@ -759,7 +759,7 @@ function buildMjolnirHammerAssembly(): THREE.Group {
     endCap.rotation.x = Math.PI / 4;
     endCap.rotation.z = sx > 0 ? -Math.PI / 2 : Math.PI / 2;
     endCap.position.set(sx * (headLen / 2 + 0.012), 0, 0);
-    endCap.castShadow = true;
+    endCap.castShadow = false;
     endCap.receiveShadow = true;
     proceduralFallback.add(endCap);
   }
@@ -777,7 +777,7 @@ function buildMjolnirHammerAssembly(): THREE.Group {
   const handleBaseY = headThick / 2 + 0.018;
   const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.0155, 0.0165, handleLen, 14), leatherMat);
   handle.position.set(0, handleBaseY + handleLen / 2, 0);
-  handle.castShadow = true;
+  handle.castShadow = false;
   proceduralFallback.add(handle);
 
   // Crisp spiral silver/cream leather grip wrap bands along the handle!
@@ -793,7 +793,7 @@ function buildMjolnirHammerAssembly(): THREE.Group {
   const pommelY = handleBaseY + handleLen + 0.012;
   const pommel = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.017, 0.025, 12), uruSideMat);
   pommel.position.set(0, pommelY, 0);
-  pommel.castShadow = true;
+  pommel.castShadow = false;
   proceduralFallback.add(pommel);
 
   // Closed elongated oval brown leather wrist loop hanging neatly beneath the pommel (Photo 2!)
@@ -801,7 +801,7 @@ function buildMjolnirHammerAssembly(): THREE.Group {
   strap.scale.set(0.72, 1.48, 0.9);
   strap.position.set(0.036, pommelY - 0.044, 0);
   strap.rotation.z = -0.32;
-  strap.castShadow = true;
+  strap.castShadow = false;
   proceduralFallback.add(strap);
 
   // Seamlessly upgrade to the real Meshy-sculpted Nordic Uru Mjölnir GLB when loaded in the browser!

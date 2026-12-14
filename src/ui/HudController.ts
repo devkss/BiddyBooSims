@@ -5,7 +5,7 @@ import type { HouseholdCharacterId } from '../render/CharacterRig';
 import type { FloorViewMode } from '../render/DollhouseScene';
 import type { WallCutawayMode } from '../render/WallCutaway';
 import type { ResolvedInteractionSlot } from '../sim/WorldRegistry';
-import { clampMenuRect } from './MobileViewportController';
+import { clampMenuRect, computeSafeMenuPads } from './MobileViewportController';
 
 export type TimeMode = 'auto' | TimeOfDay;
 
@@ -420,6 +420,27 @@ export class HudController {
     const menuHeight = this.objectMenu.offsetHeight || fallbackHeight;
     const vw = window.visualViewport?.width || window.innerWidth;
     const vh = window.visualViewport?.height || window.innerHeight;
+
+    const castRect = document.querySelector<HTMLElement>('.cast-dock')?.getBoundingClientRect();
+    const rightRect = document.getElementById('mobile-right-rail')?.getBoundingClientRect();
+    const topRect = document.querySelector<HTMLElement>('.hud-top')?.getBoundingClientRect();
+    const replayEl = document.getElementById('replay-bar');
+    const replayRect =
+      replayEl && !replayEl.classList.contains('hidden') && replayEl.offsetHeight > 0
+        ? replayEl.getBoundingClientRect()
+        : undefined;
+
+    const pads = computeSafeMenuPads({
+      viewportWidth: vw,
+      viewportHeight: vh,
+      isTouch,
+      isPhoneRail,
+      leftRailRight: castRect && castRect.width > 0 ? castRect.right : undefined,
+      rightRailLeft: rightRect && rightRect.width > 0 ? rightRect.left : undefined,
+      topBarBottom: topRect && topRect.height > 0 ? topRect.bottom : undefined,
+      replayBarTop: replayRect && replayRect.height > 0 ? replayRect.top : undefined,
+    });
+
     const pos = clampMenuRect({
       anchorX: screenX,
       anchorY: screenY,
@@ -427,10 +448,7 @@ export class HudController {
       menuHeight,
       viewportWidth: vw,
       viewportHeight: vh,
-      padLeft: isPhoneRail ? 58 : 12,
-      padRight: isPhoneRail ? 58 : 12,
-      padTop: isTouch ? 48 : 70,
-      padBottom: isTouch ? 14 : 18,
+      ...pads,
     });
     this.objectMenu.style.left = `${pos.left}px`;
     this.objectMenu.style.top = `${pos.top}px`;

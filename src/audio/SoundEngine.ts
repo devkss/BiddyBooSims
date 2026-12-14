@@ -176,9 +176,9 @@ export class SoundEngine {
     if (this.policeSirenNodes || this.muted || !this.policeSirenWanted) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
-    // Never schedule looping siren oscillators onto a suspended AudioContext — defer until running!
+    // Never schedule looping siren oscillators onto a suspended/interrupted AudioContext — defer until running!
     if (ctx.state !== 'running') {
-      if (ctx.state === 'suspended') {
+      if (ctx.state !== 'closed') {
         ctx
           .resume()
           .then(() => {
@@ -287,7 +287,8 @@ export class SoundEngine {
   unlock(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
-    if (ctx.state === 'suspended') {
+    // Handle both standard 'suspended' and Apple iOS Safari's 'interrupted' AudioContext states!
+    if (ctx.state !== 'running' && ctx.state !== 'closed') {
       ctx
         .resume()
         .then(() => {
@@ -340,10 +341,10 @@ export class SoundEngine {
     if (this.muted) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
-    // CRITICAL: Never schedule oscillators while AudioContext is suspended — otherwise dozens of
+    // CRITICAL: Never schedule oscillators while AudioContext is suspended/interrupted — otherwise dozens of
     // autonomous pre-click SFX queue at t≈0 and detonate simultaneously on the user's first click!
     if (ctx.state !== 'running') {
-      if (ctx.state === 'suspended') {
+      if (ctx.state !== 'closed') {
         ctx.resume().catch(() => {});
       }
       return;

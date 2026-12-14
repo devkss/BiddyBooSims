@@ -59,6 +59,116 @@ export interface WorldInteractionDeps {
   onCanvasPointerDown?: () => void;
 }
 
+export interface RankedRaycastHit<T = unknown> {
+  kind: 'rani_outside' | 'bmw' | 'door' | 'pet' | 'furniture';
+  distance: number;
+  payload: T;
+}
+
+/** Returns true iff `obj` and every ancestor up to scene root has `.visible === true`. */
+export function isSubtreeVisible(obj: THREE.Object3D | null): boolean {
+  let cur: THREE.Object3D | null = obj;
+  while (cur) {
+    if (!cur.visible) return false;
+    cur = cur.parent;
+  }
+  return true;
+}
+
+/**
+ * Resolves overlapping 3D raycast hits by true camera distance so closer interior pets/furniture
+ * always win over farther exterior doors or the parked BMW E93 seen through cutaway rooms,
+ * and rejects exterior hits occluded behind a closer walkable floor or opaque solid wall.
+ */
+export function pickNearestRaycastHit(
+  candidates: ReadonlyArray<RankedRaycastHit<unknown>>,
+  maxExteriorDistance = Infinity
+): RankedRaycastHit<unknown> | null {
+  let best: RankedRaycastHit<unknown> | null = null;
+  for (let i = 0; i < candidates.length; i++) {
+    const c = candidates[i];
+    if (
+      (c.kind === 'bmw' || c.kind === 'rani_outside') &&
+      c.distance > maxExteriorDistance
+    ) {
+      continue;
+    }
+    if (!best || c.distance < best.distance) {
+      best = c;
+    }
+  }
+  return best;
+}
+
+/**
+ * Tracks active touch/mouse pointer gestures safely across window releases & blur events:
+ * - Suppresses false taps after 2-finger pinch-zoom / pan
+ * - Prevents off-canvas pointer release from leaving phantom IDs stuck in `activePointers`
+ * - Uses 14px tap slop on touchscreens vs 6px on desktop mouse
+ */
+export class PointerGestureTracker {
+  private readonly activePointers = new Set<number>();
+  private hadMultiTouch = false;
+  private downPointerId: number | null = null;
+  private downPointerType = 'mouse';
+  private downX = 0;
+  private downY = 0;
+
+  onPointerDown(pointerId: number, pointerType: string, clientX: number, clientY: number): void {
+    this.activePointers.add(pointerId);
+    if (this.activePointers.size > 1) {
+      this.hadMultiTouch = true;
+    } else {
+      this.hadMultiTouch = false;
+      this.downPointerId = pointerId;
+      this.downPointerType = pointerType || 'mouse';
+      this.downX = clientX;
+      this.downY = clientY;
+    }
+  }
+
+  onPointerCancel(pointerId: number): void {
+    this.activePointers.delete(pointerId);
+    if (this.activePointers.size === 0) {
+      this.hadMultiTouch = false;
+      this.downPointerId = null;
+    }
+  }
+
+  resetAll(): void {
+    this.activePointers.clear();
+    this.hadMultiTouch = false;
+    this.downPointerId = null;
+  }
+
+  /** Returns `true` iff this release completes a clean single-pointer tap on the canvas. */
+  onPointerUp(
+    pointerId: number,
+    pointerType: string,
+    button: number,
+    clientX: number,
+    clientY: number,
+    releasedOnCanvas: boolean
+  ): boolean {
+    const tracked = this.activePointers.has(pointerId);
+    this.activePointers.delete(pointerId);
+    const wasMultiTouch = this.hadMultiTouch;
+    const matchedDown = this.downPointerId === pointerId;
+    if (this.activePointers.size === 0) {
+      this.hadMultiTouch = false;
+      this.downPointerId = null;
+    }
+    if (!tracked || !releasedOnCanvas || wasMultiTouch || !matchedDown) {
+      return false;
+    }
+    const isTouch = (pointerType || this.downPointerType) === 'touch';
+    if (!isTouch && button !== 0) return false;
+    const moved = Math.hypot(clientX - this.downX, clientY - this.downY);
+    const maxTapSlop = isTouch ? 14 : 6;
+    return moved <= maxTapSlop;
+  }
+}
+
 /**
  * Handles all 3D canvas pointer raycasting, Sims-style object context menus,
  * click-to-walk / manual command guards, keyboard shortcuts, and viewport resize events.
@@ -67,12 +177,7 @@ export class WorldInteractionController {
   private readonly deps: WorldInteractionDeps;
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerNDC = new THREE.Vector2();
-  private downX = 0;
-  private downY = 0;
-  private downPointerId: number | null = null;
-  private downPointerType: string = 'mouse';
-  private activePointers = new Set<number>();
-  private hadMultiTouch = false;
+  private readonly gestureTracker = new PointerGestureTracker();
 
   constructor(deps: WorldInteractionDeps) {
     this.deps = deps;
@@ -85,7 +190,7 @@ export class WorldInteractionController {
     this.pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
   }
 
-  private raycastFloor(): { point: THREE.Vector3; floor: FloorIndex } | null {
+  private raycastFloor(): { point: THREE.Vector3; floor: FloorIndex; distance: number } | null {
     const { dollhouse, cameraRig, navGrid } = this.deps;
     const mode = dollhouse.getFloorMode();
     const planes =
@@ -108,12 +213,35 @@ export class WorldInteractionController {
       ) {
         continue;
       }
-      return { point: hit.point, floor };
+      return { point: hit.point, floor, distance: hit.distance };
     }
     return null;
   }
 
-  private raycastFurnitureHit(): { obj: PlacedObject; hitMjolnirHammer: boolean } | null {
+  private raycastOpaqueWallDistance(): number {
+    const { dollhouse, cameraRig } = this.deps;
+    const mode = dollhouse.getFloorMode();
+    const groups =
+      mode === 'downstairs'
+        ? [dollhouse.walls.floorGroups[0]]
+        : mode === 'upstairs'
+          ? [dollhouse.walls.floorGroups[1]]
+          : [dollhouse.walls.floorGroups[0], dollhouse.walls.floorGroups[1]];
+    this.raycaster.setFromCamera(this.pointerNDC, cameraRig.camera);
+    const hits = this.raycaster.intersectObjects(groups, true);
+    for (const h of hits) {
+      if (!isSubtreeVisible(h.object)) continue;
+      if (h.object.userData?.exteriorDoor) continue;
+      if (h.object instanceof THREE.Mesh) {
+        const mats = Array.isArray(h.object.material) ? h.object.material : [h.object.material];
+        const opaqueEnough = mats.some((m) => m && (!m.transparent || m.opacity >= 0.45));
+        if (opaqueEnough) return h.distance;
+      }
+    }
+    return Infinity;
+  }
+
+  private raycastFurnitureHit(): { obj: PlacedObject; hitMjolnirHammer: boolean; distance: number } | null {
     const { dollhouse, worldRegistry, furnitureMeshes, cameraRig, buildTool, furnitureCutaway } =
       this.deps;
     const mode = dollhouse.getFloorMode();
@@ -129,6 +257,7 @@ export class WorldInteractionController {
 
     let chosenHit: THREE.Intersection | null = null;
     for (const h of hits) {
+      if (!isSubtreeVisible(h.object)) continue;
       if (h.object.userData?.isCutawayOutline) continue;
       const candidateId = h.object.userData.objectId as string | undefined;
       if (!candidateId) continue;
@@ -151,47 +280,51 @@ export class WorldInteractionController {
       }
       cur = cur.parent;
     }
-    return { obj, hitMjolnirHammer };
+    return { obj, hitMjolnirHammer, distance: chosenHit.distance };
   }
 
   private raycastFurniture(): PlacedObject | null {
     return this.raycastFurnitureHit()?.obj ?? null;
   }
 
-  private raycastExteriorDoor(): 'front' | 'back' | null {
+  private raycastExteriorDoor(): { kind: 'front' | 'back'; distance: number } | null {
     const { dollhouse, cameraRig } = this.deps;
-    const targets = dollhouse.walls.exteriorDoorPickTargets.filter((t) => {
-      let cur: THREE.Object3D | null = t;
-      while (cur) {
-        if (!cur.visible) return false;
-        cur = cur.parent;
-      }
-      return true;
-    });
+    const targets = dollhouse.walls.exteriorDoorPickTargets.filter((t) => isSubtreeVisible(t));
     if (targets.length === 0) return null;
     this.raycaster.setFromCamera(this.pointerNDC, cameraRig.camera);
     const hits = this.raycaster.intersectObjects(targets, true);
-    if (hits.length === 0) return null;
-    const kind = hits[0].object.userData.exteriorDoor as 'front' | 'back' | undefined;
-    return kind ?? null;
+    for (const h of hits) {
+      if (!isSubtreeVisible(h.object)) continue;
+      const kind = h.object.userData.exteriorDoor as 'front' | 'back' | undefined;
+      if (kind) return { kind, distance: h.distance };
+    }
+    return null;
   }
 
-  private raycastBmwConvertible(): boolean {
+  private raycastBmwConvertible(): { distance: number } | null {
     const { dollhouse, cameraRig } = this.deps;
     const carRoot = dollhouse.garden.bmwCar.root;
-    if (!carRoot.visible) return false;
+    if (!carRoot.visible) return null;
     this.raycaster.setFromCamera(this.pointerNDC, cameraRig.camera);
-    return this.raycaster.intersectObject(carRoot, true).length > 0;
+    const hits = this.raycaster.intersectObject(carRoot, true);
+    for (const h of hits) {
+      if (isSubtreeVisible(h.object)) return { distance: h.distance };
+    }
+    return null;
   }
 
-  private raycastClickedRani(): boolean {
+  private raycastClickedRani(): { distance: number } | null {
     const raniRig = this.deps.rigs.get('rani');
-    if (!raniRig || !raniRig.root.visible) return false;
+    if (!raniRig || !raniRig.root.visible) return null;
     this.raycaster.setFromCamera(this.pointerNDC, this.deps.cameraRig.camera);
-    return this.raycaster.intersectObject(raniRig.root, true).length > 0;
+    const hits = this.raycaster.intersectObject(raniRig.root, true);
+    for (const h of hits) {
+      if (isSubtreeVisible(h.object)) return { distance: h.distance };
+    }
+    return null;
   }
 
-  private raycastClickedPet(): AffectionPetId | null {
+  private raycastClickedPet(): { id: AffectionPetId; distance: number } | null {
     const petIds: AffectionPetId[] = ['rani', 'raja', 'billie', 'milo'];
     const targets: THREE.Object3D[] = [];
     const rootToId = new Map<THREE.Object3D, AffectionPetId>();
@@ -205,12 +338,14 @@ export class WorldInteractionController {
     if (targets.length === 0) return null;
     this.raycaster.setFromCamera(this.pointerNDC, this.deps.cameraRig.camera);
     const hits = this.raycaster.intersectObjects(targets, true);
-    if (hits.length === 0) return null;
-    let cur: THREE.Object3D | null = hits[0].object;
-    while (cur) {
-      const id = rootToId.get(cur);
-      if (id) return id;
-      cur = cur.parent;
+    for (const h of hits) {
+      if (!isSubtreeVisible(h.object)) continue;
+      let cur: THREE.Object3D | null = h.object;
+      while (cur) {
+        const id = rootToId.get(cur);
+        if (id) return { id, distance: h.distance };
+        cur = cur.parent;
+      }
     }
     return null;
   }
@@ -242,10 +377,11 @@ export class WorldInteractionController {
    * - Otherwise queues next in FIFO order (never silently ignored!) and informs the user with a toast.
    */
   private submitManualAction(
-    opts: Omit<QueuedManualAction, 'onStarted'> & {
+    opts: Omit<QueuedManualAction, 'onStarted' | 'onDropped'> & {
       ownerLabel: string;
       immediateToast?: string;
       queuedStartToast?: string;
+      droppedToast?: string;
     }
   ): void {
     const { hud, manualActionQueue } = this.deps;
@@ -255,6 +391,7 @@ export class WorldInteractionController {
       agentIds: opts.agentIds,
       dedupeKey: opts.dedupeKey,
       ttlSec: opts.ttlSec,
+      evaluate: opts.evaluate,
       canRunNow: opts.canRunNow,
       execute: opts.execute,
       onStarted: (wasQueued) => {
@@ -262,6 +399,11 @@ export class WorldInteractionController {
           hud.showToast(opts.queuedStartToast ?? `▶ Starting queued action: ${opts.label}`);
         } else if (opts.immediateToast) {
           hud.showToast(opts.immediateToast);
+        }
+      },
+      onDropped: () => {
+        if (opts.droppedToast) {
+          hud.showToast(opts.droppedToast);
         }
       },
     });
@@ -431,6 +573,8 @@ export class WorldInteractionController {
         canRunNow: () =>
           this.isAgentFreeForManualCommand(activeAgent) &&
           activityDirector.miloGuardPhase === 'idle' &&
+          !activityDirector.isMiloBlanketRoutineActive &&
+          !activityDirector.isMiloTeddyRoutineActive &&
           Boolean(worldRegistry.get(objectId)),
         execute: () =>
           activityDirector.triggerItemPickup(
@@ -453,15 +597,20 @@ export class WorldInteractionController {
         label: '🌈 Rainbow Tug-of-War',
         agentIds: ['milo'],
         dedupeKey: 'milo:tug_rope',
-        canRunNow: () =>
-          this.isAgentFreeForManualCommand(agentById.milo) && !activityDirector.isMiloTugActive,
+        evaluate: () => {
+          if (!activityDirector.hasToyInWorldOrActiveRoutine('milo_tug_rope', worldRegistry)) return 'drop';
+          return this.isAgentFreeForManualCommand(agentById.milo) && !activityDirector.isMiloTugActive
+            ? 'ready'
+            : 'wait';
+        },
         execute: () =>
           activityDirector.triggerMiloTugRope(
             navGrid,
             worldRegistry,
             agentById,
             agents,
-            activityCallbacks
+            activityCallbacks,
+            { allowNapping: true }
           ),
         immediateToast: '🌈 Milo is fetching his rainbow tug rope to challenge the nearest cat!',
       });
@@ -511,25 +660,16 @@ export class WorldInteractionController {
     const { renderer, buildTool, host, cameraRig, dollhouse, hud } = this.deps;
 
     renderer.domElement.addEventListener('pointerdown', (e) => {
-      this.activePointers.add(e.pointerId);
-      if (this.activePointers.size > 1) {
-        this.hadMultiTouch = true;
-      } else {
-        this.hadMultiTouch = false;
-        this.downPointerId = e.pointerId;
-        this.downPointerType = e.pointerType || 'mouse';
-        this.downX = e.clientX;
-        this.downY = e.clientY;
-      }
+      this.gestureTracker.onPointerDown(e.pointerId, e.pointerType || 'mouse', e.clientX, e.clientY);
       this.deps.onCanvasPointerDown?.();
     });
 
-    renderer.domElement.addEventListener('pointercancel', (e) => {
-      this.activePointers.delete(e.pointerId);
-      if (this.activePointers.size === 0) {
-        this.hadMultiTouch = false;
-        this.downPointerId = null;
-      }
+    window.addEventListener('pointercancel', (e) => {
+      this.gestureTracker.onPointerCancel(e.pointerId);
+    });
+
+    window.addEventListener('blur', () => {
+      this.gestureTracker.resetAll();
     });
 
     renderer.domElement.addEventListener('pointermove', (e) => {
@@ -548,7 +688,7 @@ export class WorldInteractionController {
       }
     });
 
-    renderer.domElement.addEventListener('pointerup', (e) => this.handlePointerUp(e));
+    window.addEventListener('pointerup', (e) => this.handlePointerUp(e));
     window.addEventListener('keydown', (e) => this.handleKeyDown(e));
 
     const handleResize = () => {
@@ -566,22 +706,19 @@ export class WorldInteractionController {
   }
 
   private handlePointerUp(e: PointerEvent): void {
-    this.activePointers.delete(e.pointerId);
-    const wasMultiTouch = this.hadMultiTouch;
-    const matchedDown = this.downPointerId === null || this.downPointerId === e.pointerId;
-    if (this.activePointers.size === 0) {
-      this.hadMultiTouch = false;
-      this.downPointerId = null;
+    const releasedOnCanvas = e.target === this.deps.renderer.domElement;
+    if (
+      !this.gestureTracker.onPointerUp(
+        e.pointerId,
+        e.pointerType || 'mouse',
+        e.button,
+        e.clientX,
+        e.clientY,
+        releasedOnCanvas
+      )
+    ) {
+      return;
     }
-    // Never fire a click/tap when finishing a 2-finger pinch-zoom or 2-finger pan gesture!
-    if (wasMultiTouch || !matchedDown) return;
-
-    const isTouch = (e.pointerType || this.downPointerType) === 'touch';
-    if (!isTouch && e.button !== 0) return;
-
-    const moved = Math.hypot(e.clientX - this.downX, e.clientY - this.downY);
-    const maxTapSlop = isTouch ? 14 : 6;
-    if (moved > maxTapSlop) return;
 
     const {
       hud,
@@ -627,7 +764,40 @@ export class WorldInteractionController {
     }
     const activeAgent = agentById[getSelectedAgentId()];
 
-    if (activityDirector.isRaniWaitingOutside && this.raycastClickedRani()) {
+    // Gather all 3D interactive hits and pick strictly by nearest camera distance so closer
+    // interior pets/furniture are NEVER hijacked by the parked BMW or exterior doors behind them!
+    const candidates: RankedRaycastHit<unknown>[] = [];
+    if (activityDirector.isRaniWaitingOutside) {
+      const raniHit = this.raycastClickedRani();
+      if (raniHit) {
+        candidates.push({ kind: 'rani_outside', distance: raniHit.distance, payload: true });
+      }
+    }
+    const bmwHit = this.raycastBmwConvertible();
+    if (bmwHit) {
+      candidates.push({ kind: 'bmw', distance: bmwHit.distance, payload: true });
+    }
+    const doorHit = this.raycastExteriorDoor();
+    if (doorHit) {
+      candidates.push({ kind: 'door', distance: doorHit.distance, payload: doorHit.kind });
+    }
+    const petHit = this.raycastClickedPet();
+    if (petHit && !agentById[petHit.id].isOutdoors) {
+      candidates.push({ kind: 'pet', distance: petHit.distance, payload: petHit.id });
+    }
+    const furnitureHit = this.raycastFurnitureHit();
+    if (furnitureHit) {
+      candidates.push({ kind: 'furniture', distance: furnitureHit.distance, payload: furnitureHit.obj });
+    }
+
+    const floorHit = this.raycastFloor();
+    const maxExteriorDistance = Math.min(
+      floorHit ? floorHit.distance : Infinity,
+      this.raycastOpaqueWallDistance()
+    );
+    const nearest = pickNearestRaycastHit(candidates, maxExteriorDistance);
+
+    if (nearest?.kind === 'rani_outside') {
       const doorLabel = activityDirector.activeRaniDoor === 'back' ? 'Back Door' : 'Front Door';
       this.submitManualAction({
         channel: 'kandy',
@@ -635,11 +805,15 @@ export class WorldInteractionController {
         label: `👑 Let Queen Rani in (${doorLabel})`,
         agentIds: ['kandy'],
         dedupeKey: 'kandy:let_rani_in',
-        canRunNow: () =>
-          !setSceneDirector.isSceneActive &&
-          !agentById.kandy.onStairs &&
-          !activityDirector.isKandyOnToilet &&
-          !agentById.kandy.inScriptOverride,
+        evaluate: () => {
+          if (!activityDirector.isRaniWaitingOutside) return 'drop';
+          return !setSceneDirector.isSceneActive &&
+            !agentById.kandy.onStairs &&
+            !activityDirector.isKandyOnToilet &&
+            !agentById.kandy.inScriptOverride
+            ? 'ready'
+            : 'wait';
+        },
         execute: () =>
           activityDirector.summonKandyToLetRaniIn(navGrid, agentById, agents, activityCallbacks),
         immediateToast: `👑 Kandy is heading to open the ${doorLabel} for Queen Rani!`,
@@ -649,7 +823,7 @@ export class WorldInteractionController {
 
     // Click the parked Alpine White 2009 BMW 335i E93 Convertible on the East street -> Roof Down / Up!
     // Strictly decorative & unreachable by characters/pets — user-controlled hardtop fold only.
-    if (this.raycastBmwConvertible()) {
+    if (nearest?.kind === 'bmw') {
       const car = dollhouse.garden.bmwCar;
       const roofState = car.getRoofState();
       const willPutDown = roofState.target === 'up';
@@ -677,8 +851,8 @@ export class WorldInteractionController {
     }
 
     // Click Front Door or Kitchen Back Door (w/ Cat Flap!)
-    const clickedDoor = this.raycastExteriorDoor();
-    if (clickedDoor) {
+    if (nearest?.kind === 'door') {
+      const clickedDoor = nearest.payload as 'front' | 'back';
       const doorLabel = clickedDoor === 'back' ? 'Back Door' : 'Front Door';
       if (activityDirector.isRaniWaitingOutside && activityDirector.activeRaniDoor === clickedDoor) {
         this.submitManualAction({
@@ -687,11 +861,15 @@ export class WorldInteractionController {
           label: `👑 Let Queen Rani in (${doorLabel})`,
           agentIds: ['kandy'],
           dedupeKey: `kandy:let_rani_in:${clickedDoor}`,
-          canRunNow: () =>
-            !setSceneDirector.isSceneActive &&
-            !agentById.kandy.onStairs &&
-            !activityDirector.isKandyOnToilet &&
-            !agentById.kandy.inScriptOverride,
+          evaluate: () => {
+            if (!activityDirector.isRaniWaitingOutside) return 'drop';
+            return !setSceneDirector.isSceneActive &&
+              !agentById.kandy.onStairs &&
+              !activityDirector.isKandyOnToilet &&
+              !agentById.kandy.inScriptOverride
+              ? 'ready'
+              : 'wait';
+          },
           execute: () =>
             activityDirector.summonKandyToLetRaniIn(navGrid, agentById, agents, activityCallbacks),
           immediateToast: `👑 Kandy is opening the ${doorLabel} to let Queen Rani in!`,
@@ -763,8 +941,8 @@ export class WorldInteractionController {
     }
 
     // Click any household pet -> Belly-Up Floor Roll & Affection Menu (+ Milo Rainbow Tug-of-War!)
-    const clickedPetId = this.raycastClickedPet();
-    if (clickedPetId && !agentById[clickedPetId].isOutdoors) {
+    if (nearest?.kind === 'pet') {
+      const clickedPetId = nearest.payload as AffectionPetId;
       const petAgent = agentById[clickedPetId];
       const petActions: Array<{ label: string; onClick: () => void }> = [
         {
@@ -784,7 +962,9 @@ export class WorldInteractionController {
                   navGrid,
                   activityAgents,
                   agents,
-                  activityCallbacks
+                  activityCallbacks,
+                  undefined,
+                  true
                 ),
               immediateToast: `🐾 ${petAgent.displayName} rolled belly-up looking for rubs!`,
             });
@@ -810,7 +990,8 @@ export class WorldInteractionController {
                   activityAgents,
                   agents,
                   activityCallbacks,
-                  'kandy'
+                  'kandy',
+                  true
                 ),
               immediateToast: `💕 Kandy is coming over to give ${petAgent.displayName} extra-affectionate belly rubs!`,
             });
@@ -828,16 +1009,23 @@ export class WorldInteractionController {
               label: '🌈 Rainbow Tug-of-War',
               agentIds: ['milo'],
               dedupeKey: 'milo:tug_rope',
-              canRunNow: () =>
-                this.isAgentFreeForManualCommand(agentById.milo) &&
-                !activityDirector.isMiloTugActive,
+              evaluate: () => {
+                if (!activityDirector.hasToyInWorldOrActiveRoutine('milo_tug_rope', worldRegistry)) {
+                  return 'drop';
+                }
+                return this.isAgentFreeForManualCommand(agentById.milo) &&
+                  !activityDirector.isMiloTugActive
+                  ? 'ready'
+                  : 'wait';
+              },
               execute: () =>
                 activityDirector.triggerMiloTugRope(
                   navGrid,
                   worldRegistry,
                   activityAgents,
                   agents,
-                  activityCallbacks
+                  activityCallbacks,
+                  { allowNapping: true }
                 ),
               immediateToast: '🌈 Milo is fetching his rainbow tug rope!',
             });
@@ -849,9 +1037,8 @@ export class WorldInteractionController {
       return;
     }
 
-    const furnitureHit = this.raycastFurnitureHit();
-    const clickedObj = furnitureHit?.obj ?? null;
-    if (clickedObj) {
+    if (nearest?.kind === 'furniture') {
+      const clickedObj = nearest.payload as PlacedObject;
       if (this.handleFurnitureContextMenu(e, clickedObj, activeAgent)) {
         return;
       }
@@ -881,7 +1068,6 @@ export class WorldInteractionController {
     }
 
     // Click any walkable floor tile to command smooth multi-floor A* walking (queued if busy!)
-    const floorHit = this.raycastFloor();
     if (floorHit) {
       const tile = worldToTile(floorHit.point.x, floorHit.point.z, floorHit.floor);
       const agentId = activeAgent.id as HouseholdCharacterId;
@@ -891,7 +1077,10 @@ export class WorldInteractionController {
         label: `Walk to Floor ${tile.floor + 1}`,
         agentIds: [agentId],
         dedupeKey: `${agentId}:walk:${tile.floor}:${tile.x}:${tile.z}`,
-        canRunNow: () => this.isAgentFreeForManualCommand(activeAgent),
+        evaluate: () => {
+          if (!navGrid.isWalkable(tile.floor, tile.x, tile.z)) return 'drop';
+          return this.isAgentFreeForManualCommand(activeAgent) ? 'ready' : 'wait';
+        },
         execute: () => {
           if (activeAgent.walkToTile(navGrid, tile, `Walking to floor ${tile.floor + 1}`, agents)) {
             dollhouse.showMoveMarker(tileToWorld(tile.x, tile.z, tile.floor));
@@ -899,6 +1088,7 @@ export class WorldInteractionController {
           }
           return false;
         },
+        droppedToast: `🚫 ${activeAgent.displayName} can't reach that spot right now.`,
       });
     }
 
@@ -1206,20 +1396,27 @@ export class WorldInteractionController {
             label: '🧸 Mr. Teddy in Living Room',
             agentIds: ['milo'],
             dedupeKey: 'milo:teddy',
-            canRunNow: () =>
-              this.isAgentFreeForManualCommand(agentById.milo) &&
-              !activityDirector.isMiloTeddyRoutineActive &&
-              !(
-                agentById.kandy.floor === 0 &&
-                agentById.kandy.currentRoom === 'living_room'
-              ),
+            evaluate: () => {
+              if (!activityDirector.hasToyInWorldOrActiveRoutine('milo_teddy', worldRegistry)) {
+                return 'drop';
+              }
+              return this.isAgentFreeForManualCommand(agentById.milo) &&
+                !activityDirector.isMiloTeddyRoutineActive &&
+                !(
+                  agentById.kandy.floor === 0 &&
+                  agentById.kandy.currentRoom === 'living_room'
+                )
+                ? 'ready'
+                : 'wait';
+            },
             execute: () =>
               activityDirector.triggerMiloTeddyRoutine(
                 navGrid,
                 worldRegistry,
                 activityAgents,
                 agents,
-                activityCallbacks
+                activityCallbacks,
+                true
               ),
             immediateToast: '🧸 Milo is sneaking Mr. Teddy to the center of the Living Room!',
           });
@@ -1241,16 +1438,23 @@ export class WorldInteractionController {
               label: '🌈 Rainbow Tug-of-War',
               agentIds: ['milo'],
               dedupeKey: 'milo:tug_rope',
-              canRunNow: () =>
-                this.isAgentFreeForManualCommand(agentById.milo) &&
-                !activityDirector.isMiloTugActive,
+              evaluate: () => {
+                if (!activityDirector.hasToyInWorldOrActiveRoutine('milo_tug_rope', worldRegistry)) {
+                  return 'drop';
+                }
+                return this.isAgentFreeForManualCommand(agentById.milo) &&
+                  !activityDirector.isMiloTugActive
+                  ? 'ready'
+                  : 'wait';
+              },
               execute: () =>
                 activityDirector.triggerMiloTugRope(
                   navGrid,
                   worldRegistry,
                   activityAgents,
                   agents,
-                  activityCallbacks
+                  activityCallbacks,
+                  { allowNapping: true }
                 ),
               immediateToast: '🌈 Milo is fetching his rainbow tug rope!',
             });

@@ -134,7 +134,7 @@ function loadSculptedTiaraTemplate(loader: GLTFLoader): Promise<THREE.Group> | n
       const tpl = gltf.scene;
       tpl.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
-          obj.castShadow = true;
+          obj.castShadow = false;
           obj.receiveShadow = true;
           const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
           for (const m of mats) {

@@ -1,6 +1,6 @@
-# BiddyBooSims — 3D `.glb` Assets Inventory (`V2.38`)
+# BiddyBooSims — 3D `.glb` Assets Inventory (`V2.47`)
 
-All character, hero costume, animation library, and signature hero prop `.glb` files live in this folder and are wired declaratively in [`src/config/assetManifest.ts`](../../../src/config/assetManifest.ts). Every model is compressed with **WebP textures** for fast startup, and hero costumes + visiting Ginger load **lazily on demand**.
+All character, hero costume, animation library, and signature hero prop `.glb` files live in this folder and are wired declaratively in [`src/config/assetManifest.ts`](../../../src/config/assetManifest.ts). Every model ships with **WebP textures + `EXT_meshopt_compression` + quantized vertex/animation buffers** (`36.33 MB → 11.56 MB` total; `21.67 MB → 6.64 MB` cold-boot), decoded via Three.js' built-in `MeshoptDecoder` in [`src/render/gltfAssetPool.ts`](../../../src/render/gltfAssetPool.ts). Hero costumes + visiting Ginger load **lazily on demand**.
 
 ## Shipped Models (15 `.glb` Files)
 
@@ -24,5 +24,6 @@ All character, hero costume, animation library, and signature hero prop `.glb` f
 
 ## Swapping or Upgrading Models
 - Replace any `.glb` in this folder or update paths in `src/config/assetManifest.ts` — zero simulation or pathfinding changes required.
+- After dropping any new uncompressed `.glb`, run `npm run optimize:glbs` (`scripts/optimize-glbs.mjs`) to apply idempotent Meshopt compression, animation resampling, and micro-prop/quadruped triangle optimization (already-compressed files are skipped automatically unless `--force` is passed).
 - Vite serves `public/assets/models/` fresh from disk via `servePublicModelsPlugin()` in `vite.config.ts` while ignoring binary files in chokidar to prevent Windows file locks.
-- Clicking **✨ 3D Cast** in the bottom HUD switches instantaneously between these `.glb` models and the built-in articulated Classic procedural rigs.
+- Clicking **✨ 3D Cast** in the bottom HUD lazily loads the Classic procedural rigs chunk on demand and switches cleanly between `.glb` and Classic models.

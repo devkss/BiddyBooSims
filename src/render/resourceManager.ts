@@ -113,6 +113,17 @@ const MATERIAL_TEXTURE_SLOTS = [
   'emissiveMap',
   'alphaMap',
   'aoMap',
+  'envMap',
+  'lightMap',
+  'displacementMap',
+  'clearcoatMap',
+  'clearcoatRoughnessMap',
+  'clearcoatNormalMap',
+  'sheenColorMap',
+  'sheenRoughnessMap',
+  'specularMap',
+  'transmissionMap',
+  'thicknessMap',
 ] as const;
 
 function disposeMaterial(mat: THREE.Material): void {
@@ -139,7 +150,8 @@ export function markSharedObject3D<T extends THREE.Object3D>(root: T): T {
       node instanceof THREE.Mesh ||
       node instanceof THREE.Line ||
       node instanceof THREE.LineSegments ||
-      node instanceof THREE.Points
+      node instanceof THREE.Points ||
+      node instanceof THREE.Sprite
     ) {
       const geo = node.geometry;
       if (geo instanceof THREE.BufferGeometry) {
@@ -179,8 +191,12 @@ export function disposeObject3D(root: THREE.Object3D | null | undefined): number
       node instanceof THREE.Mesh ||
       node instanceof THREE.Line ||
       node instanceof THREE.LineSegments ||
-      node instanceof THREE.Points
+      node instanceof THREE.Points ||
+      node instanceof THREE.Sprite
     ) {
+      if (node instanceof THREE.InstancedMesh) {
+        node.dispose();
+      }
       const geo = node.geometry;
       if (geo instanceof THREE.BufferGeometry && !geo.userData?.sharedResource && !disposedGeos.has(geo)) {
         geo.dispose();

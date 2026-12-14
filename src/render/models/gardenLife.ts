@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { markSharedTexture } from '../resourceManager';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { disposeObject3D, markSharedTexture } from '../resourceManager';
 
 let cachedCandyStripeTex: THREE.CanvasTexture | null = null;
 function getCandyStripeTexture(): THREE.CanvasTexture | null {
@@ -52,7 +53,7 @@ export function buildYellowGardenFlowerMesh(): THREE.Group {
   // Slender green stem
   const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.011, 0.16, 8), stemMat);
   stem.position.set(0, 0.08, 0);
-  stem.castShadow = true;
+  stem.castShadow = false;
   g.add(stem);
 
   // Two jaunty side leaves
@@ -61,7 +62,7 @@ export function buildYellowGardenFlowerMesh(): THREE.Group {
     leaf.scale.set(1.5, 0.35, 0.75);
     leaf.position.set(sx * 0.032, 0.055 + (sx > 0 ? 0.018 : 0), 0);
     leaf.rotation.z = sx * 0.42;
-    leaf.castShadow = true;
+    leaf.castShadow = false;
     g.add(leaf);
   }
 
@@ -79,7 +80,7 @@ export function buildYellowGardenFlowerMesh(): THREE.Group {
     petal.position.set(Math.cos(a) * 0.034, 0.004, Math.sin(a) * 0.034);
     petal.rotation.y = -a;
     petal.rotation.z = 0.18;
-    petal.castShadow = true;
+    petal.castShadow = false;
     head.add(petal);
   }
   g.add(head);
@@ -105,7 +106,7 @@ export function buildRedRoseFlowerMesh(): THREE.Group {
   // Regal emerald rose stem
   const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.0115, 0.185, 8), stemMat);
   stem.position.set(0, 0.0925, 0);
-  stem.castShadow = true;
+  stem.castShadow = false;
   g.add(stem);
 
   // Twin pointed rose leaves
@@ -114,7 +115,7 @@ export function buildRedRoseFlowerMesh(): THREE.Group {
     leaf.scale.set(1.55, 0.3, 0.85);
     leaf.position.set(sx * 0.036, 0.068 + (sx > 0 ? 0.02 : 0), 0);
     leaf.rotation.z = sx * 0.46;
-    leaf.castShadow = true;
+    leaf.castShadow = false;
     g.add(leaf);
   }
 
@@ -135,7 +136,7 @@ export function buildRedRoseFlowerMesh(): THREE.Group {
     outerPetal.position.set(Math.cos(a) * 0.028, 0.014, Math.sin(a) * 0.028);
     outerPetal.rotation.y = -a + Math.PI / 2;
     outerPetal.rotation.x = 0.36;
-    outerPetal.castShadow = true;
+    outerPetal.castShadow = false;
     bloom.add(outerPetal);
   }
 
@@ -191,13 +192,15 @@ export function buildGardenCandyStickMesh(): THREE.Group {
   // Glossy upright candy stick shaft + classic curved candy-cane hook top!
   const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.019, 0.195, 14), candyMat);
   shaft.position.set(0, 0.098, 0);
-  shaft.castShadow = true;
+  shaft.castShadow = false;
   shaft.receiveShadow = true;
+  shaft.userData.isCandyStripe = true;
   g.add(shaft);
 
   const hook = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.0175, 10, 18, Math.PI), candyMat);
   hook.position.set(0.036, 0.195, 0);
-  hook.castShadow = true;
+  hook.castShadow = false;
+  hook.userData.isCandyStripe = true;
   g.add(hook);
 
   const hookTip = new THREE.Mesh(new THREE.SphereGeometry(0.0175, 10, 8), endCapMat);
@@ -218,6 +221,136 @@ export function buildGardenCandyStickMesh(): THREE.Group {
   }
 
   return g;
+}
+
+export interface InstancedGardenFlowerTemplates {
+  yellowGeo: THREE.BufferGeometry;
+  roseGeo: THREE.BufferGeometry;
+  candyStickGeo: THREE.BufferGeometry;
+  candyAccentGeo: THREE.BufferGeometry;
+  vertexColorMat: THREE.MeshStandardMaterial;
+  candyStripeMat: THREE.MeshStandardMaterial;
+}
+
+function mergeGroupToVertexColoredGeometry(
+  group: THREE.Group,
+  predicate?: (mesh: THREE.Mesh) => boolean
+): THREE.BufferGeometry {
+  group.updateMatrixWorld(true);
+  const parts: THREE.BufferGeometry[] = [];
+  group.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    if (predicate && !predicate(obj)) return;
+    const raw = obj.geometry;
+    if (!raw?.attributes?.position) return;
+    const g = raw.index ? raw.toNonIndexed() : raw.clone();
+    g.applyMatrix4(obj.matrixWorld);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    // Strip UV / extra attributes so all primitives share identical position + normal + color layout
+    for (const attrName of Object.keys(g.attributes)) {
+      if (attrName !== 'position' && attrName !== 'normal') {
+        g.deleteAttribute(attrName);
+      }
+    }
+    const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+    const color =
+      mat && 'color' in mat && (mat as THREE.MeshStandardMaterial).color instanceof THREE.Color
+        ? (mat as THREE.MeshStandardMaterial).color
+        : new THREE.Color(0xffffff);
+    const vCount = g.attributes.position.count;
+    const colors = new Float32Array(vCount * 3);
+    for (let i = 0; i < vCount; i++) {
+      colors[i * 3] = color.r;
+      colors[i * 3 + 1] = color.g;
+      colors[i * 3 + 2] = color.b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    parts.push(g);
+  });
+
+  const merged = mergeGeometries(parts, false);
+  for (const p of parts) p.dispose();
+  if (!merged) {
+    throw new Error('Failed to merge instanced garden flower geometry');
+  }
+  return merged;
+}
+
+function mergeGroupToTexturedGeometry(
+  group: THREE.Group,
+  predicate: (mesh: THREE.Mesh) => boolean
+): THREE.BufferGeometry {
+  group.updateMatrixWorld(true);
+  const parts: THREE.BufferGeometry[] = [];
+  group.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh) || !predicate(obj)) return;
+    const raw = obj.geometry;
+    if (!raw?.attributes?.position) return;
+    const g = raw.index ? raw.toNonIndexed() : raw.clone();
+    g.applyMatrix4(obj.matrixWorld);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    for (const attrName of Object.keys(g.attributes)) {
+      if (attrName !== 'position' && attrName !== 'normal' && attrName !== 'uv') {
+        g.deleteAttribute(attrName);
+      }
+    }
+    parts.push(g);
+  });
+  const merged = mergeGeometries(parts, false);
+  for (const p of parts) p.dispose();
+  if (!merged) {
+    throw new Error('Failed to merge instanced candy-stick geometry');
+  }
+  return merged;
+}
+
+/**
+ * Builds merged single-draw-call templates for all 3 outdoor lawn bloom varieties
+ * (`yellow_flower`, `red_rose`, and striped `candy_stick`), reducing up to 64 lawn
+ * blooms from ~700 individual meshes & ~500 shadow casters to 4 instanced draw calls.
+ */
+export function buildInstancedGardenFlowerTemplates(): InstancedGardenFlowerTemplates {
+  const yellowGroup = buildYellowGardenFlowerMesh();
+  const roseGroup = buildRedRoseFlowerMesh();
+  const candyGroup = buildGardenCandyStickMesh();
+
+  const yellowGeo = mergeGroupToVertexColoredGeometry(yellowGroup);
+  const roseGeo = mergeGroupToVertexColoredGeometry(roseGroup);
+  const candyStickGeo = mergeGroupToTexturedGeometry(
+    candyGroup,
+    (m) => Boolean(m.userData?.isCandyStripe)
+  );
+  const candyAccentGeo = mergeGroupToVertexColoredGeometry(
+    candyGroup,
+    (m) => !m.userData?.isCandyStripe
+  );
+
+  disposeObject3D(yellowGroup);
+  disposeObject3D(roseGroup);
+  disposeObject3D(candyGroup);
+
+  const stripeTex = getCandyStripeTexture();
+  const vertexColorMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    vertexColors: true,
+    roughness: 0.56,
+    metalness: 0.04,
+  });
+  const candyStripeMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    ...(stripeTex ? { map: stripeTex } : { color: 0xf43f5e }),
+    roughness: 0.18,
+    metalness: 0.06,
+  });
+
+  return {
+    yellowGeo,
+    roseGeo,
+    candyStickGeo,
+    candyAccentGeo,
+    vertexColorMat,
+    candyStripeMat,
+  };
 }
 
 /**

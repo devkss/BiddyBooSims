@@ -9,9 +9,24 @@ export type ViewportLayoutMode =
 export interface ViewportDetectionInput {
   width: number;
   height: number;
+  /** Physical/layout short side so soft keyboards on iPad & Android don't morph Tablet into Phone rails */
+  screenShortSide?: number;
+  /** True when device orientation is genuinely Portrait (prevents a Portrait soft keyboard from dismissing the gate) */
+  isPortraitOrientation?: boolean;
   isCoarseTouchPrimary: boolean;
   /** Optional explicit override via `?mobile=1` / `?mobile=phone` / `?mobile=tablet` for QA previewing */
   queryOverride?: 'auto' | 'mobile' | 'desktop';
+}
+
+export interface SafeMenuPadsInput {
+  viewportWidth: number;
+  viewportHeight: number;
+  isTouch: boolean;
+  isPhoneRail: boolean;
+  leftRailRight?: number;
+  rightRailLeft?: number;
+  topBarBottom?: number;
+  replayBarTop?: number;
 }
 
 export interface MobileGpuProfile {
@@ -46,9 +61,47 @@ export function classifyViewportLayout(input: ViewportDetectionInput): ViewportL
 
   const w = Math.max(1, input.width);
   const h = Math.max(1, input.height);
-  if (w < h) return 'portrait-blocked';
+  if (input.isPortraitOrientation === true || (input.isPortraitOrientation === undefined && w < h)) {
+    return 'portrait-blocked';
+  }
 
-  return h <= 540 ? 'phone-landscape' : 'tablet-landscape';
+  const effectiveShortSide =
+    input.screenShortSide && input.screenShortSide > 0
+      ? Math.max(h, Math.min(input.screenShortSide, w))
+      : h;
+  return effectiveShortSide <= 540 ? 'phone-landscape' : 'tablet-landscape';
+}
+
+/**
+ * Computes safe edge paddings for floating context menus by measuring live rail/bar geometry
+ * (preventing overlap with Dynamic Island / notched iPhone side rails or an open mobile Replay Bar).
+ */
+export function computeSafeMenuPads(input: SafeMenuPadsInput): {
+  padLeft: number;
+  padRight: number;
+  padTop: number;
+  padBottom: number;
+} {
+  let padLeft = input.isPhoneRail ? 58 : 12;
+  let padRight = input.isPhoneRail ? 58 : 12;
+  let padTop = input.isTouch ? 48 : 70;
+  let padBottom = input.isTouch ? 14 : 18;
+
+  if (input.isPhoneRail) {
+    if (input.leftRailRight && input.leftRailRight > 0 && input.leftRailRight < input.viewportWidth * 0.4) {
+      padLeft = Math.max(padLeft, Math.ceil(input.leftRailRight + 6));
+    }
+    if (input.rightRailLeft && input.rightRailLeft > input.viewportWidth * 0.6) {
+      padRight = Math.max(padRight, Math.ceil(input.viewportWidth - input.rightRailLeft + 6));
+    }
+  }
+  if (input.topBarBottom && input.topBarBottom > 0 && input.topBarBottom < input.viewportHeight * 0.35) {
+    padTop = Math.max(padTop, Math.ceil(input.topBarBottom + 6));
+  }
+  if (input.replayBarTop && input.replayBarTop > input.viewportHeight * 0.5 && input.replayBarTop < input.viewportHeight) {
+    padBottom = Math.max(padBottom, Math.ceil(input.viewportHeight - input.replayBarTop + 6));
+  }
+  return { padLeft, padRight, padTop, padBottom };
 }
 
 /**
@@ -135,6 +188,7 @@ export class MobileViewportController {
 
   private readonly handlers: MobileViewportHandlers;
   private readonly coarseQuery: MediaQueryList | null;
+  private readonly portraitQuery: MediaQueryList | null;
   private readonly queryOverride: 'auto' | 'mobile' | 'desktop';
 
   private layoutMode: ViewportLayoutMode = 'desktop';
@@ -149,6 +203,10 @@ export class MobileViewportController {
     this.coarseQuery =
       typeof window !== 'undefined' && typeof window.matchMedia === 'function'
         ? window.matchMedia('(hover: none) and (pointer: coarse)')
+        : null;
+    this.portraitQuery =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(orientation: portrait)')
         : null;
     this.queryOverride = this.readQueryOverride();
 
@@ -202,8 +260,17 @@ export class MobileViewportController {
   }
 
   getGpuProfile(): MobileGpuProfile {
-    const minSide = Math.min(window.innerWidth || 1024, window.innerHeight || 768);
-    return getMobileGpuProfile(this.layoutMode, minSide <= 540);
+    const shortSide = this.getStableShortSide(window.innerWidth || 1024, window.innerHeight || 768);
+    return getMobileGpuProfile(this.layoutMode, shortSide <= 540);
+  }
+
+  private getStableShortSide(vw: number, vh: number): number {
+    // On real touch devices (iOS & Android layout-resizing keyboards), screen.width/height stays
+    // stable while the soft keyboard opens; under desktop ?mobile=1 QA override, follow window size.
+    if (this.queryOverride === 'auto' && typeof window !== 'undefined' && window.screen?.width && window.screen?.height) {
+      return Math.min(window.screen.width, window.screen.height);
+    }
+    return Math.min(window.innerWidth || vw, window.innerHeight || vh);
   }
 
   setWallModeLabel(mode: WallCutawayMode): void {
@@ -273,10 +340,17 @@ export class MobileViewportController {
 
   refreshLayout(notify = true): void {
     const { width, height } = this.getViewportSize();
+    const layoutShortSide = this.getStableShortSide(width, height);
     const isCoarseTouchPrimary = Boolean(this.coarseQuery?.matches);
+    const isPortraitOrientation =
+      this.queryOverride === 'auto' && this.portraitQuery
+        ? this.portraitQuery.matches
+        : (window.innerWidth || width) < (window.innerHeight || height);
     const next = classifyViewportLayout({
       width,
       height,
+      screenShortSide: layoutShortSide,
+      isPortraitOrientation,
       isCoarseTouchPrimary,
       queryOverride: this.queryOverride,
     });

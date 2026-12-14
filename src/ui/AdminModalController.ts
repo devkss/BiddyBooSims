@@ -12,6 +12,8 @@ export interface AdminModalHandlers {
   onToast: (message: string) => void;
   isBuildModeActive: () => boolean;
   isSimStudioOpen: () => boolean;
+  /** Set true when the caller already owns the `#btn-admin` click listener (lazy-load wrapper). */
+  skipAdminButtonBind?: boolean;
 }
 
 /**
@@ -157,7 +159,9 @@ export class AdminModalController {
   }
 
   private bindEvents(): void {
-    this.adminBtn?.addEventListener('click', () => this.open());
+    if (!this.handlers.skipAdminButtonBind) {
+      this.adminBtn?.addEventListener('click', () => this.open());
+    }
 
     this.overlay?.addEventListener('click', (e) => {
       if (e.target === this.overlay) {

@@ -1,5 +1,7 @@
 import type { HouseholdCharacterId } from '../render/CharacterRig';
 
+export type ManualActionReadiness = 'ready' | 'wait' | 'drop';
+
 export interface QueuedManualAction {
   /** Logical queue channel (typically lead character ID or `'scene'` for Set Scenes). */
   channel: string;
@@ -9,14 +11,23 @@ export interface QueuedManualAction {
   agentIds: readonly HouseholdCharacterId[];
   /** Optional deduplication signature to avoid queuing identical back-to-back clicks. */
   dedupeKey?: string;
-  /** Returns true when all required characters & preconditions are ready to launch immediately. */
-  canRunNow: () => boolean;
+  /**
+   * Optional tri-state readiness check:
+   * - `'ready'`: preconditions met, attempt `execute()`
+   * - `'wait'`: temporarily busy, keep queued in FIFO order
+   * - `'drop'`: target became stale/impossible, evict immediately without blocking the channel
+   */
+  evaluate?: () => ManualActionReadiness;
+  /** Backwards-compatible boolean readiness check (used when `evaluate` is omitted). */
+  canRunNow?: () => boolean;
   /** Executes the action; returns true if successfully launched. */
   execute: () => boolean;
   /** Optional lifetime in seconds before an unfulfilled stale action expires (default 120s). */
   ttlSec?: number;
   /** Optional callback invoked when the action launches (either immediately or from queue). */
   onStarted?: (wasQueued: boolean) => void;
+  /** Optional callback invoked when an action is dropped as stale/impossible or fails execution. */
+  onDropped?: () => void;
 }
 
 interface InternalQueuedItem extends QueuedManualAction {
@@ -24,8 +35,8 @@ interface InternalQueuedItem extends QueuedManualAction {
 }
 
 export interface SubmitManualActionResult {
-  status: 'executed' | 'queued' | 'duplicate';
-  /** Number of pending actions currently queued on this channel (0 when executed immediately). */
+  status: 'executed' | 'queued' | 'duplicate' | 'dropped';
+  /** Number of pending actions currently queued on this channel (0 when executed immediately or dropped). */
   channelPending: number;
 }
 
@@ -45,6 +56,11 @@ const MAX_TOTAL_ITEMS = 16;
 export class ManualActionQueue {
   private readonly items: InternalQueuedItem[] = [];
 
+  private resolveReadiness(action: QueuedManualAction): ManualActionReadiness {
+    if (action.evaluate) return action.evaluate();
+    return action.canRunNow?.() ? 'ready' : 'wait';
+  }
+
   submit(action: QueuedManualAction): SubmitManualActionResult {
     const hasConflictAhead = this.items.some(
       (existing) =>
@@ -52,10 +68,20 @@ export class ManualActionQueue {
         existing.agentIds.some((id) => action.agentIds.includes(id))
     );
 
-    if (!hasConflictAhead && action.canRunNow()) {
-      if (action.execute()) {
-        action.onStarted?.(false);
-        return { status: 'executed', channelPending: 0 };
+    if (!hasConflictAhead) {
+      const readiness = this.resolveReadiness(action);
+      if (readiness === 'drop') {
+        action.onDropped?.();
+        return { status: 'dropped', channelPending: 0 };
+      }
+      if (readiness === 'ready') {
+        if (action.execute()) {
+          action.onStarted?.(false);
+          return { status: 'executed', channelPending: 0 };
+        }
+        // Preconditions claimed ready but execution failed -> drop cleanly rather than poisoning channel for 120s!
+        action.onDropped?.();
+        return { status: 'dropped', channelPending: 0 };
       }
     }
 
@@ -132,12 +158,24 @@ export class ManualActionQueue {
         continue;
       }
 
-      if (item.canRunNow() && item.execute()) {
+      const readiness = this.resolveReadiness(item);
+      if (readiness === 'drop') {
         this.items.splice(idx, 1);
-        blockedChannels.add(item.channel);
-        for (const id of item.agentIds) blockedAgents.add(id);
-        item.onStarted?.(true);
-        launched.push(item.label);
+        item.onDropped?.();
+        continue;
+      }
+
+      if (readiness === 'ready') {
+        // Always remove before executing so a failed execute() never poisons the channel at 60Hz for 120s!
+        this.items.splice(idx, 1);
+        if (item.execute()) {
+          blockedChannels.add(item.channel);
+          for (const id of item.agentIds) blockedAgents.add(id);
+          item.onStarted?.(true);
+          launched.push(item.label);
+        } else {
+          item.onDropped?.();
+        }
         continue;
       }
 

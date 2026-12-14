@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { FURNITURE_ASSET_MANIFEST } from '../config/assetManifest';
+import { loadGltfShared } from './gltfAssetPool';
 import { TILE_SIZE } from '../config/houseLayout';
 import type { PlacedObject } from '../sim/WorldRegistry';
 import { buildBakersRackMesh } from './models/bakersRack';
@@ -60,9 +60,7 @@ import {
 import { buildOakWhiteDresserMesh } from './models/oakWhiteDresser';
 import { buildWickerRainbowDrawerMesh } from './models/wickerRainbowDrawer';
 import { buildWroughtIronCoffeeTableMesh } from './models/wroughtIronCoffeeTable';
-import { disableMicroPropShadows, disposeObject3D } from './resourceManager';
-
-const gltfLoader = new GLTFLoader();
+import { disableMicroPropShadows, disposeObject3D, markSharedObject3D } from './resourceManager';
 
 function mat(color: number, roughness = 0.72, metalness = 0.04): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({ color, roughness, metalness });
@@ -597,29 +595,30 @@ export function createFurnitureMeshGroup(placed: PlacedObject): THREE.Group {
 
   const manifest = FURNITURE_ASSET_MANIFEST[placed.def.defId];
   if (manifest?.glbUrl) {
-    gltfLoader.load(
-      manifest.glbUrl,
-      (gltf) => {
+    loadGltfShared(manifest.glbUrl)
+      .then((gltf) => {
+        if (root.userData.disposed) return;
+        markSharedObject3D(gltf.scene);
         root.remove(fallback);
         disposeObject3D(fallback);
-        const model = gltf.scene;
+        const model = gltf.scene.clone(true);
         const s = manifest.scale ?? 1;
         model.scale.setScalar(s);
         model.position.y = manifest.yOffset ?? 0;
         model.rotation.y = manifest.rotationOffsetY ?? 0;
         model.traverse((obj) => {
+          obj.userData.objectId = placed.instanceId;
           if (obj instanceof THREE.Mesh) {
             obj.castShadow = true;
             obj.receiveShadow = true;
           }
         });
+        disableMicroPropShadows(model);
         root.add(model);
-      },
-      undefined,
-      () => {
+      })
+      .catch(() => {
         // Keep stylized procedural fallback seamlessly if .glb isn't present yet
-      }
-    );
+      });
   }
 
   // Tag every child mesh with objectId so raycasting resolves clicks cleanly

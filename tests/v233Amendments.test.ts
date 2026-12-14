@@ -186,10 +186,9 @@ describe('V2.33 Amendments — Milo Size, Toilet 2s Sit & Knee Wipe, Subtle Halo
     kandyRig.setGlbPilotEnabled(false);
     kandyRig.setKandyAction('toilet_wipe');
     kandyRig.syncAndUpdate(0.9, { x: 1, y: 2.9, z: 4 }, 0, 'sitting', 0, false);
-    const torso = kandyRig.root.getObjectByName('kandy_torso');
-    if (torso) {
-      expect(torso.rotation.x).toBeLessThanOrEqual(0.24);
-    }
+    const torso = kandyRig.root.getObjectByName('k_torso');
+    expect(torso).toBeDefined();
+    expect(torso!.rotation.x).toBeLessThanOrEqual(0.24);
   });
 
   it('3. keeps Raja & Billie angel halos subtle when standing and strictly same slim size (no thickening) while running/spinning', () => {

@@ -1,12 +1,8 @@
 import * as THREE from 'three';
 import { CHARACTER_ASSET_MANIFEST } from '../config/assetManifest';
 import type { AgentActivityState } from '../sim/CharacterAgent';
-import {
-  buildClassicCharacter,
-  getSparkleTexture,
-  stdMat,
-  type ClassicRigRefs,
-} from './classic/ClassicCharacterBuilders';
+import type { ClassicRigRefs } from './classic/ClassicCharacterBuilders';
+import { getSparkleTexture, stdMat } from './classic/classicMaterials';
 import { getSharedGltfLoader } from './gltfAssetPool';
 import {
   buildCoffeeMugMesh,
@@ -96,6 +92,25 @@ export type ScenePose =
   | 'extend_paw'
   | 'kiss_paw';
 
+export interface BuiltClassicRigResult {
+  mesh: THREE.Group;
+  clips: Record<RigClipName, THREE.AnimationClip>;
+  refs: ClassicRigRefs;
+}
+
+export type ClassicCharacterBuilderFn = (id: CharacterRigId) => BuiltClassicRigResult;
+
+let syncClassicBuilder: ClassicCharacterBuilderFn | null = null;
+
+/**
+ * Registers an optional synchronous Classic procedural rig builder (used in Vitest setup
+ * so unit tests can inspect classic rigs synchronously while production browser builds
+ * code-split `ClassicCharacterBuilders` behind dynamic `import()`).
+ */
+export function registerClassicCharacterBuilder(fn: ClassicCharacterBuilderFn | null): void {
+  syncClassicBuilder = fn;
+}
+
 export interface CharacterRigOptions {
   /** Defer loading even the everyday base GLB until `ensureBaseGlbLoaded()` is called (used for hidden visiting Ginger). */
   deferGlbLoad?: boolean;
@@ -107,12 +122,13 @@ export class CharacterRig {
 
   private rigContainer = new THREE.Group();
   private classicVisualMesh: THREE.Group | null = null;
+  private classicRigPromise: Promise<void> | null = null;
   private glbAdapter: HumanoidGlbAdapter | null = null;
   private thorGlbAdapter: HumanoidGlbAdapter | null = null;
   private quadGlbAdapter: QuadrupedGlbAdapter | null = null;
   private costumeQuadGlbAdapter: QuadrupedGlbAdapter | null = null;
   private glbPilotEnabled = true;
-  private mixer: THREE.AnimationMixer;
+  private mixer: THREE.AnimationMixer | null = null;
   private actions = new Map<RigClipName, THREE.AnimationAction>();
   private currentClip: RigClipName = 'idle';
   private characterId: CharacterRigId;
@@ -271,29 +287,82 @@ export class CharacterRig {
       characterId === 'kandy' ? 0.26 : characterId === 'milo' ? 0.26 : 0.34
     );
 
-    const built = this.buildCharacterById(characterId);
-    this.classicVisualMesh = built.mesh;
-    this.rigContainer.add(built.mesh);
     this.baseHeadY = characterId === 'kandy' ? 1.88 : characterId === 'milo' ? 0.62 : 0.76;
     this.headSocket.position.set(0, this.baseHeadY, 0);
 
-    // Cache universal bone refs for procedural Set Scene poses (bowing, knee slam, paw kiss, bipedal tap!)
+    if (syncClassicBuilder) {
+      this.mountClassicRig(syncClassicBuilder(characterId));
+    }
+
     if (characterId === 'kandy') {
+      this.buildSmokingEffect();
+    } else {
+      this.buildPetEmotionEffects();
+    }
+
+    // Attempt hot-swap if an external Mixamo/Blender/Meshy .glb is configured in assetManifest.ts
+    // (Hero costume GLBs & deferred visiting characters like Ginger load lazily on demand!)
+    if (!options?.deferGlbLoad) {
+      this.ensureBaseGlbLoaded();
+    }
+  }
+
+  get hasClassicRigLoaded(): boolean {
+    return this.classicVisualMesh !== null;
+  }
+
+  /**
+   * Lazily imports `ClassicCharacterBuilders` (splitting ~100 KB out of the boot bundle)
+   * and mounts the articulated procedural rig on demand when Classic Cast is enabled or a GLB fails.
+   */
+  ensureClassicRigLoaded(): Promise<void> {
+    if (this.classicVisualMesh) return Promise.resolve();
+    if (syncClassicBuilder) {
+      this.mountClassicRig(syncClassicBuilder(this.characterId));
+      return Promise.resolve();
+    }
+    if (!this.classicRigPromise) {
+      this.classicRigPromise = import('./classic/ClassicCharacterBuilders')
+        .then((mod) => {
+          if (!this.classicVisualMesh) {
+            this.mountClassicRig(mod.buildClassicCharacter(this.characterId));
+          }
+        })
+        .catch((err) => {
+          this.classicRigPromise = null;
+          console.warn(`[CharacterRig] Failed to lazy-load Classic rig for ${this.characterId}:`, err);
+        });
+    }
+    return this.classicRigPromise;
+  }
+
+  private mountClassicRig(built: BuiltClassicRigResult): void {
+    if (this.classicVisualMesh) return;
+    this.classicVisualMesh = built.mesh;
+    this.applyClassicRefs(built.refs);
+    this.rigContainer.add(built.mesh);
+
+    // Cache universal bone refs for procedural Set Scene poses (bowing, knee slam, paw kiss, bipedal tap!)
+    if (this.characterId === 'kandy') {
       this.kandyHips = (built.mesh.getObjectByName('k_hips') as THREE.Group) ?? null;
       this.kandyTorso = (built.mesh.getObjectByName('k_torso') as THREE.Group) ?? null;
       this.kandyLegLThigh = (built.mesh.getObjectByName('k_legL_thigh') as THREE.Group) ?? null;
       this.kandyLegLShin = (built.mesh.getObjectByName('k_legL_shin') as THREE.Group) ?? null;
       this.kandyLegRThigh = (built.mesh.getObjectByName('k_legR_thigh') as THREE.Group) ?? null;
       this.kandyLegRShin = (built.mesh.getObjectByName('k_legR_shin') as THREE.Group) ?? null;
+      if (this.smokingGroup && this.kandyRightHand) {
+        this.smokingGroup.position.set(-0.015, -0.02, 0.035);
+        this.kandyRightHand.add(this.smokingGroup);
+      }
     } else {
       const p =
-        characterId === 'rani'
+        this.characterId === 'rani'
           ? 'r'
-          : characterId === 'raja'
+          : this.characterId === 'raja'
             ? 'rj'
-            : characterId === 'billie'
+            : this.characterId === 'billie'
               ? 'b'
-              : characterId === 'milo'
+              : this.characterId === 'milo'
                 ? 'm'
                 : 'gn';
       this.quadBody = (built.mesh.getObjectByName(`${p}_body`) as THREE.Group) ?? null;
@@ -304,39 +373,91 @@ export class CharacterRig {
       this.quadLegBR = (built.mesh.getObjectByName(`${p}_legBR`) as THREE.Group) ?? null;
     }
 
-    if (characterId === 'kandy') {
-      this.buildSmokingEffect();
-    } else {
-      this.buildPetEmotionEffects();
-    }
-
-    this.mixer = new THREE.AnimationMixer(built.mesh);
+    const mixer = new THREE.AnimationMixer(built.mesh);
+    this.mixer = mixer;
+    this.actions.clear();
     for (const [name, clip] of Object.entries(built.clips) as Array<
       [RigClipName, THREE.AnimationClip]
     >) {
-      this.actions.set(name, this.mixer.clipAction(clip));
+      this.actions.set(name, mixer.clipAction(clip));
     }
 
-    const idleAction = this.actions.get('idle');
-    if (idleAction) {
-      idleAction.play();
+    const activeAction = this.actions.get(this.currentClip) ?? this.actions.get('idle');
+    if (activeAction) {
+      activeAction.play();
     }
 
-    // Attempt hot-swap if an external Mixamo/Blender/Meshy .glb is configured in assetManifest.ts
-    // (Hero costume GLBs & deferred visiting characters like Ginger load lazily on demand!)
-    if (!options?.deferGlbLoad) {
-      this.ensureBaseGlbLoaded();
-    }
+    // Re-sync all active runtime state directly onto the newly mounted Classic meshes!
+    this.syncClassicVisualState();
   }
 
+  private syncClassicVisualState(): void {
+    if (this.characterId === 'kandy') {
+      for (const part of this.kandyCasualParts) {
+        part.visible = !this.isThorCostume;
+      }
+      for (const part of this.thorCostumeParts) {
+        part.visible = this.isThorCostume;
+      }
+      this.syncKandyLegVisibility();
+      if (this.kandyMjolnirGroup) {
+        this.kandyMjolnirGroup.visible = this.mjolnirMode !== 'none';
+      }
+      if (this.kandyToiletPaperMesh) {
+        this.kandyToiletPaperMesh.visible = this.kandyAction === 'toilet_wipe';
+      }
+      if (this.kandyHeldKettle) {
+        this.kandyHeldKettle.visible = this.carriedItem === 'kettle';
+      }
+      if (this.kandyHeldMug) {
+        this.kandyHeldMug.visible = this.carriedItem === 'coffee_mug';
+      }
+      if (this.kandyHeldSprayBottle) {
+        this.kandyHeldSprayBottle.visible =
+          this.kandyAction === 'spray_bottle' || this.carriedItem === 'spray_bottle';
+      }
+      if (this.kandyHeldLaserPointer) {
+        this.kandyHeldLaserPointer.visible =
+          this.kandyAction === 'laser_pointer' || this.carriedItem === 'laser_pointer';
+      }
+    } else if (this.characterId === 'rani') {
+      for (const part of this.goddessCostumeParts) {
+        part.visible = this.isGreekGoddess;
+      }
+      for (const part of this.toastedCrispParts) {
+        part.visible = this.isToastedCrisp;
+      }
+    } else if (this.characterId === 'raja') {
+      for (const part of this.speedsterCostumeParts) {
+        part.visible = this.isSpeedster;
+      }
+    } else if (this.characterId === 'billie') {
+      for (const part of this.commanderCostumeParts) {
+        part.visible = this.isCommander;
+      }
+      if (this.policeHaloGroup) {
+        this.policeHaloGroup.visible = this.isSecurityMode;
+        if (this.haloNormalRing) this.haloNormalRing.visible = !this.isSecurityMode;
+        if (this.haloAuraMesh) this.haloAuraMesh.visible = !this.isSecurityMode;
+      }
+    } else if (this.characterId === 'milo') {
+      for (const part of this.superdogCostumeParts) {
+        part.visible = this.isSuperdog;
+      }
+      if (this.miloLaserEyeGlow) {
+        this.miloLaserEyeGlow.visible = this.isLaserEyes;
+      }
+    }
+    this.syncGlbPilotVisibility();
+  }
 
-  private buildCharacterById(id: CharacterRigId): {
-    mesh: THREE.Group;
-    clips: Record<RigClipName, THREE.AnimationClip>;
-  } {
-    const built = buildClassicCharacter(id);
-    this.applyClassicRefs(built.refs);
-    return { mesh: built.mesh, clips: built.clips };
+  private syncSmokingVisibility(): void {
+    if (this.smokingGroup) {
+      // Only show the Classic hand cigarette when Classic Kandy's right hand is mounted & visible
+      // (GLB Kandy renders his own bone-attached cigarette in HumanoidGlbAdapter!)
+      this.smokingGroup.visible =
+        this.isSmoking && Boolean(this.kandyRightHand) && !this.isGlbPilotActive;
+    }
   }
 
   private applyClassicRefs(refs: ClassicRigRefs): void {
@@ -425,6 +546,7 @@ export class CharacterRig {
         .catch((err) => {
           this.baseGlbRequested = false;
           console.warn('[CharacterRig] Humanoid GLB pilot load failed; falling back to Classic rig:', err);
+          void this.ensureClassicRigLoaded();
         });
       return;
     }
@@ -446,6 +568,7 @@ export class CharacterRig {
       .catch((err) => {
         this.baseGlbRequested = false;
         console.warn(`[CharacterRig] Quadruped GLB load failed for ${this.characterId}; falling back to Classic rig:`, err);
+        void this.ensureClassicRigLoaded();
       });
   }
 
@@ -516,6 +639,9 @@ export class CharacterRig {
   /** Zero-risk live toggle between the skinned 3D GLB pilot and Classic procedural rig */
   setGlbPilotEnabled(enabled: boolean): void {
     this.glbPilotEnabled = enabled;
+    if (!enabled) {
+      void this.ensureClassicRigLoaded();
+    }
     this.syncGlbPilotVisibility();
   }
 
@@ -573,6 +699,7 @@ export class CharacterRig {
     if (this.costumeQuadGlbAdapter) {
       this.costumeQuadGlbAdapter.setVisible(useCostumeQuadGlb);
     }
+    this.syncSmokingVisibility();
   }
 
   private mapActivityToClip(state: AgentActivityState): RigClipName {
@@ -752,7 +879,9 @@ export class CharacterRig {
         activeAction.timeScale = 1;
       }
 
-      this.mixer.update(instantSnap && clipChanged ? Math.max(dt, 0.016) : dt);
+      if (this.mixer) {
+        this.mixer.update(instantSnap && clipChanged ? Math.max(dt, 0.016) : dt);
+      }
 
       // Energetic airborne bounding arc pose during zoomie leaps & safe flat-floor cat hop-overs!
       if (leapProgress >= 0 && this.scenePose === 'none' && this.quadBody) {
@@ -2049,9 +2178,7 @@ export class CharacterRig {
       this.kandyHead.rotation.set(0, 0, 0);
     }
     this.isSmoking = active;
-    if (this.smokingGroup) {
-      this.smokingGroup.visible = active;
-    }
+    this.syncSmokingVisibility();
   }
 
   setThorCostume(active: boolean): void {

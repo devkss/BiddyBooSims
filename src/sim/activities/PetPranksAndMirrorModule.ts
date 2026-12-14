@@ -75,7 +75,8 @@ export class PetPranksAndMirrorModule {
     registry: WorldRegistry,
     agents: ActivityAgents,
     allAgents: readonly CharacterAgent[],
-    callbacks: ActivityCallbacks
+    callbacks: ActivityCallbacks,
+    allowNapping = false
   ): boolean {
     if (this.state.teddyPhase !== 'idle' || this.state.blanketPhase !== 'idle' || this.state.guardPhase !== 'idle') {
       return false;
@@ -91,7 +92,7 @@ export class PetPranksAndMirrorModule {
       milo.isOutdoors ||
       milo.onStairs ||
       milo.inScriptOverride ||
-      milo.state === 'napping' ||
+      (!allowNapping && milo.state === 'napping') ||
       this.state.catFlapTrips.has('milo') ||
       this.state.kitchenRefugees.has('milo')
     ) {

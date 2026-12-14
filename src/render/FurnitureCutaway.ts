@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GRID_DEPTH, GRID_WIDTH, TILE_SIZE } from '../config/houseLayout';
 import type { RotationDeg } from '../config/objectCatalog';
 import type { PlacedObject } from '../sim/WorldRegistry';
@@ -73,15 +74,9 @@ export function getFurnitureCutawayStyle(_worldBack?: BackNormal2D): FurnitureCu
   return 'xray_blueprint';
 }
 
-interface TrackedMaterialState {
-  mat: THREE.Material;
-  origOpacity: number;
-  origTransparent: boolean;
-  origDepthWrite: boolean;
-}
-
 interface TrackedMeshState {
   mesh: THREE.Mesh;
+  origMaterial: THREE.Material | THREE.Material[];
   origCastShadow: boolean;
 }
 
@@ -89,13 +84,25 @@ interface TrackedFurnitureEntry {
   instanceId: string;
   defId: string;
   group: THREE.Group;
-  materials: TrackedMaterialState[];
   meshes: TrackedMeshState[];
+  meshCount: number;
+  ghostMat: THREE.MeshStandardMaterial;
+  usingGhostMaterial: boolean;
   outlineGroup: THREE.Group | null;
+  outlineGeo: THREE.BufferGeometry | null;
   outlineMat: THREE.LineBasicMaterial | null;
   currentFade: number; // 0 = solid, 1 = fully cut away
   lastAppliedFade: number;
   lastStyle: FurnitureCutawayStyle | null;
+}
+
+function countGroupMeshes(group: THREE.Group): number {
+  let count = 0;
+  group.traverse((obj) => {
+    if (obj.userData?.isCutawayOutline) return;
+    if ((obj as THREE.Mesh).isMesh) count++;
+  });
+  return count;
 }
 
 /**
@@ -119,51 +126,103 @@ export class FurnitureCutawayController {
     return entry ? entry.currentFade > 0.35 : false;
   }
 
-  /** Removes stale tracking records whenever furniture is deleted or rebuilt. */
+  /**
+   * Restores original material & disposes cutaway resources for a single furniture instance
+   * (call BEFORE `disposeObject3D(group)` when deleting furniture so original materials are not leaked).
+   */
+  release(instanceId: string): void {
+    const entry = this.entries.get(instanceId);
+    if (!entry) return;
+    this.disposeEntryResources(entry);
+    this.entries.delete(instanceId);
+  }
+
+  /** Restores original materials & disposes all cutaway resources (call BEFORE rebuilding all furniture meshes). */
+  clear(): void {
+    for (const entry of this.entries.values()) {
+      this.disposeEntryResources(entry);
+    }
+    this.entries.clear();
+  }
+
+  /** Removes stale tracking records & disposes cutaway GPU resources whenever furniture is deleted or rebuilt. */
   pruneMissing(liveIds: ReadonlySet<string>): void {
-    for (const id of [...this.entries.keys()]) {
+    for (const [id, entry] of [...this.entries.entries()]) {
       if (!liveIds.has(id)) {
+        this.disposeEntryResources(entry);
         this.entries.delete(id);
       }
     }
   }
 
+  private disposeEntryResources(entry: TrackedFurnitureEntry): void {
+    if (entry.usingGhostMaterial) {
+      for (const item of entry.meshes) {
+        item.mesh.material = item.origMaterial;
+        item.mesh.castShadow = item.origCastShadow;
+      }
+      entry.usingGhostMaterial = false;
+    }
+    if (entry.outlineGroup) {
+      entry.outlineGroup.parent?.remove(entry.outlineGroup);
+      entry.outlineGroup = null;
+    }
+    if (entry.outlineGeo) {
+      entry.outlineGeo.dispose();
+      entry.outlineGeo = null;
+    }
+    if (entry.outlineMat) {
+      entry.outlineMat.dispose();
+      entry.outlineMat = null;
+    }
+    entry.ghostMat.dispose();
+  }
+
   private getOrCreateEntry(placed: PlacedObject, group: THREE.Group): TrackedFurnitureEntry {
     const existing = this.entries.get(placed.instanceId);
-    if (existing && existing.group === group) {
+    const liveMeshCount = countGroupMeshes(group);
+    if (existing && existing.group === group && existing.meshCount === liveMeshCount) {
       return existing;
     }
+    if (existing) {
+      this.disposeEntryResources(existing);
+    }
 
-    const seenMats = new Set<THREE.Material>();
-    const materials: TrackedMaterialState[] = [];
     const meshes: TrackedMeshState[] = [];
 
     group.traverse((obj) => {
       if (obj.userData?.isCutawayOutline) return;
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
-        meshes.push({ mesh, origCastShadow: mesh.castShadow });
-        const matList = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        for (const m of matList) {
-          if (!m || seenMats.has(m)) continue;
-          seenMats.add(m);
-          materials.push({
-            mat: m,
-            origOpacity: typeof m.opacity === 'number' ? m.opacity : 1,
-            origTransparent: Boolean(m.transparent),
-            origDepthWrite: m.depthWrite !== false,
-          });
-        }
+        meshes.push({
+          mesh,
+          origMaterial: mesh.material,
+          origCastShadow: mesh.castShadow,
+        });
       }
+    });
+
+    // All furniture ghost materials share identical shader defines (transparent, no map),
+    // so Three.js compiles a single WebGLProgram once and never recompiles opaque materials mid-orbit!
+    const ghostMat = new THREE.MeshStandardMaterial({
+      color: 0xcbd5e1,
+      roughness: 0.45,
+      metalness: 0.05,
+      transparent: true,
+      opacity: 0.08,
+      depthWrite: false,
     });
 
     const entry: TrackedFurnitureEntry = {
       instanceId: placed.instanceId,
       defId: placed.def.defId,
       group,
-      materials,
       meshes,
+      meshCount: liveMeshCount,
+      ghostMat,
+      usingGhostMaterial: false,
       outlineGroup: null,
+      outlineGeo: null,
       outlineMat: null,
       currentFade: 0,
       lastAppliedFade: 0,
@@ -173,7 +232,7 @@ export class FurnitureCutawayController {
     return entry;
   }
 
-  /** Lazily builds Option B architectural edge wireframe for major solid panels on South-wall pieces. */
+  /** Lazily builds a single merged architectural edge wireframe (`1 LineSegments` draw call) for solid panels. */
   private ensureBlueprintOutline(entry: TrackedFurnitureEntry): void {
     if (entry.outlineGroup) return;
 
@@ -193,6 +252,7 @@ export class FurnitureCutawayController {
     const invRoot = new THREE.Matrix4().copy(entry.group.matrixWorld).invert();
     const localMat = new THREE.Matrix4();
     const tmpSize = new THREE.Vector3();
+    const edgeGeos: THREE.BufferGeometry[] = [];
 
     for (const { mesh } of entry.meshes) {
       const geo = mesh.geometry;
@@ -204,15 +264,32 @@ export class FurnitureCutawayController {
       if (tmpSize.length() < 0.24) continue;
 
       const edgesGeo = new THREE.EdgesGeometry(geo, 32);
-      const lines = new THREE.LineSegments(edgesGeo, outlineMat);
+      if (edgesGeo.attributes.position && edgesGeo.attributes.position.count > 0) {
+        localMat.multiplyMatrices(invRoot, mesh.matrixWorld);
+        edgesGeo.applyMatrix4(localMat);
+        edgeGeos.push(edgesGeo);
+      } else {
+        edgesGeo.dispose();
+      }
+    }
+
+    let mergedGeo: THREE.BufferGeometry | null = null;
+    if (edgeGeos.length === 1) {
+      mergedGeo = edgeGeos[0];
+    } else if (edgeGeos.length > 1) {
+      mergedGeo = mergeGeometries(edgeGeos, false);
+      for (const g of edgeGeos) g.dispose();
+    }
+
+    if (mergedGeo) {
+      const lines = new THREE.LineSegments(mergedGeo, outlineMat);
       lines.userData.isCutawayOutline = true;
-      localMat.multiplyMatrices(invRoot, mesh.matrixWorld);
-      lines.applyMatrix4(localMat);
       outlineGroup.add(lines);
     }
 
     entry.group.add(outlineGroup);
     entry.outlineGroup = outlineGroup;
+    entry.outlineGeo = mergedGeo;
     entry.outlineMat = outlineMat;
   }
 
@@ -223,35 +300,24 @@ export class FurnitureCutawayController {
   ): void {
     const isSolid = fade < 0.01;
     if (isSolid) {
-      for (const m of entry.materials) {
-        const transparentChanged = m.mat.transparent !== m.origTransparent;
-        m.mat.opacity = m.origOpacity;
-        m.mat.transparent = m.origTransparent;
-        m.mat.depthWrite = m.origDepthWrite;
-        // Recompile Three.js fragment shader when toggling OPAQUE <-> transparent!
-        if (transparentChanged) {
-          m.mat.needsUpdate = true;
+      if (entry.usingGhostMaterial) {
+        for (const item of entry.meshes) {
+          item.mesh.material = item.origMaterial;
+          item.mesh.castShadow = item.origCastShadow;
         }
-      }
-      for (const item of entry.meshes) {
-        item.mesh.castShadow = item.origCastShadow;
+        entry.usingGhostMaterial = false;
       }
       if (entry.outlineGroup) {
         entry.outlineGroup.visible = false;
       }
     } else {
       const targetOpacity = style === 'xray_blueprint' ? 0.08 : 0.22;
-      for (const m of entry.materials) {
-        const transparentChanged = !m.mat.transparent;
-        const minOp = Math.min(m.origOpacity, targetOpacity);
-        m.mat.opacity = m.origOpacity + (minOp - m.origOpacity) * fade;
-        m.mat.transparent = true;
-        m.mat.depthWrite = false;
-        // Critical in Three.js r174: without needsUpdate=true, materials rendered opaque on frame 1
-        // keep `#define OPAQUE` (`diffuseColor.a = 1.0`) cached in WebGLProgram and ignore opacity!
-        if (transparentChanged) {
-          m.mat.needsUpdate = true;
+      entry.ghostMat.opacity = 0.55 + (targetOpacity - 0.55) * fade;
+      if (!entry.usingGhostMaterial) {
+        for (const item of entry.meshes) {
+          item.mesh.material = entry.ghostMat;
         }
+        entry.usingGhostMaterial = true;
       }
       for (const item of entry.meshes) {
         item.mesh.castShadow = fade < 0.35 ? item.origCastShadow : false;

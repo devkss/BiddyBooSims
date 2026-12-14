@@ -648,7 +648,9 @@ export class HumanoidGlbAdapter {
         const sourceScene = animGltf.scene;
         sourceScene.updateMatrixWorld(true);
         const sourceHelper = new THREE.SkeletonHelper(sourceScene);
-        const sourceSkeleton = new THREE.Skeleton(sourceHelper.bones);
+        const sourceBones = [...sourceHelper.bones];
+        sourceHelper.dispose();
+        const sourceSkeleton = new THREE.Skeleton(sourceBones);
 
         // Snapshot shared source skeleton bind pose so caching animGltf across lazy costume
         // loads (e.g. kandy_thor later) ALWAYS sees the exact pristine bind pose!
@@ -1317,13 +1319,18 @@ export class HumanoidGlbAdapter {
     if (legJointSet.size === 0) return;
 
     const isJeansVert = new Uint8Array(posAttr.count);
+    const tmpVert = new THREE.Vector3();
     for (let v = 0; v < posAttr.count; v++) {
       let legW = 0;
       if (legJointSet.has(skinIdx.getX(v))) legW += skinWgt.getX(v);
       if (legJointSet.has(skinIdx.getY(v))) legW += skinWgt.getY(v);
       if (legJointSet.has(skinIdx.getZ(v))) legW += skinWgt.getZ(v);
       if (legJointSet.has(skinIdx.getW(v))) legW += skinWgt.getW(v);
-      if (legW > 0.35 || posAttr.getY(v) < 0.87) {
+      // Use applyBoneTransform so KHR_mesh_quantization normalized [-1, 1] vertices
+      // evaluate at true metric bind-pose Y rather than raw quantized buffer coordinates!
+      tmpVert.fromBufferAttribute(posAttr, v);
+      mesh.applyBoneTransform(v, tmpVert);
+      if (legW > 0.35 || tmpVert.y < 0.87) {
         isJeansVert[v] = 1;
       }
     }

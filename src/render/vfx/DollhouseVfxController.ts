@@ -1,18 +1,18 @@
 import * as THREE from 'three';
-import lacyMirrorFaceUrl from '../../assets/lacy_mirror_face.png';
+import lacyMirrorFaceUrl from '../../assets/lacy_mirror_face.webp';
 import { FLOOR_HEIGHT } from '../../config/houseLayout';
 import {
   buildGardenBirdMesh,
-  buildGardenCandyStickMesh,
   buildGardenSquirrelMesh,
-  buildRedRoseFlowerMesh,
-  buildYellowGardenFlowerMesh,
+  buildInstancedGardenFlowerTemplates,
 } from '../models/gardenLife';
 import { buildMiloTugRopeMesh } from '../models/householdProps';
-import { disposeObject3D } from '../resourceManager';
 
 export type GardenFlowerKind = 'yellow_flower' | 'red_rose' | 'candy_stick';
 export type VfxFloorViewMode = 'downstairs' | 'upstairs' | 'both';
+
+const MAX_GARDEN_FLOWERS = 64;
+const _tmpFlowerDummy = new THREE.Object3D();
 
 const _tmpBeamDir = new THREE.Vector3();
 const _tmpBeamUp = new THREE.Vector3(0, 1, 0);
@@ -55,9 +55,20 @@ export class DollhouseVfxController {
   private thorBoltRefreshTimer = 0;
   private thorStormElapsed = 0;
 
-  // Outdoor Garden Life VFX: bouncing yellow flowers / Rani's red roses + chasing garden robin & squirrel!
+  // Outdoor Garden Life VFX: instanced yellow flowers / Rani's red roses / Milo candy sticks + robin & squirrel!
   private gardenFlowersGroup = new THREE.Group();
-  private gardenFlowers: Array<{ mesh: THREE.Group; age: number; kind: GardenFlowerKind }> = [];
+  private gardenFlowers: Array<{
+    x: number;
+    z: number;
+    yaw: number;
+    age: number;
+    kind: GardenFlowerKind;
+  }> = [];
+  private gardenFlowerYellowInst: THREE.InstancedMesh;
+  private gardenFlowerRoseInst: THREE.InstancedMesh;
+  private gardenFlowerCandyStickInst: THREE.InstancedMesh;
+  private gardenFlowerCandyAccentInst: THREE.InstancedMesh;
+  private gardenFlowersDirty = false;
   private gardenBird: THREE.Group;
   private gardenBirdWingL: THREE.Object3D | null = null;
   private gardenBirdWingR: THREE.Object3D | null = null;
@@ -329,8 +340,44 @@ export class DollhouseVfxController {
     this.tugRopeVfxGroup.add(this.tugRopeVfxMesh);
     this.scene.add(this.tugRopeVfxGroup);
 
-    // Outdoor garden flowers (pop-up yellow flowers & Rani's red roses!) + garden robin
+    // Outdoor garden flowers (4 instanced pools for up to 64 yellow flowers, red roses & Milo candy sticks!)
     this.gardenFlowersGroup.name = 'Outdoor_GardenFlowers';
+    const flowerTpls = buildInstancedGardenFlowerTemplates();
+    const makeFlowerPool = (
+      name: string,
+      geo: THREE.BufferGeometry,
+      mat: THREE.Material
+    ): THREE.InstancedMesh => {
+      const inst = new THREE.InstancedMesh(geo, mat, MAX_GARDEN_FLOWERS);
+      inst.name = name;
+      inst.count = 0;
+      inst.castShadow = false;
+      inst.receiveShadow = true;
+      inst.frustumCulled = false;
+      inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.gardenFlowersGroup.add(inst);
+      return inst;
+    };
+    this.gardenFlowerYellowInst = makeFlowerPool(
+      'GardenFlowers_YellowInstanced',
+      flowerTpls.yellowGeo,
+      flowerTpls.vertexColorMat
+    );
+    this.gardenFlowerRoseInst = makeFlowerPool(
+      'GardenFlowers_RedRoseInstanced',
+      flowerTpls.roseGeo,
+      flowerTpls.vertexColorMat
+    );
+    this.gardenFlowerCandyStickInst = makeFlowerPool(
+      'GardenFlowers_CandyStickInstanced',
+      flowerTpls.candyStickGeo,
+      flowerTpls.candyStripeMat
+    );
+    this.gardenFlowerCandyAccentInst = makeFlowerPool(
+      'GardenFlowers_CandyAccentInstanced',
+      flowerTpls.candyAccentGeo,
+      flowerTpls.vertexColorMat
+    );
     this.scene.add(this.gardenFlowersGroup);
 
     this.gardenBird = buildGardenBirdMesh();
@@ -1111,7 +1158,7 @@ export class DollhouseVfxController {
     this.magicMirrorLacyHalo = lacyHalo;
     this.magicMirrorGroup.add(lacyHalo);
 
-    // Lazy-load 1.09 MB Lacey mirror portrait on first Magic Mirror activation (saves boot download & GPU texture!)
+    // Lazy-load compact WebP Lacey mirror portrait on first Magic Mirror activation (saves boot download & GPU texture!)
     const lacyMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
@@ -1214,34 +1261,74 @@ export class DollhouseVfxController {
    * red-and-white striped candy stick (Milo!) right on the green grass lawn (`y = -0.11m`)!
    */
   spawnGardenFlower(kind: GardenFlowerKind, x: number, z: number): void {
-    const mesh =
-      kind === 'red_rose'
-        ? buildRedRoseFlowerMesh()
-        : kind === 'candy_stick'
-          ? buildGardenCandyStickMesh()
-          : buildYellowGardenFlowerMesh();
-    mesh.position.set(x, -0.11, z);
-    mesh.rotation.y = Math.random() * Math.PI * 2;
-    mesh.scale.setScalar(0.01);
-    this.gardenFlowersGroup.add(mesh);
-    this.gardenFlowers.push({ mesh, age: 0, kind });
+    this.gardenFlowers.push({
+      kind,
+      x,
+      z,
+      yaw: Math.random() * Math.PI * 2,
+      age: 0,
+    });
 
     // Generous meadow cap of 64 lawn flowers & roses so blooms noticeably accumulate over time!
-    while (this.gardenFlowers.length > 64) {
-      const oldest = this.gardenFlowers.shift();
-      if (oldest) {
-        this.gardenFlowersGroup.remove(oldest.mesh);
-        disposeObject3D(oldest.mesh);
-      }
+    while (this.gardenFlowers.length > MAX_GARDEN_FLOWERS) {
+      this.gardenFlowers.shift();
     }
+    this.gardenFlowersDirty = true;
+    this.syncGardenFlowerInstances();
   }
 
   clearGardenFlowers(): void {
-    for (const f of this.gardenFlowers) {
-      this.gardenFlowersGroup.remove(f.mesh);
-      disposeObject3D(f.mesh);
-    }
     this.gardenFlowers = [];
+    this.gardenFlowersDirty = false;
+    this.gardenFlowerYellowInst.count = 0;
+    this.gardenFlowerRoseInst.count = 0;
+    this.gardenFlowerCandyStickInst.count = 0;
+    this.gardenFlowerCandyAccentInst.count = 0;
+    this.gardenFlowerYellowInst.instanceMatrix.needsUpdate = true;
+    this.gardenFlowerRoseInst.instanceMatrix.needsUpdate = true;
+    this.gardenFlowerCandyStickInst.instanceMatrix.needsUpdate = true;
+    this.gardenFlowerCandyAccentInst.instanceMatrix.needsUpdate = true;
+  }
+
+  private syncGardenFlowerInstances(): void {
+    let yIdx = 0;
+    let rIdx = 0;
+    let cIdx = 0;
+
+    for (const f of this.gardenFlowers) {
+      let scale = 1.0;
+      if (f.age <= 0) {
+        scale = 0.01;
+      } else if (f.age < 0.55) {
+        const t = Math.min(1, f.age / 0.45);
+        const pop = t < 0.72 ? (t / 0.72) * 1.22 : 1.22 - ((t - 0.72) / 0.28) * 0.22;
+        scale = Math.max(0.01, pop);
+      }
+      _tmpFlowerDummy.position.set(f.x, -0.11, f.z);
+      _tmpFlowerDummy.rotation.set(0, f.yaw, 0);
+      _tmpFlowerDummy.scale.setScalar(scale);
+      _tmpFlowerDummy.updateMatrix();
+
+      if (f.kind === 'red_rose') {
+        this.gardenFlowerRoseInst.setMatrixAt(rIdx++, _tmpFlowerDummy.matrix);
+      } else if (f.kind === 'candy_stick') {
+        this.gardenFlowerCandyStickInst.setMatrixAt(cIdx, _tmpFlowerDummy.matrix);
+        this.gardenFlowerCandyAccentInst.setMatrixAt(cIdx, _tmpFlowerDummy.matrix);
+        cIdx++;
+      } else {
+        this.gardenFlowerYellowInst.setMatrixAt(yIdx++, _tmpFlowerDummy.matrix);
+      }
+    }
+
+    this.gardenFlowerYellowInst.count = yIdx;
+    this.gardenFlowerRoseInst.count = rIdx;
+    this.gardenFlowerCandyStickInst.count = cIdx;
+    this.gardenFlowerCandyAccentInst.count = cIdx;
+    this.gardenFlowerYellowInst.instanceMatrix.needsUpdate = true;
+    this.gardenFlowerRoseInst.instanceMatrix.needsUpdate = true;
+    this.gardenFlowerCandyStickInst.instanceMatrix.needsUpdate = true;
+    this.gardenFlowerCandyAccentInst.instanceMatrix.needsUpdate = true;
+    this.gardenFlowersDirty = false;
   }
 
   /** Updates the 3D outdoor garden robin chased by cats across the green grass! */
@@ -1788,20 +1875,16 @@ export class DollhouseVfxController {
         Math.sin(wavePhase * Math.PI) * 0.55;
     }
 
-    // Animate bouncy pop-up growth & gentle breeze sway for lawn flowers & Rani's red roses!
+    // Animate bouncy pop-up growth for instanced lawn flowers (zero GPU uploads once settled!)
+    let anyPopping = false;
     for (const f of this.gardenFlowers) {
       if (f.age < 0.55) {
         f.age += dt;
-        const t = Math.min(1, f.age / 0.45);
-        // Overshoot spring pop: 0 -> 1.22 -> 1.0!
-        const pop =
-          t < 0.72
-            ? (t / 0.72) * 1.22
-            : 1.22 - ((t - 0.72) / 0.28) * 0.22;
-        f.mesh.scale.setScalar(Math.max(0.01, pop));
-      } else {
-        f.mesh.scale.setScalar(1);
+        anyPopping = true;
       }
+    }
+    if (anyPopping || this.gardenFlowersDirty) {
+      this.syncGardenFlowerInstances();
     }
 
     // Flap garden robin wings rapidly while hopping/flying away!

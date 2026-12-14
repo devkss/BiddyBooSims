@@ -953,12 +953,14 @@ describe('V1.60 Household Activities: Door Service, Cat Flap, Blanket Routine, M
     const sofa = world.get('navy_sofa_1')!;
 
     const cookerMat = new THREE.MeshStandardMaterial({ color: 0xb47843 });
+    const cookerMesh = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.9, 0.6), cookerMat);
     const cookerGroup = new THREE.Group();
-    cookerGroup.add(new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.9, 0.6), cookerMat));
+    cookerGroup.add(cookerMesh);
 
     const sofaMat = new THREE.MeshStandardMaterial({ color: 0x3b4f6e });
+    const sofaMesh = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.9, 0.9), sofaMat);
     const sofaGroup = new THREE.Group();
-    sofaGroup.add(new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.9, 0.9), sofaMat));
+    sofaGroup.add(sofaMesh);
 
     const meshes = new Map<string, THREE.Group>([
       [cooker.instanceId, cookerGroup],
@@ -967,40 +969,43 @@ describe('V1.60 Household Activities: Door Service, Cat Flap, Blanket Routine, M
     const cutaway = new FurnitureCutawayController();
     const cam = new THREE.PerspectiveCamera();
 
-    // Camera starts on South side first (simulating Frame 1 opaque shader compile on North cooker!)
+    // Camera starts on South side first -> sofa swaps to translucent Crystal X-Ray ghost while cooker stays solid!
     const initialCookerVersion = cookerMat.version;
     cam.position.set(6.25, 4.5, 14.0);
     for (let i = 0; i < 40; i++) {
       cutaway.update(cam, 'auto', [cooker, sofa], meshes, null, 0.05);
     }
     expect(cutaway.isFaded(sofa.instanceId)).toBe(true);
-    expect(sofaMat.opacity).toBeCloseTo(0.08, 1);
+    expect((sofaMesh.material as THREE.MeshStandardMaterial).opacity).toBeCloseTo(0.08, 1);
+    expect((sofaMesh.material as THREE.MeshStandardMaterial).transparent).toBe(true);
     expect(sofaGroup.getObjectByName('FurnitureCutaway_BlueprintOutline')?.visible).toBe(true);
     expect(cutaway.isFaded(cooker.instanceId)).toBe(false);
+    expect(cookerMesh.material).toBe(cookerMat);
     expect(cookerMat.opacity).toBe(1);
 
-    // Orbit to North side -> North cooker fades AND increments mat.version (needsUpdate=true) to strip Three.js OPAQUE shader define!
+    // Orbit to North side -> North cooker swaps to Crystal X-Ray ghost with ZERO shader recompiles on cookerMat!
     cam.position.set(6.25, 4.5, -8.0);
     for (let i = 0; i < 40; i++) {
       cutaway.update(cam, 'auto', [cooker, sofa], meshes, null, 0.05);
     }
     expect(cutaway.isFaded(cooker.instanceId)).toBe(true);
-    expect(cookerMat.opacity).toBeCloseTo(0.08, 1);
-    expect(cookerMat.transparent).toBe(true);
-    expect(cookerMat.version).toBeGreaterThan(initialCookerVersion);
+    expect((cookerMesh.material as THREE.MeshStandardMaterial).opacity).toBeCloseTo(0.08, 1);
+    expect((cookerMesh.material as THREE.MeshStandardMaterial).transparent).toBe(true);
+    expect(cookerMat.version).toBe(initialCookerVersion);
     expect(cookerGroup.getObjectByName('FurnitureCutaway_BlueprintOutline')?.visible).toBe(true);
     expect(cutaway.isFaded(sofa.instanceId)).toBe(false);
+    expect(sofaMesh.material).toBe(sofaMat);
     expect(sofaMat.opacity).toBe(1);
 
-    // Walls: Up -> everything restores 100% solid & recompiles back to opaque cleanly!
-    const versionBeforeUp = cookerMat.version;
+    // Walls: Up -> everything restores 100% solid original material with zero shader recompiles!
     for (let i = 0; i < 40; i++) {
       cutaway.update(cam, 'up', [cooker, sofa], meshes, null, 0.05);
     }
     expect(cutaway.isFaded(cooker.instanceId)).toBe(false);
+    expect(cookerMesh.material).toBe(cookerMat);
     expect(cookerMat.opacity).toBe(1);
     expect(cookerMat.transparent).toBe(false);
-    expect(cookerMat.version).toBeGreaterThan(versionBeforeUp);
+    expect(cookerMat.version).toBe(initialCookerVersion);
   });
 
   it("V2.9 Baker's Rack VR headset & controllers can be knocked off by BOTH Raja and Billie (while PC & printer stay put) and Kandy tidies them back onto the shelf", () => {

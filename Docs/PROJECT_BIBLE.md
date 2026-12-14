@@ -1,7 +1,7 @@
-# BiddyBooSims 3D — Master Project Bible (Living Edition — V2.40)
+# BiddyBooSims 3D — Master Project Bible (Living Edition — V2.48)
 
 > [!NOTE]
-> **Living Document Status (`V2.40`)**: Phases 0, 1, 2, and most of Phase 4 (full 2-floor 6-room dollhouse with clean Victorian stock brickwork all around, photo-matched West Back Garden + Summer House + festoon lights + botanical 4-season Victoria Plum Tree + wildlife feeders, photo-matched East Front Garden + slate path + wooden gate + wheelie bins + street & driveway + clickable **2009 Alpine White BMW 335i E93 Convertible** with folding hardtop, 15 WebP-compressed 3D GLB models + 5 Hero Costumes, 15+ living household routines, 5 Thor's Hammer Set Scenes, 60-second Instant Replay DVR, Manual Action Queue, Build/Move Mode + persistent LayoutStorage migrations, Web Audio SoundEngine, Password-Protected **🔐 Admin** menu, Unified 2-Tab Live **🎛️ SIM Controls & 🧪 Test Harness** Studio, Priority & Interruption Rules reference, and Bio-Driven Conversation Lab) are **built and tested (`141` Vitest tests)**.
+> **Living Document Status (`V2.48`)**: Phases 0, 1, 2, and Phase 4 (full 2-floor 6-room dollhouse with clean Victorian stock brickwork all around, photo-matched West Back Garden + Summer House + festoon lights + botanical 4-season Victoria Plum Tree + wildlife feeders, photo-matched East Front Garden + slate path + wooden gate + wheelie bins + street & driveway + clickable **2009 Alpine White BMW 335i E93 Convertible** with folding hardtop, 15 **Meshopt + WebP**-compressed 3D GLB models + 5 Hero Costumes, instanced lawn flowers & zero-recompile furniture cutaway, **Mobile & Tablet Landscape Side-Rail HUD + PWA Manifest + Fullscreen**, **`AgentLeaseManager`** priority-arbitrated script locks + stair-safe teardowns, 15+ living household routines, 5 Thor's Hammer Set Scenes, 60-second Instant Replay DVR with full Tug-of-War/Police-Light/BMW-roof parity & pause sync, Manual Action Queue, Build/Move Mode + real `WorldRegistry`/`NavGrid`-validated `LayoutStorage` migrations, Web Audio SoundEngine, Password-Protected **🔐 Admin** menu, Unified 2-Tab Live **🎛️ SIM Controls & 🧪 Test Harness** Studio, Priority & Interruption Rules reference, and Bio-Driven Conversation Lab) are **built and tested (`188+` Vitest tests)**.
 > **Phase 3 (Human Visitors & Multi-Visitor Pairs)** remains the next major milestone — see Section 3 for the locked-in visitor canon & rules, and see [BEHAVIORS_AND_SCENES.md](BEHAVIORS_AND_SCENES.md) or the interactive **`guide.html`** visual infographic for the complete trigger-by-trigger reference of everything currently live.
 
 ---
@@ -10,12 +10,12 @@
 
 ### Origin & Evolution
 - **Classic Edition (`www.biddyboo.co.uk` — safely parked at `V1.24` in `BiddyBooCoUK`)**: Started as a 2D Saturday-morning cartoon cutaway screensaver and grew into a beloved living-house sim.
-- **3D Dollhouse Edition (`BiddyBooSims`, currently `V2.40`)**: A clean-slate **Vite + TypeScript + Three.js (`0.174`)** 3D *Sims*-inspired living dollhouse focused tightly on Kandy's real-life 2-floor home, pets, and upcoming visitors — deploying 100% statically to GitHub Pages.
+- **3D Dollhouse Edition (`BiddyBooSims`, currently `V2.48`)**: A clean-slate **Vite + TypeScript + Three.js (`0.174`)** 3D *Sims*-inspired living dollhouse focused tightly on Kandy's real-life 2-floor home, pets, and upcoming visitors — deploying 100% statically to GitHub Pages.
 
 ### Implemented Technical Pillars
 1. **2-Floor L-Shaped 3D Cutaway Dollhouse (`12.5m × 7.0m`, `0.5m` Tile Grid)**:
    - Smooth orbit/pan/zoom perspective camera (`CameraRig`), Sims-style automatic wall cutaway (`Auto / Down / Up`), furniture back-view cutaway (`FurnitureCutawayController`), and **Downstairs / Upstairs / Full Cutaway** views.
-   - Fixed **4-PointLight budget** (`2` room fills + `2` pooled dynamic VFX lights) and **WebP-compressed GLBs** for crisp 60 FPS rendering.
+   - Fixed **4-PointLight budget** (`2` room fills + `2` pooled dynamic VFX lights), **Meshopt + WebP-compressed GLBs** (~68% smaller), **InstancedMesh** garden flowers, zero-recompile ghost-material cutaway (`FurnitureCutawayController`), WebGL context-loss recovery (`WebGlContextGuard`), and code-split Admin/SIM Studio/Classic Rig bundles for crisp 60 FPS rendering on Desktop & Mobile Landscape.
 2. **Full 3D Skinned GLB Cast + Hot-Swappable Hero Costumes + Classic Rig Fallback**:
    - **Kandy** uses a custom Avaturn GLB (`kandy_avaturn.glb`) retargeted with Mixamo locomotion + Meshy 10-clip daily-life mocap (`mixamo_anims.glb`, `kandy_mocap_pack.glb`) plus sculpted 3D Thor armor (`kandy_thor.glb`) and held Mjölnir (`mjolnir_meshy.glb`).
    - **Queen Rani, Raja, Billie, Milo & Ginger** use custom Meshy rigged quadruped GLBs with embedded idle/walk/run/play/sit/eat/sleep clips, procedural overlay poses, sculpted Royal Tiara (`rani_tiara_meshy.glb`), slim celestial/police halos, and **lazy-loaded full Hero Costume GLBs** (`rani_goddess`, `raja_speedster`, `billie_commander`, `milo_superdog`).
@@ -33,7 +33,8 @@
      - `BellyAndTugModule` (All-Pets Belly-Up Floor Rolls & Affection/Kandy Rubs, Milo's Rainbow Tug-of-War)
    - `PetBehaviorDirector` handles Billie's Bowl Guardian & Raja+Milo Best-Pals Tag Zoomies.
    - `SetSceneDirector` (`scenes/hammerScenes.ts`) orchestrates full-cast choreographed Set Scenes with smooth gather, camera lock (freeable with `Esc`), VFX, and staggered post-scene cooldown grace.
-   - `ReplayRecorder` + `ReplaySessionController` provide a rolling **60-second 3D DVR scrubber** (`-5s`, pause, `1× / 0.5×`, clickable Conversation Log rewind).
+   - `AgentLeaseManager` (`LOCK_PRIORITY`) arbitrates exclusive script ownership across `HouseholdActivityDirector`, `PetBehaviorDirector`, and `SetSceneDirector`, preventing cross-routine lock-stealing and preserving mid-staircase climbs via `CharacterAgent.releaseScriptSafely()`.
+   - `ReplayRecorder` + `ReplaySessionController` provide a rolling **60-second 3D DVR scrubber** (`-5s`, pause, `1× / 0.5×`, clickable Conversation Log rewind) with full Tug-of-War rope, Police Halo light, and visual-only BMW E93 convertible roof pose parity.
 
 ---
 
@@ -58,11 +59,11 @@ Keep every character's exact visual identity, markings, accessories, scale, and 
 - **Live Behaviors & Quirks**:
   - **Refuses the cat flap** — demands Kandy open the Front or Back Door every single time, and dramatically refuses to step outside in **rain or snow**.
   - **Outdoor Red Roses**: Blooms small red roses on the garden grass (while Raja & Billie grow yellow flowers and Milo grows striped candy sticks!).
-  - **Enchanted Magic Bathroom Mirror**: Leaps onto the Bathroom sink, asks *"Mirror, mirror, who's the prettiest?"*, hears it reveal glowing neighbour **Lacy**, scoffs indignantly, and pees on the mirror while any Bathroom witnesses giggle!
+  - **Enchanted Magic Bathroom Mirror**: Leaps onto the Bathroom sink, asks *"Mirror, mirror, who's the prettiest?"*, hears it reveal glowing neighbour **Lacey**, scoffs indignantly, and pees on the mirror while any Bathroom witnesses giggle!
   - **Belly-Up Royalty**: Rolls belly-up demanding reverent strokes from Kandy/pets — but when *any other pet* rolls belly-up nearby, Queen Rani **ignores or mocks them** and NEVER obliges!
   - **Rainbow Tug-of-War Special**: If she accepts Milo's rainbow rope invite, she drags **upside-down Milo across the Living Room floorboards** and struts off laughing!
   - **Secret Laser Swipe**: Pretends to scoff at Kandy's red laser dot until it crosses her paw for one sneaky dainty swipe.
-  - **Planned Phase 3 Rule (Lacy Jealousy)**: Whenever neighbour Lacy arrives, Rani ALWAYS storms out even in rain/snow and returns only after Lacy leaves saying `"Has she gone!"`.
+  - **Planned Phase 3 Rule (Lacey Jealousy)**: Whenever neighbour Lacey arrives, Rani ALWAYS storms out even in rain/snow and returns only after Lacey leaves saying `"Has she gone!"`.
 
 ### 👼 Raja (Male Cat — "The Playful Joker", Angel)
 - **Visual Identity**: Sleek athletic silver-brown spotted/mackerel tabby (`0.46m` base / `0.552m` at `1.2×`), creamy spotted belly, black tail tip, bright chartreuse eyes, terracotta nose, **subtle slim floating golden angel halo** (gentle spin & light tilt while running — never thickens!), **pink sleep blep**.
@@ -109,15 +110,15 @@ Keep every character's exact visual identity, markings, accessories, scale, and 
 | Guest | Relationship & Age | Visual Look | Signature Personality, Rules & Boundaries |
 | :--- | :--- | :--- | :--- |
 | **⚒️ Max** | Kandy's 24yo Godson (Maggie's son); teaches English in Japan | Tall (1.03×), claret & sky-blue **West Ham shirt**, olive cargo shorts, white trainers | Japanese bow (`Konnichiwa!`); **Milo shadows him**; cats like him; West Ham vs. Man Utd gaming & Marvel movies (*Avengers: Doomsday!*). |
-| **🪷 Suky** | Kandy's older Sister (turning 60!) | Colourful **pink & gold Indian sari** | **NOT animal-friendly** — startled jump if any pet nears; cleans/tidies; red wine on sofa reminiscing about Mum & Dad; **always tries to arrange Kandy's marriage**. |
-| **🌷 Lacy** | Neighbour & Hope's pretty Mum | Lace-collar knit top, pleated burgundy skirt, leather boots | High-fives Kandy; **adored by Raja & Billie**; **makes Queen Rani storm out jealously EVEN IN RAIN OR SNOW** (returns only after Lacy leaves: `"Has she gone!"`); LEGO botanical flower & floor jigsaw puzzle. |
+| **🪷 Suky** | Kandy's older Sister (turning 60!) | Colourful **pink & gold Indian sari** | **NOT animal-friendly** — startled jump if any pet nears; cleans/tidies; **white wine** on sofa reminiscing about Mum & Dad; **always tries to arrange Kandy's marriage**. |
+| **🌷 Lacey** | Neighbour & Hope's pretty Mum | Lace-collar knit top, pleated burgundy skirt, leather boots | High-fives Kandy; **adored by Raja & Billie**; **makes Queen Rani storm out jealously EVEN IN RAIN OR SNOW** (returns only after Lacey leaves: `"Has she gone!"`); LEGO botanical flower & floor jigsaw puzzle. |
 | **🕶️ Gavin** | Kandy's 59yo Best Mate | Striped shirt, jeans, **dark sunglasses that NEVER come off** | Music TV + Kitchen Disco lights; **loves music but CANNOT dance** (drinks frothy pint & watches Kandy/Rani/Billie dance while Milo & Raja hide); crawls hilariously drunk to the front door leaving Kandy tipsy for 30s. |
 | **💐 Maggie** | Milo's 68yo Mum & Max's Mum; Kandy's dear friend | Blonde hair, **blue floral dress** | Warm hug; **Milo leaps into her arms for her whole visit**; kettle on; brags about her **new expensive Italian-quartz kitchen**; Milo barks at closed door for 10s after she leaves. |
-| **🦋 Hope** | Kandy's 10yo Goddaughter (Lacy's daughter) | Child height (0.78×), ponytail, **butterfly sweater & jeans** | **CRITICAL CANON RULE: Calls him `"Kandy"` — NEVER `"Uncle Kandy"`!** Marvel trading card packs & VR Co-Op; smothered by Raja & Billie; too bouncy for Rani & Milo. |
+| **🦋 Hope** | Kandy's 10yo Goddaughter (Lacey's daughter) | Child height (0.78×), ponytail, **butterfly sweater & jeans** | **CRITICAL CANON RULE: Calls him `"Kandy"` — NEVER `"Uncle Kandy"`!** Marvel trading card packs & VR Co-Op; smothered by Raja & Billie; too bouncy for Rani & Milo. |
 
 ### Planned Multi-Visitor Pairs & Overlapping Drop-Ins
 1. **💐⚒️ Maggie + Max** (*Mum & Son Hangout*)
-2. **🌷🦋 Lacy + Hope** (*Puzzles & Cards*)
+2. **🌷🦋 Lacey + Hope** (*Puzzles & Cards*)
 3. **🕶️⚒️ Gavin + Max** (*Lads Disco & Match*)
 4. **🪷💐 Suky + Maggie** (*Tea, Wine & Natter — 2-on-1 teasing Kandy!*)
 
@@ -146,5 +147,5 @@ Keep every character's exact visual identity, markings, accessories, scale, and 
 | **Phase 0** | 2-floor cutaway shell, A\* multi-floor nav, Build/Move Mode, starter rigs | ✅ **Complete** |
 | **Phase 1** | Full 2-floor furnishing (42 default objects + 13 tabletop props), Catalog, persistent LayoutStorage migrations | ✅ **Complete** |
 | **Phase 2** | Full 5-star 3D GLB Cast + Ginger Intruder, 5 Hero Costume GLBs, 5 Thor's Hammer Set Scenes, 15+ Household & Outdoor Routines | ✅ **Complete (`V2.37`)** |
-| **Phase 4 (Core Polish)** | UK Clock/Weather, Web Audio SoundEngine, 60s 3D DVR Instant Replay & Clickable Log, Manual Action Queue, Fixed 4-Light Perf & Modular Architecture, Admin Gate, Priority Rules Guide & Live SIM Studio / Test Harness | ✅ **Complete (`V2.37`)** |
-| **Phase 3** | Composable 3D Human Visitors (`Max, Suky, Lacy, Gavin, Maggie, Hope`), 4 Planned Multi-Visitor Pairs, Live Overlapping Drop-Ins & Kitchen Disco | 🔜 **Next Milestone** |
+| **Phase 4 (Core Polish & Hardening)** | UK Clock/Weather, Web Audio SoundEngine, 60s 3D DVR Instant Replay & Clickable Log, Manual Action Queue, Fixed 4-Light + Meshopt + Instanced Perf, Mobile/Tablet Landscape Side-Rails & PWA, `AgentLeaseManager` & Stair-Safe Teardowns, Admin Gate, Priority Rules Guide & Live SIM Studio / Test Harness | ✅ **Complete (`V2.48`)** |
+| **Phase 3** | Composable 3D Human Visitors (`Max, Suky, Lacey, Gavin, Maggie, Hope`), 4 Planned Multi-Visitor Pairs, Live Overlapping Drop-Ins & Kitchen Disco | 🔜 **Next Milestone** |

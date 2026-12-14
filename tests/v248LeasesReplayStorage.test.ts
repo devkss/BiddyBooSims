@@ -12,6 +12,13 @@ import {
   type ActivityCallbacks,
 } from '../src/sim/HouseholdActivityDirector';
 import {
+  CHARACTER_RULES_DATA,
+  MASTER_MATRIX_ROWS,
+} from '../src/data/priorityRulesData';
+import { STARTER_BIOS } from '../src/data/bios/starterBios';
+import { BioRegistry } from '../src/dialogue/BioRegistry';
+import { ConversationGenerator } from '../src/dialogue/ConversationGen';
+import {
   LAYOUT_STORAGE_KEY,
   getRegisteredMigrationIds,
   loadLayoutPlacements,
@@ -866,5 +873,51 @@ describe('Track 3 (V2.48) — AgentLeaseManager, Stair-Safe Teardowns, Replay, S
       expect(w.get('milo_blanket_1')).toBeDefined();
       expect(w.get('custom_blocker_13_0')).toBeDefined();
     }
+  });
+
+  it('Task 5: ConversationGen binds A/B/C speaker and bio slots strictly to thread.participants order even when speakerIds are passed reversed', () => {
+    const registry = new BioRegistry(STARTER_BIOS);
+    const gen = new ConversationGenerator(registry, [
+      {
+        id: 'test_slot_order_thread',
+        title: 'Slot Order Integrity Check',
+        participants: ['kandy', 'rani'],
+        tags: ['living_room'],
+        beats: [
+          { speaker: 'A', text: 'Living the dream — {{A.fact:job_life}}!' },
+          { speaker: 'B', text: 'Hmph, {{B.catchphrase}}' },
+        ],
+      },
+    ]);
+
+    // Pass reversed participant order ['rani', 'kandy'] with strictContext: true so the topic pack is selected deterministically!
+    const conv = gen.generate(['rani', 'kandy'], {
+      room: 'living_room',
+      weather: 'clear',
+      timeOfDay: 'afternoon',
+      activity: 'hanging_out',
+      strictContext: true,
+    });
+
+    expect(conv.source).toBe('topic_pack');
+    expect(conv.threadId).toBe('test_slot_order_thread');
+    expect(conv.beats[0].speakerId).toBe('kandy');
+    expect(conv.traceTags.some((t) => t.startsWith('fact:kandy.'))).toBe(true);
+    expect(conv.beats[0].text).not.toContain('{{A.');
+    expect(conv.beats[1].speakerId).toBe('rani');
+    expect(conv.beats[1].text).not.toContain('{{B.');
+  });
+
+  it('Task 5: priorityRulesData matches live main.ts base speeds and canon Lacey spelling', () => {
+    const byId = new Map(CHARACTER_RULES_DATA.map((g) => [g.id, g]));
+    expect(byId.get('kandy')?.subtitle).toContain('1.75 m/s');
+    expect(byId.get('rani')?.subtitle).toContain('1.32 m/s');
+    expect(byId.get('raja')?.subtitle).toContain('2.05 m/s');
+    expect(byId.get('billie')?.subtitle).toContain('1.15 m/s');
+    expect(byId.get('milo')?.subtitle).toContain('2.15 m/s');
+
+    const serialized = JSON.stringify({ CHARACTER_RULES_DATA, MASTER_MATRIX_ROWS });
+    expect(serialized).not.toMatch(/\bLacy\b/);
+    expect(serialized).toMatch(/\bLacey\b/);
   });
 });

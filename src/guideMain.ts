@@ -493,7 +493,7 @@ const BEHAVIORS_DATA: readonly BehaviorCardData[] = [
     category: 'Prank & Comedy',
     actors: ['rani', 'kandy', 'raja', 'billie', 'milo'],
     description:
-      'Rani leaps onto the Bathroom sink to ask the enchanted mirror who’s prettiest — when glowing neighbour Lacy appears in the glass, Rani scoffs indignantly and pees on the mirror while Bathroom witnesses giggle!',
+      'Rani leaps onto the Bathroom sink to ask the enchanted mirror who’s prettiest — when glowing neighbour Lacey appears in the glass, Rani scoffs indignantly and pees on the mirror while Bathroom witnesses giggle!',
     manualTrigger: 'Select Queen Rani → click Upstairs Bathroom Sink.',
     specialRule: 'Kandy politely waits outside the sink until Rani jumps down before washing his hands.',
   },
@@ -565,11 +565,11 @@ const VISITORS_DATA: readonly VisitorPreviewData[] = [
     emoji: '🪷',
     name: 'Suky',
     role: 'Kandy’s Older Sister (Pink & Gold Sari)',
-    summary: 'Startled by pets (“Watch my sari!”), tidies with a feather duster, sips red wine reminiscing about Mum & Dad, and tries to arrange Kandy’s marriage.',
+    summary: 'Startled by pets (“Watch my sari!”), tidies with a feather duster, sips white wine reminiscing about Mum & Dad, and tries to arrange Kandy’s marriage.',
   },
   {
     emoji: '🌷',
-    name: 'Lacy',
+    name: 'Lacey',
     role: 'Pretty Neighbour & Hope’s Mum',
     summary: 'Adored by Raja & Billie, builds LEGO flowers & floor puzzles — makes jealous Queen Rani storm out EVEN IN RAIN OR SNOW until she leaves (“Has she gone!”).',
   },
@@ -588,7 +588,7 @@ const VISITORS_DATA: readonly VisitorPreviewData[] = [
   {
     emoji: '🦋',
     name: 'Hope',
-    role: 'Kandy’s 10yo Goddaughter (Lacy’s Daughter)',
+    role: 'Kandy’s 10yo Goddaughter (Lacey’s Daughter)',
     summary: 'Strict canon rule: calls him “Kandy” — NEVER “Uncle Kandy”! Rips Marvel Trading Card packs & plays VR Co-Op while smothered with love by Raja & Billie.',
   },
 ];
@@ -841,7 +841,7 @@ function renderPriorityRules(): void {
               <strong>Interrupted by:</strong> ${escapeHtml(r.interruptedBy)} •
               <strong>Effects:</strong> ${escapeHtml(r.blocksOrTriggers)}
             </div>
-            <div class="char-rule-io"><strong>Future SIM Knobs:</strong> ${escapeHtml(r.simKnobs)}</div>
+            <div class="char-rule-io"><strong>Live SIM Studio Knobs:</strong> ${escapeHtml(r.simKnobs)}</div>
           </div>`
           )
           .join('');

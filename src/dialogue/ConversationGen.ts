@@ -178,9 +178,16 @@ export class ConversationGenerator {
     speakerIds: readonly string[],
     context: DialogueContext
   ): GeneratedConversation {
-    const bioA = this.registry.get(speakerIds[0])!;
-    const bioB = this.registry.get(speakerIds[1])!;
-    const bioC = speakerIds[2] ? this.registry.get(speakerIds[2]) : undefined;
+    // Bind A/B/C speaker & bio slots strictly to `thread.participants` order so reversed
+    // caller ordering (e.g. ['rani', 'kandy'] matching a ['kandy', 'rani'] pack) never swaps A and B!
+    const orderedIds =
+      thread.participants.length === speakerIds.length &&
+      thread.participants.every((id) => this.registry.get(id))
+        ? thread.participants
+        : speakerIds;
+    const bioA = this.registry.get(orderedIds[0])!;
+    const bioB = this.registry.get(orderedIds[1])!;
+    const bioC = orderedIds[2] ? this.registry.get(orderedIds[2]) : undefined;
     const contextTags = [context.room, context.weather, context.timeOfDay, context.activity];
     const traceTags = [`pack:${thread.id}`, `room:${context.room}`, `weather:${context.weather}`];
 

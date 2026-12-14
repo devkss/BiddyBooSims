@@ -152,7 +152,7 @@ export const CHARACTER_RULES_DATA: readonly CharacterRulesGroup[] = [
     emoji: '👑',
     name: 'Queen Rani',
     accent: '#ec4899',
-    subtitle: 'Tortie Cat • Base speed 1.35 m/s • Refuses Cat Flap & Rain/Snow',
+    subtitle: 'Tortie Cat • Base speed 1.32 m/s • Refuses Cat Flap & Rain/Snow',
     rules: [
       {
         name: '👑 Royal Front/Back Door Service',
@@ -169,7 +169,7 @@ export const CHARACTER_RULES_DATA: readonly CharacterRulesGroup[] = [
         tierKey: 'tier-routine',
         tierLabel: '🎭 Tier 4',
         frequency: 'Start 62s • Repeat 78–106s',
-        duration: '~15.4s full Lacy reveal + pee + jump down',
+        duration: '~15.4s full Lacey reveal + pee + jump down',
         interruptedBy: 'Set Scenes, Manual Click (never starts while Kandy is at sink)',
         blocksOrTriggers: 'Occupies Bathroom Sink — Kandy politely waits after flushing toilet until Rani jumps down!',
         simKnobs: 'Freq • Stage Timings • Witness Giggle Toggle',
@@ -191,7 +191,7 @@ export const CHARACTER_RULES_DATA: readonly CharacterRulesGroup[] = [
     emoji: '👼',
     name: 'Raja',
     accent: '#eab308',
-    subtitle: 'Angel Tabby • Base speed 1.65 m/s • High energy & mischief',
+    subtitle: 'Angel Tabby • Base speed 2.05 m/s • High energy & mischief',
     rules: [
       {
         name: '🚪 Back Door Cat Flap Garden Trips',
@@ -230,7 +230,7 @@ export const CHARACTER_RULES_DATA: readonly CharacterRulesGroup[] = [
     emoji: '👼',
     name: 'Billie',
     accent: '#64748b',
-    subtitle: 'Angel Guard Tomcat • Base speed 1.40 m/s • Security Chief',
+    subtitle: 'Angel Guard Tomcat • Base speed 1.15 m/s • Security Chief',
     rules: [
       {
         name: '🚨 Officer Billie vs. Ginger Intruder',
@@ -269,7 +269,7 @@ export const CHARACTER_RULES_DATA: readonly CharacterRulesGroup[] = [
     emoji: '🎀',
     name: 'Milo',
     accent: '#14b8a6',
-    subtitle: 'Blue-Merle Pup • Base speed 1.55 m/s • 95% Cat Height • Toy Protector',
+    subtitle: 'Blue-Merle Pup • Base speed 2.15 m/s • 95% Cat Height • Toy Protector',
     rules: [
       {
         name: '🌈 Rainbow Braided Tug-of-War',
@@ -579,7 +579,7 @@ export const MASTER_MATRIX_ROWS: readonly MasterMatrixRow[] = [
     tierKey: 'tier-routine',
     tierLabel: '🎭 Tier 4',
     freq: '62s / 78–106s',
-    duration: '~15.4s Lacy reveal + pee',
+    duration: '~15.4s Lacey reveal + pee',
     interruptedBy: 'Tier 2–3',
     blocksOrEffects: 'Blocks Kandy hand-wash at Bathroom Sink until finished',
     sharedObject: 'Bathroom Sink & Mirror',

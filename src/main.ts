@@ -35,6 +35,7 @@ import { CharacterRig, type HouseholdCharacterId } from './render/CharacterRig';
 import { FurnitureCutawayController } from './render/FurnitureCutaway';
 import { createFurnitureMeshGroup } from './render/FurnitureMesh';
 import { disposeObject3D } from './render/resourceManager';
+import { AgentLeaseManager } from './sim/AgentLeaseManager';
 import { CharacterAgent } from './sim/CharacterAgent';
 import {
   HouseholdActivityDirector,
@@ -304,9 +305,10 @@ const bioRegistry = new BioRegistry();
 const convGen = new ConversationGenerator(bioRegistry);
 const speechOverlay = new SpeechOverlay(speechLayer);
 const soundEngine = new SoundEngine();
-const petDirector = new PetBehaviorDirector();
-const activityDirector = new HouseholdActivityDirector();
-const setSceneDirector = new SetSceneDirector();
+const leaseManager = new AgentLeaseManager();
+const petDirector = new PetBehaviorDirector(leaseManager);
+const activityDirector = new HouseholdActivityDirector(leaseManager);
+const setSceneDirector = new SetSceneDirector(leaseManager);
 const replayRecorder = new ReplayRecorder();
 const sleepBubbleController = new SleepBubbleController();
 let replaySession: ReplaySessionController | null = null;

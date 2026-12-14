@@ -28,6 +28,7 @@ import {
   type MirrorGiggleWitnessId,
 } from '../../dialogue/routineComments';
 import type { TimeOfDay } from '../../dialogue/types';
+import { LOCK_PRIORITY } from '../AgentLeaseManager';
 import type { CharacterAgent } from '../CharacterAgent';
 import type { NavGrid } from '../NavGrid';
 import { findNearestUnoccupiedWalkableTile } from '../Occupancy';
@@ -124,6 +125,15 @@ export class PetPranksAndMirrorModule {
     if (!milo.walkToTile(grid, approach, 'Sneaking over to grab Mr. Teddy! 🧸🎀', allAgents)) {
       return false;
     }
+    if (
+      !this.state.leases.tryAcquire(milo, {
+        ownerId: 'milo_teddy',
+        priority: LOCK_PRIORITY.casual,
+        onPreempt: () => this.teardownMiloTeddyRoutine(agents, registry, callbacks, grid),
+      })
+    ) {
+      return false;
+    }
 
     this.state.teddyHome = home;
     this.state.teddyPhase = 'to_teddy';
@@ -132,7 +142,6 @@ export class PetPranksAndMirrorModule {
     this.state.teddyCaughtByKandy = false;
     this.state.teddyKandySprayed = false;
     this.state.teddyDisgustedCatTimers.clear();
-    milo.inScriptOverride = true;
     recordSimTrace('routine', '🧸 Milo 2× Teddy Bear routine started');
 
     callbacks.showBubble(
@@ -187,6 +196,15 @@ export class PetPranksAndMirrorModule {
     if (!raja.walkToTile(grid, approach, 'Sneaking upstairs to unravel the loo roll! 🧻👼', allAgents)) {
       return false;
     }
+    if (
+      !this.state.leases.tryAcquire(raja, {
+        ownerId: 'raja_tp',
+        priority: LOCK_PRIORITY.casual,
+        onPreempt: () => this.pauseTpCleanupKeepMess(agents, callbacks),
+      })
+    ) {
+      return false;
+    }
 
     this.state.rajaTpPhase = 'to_roll';
     this.state.rajaTpTimer = 0;
@@ -194,7 +212,6 @@ export class PetPranksAndMirrorModule {
     this.state.rajaTpMessAmount = 0;
     this.state.rajaTpWitnessDone = false;
     this.state.rajaTpSecondRipPlayed = false;
-    raja.inScriptOverride = true;
     recordSimTrace('routine', '🧻 Raja Bathroom TP Unravel prank started');
     callbacks.showBubble(
       'raja',
@@ -277,7 +294,6 @@ export class PetPranksAndMirrorModule {
       if (this.state.kandyTidyingPropId) {
         this.state.kandyTidyingPropId = null;
         this.state.kandyTidyTimeout = 0;
-        kandy.clearScriptOverride();
       }
       if (this.state.rajaTpPhase !== 'idle' && this.state.rajaTpPhase !== 'mess_waiting') {
         // Release Raja/Kandy for the laser pointer, but KEEP any shredded TP mess on the Bathroom floor for Kandy to clean up later!
@@ -366,8 +382,25 @@ export class PetPranksAndMirrorModule {
       rajaDispatched = true;
     }
 
-    kandy.inScriptOverride = true;
-    raja.inScriptOverride = true;
+    if (
+      !this.state.leases.tryAcquire(kandy, {
+        ownerId: 'red_laser',
+        priority: LOCK_PRIORITY.casual,
+        onPreempt: () => this.teardownRajaLaserFrenzy(agents, callbacks),
+      })
+    ) {
+      return false;
+    }
+    if (
+      !this.state.leases.tryAcquire(raja, {
+        ownerId: 'red_laser',
+        priority: LOCK_PRIORITY.casual,
+        onPreempt: () => this.teardownRajaLaserFrenzy(agents, callbacks),
+      })
+    ) {
+      this.state.leases.release(kandy, 'red_laser', { stopWalk: false, resetStateToIdle: false });
+      return false;
+    }
     kandy.carriedItem = 'laser_pointer';
     this.state.laserPhase = 'gathering';
     this.state.laserTimer = 0;
@@ -435,13 +468,21 @@ export class PetPranksAndMirrorModule {
     if (!rani.walkToTile(grid, approach, 'Strutting upstairs to the Magic Mirror 👑🪞', allAgents)) {
       return false;
     }
+    if (
+      !this.state.leases.tryAcquire(rani, {
+        ownerId: 'rani_mirror',
+        priority: LOCK_PRIORITY.casual,
+        onPreempt: () => this.teardownRaniMagicMirror(agents, registry, callbacks, grid),
+      })
+    ) {
+      return false;
+    }
 
     this.state.raniMirrorPhase = 'to_sink';
     this.state.raniMirrorTimer = 0;
     this.state.raniMirrorHardTimeout = 48;
     this.state.raniMirrorJumpProgress = 0;
     this.state.raniMirrorGiggledIds.clear();
-    rani.inScriptOverride = true;
     callbacks.showBubble(
       'rani',
       '👑 Queen Rani',
@@ -649,9 +690,17 @@ export class PetPranksAndMirrorModule {
         if (this.state.coffeePhase !== 'idle') this.host.teardownKandyCoffee(agents, callbacks);
         if (kandy.getActiveSlot()) kandy.vacateActiveSlot(grid, allAgents);
 
+        if (
+          !this.state.leases.tryAcquire(kandy, {
+            ownerId: 'milo_teddy',
+            priority: LOCK_PRIORITY.casual,
+            onPreempt: () => this.teardownMiloTeddyRoutine(agents, registry, callbacks, grid),
+          })
+        ) {
+          return;
+        }
         this.state.teddyCaughtByKandy = true;
         this.state.teddyKandySprayed = false;
-        kandy.inScriptOverride = true;
         kandy.carriedItem = 'spray_bottle';
         kandy.statusLabel = 'Spotted Milo — grabbing water spray bottle! 💦';
 
@@ -739,7 +788,7 @@ export class PetPranksAndMirrorModule {
       if (this.state.teddyTimer <= 0) {
         kandy.carriedItem = 'none';
         kandy.kandyAction = 'none';
-        kandy.clearScriptOverride();
+        this.state.leases.release(kandy, 'milo_teddy', { stopWalk: false, resetStateToIdle: false });
         kandy.statusLabel = 'Put spray bottle away';
 
         milo.isStartled = false;
@@ -768,7 +817,7 @@ export class PetPranksAndMirrorModule {
       milo.miloAction = 'none';
       milo.isStartled = false;
       callbacks.playSound?.('item_drop');
-      milo.clearScriptOverride();
+      this.state.leases.release(milo, 'milo_teddy', { stopWalk: false, resetStateToIdle: false });
       milo.statusLabel = this.state.teddyCaughtByKandy
         ? 'Sorry — Mr. Teddy put back neatly 🥺🎀'
         : 'Very happy & Mr. Teddy back home! 🎀✨';
@@ -837,7 +886,7 @@ export class PetPranksAndMirrorModule {
       placeItemNearHome(grid, registry, home, allAgents, milo.id, callbacks);
       milo.carriedItem = 'none';
       milo.miloAction = 'none';
-      milo.clearScriptOverride();
+      this.state.leases.release(milo, 'milo_teddy', { stopWalk: false, resetStateToIdle: false });
       this.state.teddyPhase = 'idle';
       this.state.teddyHome = null;
     }
@@ -877,14 +926,16 @@ export class PetPranksAndMirrorModule {
     milo.miloAction = 'none';
     milo.isStartled = false;
     if (this.state.teddyPhase !== 'idle') {
-      if (!milo.onStairs) milo.stopWalking(true);
-      milo.clearScriptOverride();
+      if (!this.state.leases.release(milo, 'milo_teddy') && !this.state.leases.hasLease(milo)) {
+        milo.releaseScriptSafely();
+      }
     }
     if (this.state.teddyPhase === 'caught_spray') {
       if (kandy.carriedItem === 'spray_bottle') kandy.carriedItem = 'none';
       if (kandy.kandyAction === 'spray_bottle') kandy.kandyAction = 'none';
-      if (!kandy.onStairs) kandy.stopWalking(true);
-      kandy.clearScriptOverride();
+      if (!this.state.leases.release(kandy, 'milo_teddy') && !this.state.leases.hasLease(kandy)) {
+        kandy.releaseScriptSafely();
+      }
     }
     this.state.teddyPhase = 'idle';
     this.state.teddyHome = null;
@@ -1022,7 +1073,7 @@ export class PetPranksAndMirrorModule {
         // Prank finished — leave the 3D ribbon & shredded tissue mess on the Bathroom floor!
         // Kandy is NOT summoned as part of Raja's prank; he cleans it up FIRST whenever he next enters the Bathroom!
         raja.catAction = 'none';
-        raja.clearScriptOverride();
+        this.state.leases.release(raja, 'raja_tp', { stopWalk: false, resetStateToIdle: false });
         raja.statusLabel = 'Left a toilet-paper snowstorm! 🧻👼';
         callbacks.setBathroomTPMessVFX?.(1, false);
         this.state.rajaTpPhase = 'mess_waiting';
@@ -1076,8 +1127,14 @@ export class PetPranksAndMirrorModule {
             kandy.id,
             2
           ) ?? { floor: 1 as const, x: 3, z: 8 };
-        if (kandy.walkToTile(grid, tidyTile, 'Spotted Raja’s loo roll mess — cleaning first! 🧻', allAgents)) {
-          kandy.inScriptOverride = true;
+        if (
+          kandy.walkToTile(grid, tidyTile, 'Spotted Raja’s loo roll mess — cleaning first! 🧻', allAgents) &&
+          this.state.leases.tryAcquire(kandy, {
+            ownerId: 'raja_tp',
+            priority: LOCK_PRIORITY.casual,
+            onPreempt: () => this.pauseTpCleanupKeepMess(agents, callbacks),
+          })
+        ) {
           this.state.rajaTpPhase = 'kandy_to_mess';
           this.state.rajaTpHardTimeout = 28;
         }
@@ -1128,7 +1185,7 @@ export class PetPranksAndMirrorModule {
       if (this.state.rajaTpTimer <= 0) {
         callbacks.setBathroomTPMessVFX?.(0, false);
         kandy.kandyAction = 'none';
-        kandy.clearScriptOverride();
+        this.state.leases.release(kandy, 'raja_tp', { stopWalk: false, resetStateToIdle: false });
         this.state.rajaTpMessAmount = 0;
         this.state.rajaTpPhase = 'idle';
         this.state.rajaTpCooldown = sampleRoutineCooldown('rajaTp', 0.35);
@@ -1178,11 +1235,21 @@ export class PetPranksAndMirrorModule {
       this.state.rajaTpPhase === 'unraveling' ||
       this.state.rajaTpPhase === 'pouncing_pile'
     ) {
-      agents.raja.clearScriptOverride();
+      if (
+        !this.state.leases.release(agents.raja, 'raja_tp', { stopWalk: false, resetStateToIdle: false }) &&
+        !this.state.leases.hasLease(agents.raja)
+      ) {
+        agents.raja.releaseScriptSafely({ stopWalk: false, resetStateToIdle: false });
+      }
     }
     if (this.state.rajaTpPhase === 'kandy_to_mess' || this.state.rajaTpPhase === 'kandy_cleaning') {
       agents.kandy.kandyAction = 'none';
-      agents.kandy.clearScriptOverride();
+      if (
+        !this.state.leases.release(agents.kandy, 'raja_tp', { stopWalk: false, resetStateToIdle: false }) &&
+        !this.state.leases.hasLease(agents.kandy)
+      ) {
+        agents.kandy.releaseScriptSafely({ stopWalk: false, resetStateToIdle: false });
+      }
     }
     this.state.rajaTpResumeSlot = null;
     this.state.rajaTpResumeTile = null;
@@ -1225,11 +1292,21 @@ export class PetPranksAndMirrorModule {
       this.state.rajaTpPhase === 'unraveling' ||
       this.state.rajaTpPhase === 'pouncing_pile'
     ) {
-      agents.raja.clearScriptOverride();
+      if (
+        !this.state.leases.release(agents.raja, 'raja_tp', { stopWalk: false, resetStateToIdle: false }) &&
+        !this.state.leases.hasLease(agents.raja)
+      ) {
+        agents.raja.releaseScriptSafely({ stopWalk: false, resetStateToIdle: false });
+      }
     }
     if (this.state.rajaTpPhase === 'kandy_to_mess' || this.state.rajaTpPhase === 'kandy_cleaning') {
       agents.kandy.kandyAction = 'none';
-      agents.kandy.clearScriptOverride();
+      if (
+        !this.state.leases.release(agents.kandy, 'raja_tp', { stopWalk: false, resetStateToIdle: false }) &&
+        !this.state.leases.hasLease(agents.kandy)
+      ) {
+        agents.kandy.releaseScriptSafely({ stopWalk: false, resetStateToIdle: false });
+      }
     }
     this.state.rajaTpPhase = 'idle';
     this.state.rajaTpTimer = 0;
@@ -1553,10 +1630,20 @@ export class PetPranksAndMirrorModule {
     if (this.state.laserPhase !== 'idle') {
       if (agents.kandy.carriedItem === 'laser_pointer') agents.kandy.carriedItem = 'none';
       if (agents.kandy.kandyAction === 'laser_pointer') agents.kandy.kandyAction = 'none';
-      agents.kandy.clearScriptOverride();
+      if (
+        !this.state.leases.release(agents.kandy, 'red_laser', { stopWalk: false, resetStateToIdle: false }) &&
+        !this.state.leases.hasLease(agents.kandy)
+      ) {
+        agents.kandy.releaseScriptSafely({ stopWalk: false, resetStateToIdle: false });
+      }
       agents.raja.catAction = 'none';
       agents.raja.speedMultiplier = 1.0;
-      agents.raja.clearScriptOverride();
+      if (
+        !this.state.leases.release(agents.raja, 'red_laser', { stopWalk: false, resetStateToIdle: false }) &&
+        !this.state.leases.hasLease(agents.raja)
+      ) {
+        agents.raja.releaseScriptSafely({ stopWalk: false, resetStateToIdle: false });
+      }
       // Only clear Rani's paw_swipe — never wipe an active belly_roll, tug_pull, or mirror_admire!
       if (agents.rani.catAction === 'paw_swipe') {
         agents.rani.catAction = 'none';
@@ -1917,7 +2004,7 @@ export class PetPranksAndMirrorModule {
         rani.speed = 0;
         rani.catAction = 'none';
         rani.isAngry = false;
-        rani.clearScriptOverride();
+        this.state.leases.release(rani, 'rani_mirror', { stopWalk: false, resetStateToIdle: false });
         rani.statusLabel = 'Storming off disgusted! 👑😤';
         callbacks.showBubble(
           'rani',
@@ -1952,7 +2039,7 @@ export class PetPranksAndMirrorModule {
     if (this.state.raniMirrorPhase !== 'idle') {
       const rani = agents.rani;
       const sink = registry.getAll().find((o) => o.def.defId === 'bathroom_sink' && o.floor === 1);
-      if (rani.inFreeformMotion || Math.abs(rani.position.y - rani.floor * FLOOR_HEIGHT) > 0.12) {
+      if (!rani.onStairs && (rani.inFreeformMotion || Math.abs(rani.position.y - rani.floor * FLOOR_HEIGHT) > 0.12)) {
         const sinkSlots = sink ? registry.resolveSlots(sink, 'human') : [];
         const washSlot = sinkSlots.find((s) => s.slotId === 'wash_hands') ?? sinkSlots[0];
         let floorTile: TileCoord = washSlot?.approachTile ?? { floor: 1, x: 1, z: 2 };
@@ -1963,12 +2050,14 @@ export class PetPranksAndMirrorModule {
         rani.position = tileToWorld(floorTile.x, floorTile.z, floorTile.floor);
         rani.floor = floorTile.floor;
       }
-      if (!rani.onStairs) rani.stopWalking(true);
-      rani.state = 'idle';
-      rani.inFreeformMotion = false;
+      if (!rani.onStairs) {
+        rani.inFreeformMotion = false;
+      }
       rani.catAction = 'none';
       rani.isAngry = false;
-      rani.clearScriptOverride();
+      if (!this.state.leases.release(rani, 'rani_mirror') && !this.state.leases.hasLease(rani)) {
+        rani.releaseScriptSafely();
+      }
     }
     this.state.raniMirrorPhase = 'idle';
     this.state.raniMirrorTimer = 0;

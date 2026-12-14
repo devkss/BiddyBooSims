@@ -16,6 +16,7 @@ import type { StageCameraShot } from '../render/CameraRig';
 import type { CostumeKind, MjolnirMode, ScenePose } from '../render/CharacterRig';
 import type { FloorViewMode } from '../render/DollhouseScene';
 import type { TimeOfDay } from '../dialogue/types';
+import { AgentLeaseManager, LOCK_PRIORITY } from './AgentLeaseManager';
 import type { CharacterAgent } from './CharacterAgent';
 import type { NavGrid } from './NavGrid';
 import type { PetBubbleCallback } from './PetBehaviorDirector';
@@ -372,8 +373,13 @@ const SPEAKER_META: Record<SceneGuestId, { label: string; color: string }> = {
  *    everyone smoothly back into normal autonomous household life!
  */
 export class SetSceneDirector {
+  private readonly leases: AgentLeaseManager;
   private scenes = new Map<string, SetSceneDef>();
   private sceneOrder: string[] = [];
+
+  constructor(leases: AgentLeaseManager = new AgentLeaseManager()) {
+    this.leases = leases;
+  }
 
   private phase: SetScenePhase = 'idle';
   private activeDef: SetSceneDef | null = null;
@@ -714,8 +720,11 @@ export class SetSceneDirector {
 
     for (const track of this.gatherTracks) {
       const agent = agents[track.actorId];
-      agent.clearScriptOverride();
-      agent.inScriptOverride = true;
+      this.leases.tryAcquire(agent, {
+        ownerId: 'set_scene',
+        priority: LOCK_PRIORITY.scene,
+        allowPreempt: true,
+      });
       this.tryDispatchGatherWalk(track, agent, grid, allAgents);
     }
 
@@ -1374,7 +1383,11 @@ export class SetSceneDirector {
           this.gingerSceneVisible = true;
           actor.floor = 0;
           actor.isOutdoors = false;
-          actor.inScriptOverride = true;
+          this.leases.tryAcquire(actor, {
+            ownerId: 'set_scene',
+            priority: LOCK_PRIORITY.scene,
+            allowPreempt: true,
+          });
           if (beat.kind === 'ginger_intrude') {
             actor.position = { x: 4.85, y: 0, z: 2.75 };
             actor.state = 'walking';
@@ -1743,28 +1756,24 @@ export class SetSceneDirector {
     for (const id of this.participants) {
       const a = agents[id];
       const expectedFloorY = a.floor * FLOOR_HEIGHT;
-      // If cancelled mid-wall-run, mid-leap, or mid-2m-flight on EITHER floor, safely return to ground level!
-      if (a.inFreeformMotion || Math.abs(a.position.y - expectedFloorY) > 0.15) {
+      // If cancelled mid-wall-run, mid-leap, or mid-2m-flight (NOT mid-staircase!), safely return to ground level!
+      if (!a.onStairs && (a.inFreeformMotion || Math.abs(a.position.y - expectedFloorY) > 0.15)) {
         a.floor = this.centerStageTile.floor;
         a.position = { ...this.centerStageWorld };
       }
-      if (!a.onStairs) {
-        a.stopWalking(true);
+      if (!this.leases.release(a, 'set_scene')) {
+        a.releaseScriptSafely();
       }
-      a.clearScriptOverride();
-      a.speed = 0;
-      a.state = 'idle';
       a.statusLabel = cancelled
         ? 'Relaxing'
         : def?.postSceneStatus?.[id] ?? 'Relaxing';
     }
 
     if (agents.ginger && gingerWasUsedByScene) {
-      agents.ginger.stopWalking(true);
-      agents.ginger.clearScriptOverride();
+      if (!this.leases.release(agents.ginger, 'set_scene')) {
+        agents.ginger.releaseScriptSafely();
+      }
       agents.ginger.isOutdoors = true;
-      agents.ginger.state = 'idle';
-      agents.ginger.speed = 0;
     }
 
     this.phase = 'idle';

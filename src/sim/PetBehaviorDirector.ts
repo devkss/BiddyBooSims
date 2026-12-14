@@ -7,6 +7,7 @@ import {
   sampleRoutineCooldown,
   scaledDuration,
 } from '../config/simConfig';
+import { AgentLeaseManager, LOCK_PRIORITY } from './AgentLeaseManager';
 import type { CharacterAgent } from './CharacterAgent';
 import type { NavGrid } from './NavGrid';
 import {
@@ -29,11 +30,15 @@ type BowlGuardPhase = 'idle' | 'billie_approaching' | 'staring_down' | 'billie_h
  * 2. Raja & Milo Best-Pals Play-Chase: energetic indoor tag / zoomies around the furniture!
  */
 export class PetBehaviorDirector {
+  private readonly leases: AgentLeaseManager;
   private bowlGuardPhase: BowlGuardPhase = 'idle';
-  private bowlGuardOwnsMilo = false;
   private bowlGuardTimer = 0;
   private bowlGuardCooldown = 0;
   private bowlGuardHardTimeout = 0;
+
+  constructor(leases: AgentLeaseManager = new AgentLeaseManager()) {
+    this.leases = leases;
+  }
 
   private playActive = false;
   private playRemaining = 0;
@@ -113,7 +118,7 @@ export class PetBehaviorDirector {
     }
     if (
       this.bowlGuardPhase !== 'idle' &&
-      (agentId === 'billie' || (agentId === 'milo' && this.bowlGuardOwnsMilo))
+      (agentId === 'billie' || (agentId === 'milo' && this.leases.isOwnedBy(milo, 'bowl_guard')))
     ) {
       this.teardownBowlGuard(billie, milo);
     }
@@ -180,11 +185,24 @@ export class PetBehaviorDirector {
           this.findAdjacentOpenTile(grid, miloTile, 2, allAgents, billie.id) ?? miloTile;
         const ok = billie.walkToTile(grid, interceptTile, 'Marching to warn Milo!', allAgents);
         if (ok) {
+          const gotBillie = this.leases.tryAcquire(billie, {
+            ownerId: 'bowl_guard',
+            priority: LOCK_PRIORITY.guard,
+            onPreempt: () => this.teardownBowlGuard(billie, milo),
+          });
+          const gotMilo =
+            gotBillie &&
+            this.leases.tryAcquire(milo, {
+              ownerId: 'bowl_guard',
+              priority: LOCK_PRIORITY.guard,
+              onPreempt: () => this.teardownBowlGuard(billie, milo),
+            });
+          if (!gotMilo) {
+            this.leases.release(billie, 'bowl_guard');
+            return;
+          }
           this.bowlGuardPhase = 'billie_approaching';
-          this.bowlGuardOwnsMilo = true;
           this.bowlGuardHardTimeout = 16.0;
-          billie.inScriptOverride = true;
-          milo.inScriptOverride = true;
           milo.statusLabel = 'Sneaking cat biscuits!';
           showBubble('milo', '🎀 Milo', '#0d9488', 'Ooh, sneaky cat biscuits! 🎀', 2.4);
           showBubble('billie', '👼 Billie', '#334155', 'HMPH. Not on my watch.', 2.6);
@@ -240,8 +258,7 @@ export class PetBehaviorDirector {
       billie.faceToward(milo.position);
       this.bowlGuardTimer -= dt;
       if (this.bowlGuardTimer <= 0) {
-        this.bowlGuardOwnsMilo = false;
-        milo.clearScriptOverride();
+        this.leases.release(milo, 'bowl_guard', { stopWalk: false, resetStateToIdle: false });
         showBubble(
           'milo',
           '🎀 Milo',
@@ -318,21 +335,13 @@ export class PetBehaviorDirector {
   }
 
   private teardownBowlGuard(billie: CharacterAgent, milo: CharacterAgent): void {
-    const releaseMilo = this.bowlGuardOwnsMilo;
     this.bowlGuardPhase = 'idle';
-    this.bowlGuardOwnsMilo = false;
     this.bowlGuardTimer = 0;
     this.bowlGuardHardTimeout = 0;
-    if (!billie.onStairs) billie.stopWalking(true);
-    if (billie.state === 'talking') billie.state = 'idle';
-    billie.clearScriptOverride();
-    // Only release Milo if Bowl Guard still owns him — once released during `billie_holding`,
-    // Milo may have legitimately started Tug-of-War, Cat Flap, or another routine!
-    if (releaseMilo) {
-      if (!milo.onStairs) milo.stopWalking(true);
-      if (milo.state === 'talking') milo.state = 'idle';
-      milo.clearScriptOverride();
-    }
+    // Owner-scoped release: releasing Milo is a guaranteed no-op if Bowl Guard already
+    // released him during `billie_holding` and Milo started Tug-of-War or Cat Flap!
+    this.leases.release(billie, 'bowl_guard');
+    this.leases.release(milo, 'bowl_guard');
   }
 
   /**
@@ -366,6 +375,23 @@ export class PetBehaviorDirector {
       return false;
     }
 
+    const gotRaja = this.leases.tryAcquire(raja, {
+      ownerId: 'play_chase',
+      priority: LOCK_PRIORITY.social,
+      onPreempt: () => this.teardownPlayChase(raja, milo),
+    });
+    const gotMilo =
+      gotRaja &&
+      this.leases.tryAcquire(milo, {
+        ownerId: 'play_chase',
+        priority: LOCK_PRIORITY.social,
+        onPreempt: () => this.teardownPlayChase(raja, milo),
+      });
+    if (!gotMilo) {
+      this.leases.release(raja, 'play_chase');
+      return false;
+    }
+
     if (raja.getActiveSlot()) raja.vacateActiveSlot(grid, allAgents);
     if (milo.getActiveSlot()) milo.vacateActiveSlot(grid, allAgents);
 
@@ -381,8 +407,6 @@ export class PetBehaviorDirector {
     this.playMiloLeapTimer = 0.7;
     this.playRound = 0;
 
-    raja.inScriptOverride = true;
-    milo.inScriptOverride = true;
     raja.speedMultiplier = 1.72;
     milo.speedMultiplier = 1.72;
     raja.triggerPlayLeap(0.36, 0.4);
@@ -437,21 +461,10 @@ export class PetBehaviorDirector {
       milo.isOutdoors ||
       raja.inFreeformMotion ||
       milo.inFreeformMotion ||
-      !raja.inScriptOverride ||
-      !milo.inScriptOverride
+      !this.leases.isOwnedBy(raja, 'play_chase') ||
+      !this.leases.isOwnedBy(milo, 'play_chase')
     ) {
-      this.playActive = false;
-      this.playRemaining = 0;
-      this.playNextDashTimer = 0;
-      this.playTagCooldown = 0;
-      if (!raja.isOutdoors && !raja.inFreeformMotion) {
-        raja.speedMultiplier = 1.0;
-        if (raja.inScriptOverride) raja.clearScriptOverride();
-      }
-      if (!milo.isOutdoors && !milo.inFreeformMotion) {
-        milo.speedMultiplier = 1.0;
-        if (milo.inScriptOverride) milo.clearScriptOverride();
-      }
+      this.teardownPlayChase(raja, milo);
       this.playCooldown = sampleRoutineCooldown('playChase', 0.45);
       return;
     }
@@ -578,10 +591,16 @@ export class PetBehaviorDirector {
     this.playRemaining = 0;
     this.playNextDashTimer = 0;
     this.playTagCooldown = 0;
-    raja.speedMultiplier = 1.0;
-    milo.speedMultiplier = 1.0;
-    raja.clearScriptOverride();
-    milo.clearScriptOverride();
+    this.leases.release(raja, 'play_chase', {
+      clearOverride: !raja.isOutdoors && !raja.inFreeformMotion,
+      stopWalk: false,
+      resetStateToIdle: false,
+    });
+    this.leases.release(milo, 'play_chase', {
+      clearOverride: !milo.isOutdoors && !milo.inFreeformMotion,
+      stopWalk: false,
+      resetStateToIdle: false,
+    });
   }
 
   private findAdjacentOpenTile(

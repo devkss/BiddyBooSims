@@ -15,6 +15,7 @@ import type {
   IntruderWitnessId,
   MirrorGiggleWitnessId,
 } from '../../dialogue/routineComments';
+import { AgentLeaseManager } from '../AgentLeaseManager';
 import type { CharacterAgent } from '../CharacterAgent';
 import type { NavGrid } from '../NavGrid';
 import type { PetBubbleCallback } from '../PetBehaviorDirector';
@@ -512,7 +513,12 @@ export interface StoredItemHome {
  * Owned by HouseholdActivityDirector so mutual exclusion and preemption remain atomic and exact.
  */
 export class ActivityState {
+  readonly leases: AgentLeaseManager;
   miloItemHomes = new Map<string, StoredItemHome>();
+
+  constructor(leases: AgentLeaseManager = new AgentLeaseManager()) {
+    this.leases = leases;
+  }
 
   // 1. Queen Rani Door Service (Front Door & Kitchen Back Door — NEVER uses cat flap & NEVER enters without Kandy!)
   doorPhase: DoorServicePhase = 'idle';

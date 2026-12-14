@@ -8,6 +8,7 @@ import {
   sampleRoutineCooldown,
 } from '../../config/simConfig';
 import type { TimeOfDay } from '../../dialogue/types';
+import { LOCK_PRIORITY } from '../AgentLeaseManager';
 import type { CharacterAgent } from '../CharacterAgent';
 import type { NavGrid } from '../NavGrid';
 import {
@@ -218,11 +219,18 @@ export class MiloAndTidyModule {
       return false;
     }
 
+    if (!this.state.leases.tryAcquire(thief, {
+      ownerId: 'milo_guard',
+      priority: LOCK_PRIORITY.guard,
+      onPreempt: () => this.teardownMiloGuard(agents, registry, callbacks, grid),
+    })) {
+      return false;
+    }
+
     this.state.guardPhase = 'thief_approaching';
     this.state.guardThief = thief;
     this.state.guardItem = home;
     this.state.guardHardTimeout = 28;
-    thief.inScriptOverride = true;
 
     const accent =
       thief.id === 'kandy'
@@ -291,26 +299,36 @@ export class MiloAndTidyModule {
             milo.id,
             2
           );
-        if (approach && milo.walkToTile(grid, approach, 'Fetching blanket for bedtime! 🎀', allAgents)) {
-          this.state.blanketPhase = 'to_blanket_down';
-          this.state.blanketHardTimeout = 35;
-          this.state.carriedBlanketMeta = {
-            instanceId: blanket.instanceId,
-            defId: 'milo_blanket',
-            floor: blanket.floor,
-            x: blanket.x,
-            z: blanket.z,
-            rotation: blanket.rotation,
-          };
-          milo.inScriptOverride = true;
-          callbacks.showBubble(
-            'milo',
-            '🎀 Milo',
-            '#0d9488',
-            'Bedtime! Taking my blanket up to Bedroom 1! 🎀',
-            3.0
-          );
-          callbacks.playSound?.('bark_milo');
+        if (
+          approach &&
+          this.state.leases.tryAcquire(milo, {
+            ownerId: 'milo_blanket',
+            priority: LOCK_PRIORITY.casual,
+            onPreempt: () => this.teardownBlanketRoutine(agents, registry, callbacks, grid),
+          })
+        ) {
+          if (!milo.walkToTile(grid, approach, 'Fetching blanket for bedtime! 🎀', allAgents)) {
+            this.state.leases.release(milo, 'milo_blanket', { stopWalk: false, resetStateToIdle: false });
+          } else {
+            this.state.blanketPhase = 'to_blanket_down';
+            this.state.blanketHardTimeout = 35;
+            this.state.carriedBlanketMeta = {
+              instanceId: blanket.instanceId,
+              defId: 'milo_blanket',
+              floor: blanket.floor,
+              x: blanket.x,
+              z: blanket.z,
+              rotation: blanket.rotation,
+            };
+            callbacks.showBubble(
+              'milo',
+              '🎀 Milo',
+              '#0d9488',
+              'Bedtime! Taking my blanket up to Bedroom 1! 🎀',
+              3.0
+            );
+            callbacks.playSound?.('bark_milo');
+          }
         }
       } else if (timeOfDay !== 'night' && blanket.floor === 1) {
         if (!isRoutineAutoEnabled('miloBlanket')) return;
@@ -325,26 +343,36 @@ export class MiloAndTidyModule {
             milo.id,
             2
           );
-        if (approach && milo.walkToTile(grid, approach, 'Bringing blanket back downstairs! 🎀', allAgents)) {
-          this.state.blanketPhase = 'to_blanket_up';
-          this.state.blanketHardTimeout = 35;
-          this.state.carriedBlanketMeta = this.state.miloItemHomes.get(blanket.instanceId) ?? {
-            instanceId: blanket.instanceId,
-            defId: 'milo_blanket',
-            floor: 0,
-            x: 13,
-            z: 0,
-            rotation: 0,
-          };
-          milo.inScriptOverride = true;
-          callbacks.showBubble(
-            'milo',
-            '🎀 Milo',
-            '#0d9488',
-            'Morning!! Bringing my blanket back downstairs! 🎀',
-            3.0
-          );
-          callbacks.playSound?.('bark_milo');
+        if (
+          approach &&
+          this.state.leases.tryAcquire(milo, {
+            ownerId: 'milo_blanket',
+            priority: LOCK_PRIORITY.casual,
+            onPreempt: () => this.teardownBlanketRoutine(agents, registry, callbacks, grid),
+          })
+        ) {
+          if (!milo.walkToTile(grid, approach, 'Bringing blanket back downstairs! 🎀', allAgents)) {
+            this.state.leases.release(milo, 'milo_blanket', { stopWalk: false, resetStateToIdle: false });
+          } else {
+            this.state.blanketPhase = 'to_blanket_up';
+            this.state.blanketHardTimeout = 35;
+            this.state.carriedBlanketMeta = this.state.miloItemHomes.get(blanket.instanceId) ?? {
+              instanceId: blanket.instanceId,
+              defId: 'milo_blanket',
+              floor: 0,
+              x: 13,
+              z: 0,
+              rotation: 0,
+            };
+            callbacks.showBubble(
+              'milo',
+              '🎀 Milo',
+              '#0d9488',
+              'Morning!! Bringing my blanket back downstairs! 🎀',
+              3.0
+            );
+            callbacks.playSound?.('bark_milo');
+          }
         }
       }
       return;
@@ -402,7 +430,7 @@ export class MiloAndTidyModule {
         this.state.blanketPhase = 'idle';
         this.state.carriedBlanketMeta = null;
         this.state.upstairsBlanketDropTile = null;
-        milo.clearScriptOverride();
+        this.state.leases.release(milo, 'milo_blanket', { stopWalk: false, resetStateToIdle: false });
         if (placed) {
           // If Milo somehow landed on the placed tile, step him cleanly onto its open approach tile first
           const slot = registry.resolveSlots(placed, 'dog')[0];
@@ -481,7 +509,7 @@ export class MiloAndTidyModule {
       this.state.blanketPhase = 'idle';
       this.state.carriedBlanketMeta = null;
       this.state.upstairsBlanketDropTile = null;
-      milo.clearScriptOverride();
+      this.state.leases.release(milo, 'milo_blanket', { stopWalk: false, resetStateToIdle: false });
       milo.statusLabel = 'Blanket back in Living Room! 🎀';
     }
   }
@@ -537,10 +565,13 @@ export class MiloAndTidyModule {
     if (this.state.carriedBlanketMeta && !registry.get(this.state.carriedBlanketMeta.instanceId)) {
       restoreObjectNearHome(registry, this.state.carriedBlanketMeta, callbacks, grid, milo.id);
     }
-    milo.carriedItem = 'none';
+    if (milo.carriedItem === 'milo_blanket' || this.state.leases.isOwnedBy(milo, 'milo_blanket')) {
+      milo.carriedItem = 'none';
+    }
     if (this.state.blanketPhase !== 'idle') {
-      if (!milo.onStairs) milo.stopWalking(true);
-      milo.clearScriptOverride();
+      if (!this.state.leases.release(milo, 'milo_blanket') && !this.state.leases.hasLease(milo)) {
+        milo.releaseScriptSafely();
+      }
     }
     this.state.blanketPhase = 'idle';
     this.state.carriedBlanketMeta = null;
@@ -633,9 +664,20 @@ export class MiloAndTidyModule {
         this.state.tugPhase !== 'idle' ||
         this.state.catFlapTrips.has('milo') ||
         this.state.kitchenRefugees.has('milo');
-      if (miloUnavailable) {
-        thief.carriedItem = 'none';
-        thief.clearScriptOverride();
+      if (
+        miloUnavailable ||
+        !this.state.leases.tryAcquire(milo, {
+          ownerId: 'milo_guard',
+          priority: LOCK_PRIORITY.guard,
+          onPreempt: () => this.teardownMiloGuard(agents, registry, callbacks, grid),
+        })
+      ) {
+        if (this.state.leases.isOwnedBy(thief, 'milo_guard') || !this.state.leases.hasLease(thief)) {
+          thief.carriedItem = 'none';
+          if (!this.state.leases.release(thief, 'milo_guard') && !this.state.leases.hasLease(thief)) {
+            thief.releaseScriptSafely();
+          }
+        }
         this.state.guardPhase = 'idle';
         this.state.guardThief = null;
         this.state.guardItem = null;
@@ -661,7 +703,6 @@ export class MiloAndTidyModule {
 
       // Milo IMMEDIATELY gets furious and charges over barking extra loudly!
       if (milo.getActiveSlot()) milo.vacateActiveSlot(grid, allAgents);
-      milo.inScriptOverride = true;
       milo.isAngry = true;
       milo.walkToTile(grid, moveAway, `Furiously chasing ${thief.displayName}! 💢`, allAgents);
       callbacks.playSound?.('bark_milo_angry');
@@ -769,7 +810,7 @@ export class MiloAndTidyModule {
           registry.placeNew(item.instanceId, item.defId, dropTile.floor, dropTile.x, dropTile.z, item.rotation);
         });
         callbacks.playSound?.('item_drop');
-        thief.clearScriptOverride();
+        this.state.leases.release(thief, 'milo_guard', { stopWalk: false, resetStateToIdle: false });
         // Release guardThief immediately so a subsequent teardown never wipes their next script!
         this.state.guardThief = null;
         this.state.guardPhase = 'milo_to_dropped';
@@ -837,7 +878,7 @@ export class MiloAndTidyModule {
         `Safe back in its spot! TA-DA!! 🎀`,
         2.6
       );
-      milo.clearScriptOverride();
+      this.state.leases.release(milo, 'milo_guard', { stopWalk: false, resetStateToIdle: false });
       milo.statusLabel = `Returned ${shortName} safely! 🎀`;
       this.state.guardPhase = 'idle';
       this.state.guardThief = null;
@@ -855,16 +896,29 @@ export class MiloAndTidyModule {
       restoreObjectNearHome(registry, this.state.guardItem, callbacks, grid, agents.milo.id);
     }
     if (this.state.guardThief) {
-      this.state.guardThief.carriedItem = 'none';
-      if (!this.state.guardThief.onStairs) this.state.guardThief.stopWalking(true);
-      if (this.state.guardThief.state === 'talking') this.state.guardThief.state = 'idle';
-      this.state.guardThief.clearScriptOverride();
+      const thief = this.state.guardThief;
+      if (this.state.leases.isOwnedBy(thief, 'milo_guard') || !this.state.leases.hasLease(thief)) {
+        thief.carriedItem = 'none';
+        thief.isStartled = false;
+        if (!this.state.leases.release(thief, 'milo_guard') && !this.state.leases.hasLease(thief)) {
+          thief.releaseScriptSafely();
+        }
+      }
     }
-    agents.milo.carriedItem = 'none';
-    if (this.state.guardPhase !== 'idle') {
-      if (!agents.milo.onStairs) agents.milo.stopWalking(true);
-      if (agents.milo.state === 'talking') agents.milo.state = 'idle';
-      agents.milo.clearScriptOverride();
+    const miloWasOwnedByGuard =
+      this.state.leases.isOwnedBy(agents.milo, 'milo_guard') ||
+      (this.state.guardPhase !== 'idle' &&
+        this.state.guardPhase !== 'thief_approaching' &&
+        !this.state.leases.hasLease(agents.milo));
+    if (miloWasOwnedByGuard) {
+      agents.milo.carriedItem = 'none';
+      agents.milo.isAngry = false;
+      if (
+        !this.state.leases.release(agents.milo, 'milo_guard') &&
+        !this.state.leases.hasLease(agents.milo)
+      ) {
+        agents.milo.releaseScriptSafely();
+      }
     }
     this.state.guardPhase = 'idle';
     this.state.guardThief = null;

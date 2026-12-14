@@ -15,6 +15,7 @@ import {
   type IntruderWitnessId,
 } from '../../dialogue/routineComments';
 import type { TimeOfDay, WeatherKind } from '../../dialogue/types';
+import { LOCK_PRIORITY } from '../AgentLeaseManager';
 import type { CharacterAgent } from '../CharacterAgent';
 import type { NavGrid } from '../NavGrid';
 import { findNearestUnoccupiedWalkableTile } from '../Occupancy';
@@ -125,8 +126,15 @@ export class DoorAndIntruderModule {
       allAgents
     );
     if (!kandyOk) return false;
+    if (
+      !this.state.leases.tryAcquire(kandy, {
+        ownerId: 'door_service',
+        priority: LOCK_PRIORITY.door,
+      })
+    ) {
+      return false;
+    }
 
-    kandy.inScriptOverride = true;
     kandy.speedMultiplier = kandyStartsUpstairs ? 1.68 : 1.0;
     this.state.kandySummonedForOut = true;
     callbacks.showBubble(
@@ -219,6 +227,16 @@ export class DoorAndIntruderModule {
           : 'Waiting at front door for Kandy! 👑';
     }
 
+    if (
+      !this.state.leases.tryAcquire(rani, {
+        ownerId: 'door_service',
+        priority: LOCK_PRIORITY.door,
+        onPreempt: () => this.teardownDoorService(agents, callbacks, grid),
+      })
+    ) {
+      return false;
+    }
+
     this.state.activeDoor = door;
     this.state.raniPreferredOutdoorActivity = preferredOutdoorActivity;
     this.state.raniOutdoorRun = null;
@@ -228,7 +246,6 @@ export class DoorAndIntruderModule {
     this.state.raniAnnouncedReturnAtDoor = false;
     this.state.doorHardTimeout = 44;
     this.state.doorReminderTimer = 7.0;
-    rani.inScriptOverride = true;
 
     callbacks.showBubble(
       'rani',
@@ -336,8 +353,15 @@ export class DoorAndIntruderModule {
       allAgents
     );
     if (!ok) return false;
+    if (
+      !this.state.leases.tryAcquire(kandy, {
+        ownerId: 'door_service',
+        priority: LOCK_PRIORITY.door,
+      })
+    ) {
+      return false;
+    }
 
-    kandy.inScriptOverride = true;
     kandy.speedMultiplier = kandyStartsUpstairs ? 1.68 : 1.0;
     this.state.kandySummonedForReturn = true;
     this.state.kandyRequestedForReturn = false;
@@ -439,7 +463,16 @@ export class DoorAndIntruderModule {
       return false;
     }
 
-    pet.inScriptOverride = true;
+    if (
+      !this.state.leases.tryAcquire(pet, {
+        ownerId: 'cat_flap',
+        priority: LOCK_PRIORITY.door,
+        onPreempt: () => this.finishCatFlapTrip(pet, callbacks),
+      })
+    ) {
+      return false;
+    }
+
     this.state.catFlapTrips.set(petId, {
       catId: petId,
       phase: 'to_flap_in',
@@ -487,7 +520,17 @@ export class DoorAndIntruderModule {
     if (this.state.gingerIntruderPhase !== 'idle') return false;
     const { ginger, billie } = agents;
     if (!ginger) return false;
-    if (billie.isOutdoors || billie.onStairs || billie.inScriptOverride) return false;
+    if (
+      billie.isOutdoors ||
+      billie.onStairs ||
+      !this.state.leases.canAcquire(billie, {
+        ownerId: 'ginger_raid',
+        priority: LOCK_PRIORITY.emergency,
+        allowPreempt: true,
+      })
+    ) {
+      return false;
+    }
 
     const catBowls = registry
       .getAll()
@@ -503,7 +546,12 @@ export class DoorAndIntruderModule {
     );
     ginger.stopWalking(false);
     ginger.state = 'walking';
-    ginger.inScriptOverride = true;
+    this.state.leases.tryAcquire(ginger, {
+      ownerId: 'ginger_raid',
+      priority: LOCK_PRIORITY.emergency,
+      allowPreempt: true,
+      onPreempt: () => this.teardownGingerIntruder(agents, callbacks),
+    });
     ginger.isStartled = false;
 
     this.state.gingerVisible = true;
@@ -517,6 +565,18 @@ export class DoorAndIntruderModule {
     // out into the Living Room first while Ginger peeks from the garden before sneaking in!
     const billieInKitchen = billie.floor === 0 && billie.currentRoom === 'kitchen';
     if (billieInKitchen) {
+      if (
+        !this.state.leases.tryAcquire(billie, {
+          ownerId: 'ginger_raid',
+          priority: LOCK_PRIORITY.emergency,
+          allowPreempt: true,
+          onPreempt: () => this.teardownGingerIntruder(agents, callbacks),
+        })
+      ) {
+        this.state.gingerVisible = false;
+        this.state.leases.release(ginger, 'ginger_raid');
+        return false;
+      }
       if (billie.getActiveSlot()) billie.vacateActiveSlot(grid, allAgents);
       const exitTile =
         findNearestUnoccupiedWalkableTile(
@@ -528,10 +588,10 @@ export class DoorAndIntruderModule {
         ) ?? { floor: 0 as const, x: 13, z: 5 };
       if (!billie.walkToTile(grid, exitTile, 'Strolling into the Living Room', allAgents)) {
         this.state.gingerVisible = false;
-        ginger.clearScriptOverride();
+        this.state.leases.release(billie, 'ginger_raid');
+        this.state.leases.release(ginger, 'ginger_raid');
         return false;
       }
-      billie.inScriptOverride = true;
       ginger.state = 'idle';
       ginger.statusLabel = 'Waiting for Billie to leave Kitchen... 🐱';
       this.state.gingerIntruderPhase = 'waiting_billie_exit';
@@ -746,7 +806,7 @@ export class DoorAndIntruderModule {
         // Kandy closes the door behind Rani & returns to free autonomy while Rani plays on the grass!
         callbacks.setDoorOpen(door, false);
         callbacks.playSound?.('door_close');
-        kandy.clearScriptOverride();
+        this.state.leases.release(kandy, 'door_service', { stopWalk: false, resetStateToIdle: false });
         kandy.statusLabel = `Let Queen Rani out (${spec.label})`;
         this.state.raniOutdoorRun = this.outdoor.createOutdoorActivityRun(
           rani,
@@ -846,8 +906,13 @@ export class DoorAndIntruderModule {
               : `Opening ${spec.label} for Queen Rani`,
             allAgents
           );
-          if (walked) {
-            kandy.inScriptOverride = true;
+          if (
+            walked &&
+            this.state.leases.tryAcquire(kandy, {
+              ownerId: 'door_service',
+              priority: LOCK_PRIORITY.door,
+            })
+          ) {
             kandy.speedMultiplier = kandyStartsUpstairs ? 1.68 : 1.0;
             this.state.kandySummonedForReturn = true;
             this.state.kandyRequestedForReturn = false;
@@ -874,9 +939,20 @@ export class DoorAndIntruderModule {
       }
 
       // STRICT RULE: Rani NEVER comes inside until Kandy is PHYSICALLY standing at the door and opens it!
-      if (raniAtDoor && kandyAtDoor) {
+      // NEVER hijack Kandy if he is currently owned by another routine (e.g. Coffee, Smoke, Toilet, Scene)!
+      const kandyAvailableForDoor =
+        this.state.leases.isOwnedBy(kandy, 'door_service') ||
+        (!this.state.leases.hasLease(kandy) && !kandy.inScriptOverride);
+      if (
+        raniAtDoor &&
+        kandyAtDoor &&
+        kandyAvailableForDoor &&
+        this.state.leases.tryAcquire(kandy, {
+          ownerId: 'door_service',
+          priority: LOCK_PRIORITY.door,
+        })
+      ) {
         this.state.kandySummonedForReturn = false;
-        kandy.inScriptOverride = true;
         kandy.stopWalking(true);
         kandy.speedMultiplier = 1.0;
         kandy.faceToward(spec.thresholdOut);
@@ -956,11 +1032,14 @@ export class DoorAndIntruderModule {
     callbacks.setDoorOpen('front', false);
     callbacks.setDoorOpen('back', false);
     if (this.state.doorPhase !== 'idle') {
-      if (!agents.rani.onStairs) agents.rani.stopWalking(true);
-      agents.rani.clearScriptOverride();
-      if (kandyWasOwned) {
-        if (!agents.kandy.onStairs) agents.kandy.stopWalking(true);
-        agents.kandy.clearScriptOverride();
+      if (!this.state.leases.release(agents.rani, 'door_service') && !this.state.leases.hasLease(agents.rani)) {
+        agents.rani.releaseScriptSafely();
+      }
+      const releasedKandy = this.state.leases.release(agents.kandy, 'door_service');
+      if (kandyWasOwned || releasedKandy) {
+        if (!releasedKandy && !this.state.leases.hasLease(agents.kandy)) {
+          agents.kandy.releaseScriptSafely();
+        }
         agents.kandy.speedMultiplier = 1.0;
       }
     }
@@ -1136,9 +1215,9 @@ export class DoorAndIntruderModule {
       cat.floor = 0;
       cat.position = { ...CAT_FLAP_INSIDE_POS };
     }
-    cat.state = 'idle';
-    cat.speed = 0;
-    cat.clearScriptOverride();
+    if (!this.state.leases.release(cat, 'cat_flap') && !this.state.leases.hasLease(cat)) {
+      cat.releaseScriptSafely();
+    }
     callbacks.setCatFlapOpen?.(0);
     this.state.catFlapTrips.delete(cat.id as CatFlapPetId);
   }
@@ -1189,7 +1268,12 @@ export class DoorAndIntruderModule {
     // Guarantee Billie's spinning red-and-blue Police Halo stays locked ON throughout the entire alert until Ginger exits!
     if (policeAlertOngoing && !this.state.billiePoliceDutyFinished) {
       billie.isSecurityMode = true;
-      billie.inScriptOverride = true;
+      this.state.leases.tryAcquire(billie, {
+        ownerId: 'ginger_raid',
+        priority: LOCK_PRIORITY.emergency,
+        allowPreempt: true,
+        onPreempt: () => this.teardownGingerIntruder(agents, callbacks),
+      });
     }
     if (gingerInsideKitchen) {
       this.evacuateKitchenResidents(grid, registry, agents, allAgents, callbacks, policeAlertOngoing);
@@ -1228,7 +1312,7 @@ export class DoorAndIntruderModule {
     if (this.state.gingerIntruderPhase === 'waiting_billie_exit') {
       const stillInKitchen = billie.floor === 0 && billie.currentRoom === 'kitchen';
       if (!stillInKitchen && !billie.onStairs) {
-        billie.clearScriptOverride();
+        this.state.leases.release(billie, 'ginger_raid', { stopWalk: false, resetStateToIdle: false });
         ginger.state = 'walking';
         ginger.statusLabel = 'Sneaking toward the cat flap... 🐱';
         this.state.gingerIntruderPhase = 'approaching_flap';
@@ -1259,9 +1343,17 @@ export class DoorAndIntruderModule {
             billie.id,
             3
           ) ?? { floor: 0 as const, x: 13, z: 5 };
-        billie.inScriptOverride = true;
-        billie.walkToTile(grid, exitTile, 'Strolling into the Living Room', allAgents);
-        this.state.gingerIntruderPhase = 'waiting_billie_exit';
+        if (
+          this.state.leases.tryAcquire(billie, {
+            ownerId: 'ginger_raid',
+            priority: LOCK_PRIORITY.emergency,
+            allowPreempt: true,
+            onPreempt: () => this.teardownGingerIntruder(agents, callbacks),
+          })
+        ) {
+          billie.walkToTile(grid, exitTile, 'Strolling into the Living Room', allAgents);
+          this.state.gingerIntruderPhase = 'waiting_billie_exit';
+        }
         return;
       }
 
@@ -1340,8 +1432,17 @@ export class DoorAndIntruderModule {
     if (this.state.gingerIntruderPhase === 'eating_bowls') {
       this.state.gingerTimer -= dt;
       if (this.state.gingerTimer <= 0 && !billie.onStairs && !billie.isOutdoors) {
+        if (
+          !this.state.leases.tryAcquire(billie, {
+            ownerId: 'ginger_raid',
+            priority: LOCK_PRIORITY.emergency,
+            allowPreempt: true,
+            onPreempt: () => this.teardownGingerIntruder(agents, callbacks),
+          })
+        ) {
+          return;
+        }
         if (billie.getActiveSlot()) billie.vacateActiveSlot(grid, allAgents);
-        billie.inScriptOverride = true;
         billie.isSecurityMode = true; // Transforms Billie's halo into blazing fast-spinning Police Red & Blue Halo!
         billie.speedMultiplier = 1.85; // Sprints fast to confront the Ginger Intruder!
         callbacks.setPoliceSiren?.(true); // Continuous Police Siren ON!
@@ -1592,9 +1693,17 @@ export class DoorAndIntruderModule {
       if (id === 'raja' || id === 'milo') {
         const trip = this.state.catFlapTrips.get(id);
         if (trip && trip.phase === 'to_flap_in') {
-          this.state.catFlapTrips.delete(id);
-          agent.clearScriptOverride();
+          this.finishCatFlapTrip(agent, callbacks);
         }
+      }
+      if (
+        !this.state.leases.canAcquire(agent, {
+          ownerId: 'ginger_raid',
+          priority: LOCK_PRIORITY.emergency,
+          allowPreempt: true,
+        })
+      ) {
+        continue;
       }
       if (agent.getActiveSlot()) {
         agent.vacateActiveSlot(grid, allAgents);
@@ -1604,9 +1713,17 @@ export class DoorAndIntruderModule {
       if (!hideSpot) continue;
 
       if (walkedInDuringAlert) {
+        if (
+          !this.state.leases.tryAcquire(agent, {
+            ownerId: 'ginger_raid',
+            priority: LOCK_PRIORITY.emergency,
+            allowPreempt: true,
+          })
+        ) {
+          continue;
+        }
         // Walked into the Kitchen mid-alert -> STOP DEAD in their tracks, act scared & shake briefly, then bolt back!
         agent.stopWalking(true);
-        agent.inScriptOverride = true;
         agent.isStartled = true;
         agent.speedMultiplier = 1.0;
         if (agents.ginger) {
@@ -1626,8 +1743,16 @@ export class DoorAndIntruderModule {
             ? 'Running behind the sofa! 🙀'
             : 'Running to the front door! 🙀';
         if (!agent.walkToTile(grid, hideSpot.hideTile, label, allAgents)) continue;
+        if (
+          !this.state.leases.tryAcquire(agent, {
+            ownerId: 'ginger_raid',
+            priority: LOCK_PRIORITY.emergency,
+            allowPreempt: true,
+          })
+        ) {
+          continue;
+        }
 
-        agent.inScriptOverride = true;
         agent.speedMultiplier = 1.65; // Sprint frantically out of the Kitchen!
         this.state.kitchenRefugees.set(id, {
           spotKind: hideSpot.spotKind,
@@ -1840,7 +1965,9 @@ export class DoorAndIntruderModule {
     callbacks.setPoliceSiren?.(false);
     billie.isSecurityMode = false;
     billie.speedMultiplier = 1.0;
-    billie.clearScriptOverride();
+    if (!this.state.leases.release(billie, 'ginger_raid', { stopWalk: false, resetStateToIdle: false }) && !this.state.leases.hasLease(billie)) {
+      billie.releaseScriptSafely({ stopWalk: false, resetStateToIdle: false });
+    }
     billie.statusLabel = 'Intruder ejected — back to normal! 👼';
 
     // Release every Kitchen refugee from quivering & queue heartfelt praise for Billie!
@@ -1850,7 +1977,9 @@ export class DoorAndIntruderModule {
       const agent = agents[id];
       agent.isStartled = false;
       agent.speedMultiplier = 1.0;
-      agent.clearScriptOverride();
+      if (!this.state.leases.release(agent, 'ginger_raid', { stopWalk: false, resetStateToIdle: false }) && !this.state.leases.hasLease(agent)) {
+        agent.releaseScriptSafely({ stopWalk: false, resetStateToIdle: false });
+      }
       agent.faceToward(billie.position);
       agent.statusLabel = 'Relieved — praising Officer Billie! 💙';
       this.state.pendingBilliePraises.push({
@@ -1890,21 +2019,24 @@ export class DoorAndIntruderModule {
       ginger.state = 'idle';
       ginger.isOutdoors = true;
       ginger.position = { ...GINGER_SPAWN_POS };
-      ginger.clearScriptOverride();
+      if (!this.state.leases.release(ginger, 'ginger_raid') && !this.state.leases.hasLease(ginger)) {
+        ginger.releaseScriptSafely();
+      }
     }
     if (this.state.gingerIntruderPhase !== 'idle' && !this.state.billiePoliceDutyFinished) {
-      if (!billie.onStairs) billie.stopWalking(true);
-      if (billie.state === 'talking') billie.state = 'idle';
       billie.isSecurityMode = false;
       billie.speedMultiplier = 1.0;
-      billie.clearScriptOverride();
+      if (!this.state.leases.release(billie, 'ginger_raid') && !this.state.leases.hasLease(billie)) {
+        billie.releaseScriptSafely();
+      }
     }
     for (const id of this.state.kitchenRefugees.keys()) {
       const agent = agents[id];
-      if (!agent.onStairs) agent.stopWalking(true);
       agent.isStartled = false;
       agent.speedMultiplier = 1.0;
-      agent.clearScriptOverride();
+      if (!this.state.leases.release(agent, 'ginger_raid') && !this.state.leases.hasLease(agent)) {
+        agent.releaseScriptSafely();
+      }
     }
     this.state.kitchenRefugees.clear();
     if (clearPraises) {

@@ -32,6 +32,7 @@ import {
   type TugCatId,
 } from '../../dialogue/petAffectionAndTug';
 import type { TimeOfDay } from '../../dialogue/types';
+import { LOCK_PRIORITY } from '../AgentLeaseManager';
 import type { CharacterAgent } from '../CharacterAgent';
 import type { NavGrid } from '../NavGrid';
 import { findNearestUnoccupiedWalkableTile } from '../Occupancy';
@@ -181,6 +182,16 @@ export class BellyAndTugModule {
       }
     }
 
+    if (
+      !s.leases.tryAcquire(pet, {
+        ownerId: 'belly_roll',
+        priority: LOCK_PRIORITY.casual,
+        onPreempt: () => this.teardownBellyRoll(agents),
+      })
+    ) {
+      return false;
+    }
+
     const waitDur = scaledDuration(getSimConfig().durations.bellyWaitSec, 1.0);
     s.bellyPhase = 'rolling_waiting';
     s.bellyPetId = petId;
@@ -196,7 +207,6 @@ export class BellyAndTugModule {
       `🐾 ${pet.displayName} rolled belly-up${preferredHelperId ? ` (preferred: ${preferredHelperId})` : ''}`
     );
 
-    pet.inScriptOverride = true;
     pet.state = 'idle';
     pet.statusLabel = 'Belly-up begging for rubs! 🐾';
     if (!pet.isJumping) {
@@ -213,19 +223,25 @@ export class BellyAndTugModule {
     const s = this.state;
     if (s.bellyPetId) {
       const pet = getPetAgent(agents, s.bellyPetId);
-      setPetRoutineAction(pet, 'none');
-      pet.clearScriptOverride();
-      pet.state = 'idle';
+      if (s.leases.isOwnedBy(pet, 'belly_roll') || !s.leases.hasLease(pet)) {
+        setPetRoutineAction(pet, 'none');
+        if (!s.leases.release(pet, 'belly_roll') && !s.leases.hasLease(pet)) {
+          pet.releaseScriptSafely();
+        }
+      }
     }
     if (s.bellyHelperId) {
       const helper = getHelperAgent(agents, s.bellyHelperId);
-      if (helper.id === 'kandy') {
-        helper.kandyAction = 'none';
-      } else {
-        setPetRoutineAction(helper, 'none');
+      if (s.leases.isOwnedBy(helper, 'belly_roll') || !s.leases.hasLease(helper)) {
+        if (helper.id === 'kandy') {
+          helper.kandyAction = 'none';
+        } else {
+          setPetRoutineAction(helper, 'none');
+        }
+        if (!s.leases.release(helper, 'belly_roll') && !s.leases.hasLease(helper)) {
+          helper.releaseScriptSafely();
+        }
       }
-      helper.clearScriptOverride();
-      helper.state = 'idle';
     }
     s.bellyPhase = 'idle';
     s.bellyPetId = null;
@@ -385,12 +401,20 @@ export class BellyAndTugModule {
             bestHelperId === 'kandy'
               ? `Going to rub ${pet.displayName}'s tummy! ♥`
               : `Going to give ${pet.displayName} affectionate nuzzles! ♥`;
-          if (helper.walkToTile(grid, approach, walkLabel, allAgents)) {
-            helper.inScriptOverride = true;
-            s.bellyHelperId = bestHelperId;
-            s.bellyPhase = 'helper_approaching';
-            s.bellyTimer = 14.0;
-            return;
+          if (
+            s.leases.tryAcquire(helper, {
+              ownerId: 'belly_roll',
+              priority: LOCK_PRIORITY.casual,
+              onPreempt: () => this.teardownBellyRoll(agents),
+            })
+          ) {
+            if (helper.walkToTile(grid, approach, walkLabel, allAgents)) {
+              s.bellyHelperId = bestHelperId;
+              s.bellyPhase = 'helper_approaching';
+              s.bellyTimer = 14.0;
+              return;
+            }
+            s.leases.release(helper, 'belly_roll', { stopWalk: false, resetStateToIdle: false });
           }
         }
       }
@@ -610,6 +634,16 @@ export class BellyAndTugModule {
       return false;
     }
 
+    if (
+      !s.leases.tryAcquire(milo, {
+        ownerId: 'tug_of_war',
+        priority: LOCK_PRIORITY.casual,
+        onPreempt: () => this.teardownMiloTugRope(agents, registry, callbacks, grid),
+      })
+    ) {
+      return false;
+    }
+
     s.tugPhase = 'to_rope';
     s.tugHome = home;
     s.tugCandidates = [];
@@ -628,7 +662,6 @@ export class BellyAndTugModule {
     this.miloDraggedLineSpoken = false;
     this.tugCandidateDispatched = false;
 
-    milo.inScriptOverride = true;
     recordSimTrace('routine', '🌈 Milo Rainbow Tug-of-War started');
     callbacks.showBubble(
       'milo',
@@ -655,20 +688,23 @@ export class BellyAndTugModule {
     }
 
     const { milo } = agents;
+    const miloOwnedOrPreempted = s.leases.isOwnedBy(milo, 'tug_of_war') || !s.leases.hasLease(milo);
     if (
-      s.tugPhase !== 'idle' ||
-      milo.carriedItem === 'milo_tug_rope' ||
-      milo.miloAction === 'tug_pull' ||
-      milo.miloAction === 'tug_dragged_upside_down' ||
-      milo.miloAction === 'sulk'
+      miloOwnedOrPreempted &&
+      (s.tugPhase !== 'idle' ||
+        milo.carriedItem === 'milo_tug_rope' ||
+        milo.miloAction === 'tug_pull' ||
+        milo.miloAction === 'tug_dragged_upside_down' ||
+        milo.miloAction === 'sulk')
     ) {
-      milo.carriedItem = 'none';
+      if (milo.carriedItem === 'milo_tug_rope') milo.carriedItem = 'none';
       milo.miloAction = 'none';
       milo.inFreeformMotion = false;
       if (!milo.isOutdoors && !s.catFlapTrips.has('milo')) {
-        milo.clearScriptOverride();
-        milo.state = 'idle';
-        if (grid) {
+        if (!s.leases.release(milo, 'tug_of_war') && !s.leases.hasLease(milo)) {
+          milo.releaseScriptSafely();
+        }
+        if (grid && !milo.onStairs) {
           this.groundAgentSafely(milo, grid);
         }
       }
@@ -676,16 +712,21 @@ export class BellyAndTugModule {
 
     if (s.tugPartnerId) {
       const partner = agents[s.tugPartnerId];
-      partner.catAction = 'none';
-      partner.inFreeformMotion = false;
-      const partnerOnCatFlap =
-        (s.tugPartnerId === 'raja' || s.tugPartnerId === 'billie') &&
-        s.catFlapTrips.has(s.tugPartnerId);
-      if (!partner.isOutdoors && !partnerOnCatFlap) {
-        partner.clearScriptOverride();
-        partner.state = 'idle';
-        if (grid) {
-          this.groundAgentSafely(partner, grid);
+      const partnerOwnedOrPreempted =
+        s.leases.isOwnedBy(partner, 'tug_of_war') || !s.leases.hasLease(partner);
+      if (partnerOwnedOrPreempted) {
+        partner.catAction = 'none';
+        partner.inFreeformMotion = false;
+        const partnerOnCatFlap =
+          (s.tugPartnerId === 'raja' || s.tugPartnerId === 'billie') &&
+          s.catFlapTrips.has(s.tugPartnerId);
+        if (!partner.isOutdoors && !partnerOnCatFlap) {
+          if (!s.leases.release(partner, 'tug_of_war') && !s.leases.hasLease(partner)) {
+            partner.releaseScriptSafely();
+          }
+          if (grid && !partner.onStairs) {
+            this.groundAgentSafely(partner, grid);
+          }
         }
       }
     }
@@ -882,10 +923,30 @@ export class BellyAndTugModule {
       }
 
       // Accepted! Head together to the center of the Living Room!
+      if (
+        !s.leases.tryAcquire(cat, {
+          ownerId: 'tug_of_war',
+          priority: LOCK_PRIORITY.casual,
+          onPreempt: () => this.teardownMiloTugRope(agents, registry, callbacks, grid),
+        })
+      ) {
+        s.tugCandidateIdx++;
+        this.tugCandidateDispatched = false;
+        if (s.tugCandidateIdx >= s.tugCandidates.length) {
+          s.tugAllRefused = true;
+          this.dispatchMiloReturnRope(grid, milo, allAgents);
+        } else {
+          s.tugPhase = 'approaching_candidate';
+        }
+        return;
+      }
+      s.leases.tryAcquire(milo, {
+        ownerId: 'tug_of_war',
+        priority: LOCK_PRIORITY.casual,
+        onPreempt: () => this.teardownMiloTugRope(agents, registry, callbacks, grid),
+      });
       s.tugPartnerId = catId;
       if (cat.getActiveSlot()) cat.vacateActiveSlot(grid, allAgents);
-      milo.inScriptOverride = true;
-      cat.inScriptOverride = true;
       callbacks.showBubble(catId, catMeta.label, catMeta.color, pickCatTugAccept(catId), 3.2);
       if (catMeta.sfx) callbacks.playSound?.(catMeta.sfx);
 
@@ -1140,9 +1201,10 @@ export class BellyAndTugModule {
           callbacks.setTugRopeVFX?.(false);
           partner.catAction = 'none';
           partner.inFreeformMotion = false;
-          partner.clearScriptOverride();
-          partner.state = 'idle';
-          this.groundAgentSafely(partner, grid);
+          if (!s.leases.release(partner, 'tug_of_war') && !s.leases.hasLease(partner)) {
+            partner.releaseScriptSafely();
+          }
+          if (!partner.onStairs) this.groundAgentSafely(partner, grid);
           s.tugPartnerId = null;
 
           milo.miloAction = 'none';
@@ -1193,9 +1255,10 @@ export class BellyAndTugModule {
         rani.catAction = 'none';
         rani.speed = 0;
         rani.inFreeformMotion = false;
-        rani.clearScriptOverride();
-        rani.state = 'idle';
-        this.groundAgentSafely(rani, grid);
+        if (!s.leases.release(rani, 'tug_of_war') && !s.leases.hasLease(rani)) {
+          rani.releaseScriptSafely();
+        }
+        if (!rani.onStairs) this.groundAgentSafely(rani, grid);
         callbacks.showBubble('rani', '👑 Queen Rani', '#9d174d', pickRaniLaughOffLine(), 3.4);
         callbacks.playSound?.('meow_rani');
 
@@ -1245,8 +1308,9 @@ export class BellyAndTugModule {
           milo.statusLabel = 'Sulking beside rainbow tug rope... 🥺';
           callbacks.showBubble('milo', '🎀 Milo', '#0d9488', pickMiloTugSulk(), 3.8);
         } else {
-          milo.clearScriptOverride();
-          milo.state = 'idle';
+          if (!s.leases.release(milo, 'tug_of_war') && !s.leases.hasLease(milo)) {
+            milo.releaseScriptSafely();
+          }
           milo.statusLabel = 'Put rainbow tug rope back home! 🌈';
           s.tugPhase = 'idle';
           s.tugHome = null;
@@ -1263,8 +1327,9 @@ export class BellyAndTugModule {
       s.tugTimer -= dt;
       if (s.tugTimer <= 0) {
         milo.miloAction = 'none';
-        milo.clearScriptOverride();
-        milo.state = 'idle';
+        if (!s.leases.release(milo, 'tug_of_war') && !s.leases.hasLease(milo)) {
+          milo.releaseScriptSafely();
+        }
         milo.statusLabel = 'Cheering up again 🎀';
         s.tugPhase = 'idle';
         s.tugHome = null;

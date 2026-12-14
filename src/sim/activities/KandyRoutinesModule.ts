@@ -14,6 +14,7 @@ import {
   pickRajaTpInnocentLine,
   type RoutineCommentContext,
 } from '../../dialogue/routineComments';
+import { LOCK_PRIORITY } from '../AgentLeaseManager';
 import type { CharacterAgent } from '../CharacterAgent';
 import type { NavGrid } from '../NavGrid';
 import {
@@ -75,10 +76,18 @@ export class KandyRoutinesModule {
     if (!kandy.walkToTile(grid, smokeSlot.approachTile, 'Grabbing cigarettes from table', allAgents)) {
       return false;
     }
+    if (
+      !this.state.leases.tryAcquire(kandy, {
+        ownerId: 'kandy_smoke',
+        priority: LOCK_PRIORITY.casual,
+        onPreempt: () => this.teardownSmokeBreak(agents),
+      })
+    ) {
+      return false;
+    }
 
     this.state.smokePhase = 'to_cigs';
     this.state.smokeHardTimeout = 24;
-    kandy.inScriptOverride = true;
     recordSimTrace('routine', '🚬 Kandy Smoke Break started');
     callbacks.showBubble('kandy', '👓 Kandy', '#d97706', 'Fancy a quick smoke break.', 2.6);
     return true;
@@ -120,6 +129,15 @@ export class KandyRoutinesModule {
     if (!kandy.walkToTile(grid, approach, 'Heading upstairs to the bathroom 🚽', allAgents)) {
       return false;
     }
+    if (
+      !this.state.leases.tryAcquire(kandy, {
+        ownerId: 'kandy_toilet',
+        priority: LOCK_PRIORITY.toilet,
+        onPreempt: () => this.teardownKandyToilet(agents, callbacks, registry, grid),
+      })
+    ) {
+      return false;
+    }
 
     const pooProb = getSimConfig().probabilities.toiletPooChance;
     this.state.toiletMode = mode === 'random' ? (Math.random() < pooProb ? 'poo' : 'pee') : mode;
@@ -128,7 +146,6 @@ export class KandyRoutinesModule {
     this.state.toiletHardTimeout = 48;
     this.state.toiletCommentDone = false;
     this.state.toiletSinkWaitBubbleShown = false;
-    kandy.inScriptOverride = true;
     kandy.speedMultiplier = 1.0;
     recordSimTrace('routine', `🚽 Kandy Toilet (${this.state.toiletMode.toUpperCase()}) started`);
 
@@ -176,6 +193,15 @@ export class KandyRoutinesModule {
     if (!kandy.walkToTile(grid, approach, 'Heading to the kettle for a coffee ☕', allAgents)) {
       return false;
     }
+    if (
+      !this.state.leases.tryAcquire(kandy, {
+        ownerId: 'kandy_coffee',
+        priority: LOCK_PRIORITY.casual,
+        onPreempt: () => this.teardownKandyCoffee(agents, callbacks),
+      })
+    ) {
+      return false;
+    }
 
     const kitchenProb = getSimConfig().probabilities.coffeeKitchenChance;
     this.state.coffeeLocation =
@@ -185,7 +211,6 @@ export class KandyRoutinesModule {
     this.state.coffeeHardTimeout = 42;
     this.state.coffeeMakeCommentDone = false;
     this.state.coffeeDrinkCommentDone = false;
-    kandy.inScriptOverride = true;
     kandy.speedMultiplier = 1.0;
     recordSimTrace('routine', `☕ Kandy Coffee (${this.state.coffeeLocation}) started`);
 
@@ -308,7 +333,15 @@ export class KandyRoutinesModule {
   teardownSmokeBreak(agents: ActivityAgents): void {
     agents.kandy.isSmoking = false;
     if (this.state.smokePhase !== 'idle') {
-      agents.kandy.clearScriptOverride();
+      if (
+        !this.state.leases.release(agents.kandy, 'kandy_smoke', {
+          stopWalk: false,
+          resetStateToIdle: false,
+        }) &&
+        !this.state.leases.hasLease(agents.kandy)
+      ) {
+        agents.kandy.releaseScriptSafely({ stopWalk: false, resetStateToIdle: false });
+      }
     }
     this.state.smokePhase = 'idle';
     this.state.smokeTimer = 0;
@@ -403,7 +436,12 @@ export class KandyRoutinesModule {
           this.state.rajaTpPhase === 'pouncing_pile'
         ) {
           raja.catAction = 'none';
-          raja.clearScriptOverride();
+          if (
+            !this.state.leases.release(raja, 'raja_tp', { stopWalk: false, resetStateToIdle: false }) &&
+            !this.state.leases.hasLease(raja)
+          ) {
+            raja.releaseScriptSafely({ stopWalk: false, resetStateToIdle: false });
+          }
           raja.statusLabel = 'Caught red-pawed by Kandy! 🧻👼';
         }
         // Hold TP director in mess_waiting while Kandy's toilet routine handles the cleanup seamlessly!
@@ -819,10 +857,9 @@ export class KandyRoutinesModule {
           kandy.position = { x: kandy.position.x, y: floorY, z: kandy.position.z };
         }
       }
-      if (!kandy.onStairs) kandy.stopWalking(true);
-      kandy.state = 'idle';
-      kandy.speed = 0;
-      kandy.clearScriptOverride();
+      if (!this.state.leases.release(kandy, 'kandy_toilet') && !this.state.leases.hasLease(kandy)) {
+        kandy.releaseScriptSafely();
+      }
     }
     this.state.toiletPhase = 'idle';
     this.state.toiletTimer = 0;
@@ -1140,7 +1177,15 @@ export class KandyRoutinesModule {
       agents.kandy.carriedItem = 'none';
     }
     if (this.state.coffeePhase !== 'idle') {
-      agents.kandy.clearScriptOverride();
+      if (
+        !this.state.leases.release(agents.kandy, 'kandy_coffee', {
+          stopWalk: false,
+          resetStateToIdle: false,
+        }) &&
+        !this.state.leases.hasLease(agents.kandy)
+      ) {
+        agents.kandy.releaseScriptSafely({ stopWalk: false, resetStateToIdle: false });
+      }
     }
     this.state.coffeePhase = 'idle';
     this.state.coffeeTimer = 0;

@@ -10,6 +10,7 @@ import {
   type MirrorGiggleWitnessId,
 } from '../dialogue/routineComments';
 import type { TimeOfDay, WeatherKind } from '../dialogue/types';
+import { AgentLeaseManager } from './AgentLeaseManager';
 import { BellyAndTugModule } from './activities/BellyAndTugModule';
 import { DoorAndIntruderModule } from './activities/DoorAndIntruderModule';
 import { KandyRoutinesModule } from './activities/KandyRoutinesModule';
@@ -81,15 +82,17 @@ export type {
  * - `PetPranksAndMirrorModule`: Milo Cheeky Teddy, Raja TP Unravel, Red Laser Frenzy & Rani Magic Mirror
  */
 export class HouseholdActivityDirector {
-  private readonly state = new ActivityState();
-  private readonly outdoor = new OutdoorActivityHelper(this.state);
+  private readonly state: ActivityState;
+  private readonly outdoor: OutdoorActivityHelper;
   private readonly doors: DoorAndIntruderModule;
   private readonly kandy: KandyRoutinesModule;
   private readonly miloAndTidy: MiloAndTidyModule;
   private readonly pranks: PetPranksAndMirrorModule;
   private readonly bellyAndTug: BellyAndTugModule;
 
-  constructor() {
+  constructor(leases: AgentLeaseManager = new AgentLeaseManager()) {
+    this.state = new ActivityState(leases);
+    this.outdoor = new OutdoorActivityHelper(this.state);
     const host: ActivityHost = {
       isKandyOwnedByDoorService: () => this.doors.isKandyOwnedByDoorService(),
       isKandyBusyWithDoor: () => this.doors.isKandyBusyWithDoor(),
@@ -120,6 +123,10 @@ export class HouseholdActivityDirector {
     this.miloAndTidy = new MiloAndTidyModule(this.state);
     this.pranks = new PetPranksAndMirrorModule(this.state, this.outdoor, host);
     this.bellyAndTug = new BellyAndTugModule(this.state);
+  }
+
+  get leases(): AgentLeaseManager {
+    return this.state.leases;
   }
 
   // ==================== STATUS & DIAGNOSTIC GETTERS ====================

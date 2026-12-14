@@ -1,9 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
 import { STAIRCASE } from '../src/config/houseLayout';
 import { AgentLeaseManager, LOCK_PRIORITY } from '../src/sim/AgentLeaseManager';
+import { DOOR_SPECS } from '../src/sim/activities/types';
 import { CharacterAgent } from '../src/sim/CharacterAgent';
+import {
+  HouseholdActivityDirector,
+  type ActivityAgents,
+  type ActivityCallbacks,
+} from '../src/sim/HouseholdActivityDirector';
+import { NavGrid } from '../src/sim/NavGrid';
+import { PetBehaviorDirector } from '../src/sim/PetBehaviorDirector';
+import { SetSceneDirector } from '../src/sim/SetSceneDirector';
+import { HAMMER_SCENES } from '../src/sim/scenes/hammerScenes';
+import { TabletopPropManager } from '../src/sim/TabletopPropManager';
+import { WorldRegistry } from '../src/sim/WorldRegistry';
 
-function createAgent(id: 'kandy' | 'rani' | 'raja' | 'billie' | 'milo'): CharacterAgent {
+function createAgent(id: 'kandy' | 'rani' | 'raja' | 'billie' | 'milo' | 'ginger'): CharacterAgent {
   return new CharacterAgent({
     id,
     displayName: id,
@@ -13,6 +25,78 @@ function createAgent(id: 'kandy' | 'rani' | 'raja' | 'billie' | 'milo'): Charact
     radius: id === 'kandy' ? 0.24 : 0.16,
     energyLevel: 'normal',
   });
+}
+
+function createSimHarness() {
+  const grid = new NavGrid();
+  const world = new WorldRegistry(grid, true);
+  const props = new TabletopPropManager(false);
+  const leases = new AgentLeaseManager();
+  const activity = new HouseholdActivityDirector(leases);
+  const pet = new PetBehaviorDirector(leases);
+  const setScene = new SetSceneDirector(leases);
+  for (const def of HAMMER_SCENES) setScene.registerScene(def);
+
+  const agents: ActivityAgents = {
+    kandy: createAgent('kandy'),
+    rani: createAgent('rani'),
+    raja: createAgent('raja'),
+    billie: createAgent('billie'),
+    milo: createAgent('milo'),
+    ginger: createAgent('ginger'),
+  };
+  agents.kandy.position = { x: 8.25, y: 0, z: 3.25 };
+  agents.rani.position = { x: 10.25, y: 0, z: 2.25 };
+  agents.raja.position = { x: 7.75, y: 0, z: 3.25 };
+  agents.billie.position = { x: 7.25, y: 0, z: 3.75 };
+  agents.milo.position = { x: 9.25, y: 0, z: 3.75 };
+  agents.ginger!.position = { x: 3.75, y: 0, z: 6.2 };
+  agents.ginger!.isOutdoors = true;
+  const allAgents = [agents.kandy, agents.rani, agents.raja, agents.billie, agents.milo];
+
+  const tugVfxCalls: boolean[] = [];
+  const doorCalls: Array<{ door: 'front' | 'back'; open: boolean }> = [];
+  const callbacks: ActivityCallbacks = {
+    showBubble: vi.fn(),
+    setDoorOpen: vi.fn((door, open) => doorCalls.push({ door, open })),
+    setCatFlapOpen: vi.fn(),
+    spawnGardenFlower: vi.fn(),
+    setGardenBirdState: vi.fn(),
+    setGardenSquirrelState: vi.fn(),
+    runTransientWorldMutation: (fn) => fn(),
+    playSound: vi.fn(),
+    setCabinetMjolnirVisible: vi.fn(),
+    setCounterKettleVisible: vi.fn(),
+    setBathroomTapVFX: vi.fn(),
+    setKitchenTapVFX: vi.fn(),
+    setToiletPeeVFX: vi.fn(),
+    triggerToiletFlushVFX: vi.fn(),
+    setPoliceSiren: vi.fn(),
+    triggerWaterSprayVFX: vi.fn(),
+    setBathroomTPMessVFX: vi.fn(),
+    setRedLaserDotVFX: vi.fn(),
+    setMagicMirrorVFX: vi.fn(),
+    setTugRopeVFX: vi.fn((active) => tugVfxCalls.push(active)),
+  };
+
+  return { grid, world, props, leases, activity, pet, setScene, agents, allAgents, callbacks, tugVfxCalls, doorCalls };
+}
+
+function putAgentMidStairs(agent: CharacterAgent): number {
+  const wp = STAIRCASE.climbWaypoints[2];
+  agent.floor = 0;
+  agent.state = 'climbing_up';
+  agent.position = { ...wp };
+  agent.path = STAIRCASE.climbWaypoints.slice(2).map((pos) => ({
+    tile: { floor: 0 as const, x: 14, z: 3 },
+    pos: { ...pos },
+    floor: 0 as const,
+    isStairStep: true,
+    stairDirection: 'up' as const,
+  }));
+  agent.waypointIndex = 0;
+  agent.speed = 1.2;
+  return wp.y;
 }
 
 describe('Track 3 (V2.48) — AgentLeaseManager, Stair-Safe Teardowns, Replay, Storage & Guide', () => {
@@ -97,6 +181,7 @@ describe('Track 3 (V2.48) — AgentLeaseManager, Stair-Safe Teardowns, Replay, S
     kandy.state = 'climbing_up';
     kandy.position = { ...stairWp };
     kandy.path = STAIRCASE.climbWaypoints.slice(2).map((pos) => ({
+      tile: { floor: 0 as const, x: 14, z: 3 },
       pos: { ...pos },
       floor: 0 as const,
       isStairStep: true,
@@ -118,12 +203,226 @@ describe('Track 3 (V2.48) — AgentLeaseManager, Stair-Safe Teardowns, Replay, S
     raja.inScriptOverride = true;
     raja.state = 'walking';
     raja.speed = 1.6;
-    raja.path = [{ pos: { x: 8, y: 0, z: 4 }, floor: 0, isStairStep: false }];
+    raja.path = [{ tile: { floor: 0, x: 16, z: 8 }, pos: { x: 8, y: 0, z: 4 }, floor: 0, isStairStep: false }];
     raja.waypointIndex = 0;
     raja.releaseScriptSafely();
     expect(raja.inScriptOverride).toBe(false);
     expect(raja.state).toBe('idle');
     expect(raja.speed).toBe(0);
     expect(raja.path.length).toBe(0);
+  });
+
+  it('S2: teardownMiloGuard during thief_approaching NEVER clears Milo carriedItem or Tug-of-War lease', () => {
+    const h = createSimHarness();
+    // 1. Raja starts approaching Milo's ball (guardPhase = 'thief_approaching' — Milo is NOT owned by milo_guard yet!)
+    const ball = h.world.getAll().find((o) => o.def.defId === 'milo_ball')!;
+    expect(ball).toBeDefined();
+    expect(
+      h.activity.triggerItemPickup(
+        h.agents.raja,
+        ball.instanceId,
+        h.grid,
+        h.world,
+        h.agents,
+        h.allAgents,
+        h.callbacks
+      )
+    ).toBe(true);
+
+    // 2. Before Raja even touches the ball, Milo starts Tug-of-War carrying his rainbow tug rope
+    expect(
+      h.leases.tryAcquire(h.agents.milo, {
+        ownerId: 'tug_of_war',
+        priority: LOCK_PRIORITY.casual,
+      })
+    ).toBe(true);
+    h.agents.milo.carriedItem = 'milo_tug_rope';
+
+    // 3. Cancel Raja's pinch (teardownMiloGuard runs while guardPhase === 'thief_approaching')
+    h.activity.cancelInterruptibleRoutinesForAgent('raja', h.agents, h.world, h.callbacks, h.grid);
+
+    // Milo's Tug-of-War lease & carried rope MUST remain completely untouched!
+    expect(h.leases.isOwnedBy(h.agents.milo, 'tug_of_war')).toBe(true);
+    expect(h.agents.milo.inScriptOverride).toBe(true);
+    expect(h.agents.milo.carriedItem).toBe('milo_tug_rope');
+  });
+
+  it('S2: Door Service rani_waiting_return NEVER hijacks Kandy while Kandy is leased by Coffee/Smoke/Toilet', () => {
+    const h = createSimHarness();
+    // Kandy is owned by kandy_coffee and standing right next to Front Door threshold (x=12.0, z=0.65)
+    expect(
+      h.leases.tryAcquire(h.agents.kandy, {
+        ownerId: 'kandy_coffee',
+        priority: LOCK_PRIORITY.casual,
+      })
+    ).toBe(true);
+    h.agents.kandy.position = { x: 11.75, y: 0, z: 0.75 };
+
+    // Put Rani waiting right outside the Front Door threshold in rani_waiting_return
+    const state = (h.activity as unknown as { state: Record<string, unknown> }).state;
+    state.doorPhase = 'rani_waiting_return';
+    state.activeDoor = 'front';
+    state.doorHardTimeout = 30;
+    state.kandySummonedForReturn = false;
+    h.agents.rani.isOutdoors = true;
+    h.agents.rani.position = { ...DOOR_SPECS.front.thresholdOut };
+    h.leases.tryAcquire(h.agents.rani, { ownerId: 'door_service', priority: LOCK_PRIORITY.door });
+
+    h.activity.update(
+      0.05,
+      h.grid,
+      h.world,
+      h.props,
+      h.agents,
+      h.allAgents,
+      true,
+      'afternoon',
+      'clear',
+      h.callbacks
+    );
+
+    // Kandy must NOT be hijacked into door_service while owned by kandy_coffee!
+    expect(h.leases.isOwnedBy(h.agents.kandy, 'kandy_coffee')).toBe(true);
+    expect(state.doorPhase).toBe('rani_waiting_return');
+    expect(h.doorCalls.some((c) => c.open)).toBe(false);
+  });
+
+  it('S2 + Review Focus #1: Ginger Raid cleanly preempts Billie mid-Tug-of-War via AgentLeaseManager, restoring rope & releasing Milo', () => {
+    const h = createSimHarness();
+    // Place Billie nearest to Milo and start Tug-of-War so rope is lifted from WorldRegistry
+    h.agents.billie.position = { x: 9.0, y: 0, z: 3.5 };
+    h.agents.milo.position = { x: 9.25, y: 0, z: 3.25 };
+    h.agents.raja.position = { x: 2.0, y: 0, z: 2.0 };
+    h.agents.rani.position = { x: 2.5, y: 0, z: 2.0 };
+
+    expect(
+      h.activity.triggerMiloTugRope(h.grid, h.world, h.agents, h.allAgents, h.callbacks, {
+        forcedDecisions: { billie: true, raja: false, rani: false },
+      })
+    ).toBe(true);
+
+    // Advance until Milo has picked up the rope and Billie is actively playing Tug-of-War
+    for (let i = 0; i < 200; i++) {
+      h.activity.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'afternoon', 'clear', h.callbacks);
+      for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
+      if (h.leases.isOwnedBy(h.agents.billie, 'tug_of_war')) break;
+    }
+    expect(h.leases.isOwnedBy(h.agents.billie, 'tug_of_war')).toBe(true);
+    // Rope is currently lifted out of WorldRegistry for the live tug game
+    expect(h.world.getAll().some((o) => o.def.defId === 'milo_tug_rope')).toBe(false);
+
+    // Trigger Ginger Intruder Raid and step until Officer Billie engages Police Mode!
+    expect(h.activity.triggerGingerIntruder(h.grid, h.world, h.agents, h.allAgents, h.callbacks)).toBe(true);
+    for (let i = 0; i < 260; i++) {
+      h.activity.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'afternoon', 'clear', h.callbacks);
+      for (const a of [...h.allAgents, h.agents.ginger!]) {
+        a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
+      }
+      if (h.leases.isOwnedBy(h.agents.billie, 'ginger_raid')) break;
+    }
+
+    // Billie is now owned by ginger_raid, Tug-of-War tore down cleanly via onPreempt,
+    // Rainbow Tug Rope was restored to WorldRegistry, Tug VFX turned off, and Milo released!
+    expect(h.leases.isOwnedBy(h.agents.billie, 'ginger_raid')).toBe(true);
+    expect(h.world.getAll().some((o) => o.def.defId === 'milo_tug_rope')).toBe(true);
+    expect(h.tugVfxCalls[h.tugVfxCalls.length - 1]).toBe(false);
+    expect(h.leases.isOwnedBy(h.agents.milo, 'tug_of_war')).toBe(false);
+  });
+
+  it('S4 + Review Focus #2: All 5 mid-staircase teardowns preserve onStairs & elevation while still grounding non-stair freeform motion', () => {
+    // 1. SetSceneDirector mid-staircase cancel vs non-stair freeform flight cancel
+    {
+      const h = createSimHarness();
+      expect(
+        h.setScene.triggerScene(
+          'kandy_thor',
+          h.grid,
+          h.world,
+          h.agents,
+          h.allAgents,
+          { showBubble: vi.fn() },
+          'mjolnir_filing_cabinet_1'
+        )
+      ).toBe(true);
+      const stairY = putAgentMidStairs(h.agents.kandy);
+      // Put Milo mid-air in freeform Super Milo flight (NOT on stairs!)
+      h.agents.milo.inFreeformMotion = true;
+      h.agents.milo.position = { x: 8.5, y: 2.0, z: 3.0 };
+
+      h.setScene.cancelActiveScene(h.agents, { showBubble: vi.fn() });
+      expect(h.agents.kandy.onStairs).toBe(true);
+      expect(h.agents.kandy.position.y).toBeCloseTo(stairY, 3);
+      expect(h.agents.kandy.path.length).toBeGreaterThan(0);
+      // Freeform mid-air Milo MUST still be safely grounded!
+      expect(h.agents.milo.inFreeformMotion).toBe(false);
+      expect(h.agents.milo.position.y).toBeCloseTo(0, 3);
+    }
+
+    // 2. KandyToilet teardown mid-staircase
+    {
+      const h = createSimHarness();
+      const state = (h.activity as unknown as { state: Record<string, unknown> }).state;
+      state.toiletPhase = 'walking_to_toilet';
+      h.leases.tryAcquire(h.agents.kandy, { ownerId: 'kandy_toilet', priority: LOCK_PRIORITY.toilet });
+      const stairY = putAgentMidStairs(h.agents.kandy);
+      h.activity.cancelAll(h.agents, h.world, h.callbacks, h.grid);
+      expect(h.agents.kandy.onStairs).toBe(true);
+      expect(h.agents.kandy.position.y).toBeCloseTo(stairY, 3);
+      expect(h.agents.kandy.path.length).toBeGreaterThan(0);
+    }
+
+    // 3. RaniMagicMirror teardown mid-staircase vs freeform sink perch
+    {
+      const h = createSimHarness();
+      const state = (h.activity as unknown as { state: Record<string, unknown> }).state;
+      state.raniMirrorPhase = 'walking_to_sink';
+      h.leases.tryAcquire(h.agents.rani, { ownerId: 'rani_mirror', priority: LOCK_PRIORITY.casual });
+      const stairY = putAgentMidStairs(h.agents.rani);
+      h.activity.cancelInterruptibleRoutinesForAgent('rani', h.agents, h.world, h.callbacks, h.grid);
+      expect(h.agents.rani.onStairs).toBe(true);
+      expect(h.agents.rani.position.y).toBeCloseTo(stairY, 3);
+      expect(h.agents.rani.path.length).toBeGreaterThan(0);
+
+      // Non-stair freeform perch on bathroom sink IS still grounded onto floor 1!
+      state.raniMirrorPhase = 'admiring_mirror';
+      h.leases.tryAcquire(h.agents.rani, { ownerId: 'rani_mirror', priority: LOCK_PRIORITY.casual });
+      h.agents.rani.state = 'idle';
+      h.agents.rani.path = [];
+      h.agents.rani.floor = 1;
+      h.agents.rani.inFreeformMotion = true;
+      h.agents.rani.position = { x: 0.75, y: 3.9, z: 0.75 };
+      h.activity.cancelInterruptibleRoutinesForAgent('rani', h.agents, h.world, h.callbacks, h.grid);
+      expect(h.agents.rani.inFreeformMotion).toBe(false);
+      expect(h.agents.rani.position.y).toBeCloseTo(3.0, 2);
+    }
+
+    // 4. BellyRoll teardown mid-staircase (helper climbing stairs)
+    {
+      const h = createSimHarness();
+      const state = (h.activity as unknown as { state: Record<string, unknown> }).state;
+      state.bellyPhase = 'helper_approaching';
+      state.bellyPetId = 'milo';
+      state.bellyHelperId = 'kandy';
+      h.leases.tryAcquire(h.agents.milo, { ownerId: 'belly_roll', priority: LOCK_PRIORITY.casual });
+      h.leases.tryAcquire(h.agents.kandy, { ownerId: 'belly_roll', priority: LOCK_PRIORITY.casual });
+      const stairY = putAgentMidStairs(h.agents.kandy);
+      h.activity.cancelInterruptibleRoutinesForAgent('kandy', h.agents, h.world, h.callbacks, h.grid);
+      expect(h.agents.kandy.onStairs).toBe(true);
+      expect(h.agents.kandy.position.y).toBeCloseTo(stairY, 3);
+      expect(h.agents.kandy.path.length).toBeGreaterThan(0);
+    }
+
+    // 5. CatFlap teardown mid-staircase
+    {
+      const h = createSimHarness();
+      const state = (h.activity as unknown as { state: { catFlapTrips: Map<string, unknown> } }).state;
+      state.catFlapTrips.set('raja', { phase: 'to_flap_in', timer: 0, hardTimeout: 20, activity: 'flowers' });
+      h.leases.tryAcquire(h.agents.raja, { ownerId: 'cat_flap', priority: LOCK_PRIORITY.door });
+      const stairY = putAgentMidStairs(h.agents.raja);
+      h.activity.cancelAll(h.agents, h.world, h.callbacks, h.grid);
+      expect(h.agents.raja.onStairs).toBe(true);
+      expect(h.agents.raja.position.y).toBeCloseTo(stairY, 3);
+      expect(h.agents.raja.path.length).toBeGreaterThan(0);
+    }
   });
 });

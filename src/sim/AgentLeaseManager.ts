@@ -116,6 +116,18 @@ export class AgentLeaseManager {
     return true;
   }
 
+  canAcquire(
+    agent: CharacterAgent,
+    req: Pick<AgentLeaseRequest, 'ownerId' | 'priority' | 'allowPreempt'>
+  ): boolean {
+    const current = this.leases.get(agent.id);
+    if (!current) {
+      return !agent.inScriptOverride || Boolean(req.allowPreempt);
+    }
+    if (current.ownerId === req.ownerId) return true;
+    return Boolean(req.allowPreempt) && req.priority > current.priority;
+  }
+
   isOwnedBy(agent: CharacterAgent, ownerId: string): boolean {
     return this.leases.get(agent.id)?.ownerId === ownerId;
   }

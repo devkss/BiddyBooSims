@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
+import * as THREE from 'three';
 import { STAIRCASE } from '../src/config/houseLayout';
+import { ReplaySessionController, type ReplaySessionDeps } from '../src/app/ReplaySessionController';
+import { BmwE93Convertible } from '../src/render/models/bmwE93Convertible';
 import { AgentLeaseManager, LOCK_PRIORITY } from '../src/sim/AgentLeaseManager';
 import { DOOR_SPECS } from '../src/sim/activities/types';
 import { CharacterAgent } from '../src/sim/CharacterAgent';
@@ -10,6 +13,12 @@ import {
 } from '../src/sim/HouseholdActivityDirector';
 import { NavGrid } from '../src/sim/NavGrid';
 import { PetBehaviorDirector } from '../src/sim/PetBehaviorDirector';
+import {
+  ReplayRecorder,
+  type ReplayAgentSnapshot,
+  type ReplayFrame,
+  type ReplayVfxSnapshot,
+} from '../src/sim/ReplayRecorder';
 import { SetSceneDirector } from '../src/sim/SetSceneDirector';
 import { HAMMER_SCENES } from '../src/sim/scenes/hammerScenes';
 import { TabletopPropManager } from '../src/sim/TabletopPropManager';
@@ -97,6 +106,54 @@ function putAgentMidStairs(agent: CharacterAgent): number {
   agent.waypointIndex = 0;
   agent.speed = 1.2;
   return wp.y;
+}
+
+function withMockDocument<T>(fn: () => T): T {
+  const noop = () => {};
+  const mockGrad = { addColorStop: noop };
+  const createCtx = () => ({
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    font: '',
+    textAlign: '',
+    textBaseline: '',
+    globalAlpha: 1,
+    shadowColor: '',
+    shadowBlur: 0,
+    fillRect: noop,
+    clearRect: noop,
+    strokeRect: noop,
+    fillText: noop,
+    beginPath: noop,
+    closePath: noop,
+    moveTo: noop,
+    lineTo: noop,
+    arc: noop,
+    ellipse: noop,
+    quadraticCurveTo: noop,
+    roundRect: noop,
+    fill: noop,
+    stroke: noop,
+    save: noop,
+    restore: noop,
+    translate: noop,
+    rotate: noop,
+    scale: noop,
+    createLinearGradient: () => mockGrad,
+    createRadialGradient: () => mockGrad,
+  });
+  const origDoc = (globalThis as Record<string, unknown>).document;
+  (globalThis as Record<string, unknown>).document = {
+    createElement: () => ({ width: 0, height: 0, getContext: createCtx }),
+    getElementById: () => null,
+  };
+  try {
+    return fn();
+  } finally {
+    if (origDoc === undefined) delete (globalThis as Record<string, unknown>).document;
+    else (globalThis as Record<string, unknown>).document = origDoc;
+  }
 }
 
 describe('Track 3 (V2.48) — AgentLeaseManager, Stair-Safe Teardowns, Replay, Storage & Guide', () => {
@@ -424,5 +481,308 @@ describe('Track 3 (V2.48) — AgentLeaseManager, Stair-Safe Teardowns, Replay, S
       expect(h.agents.raja.position.y).toBeCloseTo(stairY, 3);
       expect(h.agents.raja.path.length).toBeGreaterThan(0);
     }
+  });
+
+  it('Task 3: ReplayRecorder interpolates tugRope, policeLight, and bmwRoofProgress across scrubbed frames', () => {
+    const makeAgentSnap = (id: ReplayAgentSnapshot['id']): ReplayAgentSnapshot => ({
+      id,
+      visible: id !== 'ginger',
+      floor: 0,
+      position: { x: 8, y: 0, z: 3 },
+      yaw: 0,
+      state: 'idle',
+      speed: 0,
+      isEnergeticZoomies: false,
+      leapHeight: 0,
+      leapProgress: -1,
+      stepOverProgress: -1,
+      carriedItem: 'none',
+      isSmoking: false,
+      kandyTrousersDown: false,
+      kandyAction: 'none',
+      miloAction: 'none',
+      catAction: 'none',
+      costume: 'normal',
+      scenePose: 'none',
+      scenePitch: 0,
+      sceneRoll: 0,
+      targetScale: 1,
+      mjolnirMode: 'none',
+      isAngry: false,
+      isStartled: false,
+      isInAwe: false,
+      isSecurityMode: false,
+      isTuckedUnderBlanket: false,
+      laserEyes: false,
+      statusLabel: 'Idle',
+    });
+
+    const baseVfx: ReplayVfxSnapshot = {
+      frontDoorOpen: false,
+      backDoorOpen: false,
+      catFlapDir: 0,
+      cabinetMjolnirVisible: true,
+      counterKettleVisible: true,
+      miloUnderBlanketMound: false,
+      bathTapActive: false,
+      kitchenTapActive: false,
+      toiletPeeActive: false,
+      tpMessAmount: 0,
+      tpMessFluttering: false,
+      redLaserActive: false,
+      magicMirrorGlow: 0,
+      magicMirrorLacyOpacity: 0,
+      magicMirrorPeeActive: false,
+      birdActive: false,
+      squirrelActive: false,
+      thorLightningActive: false,
+      olympusActive: false,
+      rajaSpeedActive: false,
+      rajaFlamesLevel: 0,
+      billieShieldActive: false,
+      billieRedAlert: false,
+      miloFlightActive: false,
+      miloLaserActive: false,
+      sceneTranslucent: false,
+      tugRopeActive: true,
+      tugRopePosA: { x: 8.0, y: 0.24, z: 3.0 },
+      tugRopePosB: { x: 9.0, y: 0.27, z: 3.0 },
+      policeLightActive: true,
+      policeLightPos: { x: 3.0, y: 0.0, z: 3.0 },
+      bmwRoofProgress: 0.0,
+    };
+
+    const makeFrame = (timeSec: number, overrides: Partial<ReplayVfxSnapshot>): ReplayFrame => ({
+      timeSec,
+      agents: {
+        kandy: makeAgentSnap('kandy'),
+        rani: makeAgentSnap('rani'),
+        raja: makeAgentSnap('raja'),
+        billie: makeAgentSnap('billie'),
+        milo: makeAgentSnap('milo'),
+        ginger: makeAgentSnap('ginger'),
+      },
+      bubbles: [],
+      sleepBubbles: [],
+      props: [],
+      vfx: { ...baseVfx, ...overrides },
+    });
+
+    const rec = new ReplayRecorder(60, 10);
+    rec.record(0, (t) => makeFrame(t, {}));
+    rec.record(0.1, (t) =>
+      makeFrame(t, {
+        tugRopePosA: { x: 8.4, y: 0.24, z: 3.0 },
+        tugRopePosB: { x: 9.4, y: 0.27, z: 3.0 },
+        policeLightPos: { x: 5.0, y: 0.0, z: 3.0 },
+        bmwRoofProgress: 1.0,
+      })
+    );
+
+    const mid = rec.sampleAt(0.05)!;
+    expect(mid.vfx.tugRopeActive).toBe(true);
+    expect(mid.vfx.tugRopePosA?.x).toBeCloseTo(8.2, 2);
+    expect(mid.vfx.tugRopePosB?.x).toBeCloseTo(9.2, 2);
+    expect(mid.vfx.policeLightActive).toBe(true);
+    expect(mid.vfx.policeLightPos?.x).toBeCloseTo(4.0, 2);
+    expect(mid.vfx.bmwRoofProgress).toBeCloseTo(0.5, 2);
+  });
+
+  it('Task 3: BmwE93Convertible replay roof pose stays visual-only and restores live roof state cleanly', () => {
+    withMockDocument(() => {
+      const car = new BmwE93Convertible();
+      expect(car.getRoofState().progress).toBe(0);
+      expect(car.getRoofState().target).toBe('up');
+
+      // Apply mid-fold replay pose (p = 0.55) without mutating live roofProgress/roofTarget
+      car.setReplayRoofProgress(0.55);
+      car.update(0.2);
+      expect(car.getRoofState().progress).toBe(0);
+      expect(car.getRoofState().target).toBe('up');
+
+      // Clearing replay pose restores live closed roof seamlessly
+      car.setReplayRoofProgress(null);
+      expect(car.getRoofState().progress).toBe(0);
+    });
+  });
+
+  it('Task 3: ReplaySessionController freezes dollhouse dt=0 when paused, replays tug/police/BMW VFX, and skips recording while soft-paused', () => {
+    withMockDocument(() => {
+    const h = createSimHarness();
+    const rec = new ReplayRecorder(60, 10);
+
+    const dollhouseSpy = {
+      scene: new THREE.Scene(),
+      getFloorMode: vi.fn(() => 'both' as const),
+      getWallMode: vi.fn(() => 'auto' as const),
+      setDoorOpen: vi.fn(),
+      setCatFlapOpen: vi.fn(),
+      setBathroomTapVFX: vi.fn(),
+      setKitchenTapVFX: vi.fn(),
+      setToiletPeeVFX: vi.fn(),
+      setBathroomTPMessVFX: vi.fn(),
+      setRedLaserDotVFX: vi.fn(),
+      setMagicMirrorVFX: vi.fn(),
+      setGardenBirdState: vi.fn(),
+      setGardenSquirrelState: vi.fn(),
+      setThorLightning: vi.fn(),
+      setOlympusVFX: vi.fn(),
+      setRajaSpeedVFX: vi.fn(),
+      setRajaFlamesLevel: vi.fn(),
+      setBillieShieldVFX: vi.fn(),
+      setMiloFlightVFX: vi.fn(),
+      setMiloLaserVFX: vi.fn(),
+      setTugRopeVFX: vi.fn(),
+      setPoliceLightState: vi.fn(),
+      setBmwRoofReplayPose: vi.fn(),
+      getBmwRoofProgress: vi.fn(() => 0.72),
+      update: vi.fn(),
+    };
+
+    const makeMockRig = () => ({
+      root: new THREE.Group(),
+      setCarriedItem: vi.fn(),
+      setSmoking: vi.fn(),
+      setKandyTrousersDown: vi.fn(),
+      setKandyAction: vi.fn(),
+      setMiloAction: vi.fn(),
+      setCatAction: vi.fn(),
+      setCostume: vi.fn(),
+      setScenePose: vi.fn(),
+      setSceneAttitude: vi.fn(),
+      setTargetScale: vi.fn(),
+      setMjolnirMode: vi.fn(),
+      setAngry: vi.fn(),
+      setStartled: vi.fn(),
+      setInAwe: vi.fn(),
+      setSecurityMode: vi.fn(),
+      setTuckedUnderBlanket: vi.fn(),
+      setLaserEyes: vi.fn(),
+      syncAndUpdate: vi.fn(),
+      getHeadWorldPosition: vi.fn(() => new THREE.Vector3()),
+      getMjolnirHeadWorldPosition: vi.fn(() => new THREE.Vector3()),
+      getLaserEyeWorldPositions: vi.fn(() => [new THREE.Vector3(), new THREE.Vector3()] as const),
+    });
+
+    const rigs = new Map([
+      ['kandy', makeMockRig()],
+      ['rani', makeMockRig()],
+      ['raja', makeMockRig()],
+      ['billie', makeMockRig()],
+      ['milo', makeMockRig()],
+    ]);
+    const liveVfxState: ReplayVfxSnapshot = {
+      frontDoorOpen: false,
+      backDoorOpen: false,
+      catFlapDir: 0,
+      cabinetMjolnirVisible: true,
+      counterKettleVisible: true,
+      miloUnderBlanketMound: false,
+      bathTapActive: false,
+      kitchenTapActive: false,
+      toiletPeeActive: false,
+      tpMessAmount: 0,
+      tpMessFluttering: false,
+      redLaserActive: false,
+      magicMirrorGlow: 0,
+      magicMirrorLacyOpacity: 0,
+      magicMirrorPeeActive: false,
+      birdActive: false,
+      squirrelActive: false,
+      thorLightningActive: false,
+      olympusActive: false,
+      rajaSpeedActive: false,
+      rajaFlamesLevel: 0,
+      billieShieldActive: false,
+      billieRedAlert: false,
+      miloFlightActive: false,
+      miloLaserActive: false,
+      sceneTranslucent: false,
+      tugRopeActive: true,
+      tugRopePosA: { x: 8.1, y: 0.24, z: 3.1 },
+      tugRopePosB: { x: 9.1, y: 0.27, z: 3.1 },
+      policeLightActive: true,
+      policeLightPos: { x: 4.2, y: 0, z: 3.2 },
+      bmwRoofProgress: 0.72,
+    };
+
+    const controller = new ReplaySessionController({
+      host: { clientWidth: 1280, clientHeight: 720 } as HTMLElement,
+      renderer: { render: vi.fn() } as unknown as THREE.WebGLRenderer,
+      dollhouse: dollhouseSpy as unknown as ReplaySessionDeps['dollhouse'],
+      cameraRig: {
+        camera: new THREE.PerspectiveCamera(),
+        update: vi.fn(),
+      } as unknown as ReplaySessionDeps['cameraRig'],
+      furnitureCutaway: { update: vi.fn() } as unknown as ReplaySessionDeps['furnitureCutaway'],
+      worldRegistry: h.world,
+      furnitureMeshes: new Map(),
+      buildTool: { holdingId: null } as unknown as ReplaySessionDeps['buildTool'],
+      propManager: h.props,
+      speechOverlay: {
+        enterReplayMode: vi.fn(),
+        exitReplayMode: vi.fn(),
+        applyReplaySnapshot: vi.fn(),
+        setCutsceneTranslucent: vi.fn(),
+        getActiveBubbleSnapshots: vi.fn(() => []),
+        getSleepBubbleSnapshots: vi.fn(() => []),
+        update: vi.fn(),
+      } as unknown as ReplaySessionDeps['speechOverlay'],
+      soundEngine: {
+        isPoliceSirenActive: false,
+        setPoliceSirenActive: vi.fn(),
+      } as unknown as ReplaySessionDeps['soundEngine'],
+      hud: {
+        hideObjectMenu: vi.fn(),
+        showToast: vi.fn(),
+        updateAgentStatuses: vi.fn(),
+      } as unknown as ReplaySessionDeps['hud'],
+      replayRecorder: rec,
+      petDirector: h.pet,
+      activityDirector: h.activity,
+      setSceneDirector: h.setScene,
+      setSceneCallbacks: { showBubble: vi.fn() },
+      rigs: rigs as unknown as ReplaySessionDeps['rigs'],
+      gingerRig: makeMockRig() as unknown as ReplaySessionDeps['gingerRig'],
+      agentsById: {
+        kandy: h.agents.kandy,
+        rani: h.agents.rani,
+        raja: h.agents.raja,
+        billie: h.agents.billie,
+        milo: h.agents.milo,
+      },
+      gingerAgent: h.agents.ginger!,
+      liveVfxState,
+    });
+
+    // 1. Recording while live adds frames; recording while soft-paused adds ZERO frames!
+    controller.recordLiveFrame(0.0);
+    controller.recordLiveFrame(0.15);
+    const countBeforePause = rec.frameCount;
+    expect(countBeforePause).toBeGreaterThanOrEqual(2);
+
+    controller.recordLiveFrame(0.2, true);
+    controller.recordLiveFrame(0.2, true);
+    expect(rec.frameCount).toBe(countBeforePause);
+
+    // 2. Entering paused Replay and rendering MUST call dollhouse.update(0, ...) and apply tug/police/BMW VFX
+    controller.enterReplayAt(0.05, false);
+    controller.renderReplayTick(0.016);
+    expect(dollhouseSpy.update).toHaveBeenCalledWith(0, expect.anything());
+    expect(dollhouseSpy.setTugRopeVFX).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({ x: expect.any(Number) }),
+      expect.objectContaining({ x: expect.any(Number) })
+    );
+    expect(dollhouseSpy.setPoliceLightState).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({ x: expect.any(Number) })
+    );
+    expect(dollhouseSpy.setBmwRoofReplayPose).toHaveBeenCalledWith(expect.closeTo(0.72, 2));
+
+    // 3. Exiting Replay Mode MUST clear the BMW replay override (`null`) to restore live roof state
+    controller.exitReplayMode();
+    expect(dollhouseSpy.setBmwRoofReplayPose).toHaveBeenLastCalledWith(null);
+    });
   });
 });

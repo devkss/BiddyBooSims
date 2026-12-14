@@ -111,6 +111,12 @@ export interface ReplayVfxSnapshot {
   miloFlightActive: boolean;
   miloLaserActive: boolean;
   sceneTranslucent: boolean;
+  tugRopeActive: boolean;
+  tugRopePosA?: Vec3;
+  tugRopePosB?: Vec3;
+  policeLightActive: boolean;
+  policeLightPos?: Vec3;
+  bmwRoofProgress: number;
 }
 
 export interface ReplayFrame {
@@ -388,6 +394,10 @@ export class ReplayRecorder {
           ? lerpAngle(va.squirrelYaw, vb.squirrelYaw, t)
           : vs.squirrelYaw,
       billieCapturePos: lerpOptVec3(va.billieCapturePos, vb.billieCapturePos, t),
+      tugRopePosA: lerpOptVec3(va.tugRopePosA, vb.tugRopePosA, t),
+      tugRopePosB: lerpOptVec3(va.tugRopePosB, vb.tugRopePosB, t),
+      policeLightPos: lerpOptVec3(va.policeLightPos, vb.policeLightPos, t),
+      bmwRoofProgress: lerp(va.bmwRoofProgress, vb.bmwRoofProgress, t),
     };
 
     return {

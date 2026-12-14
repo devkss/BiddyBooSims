@@ -124,7 +124,8 @@ export class ReplaySessionController {
     this.pendingLiveSnap = true;
     speechOverlay.exitReplayMode();
     propManager.update(0, worldRegistry);
-    this.applyVisualVfxSnapshot(liveVfxState);
+    this.deps.dollhouse.setBmwRoofReplayPose(null);
+    this.applyVisualVfxSnapshot(liveVfxState, true);
     if (this.sirenWasActiveBeforeReplay && activityDirector.isGingerIntruderActive) {
       soundEngine.setPoliceSirenActive(true);
     }
@@ -226,7 +227,7 @@ export class ReplaySessionController {
     }
 
     cameraRig.update(dt);
-    dollhouse.update(this.playingReplay ? dt * this.playbackRate : 0.008, cameraRig.camera);
+    dollhouse.update(this.playingReplay ? dt * this.playbackRate : 0, cameraRig.camera);
     furnitureCutaway.update(
       cameraRig.camera,
       dollhouse.getWallMode(),
@@ -281,10 +282,12 @@ export class ReplaySessionController {
     return true;
   }
 
-  /** Records a live frame into the rolling 60s DVR buffer and refreshes the Replay bar HUD. */
-  recordLiveFrame(dt: number): void {
+  /** Records a live frame into the rolling 60s DVR buffer (skipped when soft-paused) and refreshes the Replay bar HUD. */
+  recordLiveFrame(dt: number, paused = false): void {
     const { replayRecorder } = this.deps;
-    replayRecorder.record(dt, (timeSec) => this.captureCurrentReplayFrame(timeSec));
+    if (!paused) {
+      replayRecorder.record(dt, (timeSec) => this.captureCurrentReplayFrame(timeSec));
+    }
     const bounds = replayRecorder.getTimeBounds();
     this.bar.update({
       isReplayMode: false,
@@ -338,7 +341,7 @@ export class ReplaySessionController {
       snap.visible && (floorMode !== 'downstairs' || snap.floor === 0 || snap.position.y < 1.8);
   }
 
-  private applyVisualVfxSnapshot(vfx: ReplayVfxSnapshot): void {
+  private applyVisualVfxSnapshot(vfx: ReplayVfxSnapshot, isLiveRestore = false): void {
     const {
       dollhouse,
       rigs,
@@ -351,6 +354,11 @@ export class ReplaySessionController {
     dollhouse.setDoorOpen('front', vfx.frontDoorOpen);
     dollhouse.setDoorOpen('back', vfx.backDoorOpen);
     dollhouse.setCatFlapOpen(vfx.catFlapDir);
+    dollhouse.setTugRopeVFX(vfx.tugRopeActive, vfx.tugRopePosA, vfx.tugRopePosB);
+    dollhouse.setPoliceLightState(vfx.policeLightActive, vfx.policeLightPos);
+    if (!isLiveRestore) {
+      dollhouse.setBmwRoofReplayPose(vfx.bmwRoofProgress);
+    }
     dollhouse.setBathroomTapVFX(vfx.bathTapActive, vfx.bathTapPos, vfx.bathTapRot);
     dollhouse.setKitchenTapVFX(vfx.kitchenTapActive, vfx.kitchenTapPos, vfx.kitchenTapRot);
     dollhouse.setToiletPeeVFX(vfx.toiletPeeActive, vfx.toiletPeePos, vfx.toiletPeeRot);
@@ -509,6 +517,12 @@ export class ReplaySessionController {
         billieCapturePos: liveVfxState.billieCapturePos
           ? { ...liveVfxState.billieCapturePos }
           : undefined,
+        tugRopePosA: liveVfxState.tugRopePosA ? { ...liveVfxState.tugRopePosA } : undefined,
+        tugRopePosB: liveVfxState.tugRopePosB ? { ...liveVfxState.tugRopePosB } : undefined,
+        policeLightPos: liveVfxState.policeLightPos
+          ? { ...liveVfxState.policeLightPos }
+          : undefined,
+        bmwRoofProgress: this.deps.dollhouse.getBmwRoofProgress(),
       },
     };
   }

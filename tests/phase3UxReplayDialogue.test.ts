@@ -91,6 +91,9 @@ function makeEmptyVfx(): ReplayVfxSnapshot {
     miloFlightActive: false,
     miloLaserActive: false,
     sceneTranslucent: false,
+    tugRopeActive: false,
+    policeLightActive: false,
+    bmwRoofProgress: 0,
   };
 }
 

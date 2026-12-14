@@ -724,6 +724,14 @@ export class DollhouseScene {
     this.vfx.setTugRopeVFX(active, posA, posB);
   }
 
+  getBmwRoofProgress(): number {
+    return this.garden.bmwCar.getRoofState().progress;
+  }
+
+  setBmwRoofReplayPose(progress: number | null): void {
+    this.garden.bmwCar.setReplayRoofProgress(progress);
+  }
+
   showMoveMarker(worldPos: { x: number; y: number; z: number }): void {
     this.targetRing.position.set(worldPos.x, worldPos.y + 0.04, worldPos.z);
     this.targetRing.scale.setScalar(1);

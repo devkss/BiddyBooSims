@@ -251,6 +251,7 @@ export class BmwE93Convertible {
   private roofTarget: ConvertibleRoofTarget = 'up';
   /** 0 = roof fully UP, 1 = roof fully stowed DOWN */
   private roofProgress = 0;
+  private replayRoofProgress: number | null = null;
   private readonly cycleDurationSec = 4.6;
   private indicatorTimer = 0;
 
@@ -1063,6 +1064,21 @@ export class BmwE93Convertible {
     };
   }
 
+  /**
+   * Applies a visual-only roof pose during 3D DVR Replay Mode without mutating live `roofProgress`
+   * or `roofTarget`. Pass `null` on Replay exit to immediately restore the live roof pose.
+   */
+  setReplayRoofProgress(progress: number | null): void {
+    if (progress === null) {
+      this.replayRoofProgress = null;
+      this.applyRoofPose(this.roofProgress);
+      return;
+    }
+    const clamped = Math.max(0, Math.min(1, progress));
+    this.replayRoofProgress = clamped;
+    this.applyRoofPose(clamped);
+  }
+
   /** Updates evening/night emissive Corona Angel-Eyes & LED taillights + snow cap visibility. */
   setEnvironment(snowing: boolean, timeOfDay: TimeOfDay): void {
     this.isSnowWeather = snowing;
@@ -1070,16 +1086,17 @@ export class BmwE93Convertible {
     const isEvening = timeOfDay === 'evening';
     this.angelEyeMat.emissiveIntensity = isNight ? 1.65 : isEvening ? 0.95 : 0.22;
     this.tailLightMat.emissiveIntensity = isNight ? 1.45 : isEvening ? 0.82 : 0.12;
-    this.syncSnowCapVisibility();
+    this.syncSnowCapVisibility(this.replayRoofProgress ?? this.roofProgress);
   }
 
-  private syncSnowCapVisibility(): void {
+  private syncSnowCapVisibility(progress = this.roofProgress): void {
     // Only show snow dusting on the metal hardtop when snowing AND roof is fully closed!
-    this.roofSnowCap.visible = this.isSnowWeather && this.roofProgress < 0.04;
+    this.roofSnowCap.visible = this.isSnowWeather && progress < 0.04;
   }
 
   /** Advances the 4-stage choreographed 3-piece retractable hardtop animation smoothly. */
   update(dt: number): void {
+    if (this.replayRoofProgress !== null) return;
     const goal = this.roofTarget === 'down' ? 1 : 0;
     const diff = goal - this.roofProgress;
     if (Math.abs(diff) > 0.0005) {
@@ -1155,6 +1172,6 @@ export class BmwE93Convertible {
     this.roofClamshellPivot.scale.set(0.96 + (1 - stowT) * 0.04, tuckY, 1.0);
     this.roofClamshellPivot.visible = p < 0.94;
 
-    this.syncSnowCapVisibility();
+    this.syncSnowCapVisibility(p);
   }
 }

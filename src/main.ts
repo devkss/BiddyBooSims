@@ -344,6 +344,9 @@ const liveVfxState: ReplayVfxSnapshot = {
   miloFlightActive: false,
   miloLaserActive: false,
   sceneTranslucent: false,
+  tugRopeActive: false,
+  policeLightActive: false,
+  bmwRoofProgress: 0,
 };
 for (const sceneDef of HAMMER_SCENES) {
   setSceneDirector.registerScene(sceneDef);
@@ -503,6 +506,9 @@ const activityCallbacks: ActivityCallbacks = {
     dollhouse.setMagicMirrorVFX(glow, lacyOpacity, peeActive, sinkCenter, rot);
   },
   setTugRopeVFX: (active, posA, posB) => {
+    liveVfxState.tugRopeActive = active;
+    liveVfxState.tugRopePosA = active && posA ? { ...posA } : undefined;
+    liveVfxState.tugRopePosB = active && posB ? { ...posB } : undefined;
     dollhouse.setTugRopeVFX(active, posA, posB);
   },
 };
@@ -1727,10 +1733,10 @@ function animate(): void {
   const dt = rawDt;
 
   // Sync pooled Police Halo strobe light for Officer Billie (always-visible light pool -> zero shader stalls!)
-  dollhouse.setPoliceLightState(
-    billieAgent.isSecurityMode && billieAgent.costume !== 'security_commander',
-    billieAgent.position
-  );
+  const policeLightOn = billieAgent.isSecurityMode && billieAgent.costume !== 'security_commander';
+  liveVfxState.policeLightActive = policeLightOn;
+  liveVfxState.policeLightPos = policeLightOn ? { ...billieAgent.position } : undefined;
+  dollhouse.setPoliceLightState(policeLightOn, billieAgent.position);
 
   // Sync room-wide 3D Thor lightning bolts straight from Kandy's raised Mjölnir head!
   const kandyRigLive = rigs.get('kandy')!;
@@ -1879,9 +1885,9 @@ function animate(): void {
     },
   });
 
-  // 4. Record rolling 60-second Instant Replay buffer & update bottom DVR bar + chat log
+  // 4. Record rolling 60-second Instant Replay buffer (paused when SIM Studio is soft-paused) & update bottom DVR bar + chat log
   if (!buildTool.active) {
-    replaySession?.recordLiveFrame(dt);
+    replaySession?.recordLiveFrame(dt, simCfg.global.paused);
   }
 
   // 5. Optional A* & NavGrid live overlay

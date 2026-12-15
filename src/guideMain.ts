@@ -405,19 +405,19 @@ const BEHAVIORS_DATA: readonly BehaviorCardData[] = [
     category: 'Kandy Routine',
     actors: ['kandy'],
     description:
-      'Grabs counter kettle → fills under running kitchen sink stream → brews steaming mug → carries it to Kitchen or Living Room Sofa/Armchair → 5s slow sipping cycle → returns mug.',
-    manualTrigger: 'Select Kandy → click Kitchen Right Counter (Random, Kitchen, or Living Room).',
+      'Grabs counter kettle → fills under running kitchen sink stream → brews steaming mug → carries it to Kitchen or Living Room Sofa/Armchair → 12s relaxed sipping cycle → returns mug.',
+    manualTrigger: 'Right-click Kandy pill → Make Coffee (or click Kitchen Right Counter).',
     specialRule: 'Pets in the room chime in with cheeky remarks while Kandy brews and sips.',
   },
   {
     id: 'kandy_smoke',
     icon: '🚬',
-    title: 'Kandy 10-Second Smoke Break',
+    title: 'Kandy Relaxed Smoke Break (18s)',
     category: 'Kandy Routine',
     actors: ['kandy'],
     description:
-      'Grabs a cigarette from the Living Room Coffee Table, sits comfortably, raises cigarette to mouth, and tilts his head gently back looking up to blow expanding 3D smoke rings.',
-    manualTrigger: 'Select Kandy → click Living Room Coffee Table → Grab Smoke.',
+      'Grabs a cigarette from the Living Room Coffee Table, sits comfortably for 18 seconds, raises cigarette to mouth, and tilts his head gently back looking up to blow expanding 3D smoke rings.',
+    manualTrigger: 'Right-click Kandy pill → Smoke Break (or click Living Room Coffee Table → Grab Smoke).',
     specialRule: 'Requires cigarette pack intact on coffee table (Kandy tidies it first if a cat knocked it off!).',
   },
   {
@@ -518,6 +518,17 @@ const BEHAVIORS_DATA: readonly BehaviorCardData[] = [
       'If Kandy or any cat pinches Milo’s Blanket, Lime Ball, 2× Teddy, or Rainbow Tug Rope, furious Milo chases them down barking until the startled thief drops it, then carries it proudly back home!',
     manualTrigger: 'Select Kandy or any cat → click Milo’s Blanket, Ball, Teddy, or Rainbow Rope to pinch.',
     specialRule: 'Automatically restores carried items safely if interrupted by Build Mode or a Set Scene.',
+  },
+  {
+    id: 'billie_security_walk',
+    icon: '🛡️',
+    title: 'Billie’s Room & Garden Security Walk',
+    category: 'Security',
+    actors: ['billie'],
+    description:
+      'Billie conducts a regular patrol across the Kitchen, Living Room, Bedroom 1 & Bathroom — calling out knocked tabletop props or Raja’s shredded loo roll — then loops out the cat flap to check the West Lawn & Front Garden in clear daytime.',
+    manualTrigger: 'Right-click Billie’s bottom character pill → Security Walk (Rooms & Garden), or autonomous.',
+    specialRule: 'Skips the outdoor leg cleanly during rain or night, and yields immediately to an active Ginger Intruder raid!',
   },
   {
     id: 'bowl_guardian',

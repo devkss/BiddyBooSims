@@ -1,4 +1,4 @@
-# BiddyBooSims — Complete Cast, Behaviors & Set Scenes Reference (`V2.49`)
+# BiddyBooSims — Complete Cast, Behaviors & Set Scenes Reference (`V2.50`)
 
 > [!TIP]
 > Prefer a visual interactive poster with the full **⚖️ Priority & Interruption Rules** matrix and A4 PDF export? Open **`guide.html`** from the top-right **🔐 Admin → Cast & Guide** menu!
@@ -53,14 +53,14 @@ Click **Mjölnir** on the Living Room Filing Cabinet (`mjolnir_filing_cabinet_1`
 
 ---
 
-## 3. Complete Household & Outdoor Behaviors Matrix (17 Routines)
+## 3. Complete Household & Outdoor Behaviors Matrix (18 Routines)
 
 ### Kandy Routines (`KandyRoutinesModule`)
 | Behavior | Trigger (Manual & Auto) | Key Rules & Visual Details |
 | :--- | :--- | :--- |
-| **🚽 50/50 Toilet Routine** | Select Kandy → click Upstairs **Toilet** (`Random` / `Sit for Poo` / `Stand & Pee`), or autonomous | **Uninterruptible** (Rani's door demand waits!). Auto-cleans Raja's Bathroom TP mess first if present! **Sit-for-Poo**: trousers down around ankles over skin-matched boxers → **2.0s sit** → gentle slight forward lean wiping at **knee level** → trousers up → flush vortex → waits politely if Rani is on the Bathroom sink → soapy hand wash. **Stand-and-Pee**: 3s golden arched stream → flush → wash hands. |
-| **☕ Full Coffee Routine** | Select Kandy → click **Kitchen Right Counter** (`Random` / `Kitchen` / `Living Room`), or autonomous | Picks up electric kettle → fills under running kitchen tap stream → brews steaming mug → carries mug to Kitchen OR Living Room Sofa/Armchair → 5s slow sipping cycle → returns mug. |
-| **🚬 10-Second Smoke Break** | Select Kandy → click **Coffee Table** (`Grab Smoke`), or autonomous | Picks up cigarette from coffee table pack, sits down, raises cigarette, **tilts head gently back looking up** to blow expanding 3D translucent smoke rings. |
+| **🚽 50/50 Toilet Routine** | Right-click Kandy pill → **Use Bathroom**, select Kandy → click Upstairs **Toilet** (`Random` / `Sit for Poo` / `Stand & Pee`), or autonomous | **Uninterruptible** (Rani's door demand waits!). Auto-cleans Raja's Bathroom TP mess first if present! **Sit-for-Poo**: trousers down around ankles over skin-matched boxers → **2.0s sit** → gentle slight forward lean wiping at **knee level** → trousers up → flush vortex → waits politely if Rani is on the Bathroom sink → soapy hand wash. **Stand-and-Pee**: 3s golden arched stream → flush → wash hands. |
+| **☕ Full Coffee Routine** | Right-click Kandy pill → **Make Coffee**, select Kandy → click **Kitchen Right Counter** (`Random` / `Kitchen` / `Living Room`), or autonomous | Picks up electric kettle → fills under running kitchen tap stream → brews steaming mug → carries mug to Kitchen OR Living Room Sofa/Armchair → **12s** relaxed sipping cycle → returns mug. |
+| **🚬 Relaxed Smoke Break (18s)** | Right-click Kandy pill → **Smoke Break**, select Kandy → click **Coffee Table** (`Grab Smoke`), or autonomous | Picks up cigarette from coffee table pack, sits down for **18 seconds**, raises cigarette to mouth, **tilts head gently back looking up** to blow expanding 3D translucent smoke rings. |
 | **🧹 Tabletop & Rack Tidy-Up** | Autonomous whenever a cat knocks props off tables/shelves | Walks over to knocked mugs, ashtrays, VR headsets, VR controllers, or gamepads and tidies them neatly back into place. |
 
 ### Exterior Doors, Garden & Intruder (`DoorAndIntruderModule`)
@@ -68,7 +68,8 @@ Click **Mjölnir** on the Living Room Filing Cabinet (`mjolnir_filing_cabinet_1`
 | :--- | :--- | :--- |
 | **👑 Queen Rani Royal Door Service** | Click **Front Door** or **Back Door** (or click Rani while waiting outside), or autonomous | Rani **refuses the cat flap** and waits strictly at the door. **Kandy only sprints to the door once Rani has actually arrived and is waiting** (never while she's still coming downstairs). In **Rain/Snow**, Rani peers out and dramatically turns back! Outside, Rani chases birds/squirrels or blooms **small red roses** on the lawn, then waits outside until Kandy opens the door to let her back in. |
 | **🚪 Back Door Cat Flap Garden Trips** | Select Raja, Billie, or Milo → click **Back Door**, or autonomous | Freely push through the swinging Kitchen cat flap onto the patio & green lawn to chase the flapping garden robin, pursue the bounding squirrel (Milo catches & releases!), or grow **yellow flowers** (Raja/Billie) / **striped candy sticks** (Milo). |
-| **🚨 Ginger Intruder & Officer Billie** | Click **Kitchen Cat Bowls** → *Trigger Ginger Intruder Raid*, or autonomous | Ginger sneaks in through the Back Door cat flap to raid the bowls. Kitchen residents flee in panic behind the sofa / front door. **Billie** smells him (even from another room!), activates his **flashing red-blue Police Halo + siren**, tells Ginger off, escorts him out the cat flap, and gets thanked by everyone! |
+| **🚨 Ginger Intruder & Officer Billie** | Right-click Billie pill → **Ginger Intruder Patrol**, click **Kitchen Cat Bowls** → *Trigger Ginger Intruder Raid*, or autonomous | Ginger sneaks in through the Back Door cat flap to raid the bowls. Kitchen residents flee in panic behind the sofa / front door. **Billie** smells him (even from another room!), activates his **flashing red-blue Police Halo + siren**, tells Ginger off, escorts him out the cat flap, and gets thanked by everyone! |
+| **🛡️ Billie's Room & Garden Security Walk** | Right-click Billie pill → **Security Walk (Rooms & Garden)**, or autonomous (`BillieSecurityWalkModule`) | Billie checks Kitchen, Living Room, Bedroom 1 & Bathroom — calling out any knocked tabletop props or Raja's shredded bathroom loo roll (briefly engaging Police Halo) — then loops out the Back Door cat flap to patrol the West Lawn & Front Garden in clear daytime weather (skips outdoors cleanly during rain or night). |
 
 ### Pet Pranks, Play & Affection (`PetPranksAndMirrorModule`, `MiloAndTidyModule`, `BellyAndTugModule`, `PetBehaviorDirector`)
 | Behavior | Trigger (Manual & Auto) | Key Rules & Visual Details |
@@ -88,8 +89,9 @@ Click **Mjölnir** on the Living Room Filing Cabinet (`mjolnir_filing_cabinet_1`
 
 ## 4. Autonomy Toggle & Manual Action Queue
 
-- **✨ Autonomy ON (default)**: Characters live independently — wandering rooms, sitting/napping, chatting via the Bio-Driven Conversation Generator, running all 17 household/outdoor routines, and occasionally firing Hammer Set Scenes.
+- **✨ Autonomy ON (default)**: Characters live at a relaxed, cozy pace — cats snooze often and longer, Milo regularly naps under his plaid blanket, Kandy takes leisurely 18s smoke breaks and 12s coffee breaks, and all 18 household/outdoor routines plus Hammer Set Scenes run organically.
 - **✨ Autonomy OFF**: Pauses all self-directed roaming, random chats, and autonomous triggers — turning the house into a peaceful manual sandbox where characters only act when *you* click them!
+- **🖱️ Right-Click Character Pill Behaviour Menu**: Right-click any character pill at the bottom (or long-press `450ms` on mobile/tablet) to open that character's curated behaviour menu — pick an action to launch or queue it cleanly, or click anywhere off the menu to dismiss!
 - **⏳ Manual Action Queue (`ManualActionQueue`)**: Whether Autonomy is ON or OFF, clicking any action while a character is busy (e.g., on the stairs, in a scene, or finishing the toilet) **queues it next in FIFO order** with a toast notification instead of ignoring your click!
 
 ---

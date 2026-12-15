@@ -134,8 +134,8 @@ export class HouseholdActivityDirector {
         this.billieSecurity.teardownSecurityWalk(agents, callbacks, grid),
       teardownArcadeGame: (grid, allAgents) =>
         this.arcadeAndReading.teardownArcadeGame(grid, allAgents),
-      pauseReadingForInterruption: (registry, callbacks, grid, allAgents) =>
-        this.arcadeAndReading.pauseReadingForInterruption(registry, callbacks, grid, allAgents),
+      pauseReadingForInterruption: (callbacks, grid, allAgents) =>
+        this.arcadeAndReading.pauseReadingForInterruption(callbacks, grid, allAgents),
       teardownReading: (callbacks, clearPaused, grid, allAgents) =>
         this.arcadeAndReading.teardownReading(callbacks, clearPaused, grid, allAgents),
     };
@@ -586,7 +586,7 @@ export class HouseholdActivityDirector {
       this.kandy.teardownKandyToilet(agents, callbacks, registry, grid);
       this.kandy.teardownKandyCoffee(agents, callbacks);
       this.arcadeAndReading.teardownArcadeGame(grid);
-      this.arcadeAndReading.pauseReadingForInterruption(registry, callbacks, grid);
+      this.arcadeAndReading.pauseReadingForInterruption(callbacks, grid);
       this.state.pendingRaniDoorOut = null;
       this.state.kandyTidyingPropId = null;
       this.state.kandyTidyTimeout = 0;

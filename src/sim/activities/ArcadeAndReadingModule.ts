@@ -31,7 +31,7 @@ function speakerColor(agent: CharacterAgent): string {
 
 const ARCADE_WIN_LINES: readonly string[] = [
   'YES!! NEW TOP SCORE!! GET IN!! 🕹️🏆',
-  'BOOM!! TOP OF THE LEADERBOARD!! 🕹️🏆',
+  'BOOM!! TOP SCORE ON THE LEADERBOARD!! 🕹️🏆',
   'UNBEATABLE!! New arcade high score!! 🕹️🔥',
 ];
 
@@ -389,50 +389,538 @@ export class ArcadeAndReadingModule {
     }
   }
 
-  // ==================== TASK 3 PLACEHOLDER HOOKS (IMPLEMENTED VIA TDD NEXT) ====================
-  triggerReadingBook(
-    _reader: CharacterAgent,
-    _genre: BookGenre | undefined,
-    _grid: NavGrid,
-    _registry: WorldRegistry,
-    _agents: ActivityAgents,
-    _allAgents: readonly CharacterAgent[],
-    _callbacks: ActivityCallbacks
-  ): boolean {
-    return false;
+  // ==================== WHITE & OAK BOOKSHELF RESUMABLE READING ====================
+  private static readonly BOOK_GENRES: readonly BookGenre[] = [
+    'comic_book',
+    'it_manual',
+    'sport_book',
+  ];
+
+  private static readonly BOOK_LABELS: Record<BookGenre, { name: string; emoji: string; midLine: string }> = {
+    comic_book: {
+      name: 'comic book',
+      emoji: '💥',
+      midLine: 'Haha, classic comic splash page — love this issue! 💥',
+    },
+    it_manual: {
+      name: 'IT manual',
+      emoji: '💻',
+      midLine: 'Ooh, neat architecture trick in this IT manual! 💻',
+    },
+    sport_book: {
+      name: 'sport book',
+      emoji: '⚽',
+      midLine: 'What a match that was — proper sporting classic! ⚽',
+    },
+  };
+
+  private static readonly READING_SEAT_DEFS = new Set([
+    'navy_sofa',
+    'navy_armchair',
+    'striped_yellow_chair',
+    'sihoo_office_chair',
+  ]);
+
+  private findBookshelfSlot(registry: WorldRegistry, genre: BookGenre) {
+    const shelf =
+      registry.getAll().find((o) => o.def.defId === 'white_oak_bookshelf') ??
+      registry.getAll().find((o) => o.def.defId === 'bookcase');
+    if (!shelf) return null;
+    const slots = registry.resolveSlots(shelf, 'human');
+    const slotKey =
+      genre === 'comic_book'
+        ? 'read_comic'
+        : genre === 'it_manual'
+          ? 'read_it_manual'
+          : 'read_sport_book';
+    return slots.find((sl) => sl.slotId === slotKey) ?? slots[0] ?? null;
   }
 
-  pauseReadingForInterruption(
-    _registry: WorldRegistry,
-    _callbacks: ActivityCallbacks,
-    _grid?: NavGrid,
-    _allAgents?: readonly CharacterAgent[]
-  ): void {
-    // Implemented in Task 3
+  private findReadingSeatSlot(
+    registry: WorldRegistry,
+    reader: CharacterAgent,
+    allAgents: readonly CharacterAgent[]
+  ) {
+    const preferredOrder = ['navy_sofa', 'navy_armchair', 'striped_yellow_chair', 'sihoo_office_chair'];
+    for (const defId of preferredOrder) {
+      const objs = registry.getAll().filter((o) => o.def.defId === defId && o.floor === 0);
+      for (const obj of objs) {
+        const slots = registry
+          .resolveSlots(obj, 'human')
+          .filter((sl) => sl.posture === 'sit' && !getSlotOccupant(sl, allAgents, reader.id, true));
+        if (slots.length > 0) {
+          return slots[Math.floor(Math.random() * slots.length)];
+        }
+      }
+    }
+    return null;
   }
 
-  teardownReading(
-    callbacks: ActivityCallbacks,
-    clearPaused: boolean,
-    _grid?: NavGrid,
-    _allAgents?: readonly CharacterAgent[]
-  ): void {
-    if (clearPaused) {
-      this.state.pausedReading = null;
-      callbacks.setParkedBookVFX?.(null);
+  private cacheCoffeeTablePose(registry: WorldRegistry): void {
+    const table =
+      registry.getAll().find((o) => o.def.defId === 'rustic_iron_coffee_table') ??
+      registry.getAll().find((o) => o.def.defId === 'coffee_table');
+    if (table) {
+      this.state.readingTableCenter = registry.getWorldCenter(table);
+      this.state.readingTableRot = table.rotation;
+    } else {
+      this.state.readingTableCenter = null;
+      this.state.readingTableRot = 0;
     }
   }
 
-  updateReadingBook(
-    _dt: number,
-    _grid: NavGrid,
-    _registry: WorldRegistry,
+  /**
+   * Starts a human character taking a Comic Book, IT Manual, or Sport Book from the White & Oak Bookshelf,
+   * sitting on a Living Room sofa or chair, reading with periodic page flips, and returning the book when done.
+   * If interrupted mid-reading, the book is parked visibly on the Coffee Table and resumed afterward!
+   */
+  triggerReadingBook(
+    reader: CharacterAgent,
+    genre: BookGenre | undefined,
+    grid: NavGrid,
+    registry: WorldRegistry,
     _agents: ActivityAgents,
-    _allAgents: readonly CharacterAgent[],
-    _allowAuto: boolean,
-    _timeOfDay: TimeOfDay,
-    _callbacks: ActivityCallbacks
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks
+  ): boolean {
+    const s = this.state;
+    if (s.readingPhase !== 'idle') return false;
+    if (reader.species !== 'human') return false;
+    if (
+      reader.isOutdoors ||
+      reader.onStairs ||
+      reader.inScriptOverride ||
+      reader.inFreeformMotion ||
+      reader.isJumping ||
+      this.isHumanBusyInCoreRoutine(reader)
+    ) {
+      return false;
+    }
+
+    const chosenGenre: BookGenre =
+      genre ??
+      ArcadeAndReadingModule.BOOK_GENRES[
+        Math.floor(Math.random() * ArcadeAndReadingModule.BOOK_GENRES.length)
+      ];
+    const shelfSlot = this.findBookshelfSlot(registry, chosenGenre);
+    if (!shelfSlot) return false;
+    const seatSlot = this.findReadingSeatSlot(registry, reader, allAgents);
+    if (!seatSlot) return false;
+
+    if (
+      !s.leases.tryAcquire(reader, {
+        ownerId: 'reading_book',
+        priority: LOCK_PRIORITY.casual,
+        onPreempt: () => this.pauseReadingForInterruption(callbacks, grid, allAgents),
+      })
+    ) {
+      return false;
+    }
+
+    // Clear any stale parked book from an earlier interrupted session if starting fresh
+    if (s.pausedReading) {
+      s.pausedReading = null;
+      callbacks.setParkedBookVFX?.(null);
+    }
+
+    if (reader.getActiveSlot()) reader.vacateActiveSlot(grid, allAgents);
+    if (!reader.goToSlot(grid, shelfSlot, allAgents)) {
+      s.leases.release(reader, 'reading_book');
+      return false;
+    }
+
+    this.cacheCoffeeTablePose(registry);
+    const meta = ArcadeAndReadingModule.BOOK_LABELS[chosenGenre];
+    const cfg = getSimConfig();
+    const speedFactor = Math.max(0.35, Math.min(cfg.characterSpeeds.kandy, cfg.global.actionTempo));
+    s.readingAgent = reader;
+    s.readingGenre = chosenGenre;
+    s.readingRemainingSec = scaledDuration(cfg.durations.readingSec, 6.0);
+    s.readingPageFlipTimer = 2.6;
+    s.readingRepathRetries = 0;
+    s.readingHardTimeout = Math.ceil(36 / speedFactor);
+    s.readingPhase = 'to_bookshelf';
+
+    reader.statusLabel = `Grabbing a ${meta.name} from the bookshelf ${meta.emoji}`;
+    recordSimTrace('routine', `📚 Reading (${chosenGenre}) started`);
+    callbacks.showBubble(
+      reader.id,
+      speakerLabel(reader),
+      speakerColor(reader),
+      `Think I'll grab a ${meta.name} and have a quiet read. ${meta.emoji}`,
+      2.6
+    );
+    return true;
+  }
+
+  /**
+   * Pauses active reading on an organic interruption (Rani Door Service, Ginger Intruder, Toilet, Set Scene):
+   * parks the open book visibly on the Coffee Table so the reader picks it back up and resumes once free!
+   */
+  pauseReadingForInterruption(
+    callbacks: ActivityCallbacks,
+    grid?: NavGrid,
+    allAgents?: readonly CharacterAgent[]
   ): void {
-    // Implemented in Task 3
+    const s = this.state;
+    const reader = s.readingAgent;
+    if (s.readingPhase === 'idle' || !reader) return;
+
+    const wasHoldingUnfinishedBook =
+      (s.readingPhase === 'to_seat' || s.readingPhase === 'reading') &&
+      s.readingRemainingSec > 1.0;
+
+    if (wasHoldingUnfinishedBook) {
+      const meta = ArcadeAndReadingModule.BOOK_LABELS[s.readingGenre];
+      s.pausedReading = {
+        readerId: reader.id,
+        genre: s.readingGenre,
+        remainingSec: Math.max(3.5, s.readingRemainingSec),
+        parkedOnTable: true,
+        resumeDelaySec: 1.2,
+      };
+      callbacks.setParkedBookVFX?.(
+        s.readingGenre,
+        s.readingTableCenter ?? { x: 8.25, y: 0, z: 5.0 },
+        s.readingTableRot
+      );
+      callbacks.playSound?.('item_drop');
+      callbacks.showBubble(
+        reader.id,
+        speakerLabel(reader),
+        speakerColor(reader),
+        `Popping my ${meta.name} on the table for a sec — back to it soon! ${meta.emoji}`,
+        2.6
+      );
+    }
+
+    s.readingPhase = 'idle';
+    s.readingAgent = null;
+    s.readingHardTimeout = 0;
+    s.readingRepathRetries = 0;
+
+    reader.carriedItem = 'none';
+    reader.kandyAction = 'none';
+    if (grid && allAgents && reader.getActiveSlot()) {
+      reader.vacateActiveSlot(grid, allAgents);
+    }
+    reader.releaseScriptSafely();
+    s.leases.release(reader, 'reading_book');
+  }
+
+  /**
+   * Tears down reading completely. Pass `clearPaused = true` on explicit manual override or `cancelAll`
+   * so any Coffee Table parked book is hidden and the character is not forced back to reading.
+   */
+  teardownReading(
+    callbacks: ActivityCallbacks,
+    clearPaused: boolean,
+    grid?: NavGrid,
+    allAgents?: readonly CharacterAgent[]
+  ): void {
+    const s = this.state;
+    const reader = s.readingAgent;
+
+    s.readingPhase = 'idle';
+    s.readingAgent = null;
+    s.readingHardTimeout = 0;
+    s.readingRepathRetries = 0;
+
+    if (clearPaused) {
+      s.pausedReading = null;
+      callbacks.setParkedBookVFX?.(null);
+    }
+
+    if (reader) {
+      reader.carriedItem = 'none';
+      reader.kandyAction = 'none';
+      if (grid && allAgents && reader.getActiveSlot()) {
+        reader.vacateActiveSlot(grid, allAgents);
+      }
+      reader.releaseScriptSafely();
+      s.leases.release(reader, 'reading_book');
+    }
+  }
+
+  private tryResumePausedReading(
+    grid: NavGrid,
+    registry: WorldRegistry,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks
+  ): boolean {
+    const s = this.state;
+    const paused = s.pausedReading;
+    if (!paused || s.readingPhase !== 'idle') return false;
+
+    const reader = allAgents.find((a) => a.id === paused.readerId);
+    if (!reader) {
+      s.pausedReading = null;
+      callbacks.setParkedBookVFX?.(null);
+      return false;
+    }
+    if (
+      reader.isOutdoors ||
+      reader.onStairs ||
+      reader.inScriptOverride ||
+      reader.inFreeformMotion ||
+      reader.isJumping ||
+      this.isHumanBusyInCoreRoutine(reader) ||
+      s.leases.hasLease(reader) ||
+      s.isAgentReservedForManual(reader.id)
+    ) {
+      return false;
+    }
+
+    if (
+      !s.leases.tryAcquire(reader, {
+        ownerId: 'reading_book',
+        priority: LOCK_PRIORITY.casual,
+        onPreempt: () => this.pauseReadingForInterruption(callbacks, grid, allAgents),
+      })
+    ) {
+      return false;
+    }
+
+    this.cacheCoffeeTablePose(registry);
+    if (reader.getActiveSlot()) reader.vacateActiveSlot(grid, allAgents);
+
+    const table =
+      registry.getAll().find((o) => o.def.defId === 'rustic_iron_coffee_table') ??
+      registry.getAll().find((o) => o.def.defId === 'coffee_table');
+    const tableSlot = table ? registry.resolveSlots(table, 'human')[0] : null;
+
+    const cfg = getSimConfig();
+    const speedFactor = Math.max(0.35, Math.min(cfg.characterSpeeds.kandy, cfg.global.actionTempo));
+    const meta = ArcadeAndReadingModule.BOOK_LABELS[paused.genre];
+
+    s.readingAgent = reader;
+    s.readingGenre = paused.genre;
+    s.readingRemainingSec = paused.remainingSec;
+    s.readingPageFlipTimer = 2.4;
+    s.readingRepathRetries = 0;
+    s.readingHardTimeout = Math.ceil(36 / speedFactor);
+    s.pausedReading = null;
+
+    if (tableSlot && reader.goToSlot(grid, tableSlot, allAgents)) {
+      s.readingPhase = 'to_parked_book';
+      reader.statusLabel = `Picking ${meta.name} back up from table ${meta.emoji}`;
+      callbacks.showBubble(
+        reader.id,
+        speakerLabel(reader),
+        speakerColor(reader),
+        `Right — back to my ${meta.name}! ${meta.emoji}`,
+        2.6
+      );
+      return true;
+    }
+
+    // Fallback if coffee table was removed in Build Mode: pick up immediately and head to seat!
+    callbacks.setParkedBookVFX?.(null);
+    reader.carriedItem = s.readingGenre;
+    callbacks.playSound?.('item_pickup');
+    const seatSlot = this.findReadingSeatSlot(registry, reader, allAgents);
+    if (seatSlot && reader.goToSlot(grid, seatSlot, allAgents)) {
+      s.readingPhase = 'to_seat';
+      reader.statusLabel = `Heading back to read ${meta.name} ${meta.emoji}`;
+      return true;
+    }
+
+    this.teardownReading(callbacks, true, grid, allAgents);
+    return false;
+  }
+
+  updateReadingBook(
+    dt: number,
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    allowAuto: boolean,
+    timeOfDay: TimeOfDay,
+    callbacks: ActivityCallbacks
+  ): void {
+    const s = this.state;
+
+    if (s.readingPhase === 'idle') {
+      // 1. Always check if an interrupted reading session can resume cleanly (even if autonomy is toggled off!)
+      if (s.pausedReading) {
+        const reader = allAgents.find((a) => a.id === s.pausedReading!.readerId);
+        const canTickDelay =
+          reader &&
+          !reader.isOutdoors &&
+          !reader.onStairs &&
+          !reader.inScriptOverride &&
+          !this.isHumanBusyInCoreRoutine(reader) &&
+          !s.leases.hasLease(reader);
+        if (canTickDelay) {
+          s.pausedReading.resumeDelaySec -= dt;
+          if (s.pausedReading.resumeDelaySec <= 0) {
+            this.tryResumePausedReading(grid, registry, allAgents, callbacks);
+          }
+        }
+        return;
+      }
+
+      // 2. Autonomous Kandy reading trigger (daytime / evening)
+      if (
+        allowAuto &&
+        isRoutineAutoEnabled('readingBook') &&
+        s.readingCooldown <= 0 &&
+        timeOfDay !== 'night' &&
+        !s.isAgentReservedForManual('kandy')
+      ) {
+        const started = this.triggerReadingBook(
+          agents.kandy,
+          undefined,
+          grid,
+          registry,
+          agents,
+          allAgents,
+          callbacks
+        );
+        if (!started) {
+          s.readingCooldown = 22;
+        }
+      }
+      return;
+    }
+
+    const reader = s.readingAgent;
+    if (!reader) {
+      this.teardownReading(callbacks, false, grid, allAgents);
+      return;
+    }
+
+    s.readingHardTimeout -= dt;
+    if (s.readingHardTimeout <= 0) {
+      this.teardownReading(callbacks, true, grid, allAgents);
+      return;
+    }
+
+    const meta = ArcadeAndReadingModule.BOOK_LABELS[s.readingGenre];
+    const cfg = getSimConfig();
+    const speedFactor = Math.max(0.35, Math.min(cfg.characterSpeeds.kandy, cfg.global.actionTempo));
+
+    if (s.readingPhase === 'to_bookshelf') {
+      if (!reader.onStairs && reader.path.length === 0) {
+        const atShelf =
+          reader.getActiveSlot()?.defId === 'white_oak_bookshelf' ||
+          reader.getActiveSlot()?.defId === 'bookcase';
+        if (!atShelf && s.readingRepathRetries < 3) {
+          s.readingRepathRetries++;
+          const slot = this.findBookshelfSlot(registry, s.readingGenre);
+          if (slot && reader.goToSlot(grid, slot, allAgents)) return;
+        }
+        if (reader.getActiveSlot()) reader.vacateActiveSlot(grid, allAgents);
+
+        reader.carriedItem = s.readingGenre;
+        callbacks.playSound?.('item_pickup');
+
+        const seatSlot = this.findReadingSeatSlot(registry, reader, allAgents);
+        if (!seatSlot || !reader.goToSlot(grid, seatSlot, allAgents)) {
+          this.teardownReading(callbacks, true, grid, allAgents);
+          return;
+        }
+        s.readingPhase = 'to_seat';
+        s.readingRepathRetries = 0;
+        s.readingHardTimeout = Math.ceil(32 / speedFactor);
+        reader.statusLabel = `Carrying ${meta.name} to sofa/chair ${meta.emoji}`;
+      }
+      return;
+    }
+
+    if (s.readingPhase === 'to_parked_book') {
+      if (!reader.onStairs && reader.path.length === 0) {
+        if (reader.getActiveSlot()) reader.vacateActiveSlot(grid, allAgents);
+        callbacks.setParkedBookVFX?.(null);
+        reader.carriedItem = s.readingGenre;
+        callbacks.playSound?.('item_pickup');
+
+        const seatSlot = this.findReadingSeatSlot(registry, reader, allAgents);
+        if (!seatSlot || !reader.goToSlot(grid, seatSlot, allAgents)) {
+          this.teardownReading(callbacks, true, grid, allAgents);
+          return;
+        }
+        s.readingPhase = 'to_seat';
+        s.readingRepathRetries = 0;
+        s.readingHardTimeout = Math.ceil(32 / speedFactor);
+        reader.statusLabel = `Heading back to read ${meta.name} ${meta.emoji}`;
+      }
+      return;
+    }
+
+    if (s.readingPhase === 'to_seat') {
+      if (
+        reader.state === 'sitting' &&
+        reader.getActiveSlot() &&
+        ArcadeAndReadingModule.READING_SEAT_DEFS.has(reader.getActiveSlot()!.defId)
+      ) {
+        s.readingPhase = 'reading';
+        s.readingHardTimeout = s.readingRemainingSec + 18;
+        s.readingPageFlipTimer = Math.min(2.6, Math.max(1.2, scaledDuration(3.6, 1.0)));
+        reader.inScriptOverride = true;
+        reader.carriedItem = s.readingGenre;
+        reader.kandyAction = 'read_book';
+        reader.statusLabel = `Reading ${meta.name} ${meta.emoji}`;
+        return;
+      }
+      if (!reader.onStairs && reader.path.length === 0 && !reader.getActiveSlot()) {
+        if (s.readingRepathRetries < 3) {
+          s.readingRepathRetries++;
+          const seatSlot = this.findReadingSeatSlot(registry, reader, allAgents);
+          if (seatSlot && reader.goToSlot(grid, seatSlot, allAgents)) return;
+        }
+        this.teardownReading(callbacks, true, grid, allAgents);
+      }
+      return;
+    }
+
+    if (s.readingPhase === 'reading') {
+      s.readingRemainingSec -= dt;
+      s.readingPageFlipTimer -= dt;
+      if (s.readingPageFlipTimer <= 0) {
+        s.readingPageFlipTimer = scaledDuration(3.8, 1.4);
+        callbacks.playSound?.('book_page_flip');
+        // Occasional warm reading remark halfway through!
+        if (s.readingRemainingSec > 4 && s.readingRemainingSec < 12) {
+          callbacks.showBubble(reader.id, speakerLabel(reader), speakerColor(reader), meta.midLine, 3.0);
+        }
+      }
+
+      if (s.readingRemainingSec <= 0) {
+        reader.kandyAction = 'none';
+        reader.inScriptOverride = false;
+        if (reader.getActiveSlot()) reader.vacateActiveSlot(grid, allAgents);
+
+        const shelfSlot = this.findBookshelfSlot(registry, s.readingGenre);
+        if (shelfSlot && reader.goToSlot(grid, shelfSlot, allAgents)) {
+          s.readingPhase = 'returning_book';
+          s.readingRepathRetries = 0;
+          s.readingHardTimeout = Math.ceil(34 / speedFactor);
+          reader.statusLabel = `Putting ${meta.name} back on bookshelf ${meta.emoji}`;
+          return;
+        }
+
+        // Bookshelf removed mid-read: finish cleanly!
+        s.readingCooldown = sampleRoutineCooldown('readingBook', 1.2);
+        this.teardownReading(callbacks, true, grid, allAgents);
+      }
+      return;
+    }
+
+    if (s.readingPhase === 'returning_book') {
+      if (!reader.onStairs && reader.path.length === 0) {
+        callbacks.playSound?.('item_drop');
+        callbacks.showBubble(
+          reader.id,
+          speakerLabel(reader),
+          speakerColor(reader),
+          `Good read — popping that ${meta.name} right back on the shelf. ${meta.emoji}`,
+          2.6
+        );
+        s.readingCooldown = sampleRoutineCooldown('readingBook', 1.2);
+        this.teardownReading(callbacks, true, grid, allAgents);
+      }
+    }
   }
 }

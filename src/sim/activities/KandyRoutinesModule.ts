@@ -116,6 +116,15 @@ export class KandyRoutinesModule {
     if (this.state.rajaTpPhase === 'kandy_to_mess' && !kandy.onStairs) {
       this.host.pauseTpCleanupKeepMess(agents, callbacks);
     }
+    if (this.state.readingPhase !== 'idle' && this.state.readingAgent === kandy) {
+      this.host.pauseReadingForInterruption(callbacks, grid, allAgents);
+    }
+    if (
+      this.state.arcadePhase !== 'idle' &&
+      (this.state.arcadePlayer1 === kandy || this.state.arcadePlayer2 === kandy)
+    ) {
+      this.host.teardownArcadeGame(grid, allAgents);
+    }
     if (kandy.onStairs || kandy.inScriptOverride || kandy.isOutdoors) return false;
 
     const toilet = registry.getAll().find((o) => o.def.defId === 'toilet');

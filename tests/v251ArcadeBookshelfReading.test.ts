@@ -53,6 +53,7 @@ function createActivityHarness(extraAgents: CharacterAgent[] = []) {
     showBubble: (speakerId, _label, _color, text) => bubbles.push({ speakerId, text }),
     setDoorOpen: () => {},
     setCatFlapOpen: () => {},
+    setParkedBookVFX: (genre) => parkedBooks.push(genre),
     playSound: (id) => sounds.push(id),
     runTransientWorldMutation: (fn) => fn(),
   };
@@ -307,5 +308,142 @@ describe('Milestone 2 (V2.51) — Living Room Arcade Machine, White/Oak Bookshel
     expect(h.leases.hasLease(max)).toBe(false);
     expect(h.agents.kandy.kandyAction).toBe('none');
     expect(max.kandyAction).toBe('none');
+  });
+
+  it('Task 3A: human reads Comic, IT Manual, or Sport Book from White/Oak Bookshelf on sofa/chair with page flips and returns book cleanly', () => {
+    for (const genre of ['comic_book', 'it_manual', 'sport_book'] as const) {
+      const h = createActivityHarness();
+      expect(
+        h.director.triggerReadingBook(
+          h.agents.kandy,
+          genre,
+          h.grid,
+          h.world,
+          h.agents,
+          h.allAgents,
+          h.callbacks
+        )
+      ).toBe(true);
+
+      let sawReadingPose = false;
+      let sawCarryingGenre = false;
+      let sawReturning = false;
+
+      for (let tick = 0; tick < 1100; tick++) {
+        h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'afternoon', 'clear', h.callbacks);
+        for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
+        if (h.agents.kandy.carriedItem === genre) sawCarryingGenre = true;
+        if (h.agents.kandy.kandyAction === 'read_book' && h.agents.kandy.state === 'sitting') {
+          sawReadingPose = true;
+        }
+        if (h.director.readingBookPhase === 'returning_book') sawReturning = true;
+        if (!h.director.isReadingBookActive) break;
+      }
+
+      expect(h.director.isReadingBookActive).toBe(false);
+      expect(h.director.hasPausedReading).toBe(false);
+      expect(sawCarryingGenre).toBe(true);
+      expect(sawReadingPose).toBe(true);
+      expect(sawReturning).toBe(true);
+      expect(h.sounds.filter((s) => s === 'book_page_flip').length).toBeGreaterThanOrEqual(3);
+      expect(h.agents.kandy.carriedItem).toBe('none');
+      expect(h.agents.kandy.kandyAction).toBe('none');
+      expect(h.leases.hasLease(h.agents.kandy)).toBe(false);
+    }
+  });
+
+  it('Task 3B: interruption by Queen Rani Door Service parks open book visibly on Coffee Table, then Kandy picks it up and resumes reading!', () => {
+    const h = createActivityHarness();
+    expect(
+      h.director.triggerReadingBook(
+        h.agents.kandy,
+        'it_manual',
+        h.grid,
+        h.world,
+        h.agents,
+        h.allAgents,
+        h.callbacks
+      )
+    ).toBe(true);
+
+    // Step until Kandy is comfortably seated reading (~3s in)
+    let readTicks = 0;
+    for (let tick = 0; tick < 500; tick++) {
+      h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'afternoon', 'clear', h.callbacks);
+      for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
+      if (h.director.readingBookPhase === 'reading') {
+        readTicks++;
+        if (readTicks >= 60) break;
+      }
+    }
+    expect(readTicks).toBeGreaterThanOrEqual(60);
+
+    // Interrupt with Queen Rani Front Door Service!
+    expect(
+      h.director.triggerRaniDoorService(h.grid, h.agents, h.allAgents, h.callbacks, 'front', 'grass_poo')
+    ).toBe(true);
+
+    let sawPausedWithParkedBook = false;
+    let sawResumingToTable = false;
+    let sawSecondReadingSession = false;
+
+    for (let tick = 0; tick < 2200; tick++) {
+      h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'afternoon', 'clear', h.callbacks);
+      for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
+      if (h.director.hasPausedReading && h.parkedBooks.includes('it_manual')) {
+        sawPausedWithParkedBook = true;
+      }
+      if (sawPausedWithParkedBook && h.director.readingBookPhase === 'to_parked_book') {
+        sawResumingToTable = true;
+      }
+      if (sawResumingToTable && h.director.readingBookPhase === 'reading') {
+        sawSecondReadingSession = true;
+      }
+      if (sawSecondReadingSession && !h.director.isReadingBookActive && !h.director.hasPausedReading) {
+        break;
+      }
+    }
+
+    expect(sawPausedWithParkedBook).toBe(true);
+    expect(sawResumingToTable).toBe(true);
+    expect(sawSecondReadingSession).toBe(true);
+    expect(h.director.isReadingBookActive).toBe(false);
+    expect(h.director.hasPausedReading).toBe(false);
+    // Final parked book VFX state is hidden (null) once picked up!
+    expect(h.parkedBooks[h.parkedBooks.length - 1]).toBeNull();
+    expect(h.agents.kandy.carriedItem).toBe('none');
+    expect(h.leases.hasLease(h.agents.kandy)).toBe(false);
+  });
+
+  it('Task 3C: explicit manual override (cancelInterruptibleRoutinesForAgent) or cancelAll clears paused reading and hides parked book', () => {
+    const h = createActivityHarness();
+    expect(
+      h.director.triggerReadingBook(
+        h.agents.kandy,
+        'sport_book',
+        h.grid,
+        h.world,
+        h.agents,
+        h.allAgents,
+        h.callbacks
+      )
+    ).toBe(true);
+
+    for (let tick = 0; tick < 400; tick++) {
+      h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'afternoon', 'clear', h.callbacks);
+      for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
+      if (h.director.readingBookPhase === 'reading') break;
+    }
+    expect(h.director.readingBookPhase).toBe('reading');
+
+    // Organic Set Scene pauses and parks the book
+    h.director.tidyForSetScene(['kandy'], h.agents, h.world, h.callbacks, h.grid);
+    expect(h.director.hasPausedReading).toBe(true);
+    expect(h.parkedBooks[h.parkedBooks.length - 1]).toBe('sport_book');
+
+    // Explicit manual override clears paused reading & hides parked book!
+    h.director.cancelInterruptibleRoutinesForAgent('kandy', h.agents, h.world, h.callbacks, h.grid);
+    expect(h.director.hasPausedReading).toBe(false);
+    expect(h.parkedBooks[h.parkedBooks.length - 1]).toBeNull();
   });
 });

@@ -111,6 +111,19 @@ export class DoorAndIntruderModule {
   ): boolean {
     const { kandy } = agents;
     if (this.state.toiletPhase !== 'idle') return false;
+    if (getSimConfig().interruptions.raniPreemptsKandyCasual) {
+      if (this.state.readingPhase !== 'idle' && this.state.readingAgent === kandy) {
+        this.host.pauseReadingForInterruption(callbacks, grid, allAgents);
+        recordSimTrace('interrupt', '👑 Rani Door paused Kandy Reading (book parked on table)');
+      }
+      if (
+        this.state.arcadePhase !== 'idle' &&
+        (this.state.arcadePlayer1 === kandy || this.state.arcadePlayer2 === kandy)
+      ) {
+        this.host.teardownArcadeGame(grid, allAgents);
+        recordSimTrace('interrupt', '👑 Rani Door preempted Kandy Arcade');
+      }
+    }
     if (kandy.onStairs || kandy.isOutdoors || kandy.inScriptOverride) return false;
 
     const door = this.state.activeDoor;
@@ -340,6 +353,17 @@ export class DoorAndIntruderModule {
       if (this.state.coffeePhase !== 'idle') {
         this.host.teardownKandyCoffee(agents, callbacks);
         recordSimTrace('interrupt', '👑 Rani Door preempted Kandy Coffee');
+      }
+      if (this.state.readingPhase !== 'idle' && this.state.readingAgent === kandy) {
+        this.host.pauseReadingForInterruption(callbacks, grid, allAgents);
+        recordSimTrace('interrupt', '👑 Rani Door paused Kandy Reading (book parked on table)');
+      }
+      if (
+        this.state.arcadePhase !== 'idle' &&
+        (this.state.arcadePlayer1 === kandy || this.state.arcadePlayer2 === kandy)
+      ) {
+        this.host.teardownArcadeGame(grid, allAgents);
+        recordSimTrace('interrupt', '👑 Rani Door preempted Kandy Arcade');
       }
     }
     if (kandy.inScriptOverride && !this.state.kandySummonedForReturn) return false;
@@ -908,6 +932,17 @@ export class DoorAndIntruderModule {
 
       if (!kandyAtDoor && !kandy.onStairs && this.state.toiletPhase === 'idle') {
         const shouldDispatch = autonomyEnabled || this.state.kandyRequestedForReturn;
+        if (shouldDispatch && getSimConfig().interruptions.raniPreemptsKandyCasual) {
+          if (this.state.readingPhase !== 'idle' && this.state.readingAgent === kandy) {
+            this.host.pauseReadingForInterruption(callbacks, grid, allAgents);
+          }
+          if (
+            this.state.arcadePhase !== 'idle' &&
+            (this.state.arcadePlayer1 === kandy || this.state.arcadePlayer2 === kandy)
+          ) {
+            this.host.teardownArcadeGame(grid, allAgents);
+          }
+        }
         if (shouldDispatch && !kandy.inScriptOverride) {
           if (kandy.getActiveSlot()) kandy.vacateActiveSlot(grid, allAgents);
           const kandyStartsUpstairs = kandy.floor === 1;

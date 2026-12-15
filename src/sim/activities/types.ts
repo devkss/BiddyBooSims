@@ -758,6 +758,8 @@ export class ActivityState {
   readingHardTimeout = 0;
   readingCooldown = 72;
   readingRepathRetries = 0;
+  readingTableCenter: { x: number; y: number; z: number } | null = null;
+  readingTableRot = 0;
   pausedReading: PausedReadingState | null = null;
 
   /** Per-tick predicate supplied by main.ts/ManualActionQueue so autonomous Tier 4 routines yield to queued Tier 3 player commands. */
@@ -925,7 +927,6 @@ export interface ActivityHost {
     allAgents: readonly CharacterAgent[] | undefined
   ): void;
   pauseReadingForInterruption(
-    registry: WorldRegistry,
     callbacks: ActivityCallbacks,
     grid?: NavGrid,
     allAgents?: readonly CharacterAgent[]

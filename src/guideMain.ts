@@ -609,6 +609,30 @@ const BEHAVIORS_DATA: readonly BehaviorCardData[] = [
     specialRule:
       'Interruptions immediately shut the tap OFF while keeping unwashed dishes safely in the sink until finished.',
   },
+  {
+    id: 'kandy_garden_smoke',
+    icon: '🌿',
+    title: 'Kandy Back-Door Garden Smoke (West Patio)',
+    category: 'Door & Garden',
+    actors: ['kandy', 'rani', 'raja', 'billie', 'milo'],
+    description:
+      'In clear daytime weather, Kandy grabs his cigarettes from the Coffee Table, opens and closes the Kitchen Back Door, sits on an unoccupied West Patio chair or lounge sofa cushion for a relaxed 18s smoke watching the animals play on the lawn, then walks back inside closing the door behind him!',
+    manualTrigger: 'Right-click Kandy pill → Smoke in the Garden, click the West Patio Sofa/Chair or Kitchen Back Door as Kandy, or autonomous.',
+    specialRule:
+      'Shares patio cushion occupancy safely with snoozing pets, never closes the Back Door on Queen Rani, and heads straight back inside if rain starts!',
+  },
+  {
+    id: 'outdoor_garden_chase',
+    icon: '💨',
+    title: 'Outdoor Raja + Milo Chase, Lawn Rolls & Patio Snoozing',
+    category: 'Door & Garden',
+    actors: ['raja', 'milo', 'billie', 'rani'],
+    description:
+      'Raja and Milo zoom out through the cat flap for role-swapping Best-Pals tag chases across the West Garden Lawn; all 4 pets can roll belly-up in the sunny grass, sit & snooze on distinct West Patio cushions, and chase fence-aware squirrels & birds while ambient Robins, Blue Tits & Blackbirds visit the garden feeders!',
+    manualTrigger: 'Right-click any pet pill (Outdoor Garden Chase / Roll on Lawn / Snooze on Patio Furniture) or click the West Patio sofa/chair.',
+    specialRule:
+      'Unified OutdoorWorldGraph keeps ground squirrels & pets strictly clear of all fences, walls, furniture & the BMW while birds fly high over fences; Queen Rani still demands Kandy open the Back Door!',
+  },
 ];
 
 const VISITORS_DATA: readonly VisitorPreviewData[] = [

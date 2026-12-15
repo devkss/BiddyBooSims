@@ -64,6 +64,8 @@ const ROUTINE_CONTROL_LIST: readonly RoutineControlMeta[] = [
   { key: 'readingBook', emoji: '📚', label: 'Bookshelf Resumable Read', who: 'Kandy / Humans', cooldownKey: 'readingBook' },
   { key: 'breakfast', emoji: '🍳', label: 'Kandy Breakfast (8–11 AM)', who: 'Kandy', cooldownKey: 'breakfast' },
   { key: 'sinkWashUp', emoji: '🫧', label: 'Kitchen Sink Wash-Up', who: 'Kandy', cooldownKey: 'sinkWashUp' },
+  { key: 'gardenSmoke', emoji: '🌿', label: 'Kandy Garden Smoke (Patio)', who: 'Kandy', cooldownKey: 'gardenSmoke' },
+  { key: 'gardenChase', emoji: '💨', label: 'Raja + Milo Garden Chase', who: 'Raja & Milo', cooldownKey: 'gardenChase' },
   { key: 'setScenes', emoji: '🔨', label: 'Auto Hammer Set Scenes', who: 'All 5 Cast', cooldownKey: 'setScenes' },
   { key: 'ambientChat', emoji: '💬', label: 'Ambient Bio Banter', who: 'Co-Located Cast', cooldownKey: 'ambientChat' },
 ];
@@ -166,6 +168,8 @@ const DURATION_SLIDERS: ReadonlyArray<{
   { key: 'breakfastCookSec', label: '🍳 Hob Sizzle Cook Length', min: 2.5, max: 20, step: 0.5 },
   { key: 'breakfastEatSec', label: '🥣 Breakfast Eat Length', min: 4, max: 30, step: 0.5 },
   { key: 'sinkWashSec', label: '🫧 Kitchen Sink Wash Length', min: 2.5, max: 20, step: 0.5 },
+  { key: 'patioSnoozeSec', label: '🛋️ Patio Furniture Pet Snooze', min: 4, max: 30, step: 0.5 },
+  { key: 'lawnRollSec', label: '🌿 Sunlit Lawn Pet Roll', min: 3, max: 20, step: 0.5 },
 ];
 
 const PROBABILITY_SLIDERS: ReadonlyArray<{

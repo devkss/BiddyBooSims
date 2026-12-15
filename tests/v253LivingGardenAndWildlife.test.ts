@@ -2,6 +2,14 @@ import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SoundEffectId } from '../src/audio/SoundEngine';
 import { getSimConfig, resetSimConfig } from '../src/config/simConfig';
+import { APP_VERSION } from '../src/config/version';
+import { MASTER_MATRIX_ROWS } from '../src/data/priorityRulesData';
+import {
+  buildCharacterPillActions,
+  type PillManualActionSubmission,
+} from '../src/app/CharacterPillActions';
+import { PetBehaviorDirector } from '../src/sim/PetBehaviorDirector';
+import { ReplayRecorder } from '../src/sim/ReplayRecorder';
 import { DollhouseScene } from '../src/render/DollhouseScene';
 import { buildGardenBirdMesh, type GardenBirdSpecies } from '../src/render/models/gardenLife';
 import { AgentLeaseManager } from '../src/sim/AgentLeaseManager';
@@ -724,5 +732,225 @@ describe('Milestone 4 (V2.53) — Living Garden Expansion & Fence-Aware Wildlife
     expect(hRain.agents.milo.position.y).toBe(0);
     expect(hRain.leases.hasLease(hRain.agents.raja)).toBe(false);
     expect(hRain.leases.hasLease(hRain.agents.milo)).toBe(false);
+  });
+
+  it('Task 5: wires right-click garden pill actions for all 5 cast, 60s DVR Replay outdoor smoke/patio-snooze/lawn-roll parity, Priority Matrix rows & V2.53 version', () => {
+    expect(APP_VERSION).toBe('V2.53');
+    expect(MASTER_MATRIX_ROWS.some((r) => r.behavior.toLowerCase().includes('garden smoke'))).toBe(true);
+    expect(MASTER_MATRIX_ROWS.some((r) => r.behavior.toLowerCase().includes('garden chase'))).toBe(true);
+
+    const h = createGardenHarness();
+    const petDirector = new PetBehaviorDirector(h.leases);
+    const submitted: string[] = [];
+    const deps = {
+      navGrid: h.grid,
+      worldRegistry: h.world,
+      propManager: h.props,
+      agentById: {
+        kandy: h.agents.kandy,
+        rani: h.agents.rani,
+        raja: h.agents.raja,
+        billie: h.agents.billie,
+        milo: h.agents.milo,
+      },
+      agents: h.allAgents,
+      activityAgents: h.agents,
+      activityDirector: h.director,
+      activityCallbacks: h.callbacks,
+      petDirector,
+      getWeather: () => 'clear' as const,
+      getTimeOfDay: () => 'afternoon' as const,
+      isAgentFree: () => true,
+      submitManualAction: (opts: PillManualActionSubmission) => {
+        if (opts.dedupeKey) submitted.push(opts.dedupeKey);
+        opts.execute();
+      },
+      commandAgentToFurniture: () => {},
+    };
+
+    const kandyIds = buildCharacterPillActions('kandy', deps).actions.map((a) => a.id);
+    expect(kandyIds).toContain('kandy:garden_smoke');
+
+    const raniIds = buildCharacterPillActions('rani', deps).actions.map((a) => a.id);
+    expect(raniIds).toContain('rani:lawn_roll');
+    expect(raniIds).toContain('rani:patio_snooze');
+
+    const rajaIds = buildCharacterPillActions('raja', deps).actions.map((a) => a.id);
+    expect(rajaIds).toContain('raja:garden_chase');
+    expect(rajaIds).toContain('raja:lawn_roll');
+    expect(rajaIds).toContain('raja:patio_snooze');
+
+    const billieIds = buildCharacterPillActions('billie', deps).actions.map((a) => a.id);
+    expect(billieIds).toContain('billie:lawn_roll');
+    expect(billieIds).toContain('billie:patio_snooze');
+
+    const miloIds = buildCharacterPillActions('milo', deps).actions.map((a) => a.id);
+    expect(miloIds).toContain('milo:garden_chase');
+    expect(miloIds).toContain('milo:lawn_roll');
+    expect(miloIds).toContain('milo:patio_snooze');
+
+    // Trigger Kandy Garden Smoke directly from right-click menu action!
+    const smokeItem = buildCharacterPillActions('kandy', deps).actions.find(
+      (a) => a.id === 'kandy:garden_smoke'
+    )!;
+    smokeItem.onClick();
+    expect(submitted).toContain('kandy:garden_smoke');
+    expect(h.director.isKandyGardenSmoking).toBe(true);
+
+    // 60s DVR ReplayRecorder round-trip for outdoor patio smoking + patio napping + lawn belly roll!
+    const rec = new ReplayRecorder();
+    h.agents.kandy.position = { x: -0.6, y: 0.35, z: 3.55 };
+    h.agents.kandy.state = 'sitting';
+    h.agents.kandy.isSmoking = true;
+    h.agents.billie.position = { x: -1.84, y: 0.37, z: 1.2 };
+    h.agents.billie.state = 'napping';
+    h.agents.raja.position = { x: -5.5, y: -0.11, z: 3.1 };
+    h.agents.raja.catAction = 'belly_roll';
+
+    rec.record(0.1, (timeSec) => ({
+      timeSec,
+      weather: 'clear',
+      timeOfDay: 'afternoon',
+      agents: {
+          kandy: {
+            id: 'kandy',
+            visible: true,
+            floor: 0,
+            position: { ...h.agents.kandy.position },
+            yaw: -Math.PI / 2,
+            state: 'sitting',
+            speed: 0,
+            isEnergeticZoomies: false,
+            leapHeight: 0,
+            leapProgress: 0,
+            stepOverProgress: 0,
+            carriedItem: 'none',
+            isSmoking: true,
+            kandyTrousersDown: false,
+            kandyAction: 'none',
+            miloAction: 'none',
+            catAction: 'none',
+            costume: 'normal',
+            scenePose: 'none',
+            scenePitch: 0,
+            sceneRoll: 0,
+            targetScale: 1,
+            mjolnirMode: 'none',
+            isAngry: false,
+            isStartled: false,
+            isInAwe: false,
+            isSecurityMode: false,
+            isTuckedUnderBlanket: false,
+            laserEyes: false,
+            statusLabel: 'Smoking in the garden 🌿🚬',
+          },
+          billie: {
+            id: 'billie',
+            visible: true,
+            floor: 0,
+            position: { ...h.agents.billie.position },
+            yaw: 0,
+            state: 'napping',
+            speed: 0,
+            isEnergeticZoomies: false,
+            leapHeight: 0,
+            leapProgress: 0,
+            stepOverProgress: 0,
+            carriedItem: 'none',
+            isSmoking: false,
+            kandyTrousersDown: false,
+            kandyAction: 'none',
+            miloAction: 'none',
+            catAction: 'none',
+            costume: 'normal',
+            scenePose: 'none',
+            scenePitch: 0,
+            sceneRoll: 0,
+            targetScale: 1,
+            mjolnirMode: 'none',
+            isAngry: false,
+            isStartled: false,
+            isInAwe: false,
+            isSecurityMode: false,
+            isTuckedUnderBlanket: false,
+            laserEyes: false,
+            statusLabel: 'Snoozing on West Patio Sofa 💤',
+          },
+          raja: {
+            id: 'raja',
+            visible: true,
+            floor: 0,
+            position: { ...h.agents.raja.position },
+            yaw: 0.4,
+            state: 'idle',
+            speed: 0,
+            isEnergeticZoomies: false,
+            leapHeight: 0,
+            leapProgress: 0,
+            stepOverProgress: 0,
+            carriedItem: 'none',
+            isSmoking: false,
+            kandyTrousersDown: false,
+            kandyAction: 'none',
+            miloAction: 'none',
+            catAction: 'belly_roll',
+            costume: 'normal',
+            scenePose: 'none',
+            scenePitch: 0,
+            sceneRoll: 0,
+            targetScale: 1,
+            mjolnirMode: 'none',
+            isAngry: false,
+            isStartled: false,
+            isInAwe: false,
+            isSecurityMode: false,
+            isTuckedUnderBlanket: false,
+            laserEyes: false,
+            statusLabel: 'Rolling around happily on the lawn! 🌿☀️',
+          },
+        },
+        bubbles: [],
+        sleepBubbles: [{ speakerId: 'billie', kind: 'sleep', text: '💤' }],
+        props: [],
+        vfx: {
+          frontDoorOpen: false,
+          backDoorOpen: true,
+          catFlapDir: 0,
+          cabinetMjolnirVisible: true,
+          counterKettleVisible: true,
+          miloUnderBlanketMound: false,
+          bathTapActive: false,
+          kitchenTapActive: false,
+          toiletPeeActive: false,
+          tpMessAmount: 0,
+          tpMessFluttering: false,
+          redLaserActive: false,
+          magicMirrorGlow: 0,
+          magicMirrorLacyOpacity: 0,
+          magicMirrorPeeActive: false,
+          birdActive: false,
+          squirrelActive: false,
+          thorLightningActive: false,
+          olympusActive: false,
+          rajaSpeedActive: false,
+          rajaFlamesLevel: 0,
+          billieShieldActive: false,
+          billieRedAlert: false,
+          miloFlightActive: false,
+          miloLaserActive: false,
+          sceneTranslucent: false,
+          tugRopeActive: false,
+          policeLightActive: false,
+          bmwRoofProgress: 0,
+        },
+      }));
+
+    const frame = rec.getLatestFrame();
+    expect(frame).toBeTruthy();
+    expect(frame!.vfx.backDoorOpen).toBe(true);
+    expect(frame!.agents.kandy?.isSmoking).toBe(true);
+    expect(frame!.agents.kandy?.position.y).toBeCloseTo(0.35, 2);
+    expect(frame!.agents.billie?.state).toBe('napping');
+    expect(frame!.agents.raja?.catAction).toBe('belly_roll');
   });
 });

@@ -65,7 +65,7 @@ export interface WorldInteractionDeps {
 }
 
 export interface RankedRaycastHit<T = unknown> {
-  kind: 'rani_outside' | 'bmw' | 'door' | 'pet' | 'furniture';
+  kind: 'rani_outside' | 'bmw' | 'patio_seat' | 'door' | 'pet' | 'furniture';
   distance: number;
   payload: T;
 }
@@ -93,7 +93,7 @@ export function pickNearestRaycastHit(
   for (let i = 0; i < candidates.length; i++) {
     const c = candidates[i];
     if (
-      (c.kind === 'bmw' || c.kind === 'rani_outside') &&
+      (c.kind === 'bmw' || c.kind === 'rani_outside' || c.kind === 'patio_seat') &&
       c.distance > maxExteriorDistance
     ) {
       continue;
@@ -394,6 +394,26 @@ export class WorldInteractionController {
 
   private raycastFurniture(): PlacedObject | null {
     return this.raycastFurnitureHit()?.obj ?? null;
+  }
+
+  private raycastWestPatioSeat(): {
+    seatId: 'patio_sofa_west' | 'patio_rattan_chair';
+    distance: number;
+  } | null {
+    const { dollhouse, cameraRig } = this.deps;
+    const targets = (dollhouse.garden?.westPatioSeatTargets ?? []).filter((t) => isSubtreeVisible(t));
+    if (targets.length === 0) return null;
+    this.raycaster.setFromCamera(this.pointerNDC, cameraRig.camera);
+    const hits = this.raycaster.intersectObjects(targets, true);
+    for (const h of hits) {
+      if (!isSubtreeVisible(h.object)) continue;
+      const seatId = h.object.userData.westPatioSeat as
+        | 'patio_sofa_west'
+        | 'patio_rattan_chair'
+        | undefined;
+      if (seatId) return { seatId, distance: h.distance };
+    }
+    return null;
   }
 
   private raycastExteriorDoor(): { kind: 'front' | 'back'; distance: number } | null {
@@ -945,6 +965,14 @@ export class WorldInteractionController {
     if (bmwHit) {
       candidates.push({ kind: 'bmw', distance: bmwHit.distance, payload: true });
     }
+    const patioSeatHit = this.raycastWestPatioSeat();
+    if (patioSeatHit) {
+      candidates.push({
+        kind: 'patio_seat',
+        distance: patioSeatHit.distance,
+        payload: patioSeatHit.seatId,
+      });
+    }
     const doorHit = this.raycastExteriorDoor();
     if (doorHit) {
       candidates.push({ kind: 'door', distance: doorHit.distance, payload: doorHit.kind });
@@ -1018,6 +1046,156 @@ export class WorldInteractionController {
       return;
     }
 
+    // Click West Patio Sofa or Rattan Chair -> Kandy Garden Smoke OR Pet Patio Snooze / Lawn Roll!
+    if (nearest?.kind === 'patio_seat') {
+      const seatId = nearest.payload as 'patio_sofa_west' | 'patio_rattan_chair';
+      const seatTitle =
+        seatId === 'patio_rattan_chair' ? '🪑 West Patio Rattan Chair' : '🛋️ West Patio Lounge Sofa';
+      if (activeAgent.id === 'kandy') {
+        hud.showActionMenu(e.clientX, e.clientY, seatTitle, [
+          {
+            label: '🌿🚬 Smoke Here & Watch the Garden',
+            onClick: () =>
+              this.submitManualAction({
+                channel: 'kandy',
+                ownerLabel: 'Kandy',
+                label: '🌿🚬 Garden Smoke Break',
+                agentIds: ['kandy'],
+                dedupeKey: 'kandy:garden_smoke',
+                canRunNow: () =>
+                  this.isAgentFreeForManualCommand(agentById.kandy) &&
+                  !activityDirector.isKandyGardenSmoking &&
+                  (this.deps.getWeather?.() ?? 'clear') === 'clear' &&
+                  (this.deps.getTimeOfDay?.() ?? 'afternoon') !== 'night' &&
+                  propManager.hasIntactOnSurface('rustic_iron_coffee_table', 'cigarettes'),
+                execute: () =>
+                  activityDirector.triggerKandyGardenSmoke(
+                    navGrid,
+                    worldRegistry,
+                    propManager,
+                    activityAgents,
+                    agents,
+                    activityCallbacks,
+                    this.deps.getWeather?.() ?? 'clear',
+                    this.deps.getTimeOfDay?.() ?? 'afternoon',
+                    seatId
+                  ),
+                immediateToast: '🌿🚬 Kandy is heading out the Back Door for a patio smoke!',
+                droppedToast: '🌧️ Garden smoke needs clear daytime weather & cigarettes on table.',
+              }),
+          },
+        ]);
+      } else if (activeAgent.id === 'rani') {
+        hud.showActionMenu(e.clientX, e.clientY, seatTitle, [
+          {
+            label: '🛋️ Queen Rani: Snooze on Patio Furniture (Back Door)',
+            onClick: () =>
+              this.submitManualAction({
+                channel: 'rani',
+                ownerLabel: 'Queen Rani',
+                label: '🛋️ Royal Patio Snooze',
+                agentIds: ['rani', 'kandy'],
+                dedupeKey: 'rani:patio_snooze',
+                canRunNow: () =>
+                  this.isAgentFreeForManualCommand(agentById.rani) &&
+                  !activityDirector.isDoorServiceActive &&
+                  !activityDirector.isKandyOnToilet &&
+                  this.isAgentFreeForManualCommand(agentById.kandy),
+                execute: () =>
+                  activityDirector.triggerRaniDoorService(
+                    navGrid,
+                    activityAgents,
+                    agents,
+                    activityCallbacks,
+                    'back',
+                    'patio_snooze'
+                  ),
+                immediateToast: '👑 Queen Rani wants the Back Door opened to lounge on the patio!',
+              }),
+          },
+          {
+            label: '🌿🐾 Queen Rani: Roll on West Garden Lawn',
+            onClick: () =>
+              this.submitManualAction({
+                channel: 'rani',
+                ownerLabel: 'Queen Rani',
+                label: '🌿🐾 Royal Lawn Roll',
+                agentIds: ['rani', 'kandy'],
+                dedupeKey: 'rani:lawn_roll',
+                canRunNow: () =>
+                  this.isAgentFreeForManualCommand(agentById.rani) &&
+                  !activityDirector.isDoorServiceActive &&
+                  !activityDirector.isKandyOnToilet &&
+                  this.isAgentFreeForManualCommand(agentById.kandy),
+                execute: () =>
+                  activityDirector.triggerRaniDoorService(
+                    navGrid,
+                    activityAgents,
+                    agents,
+                    activityCallbacks,
+                    'back',
+                    'lawn_roll'
+                  ),
+                immediateToast: '👑 Queen Rani wants the Back Door opened for a sunlit lawn roll!',
+              }),
+          },
+        ]);
+      } else {
+        const petId = activeAgent.id as HouseholdCharacterId;
+        hud.showActionMenu(e.clientX, e.clientY, seatTitle, [
+          {
+            label: `🛋️ ${activeAgent.displayName}: Snooze on Patio Furniture`,
+            onClick: () =>
+              this.submitManualAction({
+                channel: petId,
+                ownerLabel: activeAgent.displayName,
+                label: '🛋️ Snooze on Patio Furniture',
+                agentIds: [petId],
+                dedupeKey: `${petId}:patio_snooze`,
+                canRunNow: () =>
+                  this.isAgentFreeForManualCommand(activeAgent) &&
+                  !activityDirector.isCatUsingCatFlap(petId as 'raja' | 'billie' | 'milo'),
+                execute: () =>
+                  activityDirector.triggerCatFlapTrip(
+                    activeAgent,
+                    navGrid,
+                    activityAgents,
+                    agents,
+                    activityCallbacks,
+                    'patio_snooze'
+                  ),
+                immediateToast: `🛋️ ${activeAgent.displayName} is heading out to snooze on the patio furniture!`,
+              }),
+          },
+          {
+            label: `🌿🐾 ${activeAgent.displayName}: Roll on West Lawn`,
+            onClick: () =>
+              this.submitManualAction({
+                channel: petId,
+                ownerLabel: activeAgent.displayName,
+                label: '🌿🐾 Roll on Lawn',
+                agentIds: [petId],
+                dedupeKey: `${petId}:lawn_roll`,
+                canRunNow: () =>
+                  this.isAgentFreeForManualCommand(activeAgent) &&
+                  !activityDirector.isCatUsingCatFlap(petId as 'raja' | 'billie' | 'milo'),
+                execute: () =>
+                  activityDirector.triggerCatFlapTrip(
+                    activeAgent,
+                    navGrid,
+                    activityAgents,
+                    agents,
+                    activityCallbacks,
+                    'lawn_roll'
+                  ),
+                immediateToast: `🌿🐾 ${activeAgent.displayName} is heading out to roll on the lawn!`,
+              }),
+          },
+        ]);
+      }
+      return;
+    }
+
     // Click Front Door or Kitchen Back Door (w/ Cat Flap!)
     if (nearest?.kind === 'door') {
       const clickedDoor = nearest.payload as 'front' | 'back';
@@ -1080,6 +1258,64 @@ export class WorldInteractionController {
             ),
           immediateToast: `🚪 ${activeAgent.displayName} is using the Back Door cat flap!`,
         });
+        return;
+      }
+      if (clickedDoor === 'back' && activeAgent.id === 'kandy') {
+        hud.showActionMenu(e.clientX, e.clientY, '🚪 Kitchen Back Door', [
+          {
+            label: '🌿🚬 Go Smoke on West Patio',
+            onClick: () =>
+              this.submitManualAction({
+                channel: 'kandy',
+                ownerLabel: 'Kandy',
+                label: '🌿🚬 Garden Smoke Break',
+                agentIds: ['kandy'],
+                dedupeKey: 'kandy:garden_smoke',
+                canRunNow: () =>
+                  this.isAgentFreeForManualCommand(agentById.kandy) &&
+                  !activityDirector.isKandyGardenSmoking &&
+                  (this.deps.getWeather?.() ?? 'clear') === 'clear' &&
+                  (this.deps.getTimeOfDay?.() ?? 'afternoon') !== 'night' &&
+                  propManager.hasIntactOnSurface('rustic_iron_coffee_table', 'cigarettes'),
+                execute: () =>
+                  activityDirector.triggerKandyGardenSmoke(
+                    navGrid,
+                    worldRegistry,
+                    propManager,
+                    activityAgents,
+                    agents,
+                    activityCallbacks,
+                    this.deps.getWeather?.() ?? 'clear',
+                    this.deps.getTimeOfDay?.() ?? 'afternoon'
+                  ),
+                immediateToast: '🌿🚬 Kandy is heading out the Back Door for a garden smoke!',
+              }),
+          },
+          {
+            label: '👑 Open Back Door for Queen Rani',
+            onClick: () =>
+              this.submitManualAction({
+                channel: 'rani',
+                ownerLabel: 'Queen Rani',
+                label: '👑 Back Door Service',
+                agentIds: ['rani'],
+                dedupeKey: 'rani:door:back',
+                canRunNow: () =>
+                  this.isAgentFreeForManualCommand(agentById.rani) &&
+                  !activityDirector.isDoorServiceActive &&
+                  !activityDirector.isKandyOnToilet,
+                execute: () =>
+                  activityDirector.triggerRaniDoorService(
+                    navGrid,
+                    agentById,
+                    agents,
+                    activityCallbacks,
+                    'back'
+                  ),
+                immediateToast: '👑 Queen Rani refuses the cat flap — heading to the Back Door!',
+              }),
+          },
+        ]);
         return;
       }
       this.submitManualAction({

@@ -18,6 +18,7 @@ export interface WestGardenBuildResult {
   summerHouseGlassMat: THREE.MeshStandardMaterial;
   summerHouseInteriorMat: THREE.MeshStandardMaterial;
   snowCaps: THREE.Object3D[];
+  patioSeatTargets: THREE.Object3D[];
 }
 
 /**
@@ -229,6 +230,7 @@ export function buildWestGardenStructure(): WestGardenBuildResult {
   // 2c. Woven Rattan Patio Armchair facing West toward the coffee table & garden (x = -0.58, z = 3.55)
   const rattanMat = new THREE.MeshStandardMaterial({ color: 0x77685a, roughness: 0.86 });
   const chairGroup = new THREE.Group();
+  chairGroup.name = 'West_Patio_Rattan_Armchair';
   chairGroup.position.set(-0.58, -0.055, 3.55);
   const chairSeat = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.32, 0.62), rattanMat);
   chairSeat.position.set(0, 0.16, 0);
@@ -247,6 +249,14 @@ export function buildWestGardenStructure(): WestGardenBuildResult {
   chairCush.castShadow = true;
   chairGroup.add(chairSeat, chairBack, chairCush);
   furnitureGroup.add(chairGroup);
+
+  sofaGroup.traverse((obj) => {
+    obj.userData.westPatioSeat = 'patio_sofa_west';
+  });
+  chairGroup.traverse((obj) => {
+    obj.userData.westPatioSeat = 'patio_rattan_chair';
+  });
+  const patioSeatTargets: THREE.Object3D[] = [sofaGroup, chairGroup];
 
   group.add(furnitureGroup);
 
@@ -690,5 +700,6 @@ export function buildWestGardenStructure(): WestGardenBuildResult {
     summerHouseGlassMat,
     summerHouseInteriorMat,
     snowCaps,
+    patioSeatTargets,
   };
 }

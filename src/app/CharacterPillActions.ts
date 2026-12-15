@@ -165,6 +165,37 @@ export function buildCharacterPillActions(
             }),
         },
         {
+          id: 'kandy:garden_smoke',
+          label: '🌿🚬 Smoke in the Garden (Patio)',
+          onClick: () =>
+            submitManualAction({
+              channel: 'kandy',
+              ownerLabel: kandy.displayName,
+              label: '🌿🚬 Garden Smoke Break',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:garden_smoke',
+              canRunNow: () =>
+                isAgentFree(kandy) &&
+                !activityDirector.isKandyGardenSmoking &&
+                getWeather() === 'clear' &&
+                getTimeOfDay() !== 'night' &&
+                propManager.hasIntactOnSurface('rustic_iron_coffee_table', 'cigarettes'),
+              execute: () =>
+                activityDirector.triggerKandyGardenSmoke(
+                  navGrid,
+                  worldRegistry,
+                  propManager,
+                  activityAgents,
+                  agents,
+                  activityCallbacks,
+                  getWeather(),
+                  getTimeOfDay()
+                ),
+              immediateToast: '🌿🚬 Kandy is heading out the Back Door for a garden smoke!',
+              droppedToast: '🌧️ Garden smoke requires clear daytime weather & cigarettes on table.',
+            }),
+        },
+        {
           id: 'kandy:arcade',
           label: '🕹️ Play Arcade Machine',
           onClick: () =>
@@ -454,6 +485,60 @@ export function buildCharacterPillActions(
             }),
         },
         {
+          id: 'rani:lawn_roll',
+          label: '🌿🐾 Roll on Lawn (Back Door)',
+          onClick: () =>
+            submitManualAction({
+              channel: 'rani',
+              ownerLabel: rani.displayName,
+              label: '🌿🐾 Royal Lawn Roll',
+              agentIds: ['rani', 'kandy'],
+              dedupeKey: 'rani:lawn_roll',
+              canRunNow: () =>
+                isAgentFree(rani) &&
+                !activityDirector.isDoorServiceActive &&
+                !activityDirector.isKandyOnToilet &&
+                isAgentFree(kandy),
+              execute: () =>
+                activityDirector.triggerRaniDoorService(
+                  navGrid,
+                  activityAgents,
+                  agents,
+                  activityCallbacks,
+                  'back',
+                  'lawn_roll'
+                ),
+              immediateToast: '👑 Queen Rani wants the Back Door opened for a sunlit lawn roll!',
+            }),
+        },
+        {
+          id: 'rani:patio_snooze',
+          label: '🛋️ Snooze on Patio Furniture',
+          onClick: () =>
+            submitManualAction({
+              channel: 'rani',
+              ownerLabel: rani.displayName,
+              label: '🛋️ Royal Patio Snooze',
+              agentIds: ['rani', 'kandy'],
+              dedupeKey: 'rani:patio_snooze',
+              canRunNow: () =>
+                isAgentFree(rani) &&
+                !activityDirector.isDoorServiceActive &&
+                !activityDirector.isKandyOnToilet &&
+                isAgentFree(kandy),
+              execute: () =>
+                activityDirector.triggerRaniDoorService(
+                  navGrid,
+                  activityAgents,
+                  agents,
+                  activityCallbacks,
+                  'back',
+                  'patio_snooze'
+                ),
+              immediateToast: '👑 Queen Rani demands the Back Door to snooze on the patio furniture!',
+            }),
+        },
+        {
           id: 'rani:magic_mirror',
           label: '🪞 Consult Magic Mirror',
           onClick: () =>
@@ -608,6 +693,83 @@ export function buildCharacterPillActions(
             }),
         },
         {
+          id: 'raja:garden_chase',
+          label: '🌿⚡ Outdoor Garden Chase (with Milo)',
+          onClick: () =>
+            submitManualAction({
+              channel: 'raja',
+              ownerLabel: raja.displayName,
+              label: '🌿⚡ Outdoor Garden Chase',
+              agentIds: ['raja', 'milo'],
+              dedupeKey: 'pair:garden_chase',
+              canRunNow: () =>
+                isAgentFree(raja) &&
+                isAgentFree(milo) &&
+                raja.floor === 0 &&
+                milo.floor === 0 &&
+                getWeather() === 'clear' &&
+                getTimeOfDay() !== 'night' &&
+                !activityDirector.isOutdoorGardenChaseActive,
+              execute: () =>
+                activityDirector.triggerOutdoorRajaMiloChase(
+                  navGrid,
+                  activityAgents,
+                  agents,
+                  activityCallbacks,
+                  getWeather(),
+                  getTimeOfDay(),
+                  true
+                ),
+              immediateToast: '🌿⚡ Raja & Milo are racing out the cat flap for West Lawn chase!',
+            }),
+        },
+        {
+          id: 'raja:lawn_roll',
+          label: '🌿🐾 Roll on Lawn',
+          onClick: () =>
+            submitManualAction({
+              channel: 'raja',
+              ownerLabel: raja.displayName,
+              label: '🌿🐾 Roll on Lawn',
+              agentIds: ['raja'],
+              dedupeKey: 'raja:lawn_roll',
+              canRunNow: () => isAgentFree(raja) && !activityDirector.isCatUsingCatFlap('raja'),
+              execute: () =>
+                activityDirector.triggerCatFlapTrip(
+                  raja,
+                  navGrid,
+                  activityAgents,
+                  agents,
+                  activityCallbacks,
+                  'lawn_roll'
+                ),
+              immediateToast: '🌿🐾 Raja is heading out to roll around on the sunlit lawn!',
+            }),
+        },
+        {
+          id: 'raja:patio_snooze',
+          label: '🛋️ Snooze on Patio Furniture',
+          onClick: () =>
+            submitManualAction({
+              channel: 'raja',
+              ownerLabel: raja.displayName,
+              label: '🛋️ Snooze on Patio Furniture',
+              agentIds: ['raja'],
+              dedupeKey: 'raja:patio_snooze',
+              canRunNow: () => isAgentFree(raja) && !activityDirector.isCatUsingCatFlap('raja'),
+              execute: () =>
+                activityDirector.triggerCatFlapTrip(
+                  raja,
+                  navGrid,
+                  activityAgents,
+                  agents,
+                  activityCallbacks,
+                  'patio_snooze'
+                ),
+              immediateToast: '🛋️ Raja is popping out to snooze on the West Patio cushions!',
+            }),
+        },
+        {
           id: 'raja:belly_roll',
           label: '🐾 Belly-Up Floor Roll',
           onClick: () =>
@@ -718,6 +880,52 @@ export function buildCharacterPillActions(
                   activityCallbacks
                 ),
               immediateToast: '🚪 Billie is heading out through the Kitchen cat flap!',
+            }),
+        },
+        {
+          id: 'billie:lawn_roll',
+          label: '🌿🐾 Roll on Lawn',
+          onClick: () =>
+            submitManualAction({
+              channel: 'billie',
+              ownerLabel: billie.displayName,
+              label: '🌿🐾 Roll on Lawn',
+              agentIds: ['billie'],
+              dedupeKey: 'billie:lawn_roll',
+              canRunNow: () => isAgentFree(billie) && !activityDirector.isCatUsingCatFlap('billie'),
+              execute: () =>
+                activityDirector.triggerCatFlapTrip(
+                  billie,
+                  navGrid,
+                  activityAgents,
+                  agents,
+                  activityCallbacks,
+                  'lawn_roll'
+                ),
+              immediateToast: '🌿🐾 Billie is heading out for a sunny lawn roll!',
+            }),
+        },
+        {
+          id: 'billie:patio_snooze',
+          label: '🛋️ Snooze on Patio Furniture',
+          onClick: () =>
+            submitManualAction({
+              channel: 'billie',
+              ownerLabel: billie.displayName,
+              label: '🛋️ Snooze on Patio Furniture',
+              agentIds: ['billie'],
+              dedupeKey: 'billie:patio_snooze',
+              canRunNow: () => isAgentFree(billie) && !activityDirector.isCatUsingCatFlap('billie'),
+              execute: () =>
+                activityDirector.triggerCatFlapTrip(
+                  billie,
+                  navGrid,
+                  activityAgents,
+                  agents,
+                  activityCallbacks,
+                  'patio_snooze'
+                ),
+              immediateToast: '🛋️ Billie is strolling out to snooze on the patio furniture!',
             }),
         },
         {
@@ -878,6 +1086,83 @@ export function buildCharacterPillActions(
                 activityCallbacks
               ),
             immediateToast: '🚪 Milo is scampering out through the cat flap!',
+          }),
+      },
+      {
+        id: 'milo:garden_chase',
+        label: '🌿⚡ Outdoor Garden Chase (with Raja)',
+        onClick: () =>
+          submitManualAction({
+            channel: 'milo',
+            ownerLabel: milo.displayName,
+            label: '🌿⚡ Outdoor Garden Chase',
+            agentIds: ['raja', 'milo'],
+            dedupeKey: 'pair:garden_chase',
+            canRunNow: () =>
+              isAgentFree(raja) &&
+              isAgentFree(milo) &&
+              raja.floor === 0 &&
+              milo.floor === 0 &&
+              getWeather() === 'clear' &&
+              getTimeOfDay() !== 'night' &&
+              !activityDirector.isOutdoorGardenChaseActive,
+            execute: () =>
+              activityDirector.triggerOutdoorRajaMiloChase(
+                navGrid,
+                activityAgents,
+                agents,
+                activityCallbacks,
+                getWeather(),
+                getTimeOfDay(),
+                true
+              ),
+            immediateToast: '🌿⚡ Milo & Raja are sprinting out to play chase on the West Lawn!',
+          }),
+      },
+      {
+        id: 'milo:lawn_roll',
+        label: '🌿🐾 Roll on Lawn',
+        onClick: () =>
+          submitManualAction({
+            channel: 'milo',
+            ownerLabel: milo.displayName,
+            label: '🌿🐾 Roll on Lawn',
+            agentIds: ['milo'],
+            dedupeKey: 'milo:lawn_roll',
+            canRunNow: () => isAgentFree(milo) && !activityDirector.isCatUsingCatFlap('milo'),
+            execute: () =>
+              activityDirector.triggerCatFlapTrip(
+                milo,
+                navGrid,
+                activityAgents,
+                agents,
+                activityCallbacks,
+                'lawn_roll'
+              ),
+            immediateToast: '🌿🐾 Milo is zooming out to roll around on the grass!',
+          }),
+      },
+      {
+        id: 'milo:patio_snooze',
+        label: '🛋️ Snooze on Patio Furniture',
+        onClick: () =>
+          submitManualAction({
+            channel: 'milo',
+            ownerLabel: milo.displayName,
+            label: '🛋️ Snooze on Patio Furniture',
+            agentIds: ['milo'],
+            dedupeKey: 'milo:patio_snooze',
+            canRunNow: () => isAgentFree(milo) && !activityDirector.isCatUsingCatFlap('milo'),
+            execute: () =>
+              activityDirector.triggerCatFlapTrip(
+                milo,
+                navGrid,
+                activityAgents,
+                agents,
+                activityCallbacks,
+                'patio_snooze'
+              ),
+            immediateToast: '🛋️ Milo is heading out to snooze on the West Patio furniture!',
           }),
       },
       {

@@ -651,7 +651,7 @@ export class GardenLivingModule {
       CAT_FLAP_IN_TILE;
     const miloApproach =
       findNearestUnoccupiedWalkableTile(grid, MILO_FLAP_WAIT_TILE, allAgents, milo.id, 2) ??
-      CAT_FLAP_WAIT_TILE;
+      MILO_FLAP_WAIT_TILE;
 
     const okRaja = raja.walkToTile(grid, rajaApproach, 'Zooming to cat flap for garden chase! 🌿⚡', allAgents);
     const okMilo = milo.walkToTile(grid, miloApproach, 'Racing to cat flap for garden chase! 🌿🎀', allAgents);

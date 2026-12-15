@@ -969,6 +969,35 @@ export class TestHarnessRunner {
           d.activityCallbacks
         );
         break;
+      case 'gardenSmoke': {
+        const tm = d.getTimeMode();
+        ok = d.activityDirector.triggerKandyGardenSmoke(
+          d.navGrid,
+          d.worldRegistry,
+          d.propManager,
+          d.activityAgents,
+          d.agents,
+          d.activityCallbacks,
+          d.getWeather(),
+          tm === 'auto' ? 'afternoon' : tm
+        );
+        break;
+      }
+      case 'gardenChase': {
+        const tm = d.getTimeMode();
+        if (raja.floor !== 0) raja.teleportToTile(d.navGrid, { floor: 0, x: 6, z: 7 }, d.agents);
+        if (milo.floor !== 0) milo.teleportToTile(d.navGrid, { floor: 0, x: 7, z: 7 }, d.agents);
+        ok = d.activityDirector.triggerOutdoorRajaMiloChase(
+          d.navGrid,
+          d.activityAgents,
+          d.agents,
+          d.activityCallbacks,
+          d.getWeather(),
+          tm === 'auto' ? 'afternoon' : tm,
+          true
+        );
+        break;
+      }
       case 'setScenes':
         ok = d.triggerSetScene('kandy_thor');
         break;

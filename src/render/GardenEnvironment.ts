@@ -164,6 +164,7 @@ function createBotanicalCardClusterGeometry(radius: number): THREE.BufferGeometr
 export class GardenEnvironment {
   readonly root = new THREE.Group();
   readonly bmwCar: BmwE93Convertible;
+  readonly westPatioSeatTargets: THREE.Object3D[] = [];
 
   private currentSeason: SeasonKind = 'summer';
   private currentWeather: WeatherKind = 'clear';
@@ -216,6 +217,7 @@ export class GardenEnvironment {
     this.summerHouseGlassMat = westGarden.summerHouseGlassMat;
     this.summerHouseInteriorMat = westGarden.summerHouseInteriorMat;
     this.feederSnowCaps.push(...westGarden.snowCaps);
+    this.westPatioSeatTargets.push(...westGarden.patioSeatTargets);
     this.root.add(westGarden.group);
 
     const frontGarden = buildFrontGardenStructure();

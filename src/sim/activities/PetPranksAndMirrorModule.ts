@@ -292,6 +292,19 @@ export class PetPranksAndMirrorModule {
       if (this.state.smokePhase !== 'idle') {
         this.host.teardownSmokeBreak(agents);
       }
+      if (
+        this.state.gardenSmokePhase === 'to_cigs' ||
+        this.state.gardenSmokePhase === 'to_back_door_out'
+      ) {
+        this.host.teardownKandyGardenSmoke(agents, callbacks, grid);
+      }
+      if (
+        this.state.gardenChasePhase === 'to_flap_out' &&
+        !raja.isOutdoors &&
+        !agents.milo.isOutdoors
+      ) {
+        this.host.teardownOutdoorRajaMiloChase(agents, callbacks);
+      }
       if (this.state.kandyTidyingPropId) {
         this.state.kandyTidyingPropId = null;
         this.state.kandyTidyTimeout = 0;
@@ -322,7 +335,19 @@ export class PetPranksAndMirrorModule {
         if (rajaFlap.phase === 'to_flap_in' && !raja.isOutdoors) {
           this.host.finishCatFlapTrip(raja, callbacks);
         } else if (rajaFlap.phase === 'outside_activity') {
-          // Recall Raja straight back through the cat flap!
+          // Recall Raja straight back through the cat flap (stepping off any patio cushion & resetting belly_roll!)
+          if (
+            rajaFlap.outdoorRun?.kind === 'patio_snooze' &&
+            rajaFlap.outdoorRun.subPhase !== 'to_patio_seat' &&
+            rajaFlap.outdoorRun.stepAsideSpot
+          ) {
+            raja.position = {
+              x: rajaFlap.outdoorRun.stepAsideSpot.x,
+              y: Math.min(0, rajaFlap.outdoorRun.stepAsideSpot.y),
+              z: rajaFlap.outdoorRun.stepAsideSpot.z,
+            };
+          }
+          raja.catAction = 'none';
           this.outdoor.releaseOutdoorCrittersFor('raja', callbacks);
           rajaFlap.outdoorRun = null;
           rajaFlap.phase = 'to_flap_out';

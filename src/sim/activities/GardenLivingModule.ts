@@ -163,15 +163,6 @@ export class GardenLivingModule {
     const seat = this.outdoor.reserveOutdoorSeat('kandy', preferredSeatId ?? 'patio_rattan_chair');
     if (!seat) return false;
 
-    if (kandy.getActiveSlot()) kandy.vacateActiveSlot(grid, allAgents);
-    const cigsApproach =
-      findNearestUnoccupiedWalkableTile(grid, smokeSlot.approachTile, allAgents, kandy.id, 2) ??
-      smokeSlot.approachTile;
-    if (!kandy.walkToTile(grid, cigsApproach, 'Grabbing cigarettes for a garden smoke 🌿🚬', allAgents)) {
-      this.outdoor.releaseOutdoorSeatFor('kandy');
-      return false;
-    }
-
     if (
       !s.leases.tryAcquire(kandy, {
         ownerId: 'kandy_garden_smoke',
@@ -179,6 +170,16 @@ export class GardenLivingModule {
         onPreempt: () => this.teardownKandyGardenSmoke(agents, callbacks, grid),
       })
     ) {
+      this.outdoor.releaseOutdoorSeatFor('kandy');
+      return false;
+    }
+
+    if (kandy.getActiveSlot()) kandy.vacateActiveSlot(grid, allAgents);
+    const cigsApproach =
+      findNearestUnoccupiedWalkableTile(grid, smokeSlot.approachTile, allAgents, kandy.id, 2) ??
+      smokeSlot.approachTile;
+    if (!kandy.walkToTile(grid, cigsApproach, 'Grabbing cigarettes for a garden smoke 🌿🚬', allAgents)) {
+      s.leases.release(kandy, 'kandy_garden_smoke');
       this.outdoor.releaseOutdoorSeatFor('kandy');
       return false;
     }
@@ -328,7 +329,7 @@ export class GardenLivingModule {
       callbacks.playSound?.('door_open');
       s.gardenSmokePhase = 'opening_out';
       s.gardenSmokeTimer = 0.55;
-      s.gardenSmokeHardTimeout = 24;
+      s.gardenSmokeHardTimeout = Math.max(24, Math.ceil(24 / speedFactor));
       return;
     }
 
@@ -504,7 +505,7 @@ export class GardenLivingModule {
         callbacks.playSound?.('door_open');
         s.gardenSmokePhase = 'opening_in';
         s.gardenSmokeTimer = 0.5;
-        s.gardenSmokeHardTimeout = 18;
+        s.gardenSmokeHardTimeout = Math.max(18, Math.ceil(18 / speedFactor));
       }
       return;
     }
@@ -656,14 +657,18 @@ export class GardenLivingModule {
     const okRaja = raja.walkToTile(grid, rajaApproach, 'Zooming to cat flap for garden chase! 🌿⚡', allAgents);
     const okMilo = milo.walkToTile(grid, miloApproach, 'Racing to cat flap for garden chase! 🌿🎀', allAgents);
     if (!okRaja || !okMilo) {
+      if (okRaja) raja.stopWalking(true);
+      if (okMilo) milo.stopWalking(true);
       s.leases.release(raja, 'garden_chase');
       s.leases.release(milo, 'garden_chase');
       return false;
     }
 
+    const cfg = getSimConfig();
+    const minSpeedFactor = Math.max(0.35, Math.min(cfg.characterSpeeds.raja, cfg.characterSpeeds.milo));
     s.gardenChasePhase = 'to_flap_out';
-    s.gardenChaseTimer = scaledDuration(getSimConfig().durations.playChaseSec, 4.0);
-    s.gardenChaseHardTimeout = 46;
+    s.gardenChaseTimer = scaledDuration(cfg.durations.playChaseSec, 4.0);
+    s.gardenChaseHardTimeout = Math.max(46, Math.ceil(46 / minSpeedFactor));
     s.gardenChaseLeaderId = simRandom() < 0.5 ? 'raja' : 'milo';
     s.gardenChaseWaypointIdx = Math.floor(simRandom() * WEST_LAWN_CHASE_WAYPOINTS.length);
     s.gardenChaseTagCooldown = 1.6;
@@ -674,6 +679,7 @@ export class GardenLivingModule {
     s.gardenChaseMiloOut = false;
     s.gardenChaseRajaIn = false;
     s.gardenChaseMiloIn = false;
+    s.gardenChaseFlapReturnOwner = null;
 
     recordSimTrace('routine', '🌿⚡ Raja + Milo Outdoor Garden Chase started');
     callbacks.showBubble(
@@ -745,6 +751,10 @@ export class GardenLivingModule {
     }
 
     const badWeather = weather !== 'clear' || timeOfDay === 'night';
+    const minSpeedFactor = Math.max(
+      0.35,
+      Math.min(getSimConfig().characterSpeeds.raja, getSimConfig().characterSpeeds.milo)
+    );
 
     if (s.gardenChasePhase === 'to_flap_out' || s.gardenChasePhase === 'pushing_out') {
       // Mid-flap rain abort: if weather turns bad before both are outside, safely return only outdoor pets!
@@ -755,10 +765,11 @@ export class GardenLivingModule {
         }
         s.gardenChaseRajaIn = !raja.isOutdoors;
         s.gardenChaseMiloIn = !milo.isOutdoors;
+        s.gardenChaseFlapReturnOwner = null;
         if (!raja.isOutdoors) raja.stopWalking(true);
         if (!milo.isOutdoors) milo.stopWalking(true);
         s.gardenChasePhase = 'returning_flap';
-        s.gardenChaseHardTimeout = 28;
+        s.gardenChaseHardTimeout = Math.max(28, Math.ceil(28 / minSpeedFactor));
         return;
       }
 
@@ -782,8 +793,13 @@ export class GardenLivingModule {
           pet.currentRoom === 'kitchen' &&
           !pet.onStairs &&
           !pet.isJumping &&
-          distToFlap < 1.15
+          distToFlap < 0.95
         ) {
+          if (s.isCatFlapBusy(pet.id)) {
+            pet.stopWalking(false);
+            pet.state = 'idle';
+            return false;
+          }
           pet.stopWalking(false);
           pet.inScriptOverride = true;
           pet.isOutdoors = true;
@@ -805,8 +821,8 @@ export class GardenLivingModule {
       };
 
       s.gardenChaseRajaOut = advanceExit(raja, s.gardenChaseRajaOut);
-      // Stagger Milo gently once Raja has started pushing out or if Milo reached the kitchen flap
-      if (s.gardenChaseRajaOut || raja.isOutdoors) {
+      // Strictly stagger Milo until Raja has completely cleared the cat flap onto the patio!
+      if (s.gardenChaseRajaOut) {
         s.gardenChaseMiloOut = advanceExit(milo, s.gardenChaseMiloOut);
       }
 
@@ -853,8 +869,9 @@ export class GardenLivingModule {
         }
         s.gardenChaseRajaIn = !raja.isOutdoors;
         s.gardenChaseMiloIn = !milo.isOutdoors;
+        s.gardenChaseFlapReturnOwner = null;
         s.gardenChasePhase = 'returning_flap';
-        s.gardenChaseHardTimeout = 28;
+        s.gardenChaseHardTimeout = Math.max(28, Math.ceil(28 / minSpeedFactor));
         return;
       }
 
@@ -918,28 +935,53 @@ export class GardenLivingModule {
     }
 
     if (s.gardenChasePhase === 'returning_flap' || s.gardenChasePhase === 'pushing_in') {
-      const advanceReturn = (pet: CharacterAgent, alreadyIn: boolean): boolean => {
+      const advanceReturn = (
+        petId: 'raja' | 'milo',
+        pet: CharacterAgent,
+        alreadyIn: boolean
+      ): boolean => {
         if (alreadyIn || !pet.isOutdoors) return true;
+        if (s.gardenChaseFlapReturnOwner === petId) {
+          const inside = glideAgentToward(pet, CAT_FLAP_INSIDE_POS, 1.65, dt);
+          if (inside) {
+            pet.isOutdoors = false;
+            pet.floor = 0;
+            pet.position = { ...CAT_FLAP_INSIDE_POS };
+            pet.state = 'idle';
+            pet.speed = 0;
+            pet.statusLabel = 'Back inside from garden chase! 🌿';
+            s.gardenChaseFlapReturnOwner = null;
+            s.gardenChasePhase = 'returning_flap';
+            return true;
+          }
+          pet.state = 'walking';
+          pet.statusLabel = 'Pushing back in through cat flap! 🌿';
+          return false;
+        }
         const atOuter = glideOutdoorAroundHouse(pet, CAT_FLAP_OUTSIDE_POS, 1.7, dt, 'ground');
         if (atOuter) {
+          if (s.gardenChaseFlapReturnOwner !== null || s.isCatFlapBusy(petId)) {
+            pet.state = 'idle';
+            pet.speed = 0;
+            pet.statusLabel = 'Waiting turn at the cat flap! 🌿';
+            return false;
+          }
+          s.gardenChaseFlapReturnOwner = petId;
+          s.gardenChasePhase = 'pushing_in';
           callbacks.setCatFlapOpen?.(1);
           callbacks.playSound?.('cat_flap');
           s.catFlapCloseTimer = 0.75;
-          pet.isOutdoors = false;
-          pet.floor = 0;
-          pet.position = { ...CAT_FLAP_INSIDE_POS };
-          pet.state = 'idle';
-          pet.speed = 0;
-          pet.statusLabel = 'Back inside from garden chase! 🌿';
-          return true;
+          pet.state = 'walking';
+          pet.statusLabel = 'Pushing back in through cat flap! 🌿';
+          return false;
         }
         pet.state = 'walking';
         pet.statusLabel = 'Racing back to the cat flap! 🌿';
         return false;
       };
 
-      s.gardenChaseRajaIn = advanceReturn(raja, s.gardenChaseRajaIn);
-      s.gardenChaseMiloIn = advanceReturn(milo, s.gardenChaseMiloIn);
+      s.gardenChaseRajaIn = advanceReturn('raja', raja, s.gardenChaseRajaIn);
+      s.gardenChaseMiloIn = advanceReturn('milo', milo, s.gardenChaseMiloIn);
 
       if (s.gardenChaseRajaIn && s.gardenChaseMiloIn) {
         s.gardenChaseCooldown = sampleRoutineCooldown('gardenChase', 0.35);
@@ -971,6 +1013,7 @@ export class GardenLivingModule {
     s.gardenChaseMiloOut = false;
     s.gardenChaseRajaIn = false;
     s.gardenChaseMiloIn = false;
+    s.gardenChaseFlapReturnOwner = null;
 
     if (wasActive) {
       callbacks.setCatFlapOpen?.(0);

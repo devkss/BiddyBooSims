@@ -25,6 +25,7 @@ import {
   glideOutdoorAroundHouse,
   type OutdoorActivityHelper,
 } from './OutdoorNavigationHelper';
+import type { OutdoorSeatId } from './OutdoorWorldGraph';
 import {
   CAT_FLAP_IN_TILE,
   CAT_FLAP_INSIDE_POS,
@@ -196,6 +197,32 @@ export class DoorAndIntruderModule {
   }
 
   /**
+   * Safely aborts Queen Rani's active outdoor activity (from hard timeout, early manual recall,
+   * or sudden rain/snow/nightfall): steps her cleanly off any elevated patio furniture onto the
+   * patio floor, clears `belly_roll` pose, and releases patio seat + wildlife locks.
+   */
+  private abortRaniOutdoorRun(rani: CharacterAgent, callbacks: ActivityCallbacks): void {
+    const run = this.state.raniOutdoorRun;
+    if (run?.kind === 'patio_snooze' && run.subPhase !== 'to_patio_seat' && run.stepAsideSpot) {
+      rani.position = {
+        x: run.stepAsideSpot.x,
+        y: Math.min(0, run.stepAsideSpot.y),
+        z: run.stepAsideSpot.z,
+      };
+    }
+    rani.catAction = 'none';
+    this.outdoor.releaseOutdoorCrittersFor('rani', callbacks);
+    this.state.raniOutdoorRun = null;
+  }
+
+  private computeOutdoorActivityHardTimeout(petId: 'rani' | 'raja' | 'billie' | 'milo'): number {
+    const cfg = getSimConfig();
+    const speedFactor = Math.max(0.35, cfg.characterSpeeds[petId]);
+    const maxActivitySec = Math.max(cfg.durations.patioSnoozeSec, cfg.durations.lawnRollSec, 15);
+    return Math.max(54, Math.ceil(scaledDuration(maxActivitySec, 3.0) + 28 / speedFactor));
+  }
+
+  /**
    * Triggers Queen Rani's cross-room "Let Me Out!" Royal Door Service at EITHER the Front Door
    * or Kitchen Back Door (Rani is FAR too proud to ever use the cat flap — she demands Kandy open
    * the door to go out AND waits outside until Kandy physically opens it to let her back in!).
@@ -206,7 +233,8 @@ export class DoorAndIntruderModule {
     allAgents: readonly CharacterAgent[],
     callbacks: ActivityCallbacks,
     preferredDoor?: ExteriorDoorKind,
-    preferredOutdoorActivity?: OutdoorCatActivity
+    preferredOutdoorActivity?: OutdoorCatActivity,
+    preferredSeatId?: OutdoorSeatId
   ): boolean {
     if (this.state.doorPhase !== 'idle') return false;
     const { rani } = agents;
@@ -218,6 +246,7 @@ export class DoorAndIntruderModule {
         this.state.pendingRaniDoorOut = {
           door: preferredDoor,
           activity: preferredOutdoorActivity,
+          seatId: preferredSeatId,
         };
         recordSimTrace('interrupt', '👑 Rani Door queued behind Kandy Toilet lock');
         callbacks.showBubble(
@@ -283,6 +312,7 @@ export class DoorAndIntruderModule {
 
     this.state.activeDoor = door;
     this.state.raniPreferredOutdoorActivity = preferredOutdoorActivity;
+    this.state.raniPreferredOutdoorSeatId = preferredSeatId;
     this.state.raniOutdoorRun = null;
     this.state.kandySummonedForOut = false;
     this.state.kandySummonedForReturn = false;
@@ -334,8 +364,7 @@ export class DoorAndIntruderModule {
     // STRICT RULE: Never interrupt Kandy while on the toilet (when toiletUninterruptible is ON)!
     if (this.state.toiletPhase !== 'idle' && getSimConfig().interruptions.toiletUninterruptible) {
       if (this.state.doorPhase === 'rani_outside') {
-        this.outdoor.releaseOutdoorCrittersFor('rani', callbacks);
-        this.state.raniOutdoorRun = null;
+        this.abortRaniOutdoorRun(rani, callbacks);
         this.state.doorPhase = 'rani_waiting_return';
         this.state.doorReminderTimer = 8.0;
         rani.state = 'walking';
@@ -357,8 +386,7 @@ export class DoorAndIntruderModule {
     // If Rani was still wandering outside, bring her to the outside threshold first!
     const spec = DOOR_SPECS[this.state.activeDoor];
     if (this.state.doorPhase === 'rani_outside') {
-      this.outdoor.releaseOutdoorCrittersFor('rani', callbacks);
-      this.state.raniOutdoorRun = null;
+      this.abortRaniOutdoorRun(rani, callbacks);
       this.state.doorPhase = 'rani_waiting_return';
       this.state.doorReminderTimer = 8.0;
       this.state.raniAnnouncedReturnAtDoor = false;
@@ -453,7 +481,10 @@ export class DoorAndIntruderModule {
     _agents: ActivityAgents,
     allAgents: readonly CharacterAgent[],
     callbacks: ActivityCallbacks,
-    preferredActivity?: OutdoorCatActivity
+    preferredActivity?: OutdoorCatActivity,
+    weather: WeatherKind = 'clear',
+    timeOfDay: TimeOfDay = 'afternoon',
+    preferredSeatId?: OutdoorSeatId
   ): boolean {
     if (pet.id !== 'raja' && pet.id !== 'billie' && pet.id !== 'milo') {
       return false;
@@ -464,8 +495,16 @@ export class DoorAndIntruderModule {
     if (existing) {
       // If pet is already outside on the grass and user clicks Back Door, call them back in through flap!
       if (existing.phase === 'outside_activity') {
-        if (pet.position.y > 0.1 && existing.outdoorRun?.stepAsideSpot) {
-          pet.position = { ...existing.outdoorRun.stepAsideSpot };
+        if (
+          existing.outdoorRun?.kind === 'patio_snooze' &&
+          existing.outdoorRun.subPhase !== 'to_patio_seat' &&
+          existing.outdoorRun.stepAsideSpot
+        ) {
+          pet.position = {
+            x: existing.outdoorRun.stepAsideSpot.x,
+            y: Math.min(0, existing.outdoorRun.stepAsideSpot.y),
+            z: existing.outdoorRun.stepAsideSpot.z,
+          };
         }
         pet.catAction = 'none';
         pet.miloAction = 'none';
@@ -482,6 +521,10 @@ export class DoorAndIntruderModule {
       return false;
     }
 
+    if (weather !== 'clear' || timeOfDay === 'night') {
+      return false;
+    }
+
     if (
       pet.onStairs ||
       pet.inScriptOverride ||
@@ -489,21 +532,6 @@ export class DoorAndIntruderModule {
       pet.inFreeformMotion ||
       pet.isJumping ||
       this.isPetBusyInHouseholdRoutine(petId)
-    ) {
-      return false;
-    }
-    if (pet.getActiveSlot()) pet.vacateActiveSlot(grid, allAgents);
-
-    const approach =
-      findNearestUnoccupiedWalkableTile(grid, CAT_FLAP_IN_TILE, allAgents, pet.id, 2) ??
-      CAT_FLAP_IN_TILE;
-    if (
-      !pet.walkToTile(
-        grid,
-        approach,
-        isMilo ? 'Scampering for the cat flap! 🎀' : 'Heading for the cat flap! 👼',
-        allAgents
-      )
     ) {
       return false;
     }
@@ -518,13 +546,32 @@ export class DoorAndIntruderModule {
       return false;
     }
 
+    if (pet.getActiveSlot()) pet.vacateActiveSlot(grid, allAgents);
+
+    const approach =
+      findNearestUnoccupiedWalkableTile(grid, CAT_FLAP_IN_TILE, allAgents, pet.id, 2) ??
+      CAT_FLAP_IN_TILE;
+    if (
+      !pet.walkToTile(
+        grid,
+        approach,
+        isMilo ? 'Scampering for the cat flap! 🎀' : 'Heading for the cat flap! 👼',
+        allAgents
+      )
+    ) {
+      this.state.leases.release(pet, 'cat_flap');
+      return false;
+    }
+
+    const speedFactor = Math.max(0.35, getSimConfig().characterSpeeds[petId]);
     this.state.catFlapTrips.set(petId, {
       catId: petId,
       phase: 'to_flap_in',
       preferredActivity,
+      preferredSeatId,
       outdoorRun: null,
       timer: 0,
-      hardTimeout: 32,
+      hardTimeout: Math.max(32, Math.ceil(32 / speedFactor)),
       repathRetries: 0,
     });
     const color = petId === 'raja' ? '#ca8a04' : petId === 'milo' ? '#0d9488' : '#334155';
@@ -683,7 +730,8 @@ export class DoorAndIntruderModule {
     allAgents: readonly CharacterAgent[],
     autonomyEnabled: boolean,
     weather: WeatherKind,
-    callbacks: ActivityCallbacks
+    callbacks: ActivityCallbacks,
+    timeOfDay: TimeOfDay = 'afternoon'
   ): void {
     const { kandy, rani } = agents;
 
@@ -712,8 +760,11 @@ export class DoorAndIntruderModule {
     if (this.state.doorPhase !== 'rani_waiting_return') {
       this.state.doorHardTimeout -= dt;
       if (this.state.doorHardTimeout <= 0) {
-        // Only clean-cancel if Rani is still indoors; if outdoors, transition cleanly into waiting for Kandy!
+        // Only clean-cancel if Rani is still indoors; if outdoors, abort active outdoor run & transition cleanly into waiting for Kandy!
         if (rani.isOutdoors) {
+          this.abortRaniOutdoorRun(rani, callbacks);
+          rani.state = 'walking';
+          rani.statusLabel = `Heading back to ${spec.label}! 👑`;
           this.state.doorPhase = 'rani_waiting_return';
           this.state.doorReminderTimer = 6.0;
         } else {
@@ -867,11 +918,12 @@ export class DoorAndIntruderModule {
           rani,
           door,
           this.state.raniPreferredOutdoorActivity,
-          callbacks
+          callbacks,
+          this.state.raniPreferredOutdoorSeatId
         );
         this.state.doorPhase = 'rani_outside';
         this.state.doorTimer = 0;
-        this.state.doorHardTimeout = 54;
+        this.state.doorHardTimeout = this.computeOutdoorActivityHardTimeout('rani');
       }
       return;
     }
@@ -886,15 +938,22 @@ export class DoorAndIntruderModule {
           callbacks
         );
       }
-      if (activityFinished) {
-        this.state.raniOutdoorRun = null;
+      const badWeather = weather !== 'clear' || timeOfDay === 'night';
+      if (activityFinished || badWeather) {
+        if (badWeather) {
+          this.abortRaniOutdoorRun(rani, callbacks);
+        } else {
+          this.state.raniOutdoorRun = null;
+        }
         this.state.doorPhase = 'rani_waiting_return';
         this.state.doorHardTimeout = 42;
         this.state.doorReminderTimer = 8.5;
         this.state.raniAnnouncedReturnAtDoor = false;
         this.state.kandyRequestedForReturn = false;
         rani.state = 'walking';
-        rani.statusLabel = `Heading back to ${spec.label}! 👑`;
+        rani.statusLabel = badWeather
+          ? `Weather turned — hurrying back to ${spec.label}! 👑`
+          : `Heading back to ${spec.label}! 👑`;
         // Do NOT summon Kandy yet while Rani is still walking across the lawn — Kandy heads to the door ONLY once Rani reaches the threshold!
       }
       return;
@@ -1077,6 +1136,7 @@ export class DoorAndIntruderModule {
     agents.rani.catAction = 'none';
     this.state.raniOutdoorRun = null;
     this.state.raniPreferredOutdoorActivity = undefined;
+    this.state.raniPreferredOutdoorSeatId = undefined;
     if (agents.rani.isOutdoors) {
       agents.rani.isOutdoors = false;
       agents.rani.floor = 0;
@@ -1090,8 +1150,16 @@ export class DoorAndIntruderModule {
       agents.rani.stopWalking(true);
       agents.rani.state = 'idle';
     }
-    callbacks.setDoorOpen('front', false);
-    callbacks.setDoorOpen('back', false);
+    const kandyUsingBackDoor =
+      this.state.gardenSmokePhase === 'opening_out' ||
+      this.state.gardenSmokePhase === 'stepping_out' ||
+      this.state.gardenSmokePhase === 'opening_in' ||
+      this.state.gardenSmokePhase === 'stepping_in';
+    if (this.state.activeDoor === 'front') {
+      callbacks.setDoorOpen('front', false);
+    } else if (!kandyUsingBackDoor) {
+      callbacks.setDoorOpen('back', false);
+    }
     if (this.state.doorPhase !== 'idle') {
       if (!this.state.leases.release(agents.rani, 'door_service') && !this.state.leases.hasLease(agents.rani)) {
         agents.rani.releaseScriptSafely();
@@ -1151,7 +1219,7 @@ export class DoorAndIntruderModule {
       );
       if (eligible.length > 0) {
         const chosen = eligible[Math.floor(Math.random() * eligible.length)];
-        if (this.triggerCatFlapTrip(chosen, grid, agents, allAgents, callbacks)) {
+        if (this.triggerCatFlapTrip(chosen, grid, agents, allAgents, callbacks, undefined, weather, timeOfDay)) {
           this.state.catFlapAutoCooldown = sampleRoutineCooldown('catFlap', 0.42);
           recordSimTrace('routine', `🚪 ${chosen.displayName} Cat Flap garden trip`);
         } else {
@@ -1187,6 +1255,11 @@ export class DoorAndIntruderModule {
           !cat.isJumping &&
           distToFlap < 0.95;
         if (nearFlap) {
+          if (this.state.isCatFlapBusy(catId)) {
+            cat.stopWalking(false);
+            cat.state = 'idle';
+            continue;
+          }
           cat.stopWalking(false);
           cat.isOutdoors = true;
           cat.state = 'walking';
@@ -1226,10 +1299,11 @@ export class DoorAndIntruderModule {
             cat,
             'back',
             trip.preferredActivity,
-            callbacks
+            callbacks,
+            trip.preferredSeatId
           );
           trip.phase = 'outside_activity';
-          trip.hardTimeout = 48;
+          trip.hardTimeout = this.computeOutdoorActivityHardTimeout(catId);
         }
         continue;
       }
@@ -1240,8 +1314,16 @@ export class DoorAndIntruderModule {
           done = this.outdoor.stepOutdoorActivityRun(dt, cat, trip.outdoorRun, callbacks);
         }
         if (done || weather !== 'clear' || timeOfDay === 'night') {
-          if (cat.position.y > 0.1 && trip.outdoorRun?.stepAsideSpot) {
-            cat.position = { ...trip.outdoorRun.stepAsideSpot };
+          if (
+            trip.outdoorRun?.kind === 'patio_snooze' &&
+            trip.outdoorRun.subPhase !== 'to_patio_seat' &&
+            trip.outdoorRun.stepAsideSpot
+          ) {
+            cat.position = {
+              x: trip.outdoorRun.stepAsideSpot.x,
+              y: Math.min(0, trip.outdoorRun.stepAsideSpot.y),
+              z: trip.outdoorRun.stepAsideSpot.z,
+            };
           }
           cat.catAction = 'none';
           cat.miloAction = 'none';
@@ -1250,7 +1332,8 @@ export class DoorAndIntruderModule {
           trip.phase = 'to_flap_out';
           cat.state = 'walking';
           cat.statusLabel = `Trotting back to the cat flap! ${icon}`;
-          trip.hardTimeout = 28;
+          const speedFactor = Math.max(0.35, getSimConfig().characterSpeeds[catId]);
+          trip.hardTimeout = Math.max(28, Math.ceil(28 / speedFactor));
         }
         continue;
       }
@@ -1258,6 +1341,10 @@ export class DoorAndIntruderModule {
       if (trip.phase === 'to_flap_out') {
         const atOuterFlap = glideOutdoorAroundHouse(cat, CAT_FLAP_OUTSIDE_POS, 1.45, dt);
         if (atOuterFlap) {
+          if (this.state.isCatFlapBusy(catId)) {
+            cat.state = 'idle';
+            continue;
+          }
           callbacks.setCatFlapOpen?.(1);
           callbacks.playSound?.('cat_flap');
           this.state.catFlapCloseTimer = 0.75;

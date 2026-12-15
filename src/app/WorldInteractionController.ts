@@ -397,7 +397,7 @@ export class WorldInteractionController {
   }
 
   private raycastWestPatioSeat(): {
-    seatId: 'patio_sofa_west' | 'patio_rattan_chair';
+    seatId: 'patio_sofa_west' | 'patio_sofa_east' | 'patio_rattan_chair';
     distance: number;
   } | null {
     const { dollhouse, cameraRig } = this.deps;
@@ -409,6 +409,7 @@ export class WorldInteractionController {
       if (!isSubtreeVisible(h.object)) continue;
       const seatId = h.object.userData.westPatioSeat as
         | 'patio_sofa_west'
+        | 'patio_sofa_east'
         | 'patio_rattan_chair'
         | undefined;
       if (seatId) return { seatId, distance: h.distance };
@@ -524,12 +525,13 @@ export class WorldInteractionController {
       setSceneDirector,
     } = this.deps;
 
-    // Explicit non-scene manual commands immediately yield Tier-4 interruptible Arcade/Reading/Meal/Wash routines!
+    // Explicit non-scene manual commands immediately yield Tier-4 interruptible Arcade/Reading/Meal/Wash/Garden-approach routines!
     if (opts.channel !== 'scene') {
       for (const id of opts.agentIds) {
         if (
           (activityDirector.isAgentInArcadeOrReading(id) ||
-            activityDirector.isAgentInMealOrWash(id)) &&
+            activityDirector.isAgentInMealOrWash(id) ||
+            activityDirector.isAgentInInterruptibleGardenApproach(id)) &&
           !setSceneDirector.isFullCastScene &&
           !setSceneDirector.isParticipant(id) &&
           !activityDirector.getUninterruptibleRoutineReason(id)
@@ -663,6 +665,7 @@ export class WorldInteractionController {
         canRunNow: () =>
           this.isAgentFreeForManualCommand(activeAgent) &&
           activityDirector.smokeBreakPhase === 'idle' &&
+          !activityDirector.isKandyGardenSmoking &&
           propManager.hasIntactOnSurface('rustic_iron_coffee_table', 'cigarettes'),
         execute: () =>
           activityDirector.triggerKandySmokeBreak(
@@ -1048,7 +1051,7 @@ export class WorldInteractionController {
 
     // Click West Patio Sofa or Rattan Chair -> Kandy Garden Smoke OR Pet Patio Snooze / Lawn Roll!
     if (nearest?.kind === 'patio_seat') {
-      const seatId = nearest.payload as 'patio_sofa_west' | 'patio_rattan_chair';
+      const seatId = nearest.payload as 'patio_sofa_west' | 'patio_sofa_east' | 'patio_rattan_chair';
       const seatTitle =
         seatId === 'patio_rattan_chair' ? '🪑 West Patio Rattan Chair' : '🛋️ West Patio Lounge Sofa';
       if (activeAgent.id === 'kandy') {
@@ -1062,12 +1065,19 @@ export class WorldInteractionController {
                 label: '🌿🚬 Garden Smoke Break',
                 agentIds: ['kandy'],
                 dedupeKey: 'kandy:garden_smoke',
-                canRunNow: () =>
-                  this.isAgentFreeForManualCommand(agentById.kandy) &&
-                  !activityDirector.isKandyGardenSmoking &&
-                  (this.deps.getWeather?.() ?? 'clear') === 'clear' &&
-                  (this.deps.getTimeOfDay?.() ?? 'afternoon') !== 'night' &&
-                  propManager.hasIntactOnSurface('rustic_iron_coffee_table', 'cigarettes'),
+                evaluate: () => {
+                  if (
+                    (this.deps.getWeather?.() ?? 'clear') !== 'clear' ||
+                    (this.deps.getTimeOfDay?.() ?? 'afternoon') === 'night' ||
+                    !propManager.hasIntactOnSurface('rustic_iron_coffee_table', 'cigarettes')
+                  ) {
+                    return 'drop';
+                  }
+                  return this.isAgentFreeForManualCommand(agentById.kandy) &&
+                    !activityDirector.isKandyGardenSmoking
+                    ? 'ready'
+                    : 'wait';
+                },
                 execute: () =>
                   activityDirector.triggerKandyGardenSmoke(
                     navGrid,
@@ -1108,7 +1118,8 @@ export class WorldInteractionController {
                     agents,
                     activityCallbacks,
                     'back',
-                    'patio_snooze'
+                    'patio_snooze',
+                    seatId
                   ),
                 immediateToast: '👑 Queen Rani wants the Back Door opened to lounge on the patio!',
               }),
@@ -1152,9 +1163,18 @@ export class WorldInteractionController {
                 label: '🛋️ Snooze on Patio Furniture',
                 agentIds: [petId],
                 dedupeKey: `${petId}:patio_snooze`,
-                canRunNow: () =>
-                  this.isAgentFreeForManualCommand(activeAgent) &&
-                  !activityDirector.isCatUsingCatFlap(petId as 'raja' | 'billie' | 'milo'),
+                evaluate: () => {
+                  if (
+                    (this.deps.getWeather?.() ?? 'clear') !== 'clear' ||
+                    (this.deps.getTimeOfDay?.() ?? 'afternoon') === 'night'
+                  ) {
+                    return 'drop';
+                  }
+                  return this.isAgentFreeForManualCommand(activeAgent) &&
+                    !activityDirector.isCatUsingCatFlap(petId as 'raja' | 'billie' | 'milo')
+                    ? 'ready'
+                    : 'wait';
+                },
                 execute: () =>
                   activityDirector.triggerCatFlapTrip(
                     activeAgent,
@@ -1162,9 +1182,13 @@ export class WorldInteractionController {
                     activityAgents,
                     agents,
                     activityCallbacks,
-                    'patio_snooze'
+                    'patio_snooze',
+                    this.deps.getWeather?.() ?? 'clear',
+                    this.deps.getTimeOfDay?.() ?? 'afternoon',
+                    seatId
                   ),
                 immediateToast: `🛋️ ${activeAgent.displayName} is heading out to snooze on the patio furniture!`,
+                droppedToast: '🌧️ Patio snoozing requires clear daytime weather.',
               }),
           },
           {
@@ -1176,9 +1200,18 @@ export class WorldInteractionController {
                 label: '🌿🐾 Roll on Lawn',
                 agentIds: [petId],
                 dedupeKey: `${petId}:lawn_roll`,
-                canRunNow: () =>
-                  this.isAgentFreeForManualCommand(activeAgent) &&
-                  !activityDirector.isCatUsingCatFlap(petId as 'raja' | 'billie' | 'milo'),
+                evaluate: () => {
+                  if (
+                    (this.deps.getWeather?.() ?? 'clear') !== 'clear' ||
+                    (this.deps.getTimeOfDay?.() ?? 'afternoon') === 'night'
+                  ) {
+                    return 'drop';
+                  }
+                  return this.isAgentFreeForManualCommand(activeAgent) &&
+                    !activityDirector.isCatUsingCatFlap(petId as 'raja' | 'billie' | 'milo')
+                    ? 'ready'
+                    : 'wait';
+                },
                 execute: () =>
                   activityDirector.triggerCatFlapTrip(
                     activeAgent,
@@ -1186,9 +1219,12 @@ export class WorldInteractionController {
                     activityAgents,
                     agents,
                     activityCallbacks,
-                    'lawn_roll'
+                    'lawn_roll',
+                    this.deps.getWeather?.() ?? 'clear',
+                    this.deps.getTimeOfDay?.() ?? 'afternoon'
                   ),
                 immediateToast: `🌿🐾 ${activeAgent.displayName} is heading out to roll on the lawn!`,
+                droppedToast: '🌧️ Lawn rolling requires clear daytime weather.',
               }),
           },
         ]);
@@ -1247,16 +1283,28 @@ export class WorldInteractionController {
           label: '🚪 Back Door Cat Flap',
           agentIds: [petId],
           dedupeKey: `${petId}:cat_flap`,
-          canRunNow: () => this.isAgentFreeForManualCommand(activeAgent),
+          evaluate: () => {
+            if (
+              (this.deps.getWeather?.() ?? 'clear') !== 'clear' ||
+              (this.deps.getTimeOfDay?.() ?? 'afternoon') === 'night'
+            ) {
+              return 'drop';
+            }
+            return this.isAgentFreeForManualCommand(activeAgent) ? 'ready' : 'wait';
+          },
           execute: () =>
             activityDirector.triggerCatFlapTrip(
               activeAgent,
               navGrid,
               agentById,
               agents,
-              activityCallbacks
+              activityCallbacks,
+              undefined,
+              this.deps.getWeather?.() ?? 'clear',
+              this.deps.getTimeOfDay?.() ?? 'afternoon'
             ),
           immediateToast: `🚪 ${activeAgent.displayName} is using the Back Door cat flap!`,
+          droppedToast: '🌧️ Outdoor cat-flap trips require clear daytime weather.',
         });
         return;
       }
@@ -1271,12 +1319,19 @@ export class WorldInteractionController {
                 label: '🌿🚬 Garden Smoke Break',
                 agentIds: ['kandy'],
                 dedupeKey: 'kandy:garden_smoke',
-                canRunNow: () =>
-                  this.isAgentFreeForManualCommand(agentById.kandy) &&
-                  !activityDirector.isKandyGardenSmoking &&
-                  (this.deps.getWeather?.() ?? 'clear') === 'clear' &&
-                  (this.deps.getTimeOfDay?.() ?? 'afternoon') !== 'night' &&
-                  propManager.hasIntactOnSurface('rustic_iron_coffee_table', 'cigarettes'),
+                evaluate: () => {
+                  if (
+                    (this.deps.getWeather?.() ?? 'clear') !== 'clear' ||
+                    (this.deps.getTimeOfDay?.() ?? 'afternoon') === 'night' ||
+                    !propManager.hasIntactOnSurface('rustic_iron_coffee_table', 'cigarettes')
+                  ) {
+                    return 'drop';
+                  }
+                  return this.isAgentFreeForManualCommand(agentById.kandy) &&
+                    !activityDirector.isKandyGardenSmoking
+                    ? 'ready'
+                    : 'wait';
+                },
                 execute: () =>
                   activityDirector.triggerKandyGardenSmoke(
                     navGrid,
@@ -1289,6 +1344,7 @@ export class WorldInteractionController {
                     this.deps.getTimeOfDay?.() ?? 'afternoon'
                   ),
                 immediateToast: '🌿🚬 Kandy is heading out the Back Door for a garden smoke!',
+                droppedToast: '🌧️ Garden smoke needs clear daytime weather & cigarettes on table.',
               }),
           },
           {
@@ -1298,10 +1354,11 @@ export class WorldInteractionController {
                 channel: 'rani',
                 ownerLabel: 'Queen Rani',
                 label: '👑 Back Door Service',
-                agentIds: ['rani'],
+                agentIds: ['rani', 'kandy'],
                 dedupeKey: 'rani:door:back',
                 canRunNow: () =>
                   this.isAgentFreeForManualCommand(agentById.rani) &&
+                  this.isAgentFreeForManualCommand(agentById.kandy) &&
                   !activityDirector.isDoorServiceActive &&
                   !activityDirector.isKandyOnToilet,
                 execute: () =>
@@ -1322,10 +1379,11 @@ export class WorldInteractionController {
         channel: 'rani',
         ownerLabel: 'Queen Rani',
         label: `👑 ${doorLabel} Service`,
-        agentIds: ['rani'],
+        agentIds: ['rani', 'kandy'],
         dedupeKey: `rani:door:${clickedDoor}`,
         canRunNow: () =>
           this.isAgentFreeForManualCommand(agentById.rani) &&
+          this.isAgentFreeForManualCommand(agentById.kandy) &&
           !activityDirector.isDoorServiceActive &&
           !activityDirector.isKandyOnToilet,
         execute: () =>

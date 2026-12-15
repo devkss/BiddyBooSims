@@ -606,6 +606,7 @@ export interface CatFlapTrip {
   catId: CatFlapPetId;
   phase: CatFlapPhase;
   preferredActivity?: OutdoorCatActivity;
+  preferredSeatId?: OutdoorSeatId;
   outdoorRun: OutdoorActivityRun | null;
   timer: number;
   hardTimeout: number;
@@ -660,6 +661,7 @@ export class ActivityState {
   doorPhase: DoorServicePhase = 'idle';
   activeDoor: ExteriorDoorKind = 'front';
   raniPreferredOutdoorActivity?: OutdoorCatActivity;
+  raniPreferredOutdoorSeatId?: OutdoorSeatId;
   raniOutdoorRun: OutdoorActivityRun | null = null;
   doorTimer = 0;
   doorReminderTimer = 0;
@@ -673,6 +675,7 @@ export class ActivityState {
   pendingRaniDoorOut: {
     door?: ExteriorDoorKind;
     activity?: OutdoorCatActivity;
+    seatId?: OutdoorSeatId;
   } | null = null;
 
   // 1b. Independent Cat Flap Trips for Raja, Billie & Milo (NEVER Queen Rani!) + shared garden critter locks
@@ -913,6 +916,38 @@ export class ActivityState {
   gardenChaseMiloOut = false;
   gardenChaseRajaIn = false;
   gardenChaseMiloIn = false;
+  gardenChaseFlapReturnOwner: 'raja' | 'milo' | null = null;
+
+  /**
+   * Returns true if another cat/dog/intruder is currently pushing through the shared Kitchen Back Door
+   * microchip cat flap so callers wait politely one at a time without overlapping through the flap!
+   */
+  isCatFlapBusy(excludePetId?: string): boolean {
+    for (const [id, trip] of this.catFlapTrips.entries()) {
+      if (id === excludePetId) continue;
+      if (trip.phase === 'pushing_out' || trip.phase === 'pushing_in') return true;
+    }
+    if (
+      this.gingerIntruderPhase === 'entering_flap' ||
+      this.gingerIntruderPhase === 'exiting_flap'
+    ) {
+      return true;
+    }
+    if (
+      excludePetId !== 'billie' &&
+      (this.billieSecurityPhase === 'pushing_out' || this.billieSecurityPhase === 'pushing_in')
+    ) {
+      return true;
+    }
+    if (
+      excludePetId !== 'raja' &&
+      excludePetId !== 'milo' &&
+      (this.gardenChasePhase === 'pushing_out' || this.gardenChasePhase === 'pushing_in')
+    ) {
+      return true;
+    }
+    return false;
+  }
 
   /** Per-tick predicate supplied by main.ts/ManualActionQueue so autonomous Tier 4 routines yield to queued Tier 3 player commands. */
   isAgentReservedForManual: (agentId: string) => boolean = () => false;
@@ -1057,7 +1092,8 @@ export interface ActivityHost {
     allAgents: readonly CharacterAgent[],
     callbacks: ActivityCallbacks,
     preferredDoor?: ExteriorDoorKind,
-    preferredActivity?: OutdoorCatActivity
+    preferredActivity?: OutdoorCatActivity,
+    preferredSeatId?: OutdoorSeatId
   ): boolean;
   summonKandyToLetRaniIn(
     grid: NavGrid,

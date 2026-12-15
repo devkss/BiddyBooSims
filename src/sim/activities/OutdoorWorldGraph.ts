@@ -178,7 +178,7 @@ export const FEEDER_PERCH_SPOTS: ReadonlyArray<FeederPerchSpec> = [
   {
     id: 'shepherd_suet_cage',
     feederName: "Shepherd's Crook Suet Cage",
-    perchPos: { x: 11.78, y: 1.26, z: 9.93 },
+    perchPos: { x: 11.71, y: 1.28, z: 9.97 },
     facingYaw: -1.4,
     approachSkyPos: { x: 14.3, y: 2.4, z: 11.6 },
   },
@@ -286,15 +286,17 @@ export function segmentCrossesAnyFenceOrWall(
   return false;
 }
 
-// Precompute static visibility adjacency for ground waypoint graph (zero per-frame edge scans!)
-const GROUND_ADJACENCY: ReadonlyArray<ReadonlyArray<{ idx: number; cost: number }>> = (() => {
+// Precompute static visibility adjacency for ground & aerial waypoint graphs (zero per-frame edge scans!)
+function buildVisibilityAdjacency(
+  mode: 'ground' | 'air'
+): ReadonlyArray<ReadonlyArray<{ idx: number; cost: number }>> {
   const n = OUTDOOR_WAYPOINTS.length;
   const adj: Array<Array<{ idx: number; cost: number }>> = Array.from({ length: n }, () => []);
   for (let i = 0; i < n; i++) {
     const a = OUTDOOR_WAYPOINTS[i];
     for (let j = i + 1; j < n; j++) {
       const b = OUTDOOR_WAYPOINTS[j];
-      if (hasClearOutdoorLineOfSight(a.x, a.z, b.x, b.z, 'ground')) {
+      if (hasClearOutdoorLineOfSight(a.x, a.z, b.x, b.z, mode)) {
         const d = Math.hypot(b.x - a.x, b.z - a.z);
         adj[i].push({ idx: j, cost: d });
         adj[j].push({ idx: i, cost: d });
@@ -302,7 +304,10 @@ const GROUND_ADJACENCY: ReadonlyArray<ReadonlyArray<{ idx: number; cost: number 
     }
   }
   return adj;
-})();
+}
+
+const GROUND_ADJACENCY = buildVisibilityAdjacency('ground');
+const AIR_ADJACENCY = buildVisibilityAdjacency('air');
 
 /**
  * Computes a collision-free outdoor waypoint path from `from` to `to` using Dijkstra over
@@ -395,7 +400,7 @@ export function findOutdoorWaypointPath(
     visited[u] = 1;
 
     if (u < n) {
-      const edges = GROUND_ADJACENCY[u];
+      const edges = mode === 'air' ? AIR_ADJACENCY[u] : GROUND_ADJACENCY[u];
       for (let e = 0; e < edges.length; e++) {
         const { idx: v, cost } = edges[e];
         if (!visited[v] && dist[u] + cost < dist[v]) {

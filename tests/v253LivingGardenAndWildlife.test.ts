@@ -8,6 +8,7 @@ import {
   buildCharacterPillActions,
   type PillManualActionSubmission,
 } from '../src/app/CharacterPillActions';
+import { ManualActionQueue } from '../src/app/ManualActionQueue';
 import { PetBehaviorDirector } from '../src/sim/PetBehaviorDirector';
 import { ReplayRecorder } from '../src/sim/ReplayRecorder';
 import { DollhouseScene } from '../src/render/DollhouseScene';
@@ -131,6 +132,23 @@ function createGardenHarness() {
     playSound: (id) => sounds.push(id),
   };
 
+  const step = (
+    dt: number,
+    opts?: {
+      weather?: 'clear' | 'rain' | 'snow';
+      timeOfDay?: 'morning' | 'afternoon' | 'evening' | 'night';
+      auto?: boolean;
+    }
+  ): void => {
+    const weather = opts?.weather ?? 'clear';
+    const timeOfDay = opts?.timeOfDay ?? 'afternoon';
+    const auto = opts?.auto ?? false;
+    director.update(dt, grid, world, props, agents, allAgents, auto, timeOfDay, weather, callbacks);
+    for (const a of allAgents) {
+      a.update(dt, grid, world, allAgents, auto, timeOfDay);
+    }
+  };
+
   return {
     grid,
     world,
@@ -146,6 +164,7 @@ function createGardenHarness() {
     birdTrail,
     squirrelTrail,
     callbacks,
+    step,
   };
 }
 
@@ -809,8 +828,6 @@ describe('Milestone 4 (V2.53) — Living Garden Expansion & Fence-Aware Wildlife
 
     rec.record(0.1, (timeSec) => ({
       timeSec,
-      weather: 'clear',
-      timeOfDay: 'afternoon',
       agents: {
           kandy: {
             id: 'kandy',
@@ -952,5 +969,400 @@ describe('Milestone 4 (V2.53) — Living Garden Expansion & Fence-Aware Wildlife
     expect(frame!.agents.kandy?.position.y).toBeCloseTo(0.35, 2);
     expect(frame!.agents.billie?.state).toBe('napping');
     expect(frame!.agents.raja?.catAction).toBe('belly_roll');
+  });
+
+  it('Pro Review Regressions (Critical #1–#3 & Important #4–#5): outdoor abort paths reset pose, patio elevation & seat occupancy cleanly', () => {
+    // 1. Critical #1: doorHardTimeout expiration during rani_outside (patio_snooze) releases seat, resets height & pose
+    const h1 = createGardenHarness();
+    h1.agents.kandy.position = { x: 3.1, y: 0, z: 4.1 };
+    h1.agents.rani.position = { x: 3.55, y: 0, z: 4.1 };
+    expect(
+      h1.director.triggerRaniDoorService(
+        h1.grid,
+        h1.agents,
+        h1.allAgents,
+        h1.callbacks,
+        'back',
+        'patio_snooze'
+      )
+    ).toBe(true);
+    let raniSnoozing = false;
+    for (let i = 0; i < 400; i++) {
+      h1.step(0.05);
+      if (h1.agents.rani.isOutdoors && h1.agents.rani.position.y > 0.25) {
+        raniSnoozing = true;
+        break;
+      }
+    }
+    expect(raniSnoozing).toBe(true);
+    expect(h1.director.occupiedOutdoorSeatCount).toBe(1);
+    // Force hard timeout expiration while Rani is on the elevated cushion
+    (h1.director as unknown as { state: { doorHardTimeout: number } }).state.doorHardTimeout = 0.01;
+    h1.step(0.05);
+    expect(h1.director.doorServicePhase).toBe('rani_waiting_return');
+    expect(h1.director.occupiedOutdoorSeatCount).toBe(0);
+    expect(h1.agents.rani.position.y).toBeLessThanOrEqual(0.02);
+    expect(h1.agents.rani.catAction).toBe('none');
+
+    // 2. Critical #2: summonKandyToLetRaniIn during rani_outside (lawn_roll) resets belly_roll & patio elevation
+    const h2 = createGardenHarness();
+    h2.agents.kandy.position = { x: 3.1, y: 0, z: 4.1 };
+    h2.agents.rani.position = { x: 3.55, y: 0, z: 4.1 };
+    h2.director.triggerRaniDoorService(
+      h2.grid,
+      h2.agents,
+      h2.allAgents,
+      h2.callbacks,
+      'back',
+      'lawn_roll'
+    );
+    let raniRolling = false;
+    for (let i = 0; i < 500; i++) {
+      h2.step(0.05);
+      if (h2.agents.rani.catAction === 'belly_roll') {
+        raniRolling = true;
+        break;
+      }
+    }
+    expect(raniRolling).toBe(true);
+    h2.director.summonKandyToLetRaniIn(h2.grid, h2.agents, h2.allAgents, h2.callbacks);
+    expect(h2.director.doorServicePhase).toBe('rani_waiting_return');
+    expect(h2.agents.rani.catAction).toBe('none');
+
+    // 3. Important #4: rain during rani_outside aborts patio_snooze promptly & clears seat occupancy
+    const h3 = createGardenHarness();
+    h3.agents.kandy.position = { x: 3.1, y: 0, z: 4.1 };
+    h3.agents.rani.position = { x: 3.55, y: 0, z: 4.1 };
+    h3.director.triggerRaniDoorService(
+      h3.grid,
+      h3.agents,
+      h3.allAgents,
+      h3.callbacks,
+      'back',
+      'patio_snooze'
+    );
+    for (let i = 0; i < 400; i++) {
+      h3.step(0.05);
+      if (h3.agents.rani.isOutdoors && h3.agents.rani.position.y > 0.25) break;
+    }
+    expect(h3.director.occupiedOutdoorSeatCount).toBe(1);
+    h3.step(0.05, { weather: 'rain' });
+    expect(h3.director.doorServicePhase).toBe('rani_waiting_return');
+    expect(h3.director.occupiedOutdoorSeatCount).toBe(0);
+    expect(h3.agents.rani.position.y).toBeLessThanOrEqual(0.02);
+
+    // 4. Critical #3 & Important #5: manual Raja laser recall from outdoor lawn_roll / patio_snooze
+    //    resets belly_roll & elevated height, and cat-flap trips reject rain/night!
+    const h4 = createGardenHarness();
+    h4.agents.raja.position = { x: 3.5, y: 0, z: 4.35 };
+    expect(
+      h4.director.triggerCatFlapTrip(
+        h4.agents.raja,
+        h4.grid,
+        h4.agents,
+        h4.allAgents,
+        h4.callbacks,
+        'patio_snooze',
+        'rain',
+        'afternoon'
+      )
+    ).toBe(false);
+    expect(
+      h4.director.triggerCatFlapTrip(
+        h4.agents.raja,
+        h4.grid,
+        h4.agents,
+        h4.allAgents,
+        h4.callbacks,
+        'patio_snooze',
+        'clear',
+        'afternoon'
+      )
+    ).toBe(true);
+    let rajaOnCushion = false;
+    for (let i = 0; i < 400; i++) {
+      h4.step(0.05);
+      if (h4.agents.raja.isOutdoors && h4.agents.raja.position.y > 0.25) {
+        rajaOnCushion = true;
+        break;
+      }
+    }
+    expect(rajaOnCushion).toBe(true);
+    h4.director.triggerRajaLaserFrenzy(
+      h4.grid,
+      h4.world,
+      h4.agents,
+      h4.allAgents,
+      h4.callbacks,
+      true
+    );
+    expect(h4.agents.raja.position.y).toBeLessThanOrEqual(0.02);
+    expect(h4.agents.raja.catAction).toBe('none');
+    expect(h4.director.occupiedOutdoorSeatCount).toBe(0);
+  });
+
+  it('Pro Review Regressions (Important #1–#3, #6–#9): stagger, door isolation, slow tempo, queue TTL & sibling guards', () => {
+    // 1. Important #2: Outdoor Raja + Milo chase strictly staggers cat-flap exit (Milo waits until Raja is out!)
+    const h1 = createGardenHarness();
+    h1.agents.raja.position = { x: 3.5, y: 0, z: 4.35 };
+    h1.agents.milo.position = { x: 3.0, y: 0, z: 4.35 };
+    expect(
+      h1.director.triggerOutdoorRajaMiloChase(
+        h1.grid,
+        h1.agents,
+        h1.allAgents,
+        h1.callbacks,
+        'clear',
+        'afternoon',
+        true
+      )
+    ).toBe(true);
+    let sawOverlapPush = false;
+    let bothOut = false;
+    for (let i = 0; i < 300; i++) {
+      h1.step(0.05);
+      const st = (
+        h1.director as unknown as {
+          state: { gardenChaseRajaOut: boolean; gardenChaseMiloOut: boolean };
+        }
+      ).state;
+      if (h1.agents.raja.isOutdoors && !st.gardenChaseRajaOut && h1.agents.milo.isOutdoors) {
+        sawOverlapPush = true;
+      }
+      if (st.gardenChaseRajaOut && st.gardenChaseMiloOut) {
+        bothOut = true;
+        break;
+      }
+    }
+    expect(bothOut).toBe(true);
+    expect(sawOverlapPush).toBe(false);
+
+    // 2. Important #3: Front Door teardown NEVER closes the Back Door while Kandy is opening/stepping out for Garden Smoke!
+    const h2 = createGardenHarness();
+    expect(
+      h2.director.triggerKandyGardenSmoke(
+        h2.grid,
+        h2.world,
+        h2.props,
+        h2.agents,
+        h2.allAgents,
+        h2.callbacks,
+        'clear',
+        'afternoon'
+      )
+    ).toBe(true);
+    let backOpened = false;
+    for (let i = 0; i < 500; i++) {
+      h2.step(0.05);
+      if (h2.doorState.back && h2.director.kandyGardenSmokePhase === 'opening_out') {
+        backOpened = true;
+        break;
+      }
+    }
+    expect(backOpened).toBe(true);
+    // Simulate Front Door service tearing down concurrently
+    const doorState = (
+      h2.director as unknown as {
+        state: { activeDoor: 'front' | 'back'; doorPhase: string };
+        doors: { teardownDoorService: (a: ActivityAgents, c: ActivityCallbacks) => void };
+      }
+    );
+    doorState.state.activeDoor = 'front';
+    doorState.state.doorPhase = 'rani_approaching_out';
+    doorState.doors.teardownDoorService(h2.agents, h2.callbacks);
+    expect(h2.doorState.back).toBe(true);
+
+    // 3. Important #7: Slow actionTempo (0.4) + extended patioSnoozeSec (20s -> 50s effective!) completes without hard-timeout teleport!
+    const h3 = createGardenHarness();
+    getSimConfig().global.actionTempo = 0.4;
+    getSimConfig().durations.patioSnoozeSec = 20;
+    h3.agents.billie.position = { x: 3.5, y: 0, z: 4.35 };
+    expect(
+      h3.director.triggerCatFlapTrip(
+        h3.agents.billie,
+        h3.grid,
+        h3.agents,
+        h3.allAgents,
+        h3.callbacks,
+        'patio_snooze'
+      )
+    ).toBe(true);
+    let reachedSnooze = false;
+    let sawHopDown = false;
+    for (let i = 0; i < 2000; i++) {
+      h3.step(0.05);
+      const trip = (
+        h3.director as unknown as {
+          state: { catFlapTrips: Map<string, { outdoorRun: { subPhase: string } | null }> };
+        }
+      ).state.catFlapTrips.get('billie');
+      if (trip?.outdoorRun?.subPhase === 'patio_snoozing') reachedSnooze = true;
+      if (trip?.outdoorRun?.subPhase === 'patio_hopping_down') {
+        sawHopDown = true;
+        break;
+      }
+    }
+    expect(reachedSnooze).toBe(true);
+    expect(sawHopDown).toBe(true);
+    resetSimConfig();
+
+    // 4. Important #8: ManualActionQueue invokes onDropped on TTL expiry & pill garden actions evaluate -> 'drop' in rain
+    const q = new ManualActionQueue();
+    let ttlDropped = 0;
+    q.submit({
+      channel: 'kandy',
+      label: 'Expire me',
+      agentIds: ['kandy'],
+      ttlSec: 0.5,
+      evaluate: () => 'wait',
+      execute: () => true,
+      onDropped: () => {
+        ttlDropped++;
+      },
+    });
+    q.update(0.6);
+    expect(ttlDropped).toBe(1);
+
+    const h4 = createGardenHarness();
+    const petDirector = new PetBehaviorDirector();
+    const capturedRain: PillManualActionSubmission[] = [];
+    const rainDeps = {
+      agentById: h4.agents,
+      agents: h4.allAgents,
+      navGrid: h4.grid,
+      worldRegistry: h4.world,
+      propManager: h4.props,
+      activityDirector: h4.director,
+      activityAgents: h4.agents,
+      activityCallbacks: h4.callbacks,
+      petDirector,
+      getWeather: () => 'rain' as const,
+      getTimeOfDay: () => 'afternoon' as const,
+      getUkHour: () => 14,
+      isAgentFree: () => true,
+      submitManualAction: (opts: PillManualActionSubmission) => {
+        capturedRain.push(opts);
+      },
+      commandAgentToFurniture: () => {},
+    };
+    buildCharacterPillActions('kandy', rainDeps)
+      .actions.find((a) => a.id === 'kandy:garden_smoke')!
+      .onClick();
+    buildCharacterPillActions('raja', rainDeps)
+      .actions.find((a) => a.id === 'raja:garden_chase')!
+      .onClick();
+    buildCharacterPillActions('billie', rainDeps)
+      .actions.find((a) => a.id === 'billie:patio_snooze')!
+      .onClick();
+    expect(capturedRain[0]?.evaluate?.()).toBe('drop');
+    expect(capturedRain[1]?.evaluate?.()).toBe('drop');
+    expect(capturedRain[2]?.evaluate?.()).toBe('drop');
+
+    // 5. Important #1 & #9: getUninterruptibleRoutineReason / isAgentInGardenRoutine + smoke rejects outdoors
+    expect(h2.director.isAgentInGardenRoutine('kandy')).toBe(true);
+    expect(h2.director.getUninterruptibleRoutineReason('kandy')).toBeTruthy();
+    h2.agents.kandy.isOutdoors = true;
+    expect(
+      h2.director.triggerKandySmokeBreak(
+        h2.grid,
+        h2.world,
+        h2.props,
+        h2.agents,
+        h2.allAgents,
+        h2.callbacks
+      )
+    ).toBe(false);
+  });
+
+  it('Pro Review Regressions (Minors #1–#4): suet perch outside cage, east sofa seat tag, air adjacency & snow sheltering', () => {
+    // Minor #1: shepherd_suet_cage perchPos clears the 0.068m suet cage radius around (11.783, 9.932)
+    const suet = FEEDER_PERCH_SPOTS.find((p) => p.id === 'shepherd_suet_cage')!;
+    expect(Math.hypot(suet.perchPos.x - 11.783, suet.perchPos.z - 9.932)).toBeGreaterThanOrEqual(0.072);
+
+    // Minor #2: West Patio Lounge Sofa tags East cushion as patio_sofa_east & preferredSeatId is respected
+    const noop = () => {};
+    const grad = { addColorStop: noop };
+    const ctx = new Proxy(
+      {
+        fillStyle: '',
+        strokeStyle: '',
+        lineWidth: 1,
+        font: '',
+        createLinearGradient: () => grad,
+        createRadialGradient: () => grad,
+        measureText: () => ({ width: 40 }),
+      } as Record<string, unknown>,
+      { get: (t, p: string) => (p in t ? t[p] : noop) }
+    );
+    vi.stubGlobal('document', {
+      createElement: () => ({ width: 256, height: 256, getContext: () => ctx }),
+    });
+    vi.stubGlobal(
+      'Image',
+      class MockImage {
+        crossOrigin = '';
+        onload: (() => void) | null = null;
+        set src(_v: string) {}
+      }
+    );
+    const scene = new DollhouseScene();
+    const eastTagged: string[] = [];
+    for (const target of scene.garden.westPatioSeatTargets) {
+      target.traverse((obj) => {
+        if (obj.userData.westPatioSeat === 'patio_sofa_east') {
+          eastTagged.push(obj.name || 'mesh');
+        }
+      });
+    }
+    expect(eastTagged.length).toBeGreaterThan(0);
+
+    const h = createGardenHarness();
+    h.agents.billie.position = { x: 3.5, y: 0, z: 4.35 };
+    expect(
+      h.director.triggerCatFlapTrip(
+        h.agents.billie,
+        h.grid,
+        h.agents,
+        h.allAgents,
+        h.callbacks,
+        'patio_snooze',
+        'clear',
+        'afternoon',
+        'patio_sofa_east'
+      )
+    ).toBe(true);
+    for (let i = 0; i < 200; i++) {
+      h.step(0.05);
+      if (h.director.occupiedOutdoorSeatCount === 1) break;
+    }
+    const occupiedSeat = (
+      h.director as unknown as { state: { outdoorSeatOccupancy: Map<string, string> } }
+    ).state.outdoorSeatOccupancy.get('patio_sofa_east');
+    expect(occupiedSeat).toBe('billie');
+
+    // Minor #3: air-mode multi-hop path uses AIR_ADJACENCY and flies straight over fences/front wall
+    // instead of detouring out through the open Front Gate like ground paths must!
+    const airStart = { x: -8.15, z: 2.15 };
+    const airGoal = { x: 14.1, z: 3.35 };
+    const airPath = findOutdoorWaypointPath(airStart, airGoal, 'air');
+    const groundPath = findOutdoorWaypointPath(airStart, airGoal, 'ground');
+    const pathLen = (start: { x: number; z: number }, pts: Array<{ x: number; z: number }>) => {
+      let len = 0;
+      let prev = start;
+      for (const p of pts) {
+        len += Math.hypot(p.x - prev.x, p.z - prev.z);
+        prev = p;
+      }
+      return len;
+    };
+    expect(pathLen(airStart, airPath)).toBeLessThan(pathLen(airStart, groundPath) - 1.5);
+
+    // Minor #4: Ambient feeder birds shelter cleanly during snowstorms too
+    scene.setGardenEnvironment('winter', 'clear', 'afternoon');
+    for (let i = 0; i < 120; i++) scene.garden.update(0.1);
+    expect(scene.garden.getFeederBirdSnapshot().some((b) => b.phase !== 'away')).toBe(true);
+    scene.setGardenEnvironment('winter', 'snow', 'afternoon');
+    for (let i = 0; i < 80; i++) scene.garden.update(0.1);
+    expect(scene.garden.getFeederBirdSnapshot().every((b) => b.phase === 'away')).toBe(true);
   });
 });

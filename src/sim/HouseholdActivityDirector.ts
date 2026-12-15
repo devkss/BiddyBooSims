@@ -134,8 +134,8 @@ export class HouseholdActivityDirector {
     const host: ActivityHost = {
       isKandyOwnedByDoorService: () => this.doors.isKandyOwnedByDoorService(),
       isKandyBusyWithDoor: () => this.doors.isKandyBusyWithDoor(),
-      triggerRaniDoorService: (grid, agents, allAgents, callbacks, door, act) =>
-        this.doors.triggerRaniDoorService(grid, agents, allAgents, callbacks, door, act),
+      triggerRaniDoorService: (grid, agents, allAgents, callbacks, door, act, seatId) =>
+        this.doors.triggerRaniDoorService(grid, agents, allAgents, callbacks, door, act, seatId),
       summonKandyToLetRaniIn: (grid, agents, allAgents, callbacks) =>
         this.doors.summonKandyToLetRaniIn(grid, agents, allAgents, callbacks),
       finishCatFlapTrip: (cat, callbacks) => this.doors.finishCatFlapTrip(cat, callbacks),
@@ -503,6 +503,34 @@ export class HouseholdActivityDirector {
     return this.state.mealPhase !== 'idle' || this.state.sinkWashPhase !== 'idle';
   }
 
+  /** Returns true when `agentId` is participating in Kandy's Garden Smoke or Raja+Milo's Outdoor Garden Chase. */
+  isAgentInGardenRoutine(agentId: string): boolean {
+    if (agentId === 'kandy') return this.state.gardenSmokePhase !== 'idle';
+    if (agentId === 'raja' || agentId === 'milo') return this.state.gardenChasePhase !== 'idle';
+    return false;
+  }
+
+  /**
+   * Returns true when `agentId` is still indoors walking toward the door/cat-flap for a garden routine
+   * (Tier-4 interruptible approach before stepping outside).
+   */
+  isAgentInInterruptibleGardenApproach(agentId: string): boolean {
+    if (agentId === 'kandy') {
+      return (
+        this.state.gardenSmokePhase === 'to_cigs' ||
+        this.state.gardenSmokePhase === 'to_back_door_out'
+      );
+    }
+    if (agentId === 'raja' || agentId === 'milo') {
+      return (
+        this.state.gardenChasePhase === 'to_flap_out' &&
+        !this.state.gardenChaseRajaOut &&
+        !this.state.gardenChaseMiloOut
+      );
+    }
+    return false;
+  }
+
   /** Clears all persistent dirty Kitchen Sink dishes & VFX (Test Harness Reset All & Reset Layout). */
   clearDirtySink(callbacks: ActivityCallbacks): void {
     this.mealAndKitchen.clearDirtySink(callbacks);
@@ -609,6 +637,21 @@ export class HouseholdActivityDirector {
       this.state.catFlapTrips.has(agentId)
     ) {
       return '🚪 Currently outside through the Back Door cat flap!';
+    }
+    if (
+      agentId === 'kandy' &&
+      this.state.gardenSmokePhase !== 'idle' &&
+      this.state.gardenSmokePhase !== 'to_cigs' &&
+      this.state.gardenSmokePhase !== 'to_back_door_out'
+    ) {
+      return '🌿🚬 Kandy is out on the West Patio smoking!';
+    }
+    if (
+      (agentId === 'raja' || agentId === 'milo') &&
+      this.state.gardenChasePhase !== 'idle' &&
+      this.state.gardenChasePhase !== 'to_flap_out'
+    ) {
+      return '🌿⚡ Currently playing Outdoor Garden Chase on the West Lawn!';
     }
     return null;
   }
@@ -861,7 +904,8 @@ export class HouseholdActivityDirector {
     allAgents: readonly CharacterAgent[],
     callbacks: ActivityCallbacks,
     preferredDoor?: ExteriorDoorKind,
-    preferredActivity?: OutdoorCatActivity
+    preferredActivity?: OutdoorCatActivity,
+    preferredSeatId?: OutdoorSeatId
   ): boolean {
     return this.doors.triggerRaniDoorService(
       grid,
@@ -869,7 +913,8 @@ export class HouseholdActivityDirector {
       allAgents,
       callbacks,
       preferredDoor,
-      preferredActivity
+      preferredActivity,
+      preferredSeatId
     );
   }
 
@@ -888,7 +933,10 @@ export class HouseholdActivityDirector {
     agents: ActivityAgents,
     allAgents: readonly CharacterAgent[],
     callbacks: ActivityCallbacks,
-    preferredActivity?: OutdoorCatActivity
+    preferredActivity?: OutdoorCatActivity,
+    weather: WeatherKind = 'clear',
+    timeOfDay: TimeOfDay = 'afternoon',
+    preferredSeatId?: OutdoorSeatId
   ): boolean {
     return this.doors.triggerCatFlapTrip(
       pet,
@@ -896,7 +944,10 @@ export class HouseholdActivityDirector {
       agents,
       allAgents,
       callbacks,
-      preferredActivity
+      preferredActivity,
+      weather,
+      timeOfDay,
+      preferredSeatId
     );
   }
 
@@ -1345,7 +1396,7 @@ export class HouseholdActivityDirector {
       s.pendingBilliePraises = remaining;
     }
 
-    this.doors.updateDoorService(dt, grid, agents, allAgents, allowAuto, weather, callbacks);
+    this.doors.updateDoorService(dt, grid, agents, allAgents, allowAuto, weather, callbacks, timeOfDay);
     this.doors.updateCatFlapTrips(
       dt,
       grid,

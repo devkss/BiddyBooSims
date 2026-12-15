@@ -64,7 +64,7 @@ export class KandyRoutinesModule {
   ): boolean {
     if (this.state.smokePhase !== 'idle' || this.state.gardenSmokePhase !== 'idle') return false;
     const { kandy } = agents;
-    if (kandy.onStairs || kandy.inScriptOverride) return false;
+    if (kandy.isOutdoors || kandy.onStairs || kandy.inScriptOverride) return false;
     if (!props.hasIntactOnSurface('rustic_iron_coffee_table', 'cigarettes')) return false;
 
     const coffeeTable = registry.getAll().find((o) => o.def.defId === 'rustic_iron_coffee_table');
@@ -73,9 +73,6 @@ export class KandyRoutinesModule {
     const smokeSlot = slots.find((s) => s.slotId === 'grab_smoke') ?? slots[0];
     if (!smokeSlot) return false;
 
-    if (!kandy.walkToTile(grid, smokeSlot.approachTile, 'Grabbing cigarettes from table', allAgents)) {
-      return false;
-    }
     if (
       !this.state.leases.tryAcquire(kandy, {
         ownerId: 'kandy_smoke',
@@ -83,6 +80,10 @@ export class KandyRoutinesModule {
         onPreempt: () => this.teardownSmokeBreak(agents),
       })
     ) {
+      return false;
+    }
+    if (!kandy.walkToTile(grid, smokeSlot.approachTile, 'Grabbing cigarettes from table', allAgents)) {
+      this.state.leases.release(kandy, 'kandy_smoke');
       return false;
     }
 
@@ -843,7 +844,15 @@ export class KandyRoutinesModule {
     if (this.state.pendingRaniDoorOut) {
       const pending = this.state.pendingRaniDoorOut;
       this.state.pendingRaniDoorOut = null;
-      this.host.triggerRaniDoorService(grid, agents, allAgents, callbacks, pending.door, pending.activity);
+      this.host.triggerRaniDoorService(
+        grid,
+        agents,
+        allAgents,
+        callbacks,
+        pending.door,
+        pending.activity,
+        pending.seatId
+      );
     }
   }
 

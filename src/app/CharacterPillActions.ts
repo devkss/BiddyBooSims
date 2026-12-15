@@ -151,6 +151,7 @@ export function buildCharacterPillActions(
               canRunNow: () =>
                 isAgentFree(kandy) &&
                 activityDirector.smokeBreakPhase === 'idle' &&
+                !activityDirector.isKandyGardenSmoking &&
                 propManager.hasIntactOnSurface('rustic_iron_coffee_table', 'cigarettes'),
               execute: () =>
                 activityDirector.triggerKandySmokeBreak(
@@ -174,12 +175,16 @@ export function buildCharacterPillActions(
               label: '🌿🚬 Garden Smoke Break',
               agentIds: ['kandy'],
               dedupeKey: 'kandy:garden_smoke',
-              canRunNow: () =>
-                isAgentFree(kandy) &&
-                !activityDirector.isKandyGardenSmoking &&
-                getWeather() === 'clear' &&
-                getTimeOfDay() !== 'night' &&
-                propManager.hasIntactOnSurface('rustic_iron_coffee_table', 'cigarettes'),
+              evaluate: () => {
+                if (
+                  getWeather() !== 'clear' ||
+                  getTimeOfDay() === 'night' ||
+                  !propManager.hasIntactOnSurface('rustic_iron_coffee_table', 'cigarettes')
+                ) {
+                  return 'drop';
+                }
+                return isAgentFree(kandy) && !activityDirector.isKandyGardenSmoking ? 'ready' : 'wait';
+              },
               execute: () =>
                 activityDirector.triggerKandyGardenSmoke(
                   navGrid,
@@ -680,16 +685,25 @@ export function buildCharacterPillActions(
               label: '🚪 Cat Flap Garden Trip',
               agentIds: ['raja'],
               dedupeKey: 'raja:cat_flap',
-              canRunNow: () => isAgentFree(raja) && !activityDirector.isCatUsingCatFlap('raja'),
+              evaluate: () => {
+                if (getWeather() !== 'clear' || getTimeOfDay() === 'night') return 'drop';
+                return isAgentFree(raja) && !activityDirector.isCatUsingCatFlap('raja')
+                  ? 'ready'
+                  : 'wait';
+              },
               execute: () =>
                 activityDirector.triggerCatFlapTrip(
                   raja,
                   navGrid,
                   activityAgents,
                   agents,
-                  activityCallbacks
+                  activityCallbacks,
+                  undefined,
+                  getWeather(),
+                  getTimeOfDay()
                 ),
               immediateToast: '🚪 Raja is zooming out through the Kitchen cat flap!',
+              droppedToast: '🌧️ Outdoor cat-flap trips require clear daytime weather.',
             }),
         },
         {
@@ -702,14 +716,21 @@ export function buildCharacterPillActions(
               label: '🌿⚡ Outdoor Garden Chase',
               agentIds: ['raja', 'milo'],
               dedupeKey: 'pair:garden_chase',
-              canRunNow: () =>
-                isAgentFree(raja) &&
-                isAgentFree(milo) &&
-                raja.floor === 0 &&
-                milo.floor === 0 &&
-                getWeather() === 'clear' &&
-                getTimeOfDay() !== 'night' &&
-                !activityDirector.isOutdoorGardenChaseActive,
+              evaluate: () => {
+                if (
+                  getWeather() !== 'clear' ||
+                  getTimeOfDay() === 'night' ||
+                  raja.floor !== 0 ||
+                  milo.floor !== 0
+                ) {
+                  return 'drop';
+                }
+                return isAgentFree(raja) &&
+                  isAgentFree(milo) &&
+                  !activityDirector.isOutdoorGardenChaseActive
+                  ? 'ready'
+                  : 'wait';
+              },
               execute: () =>
                 activityDirector.triggerOutdoorRajaMiloChase(
                   navGrid,
@@ -721,6 +742,7 @@ export function buildCharacterPillActions(
                   true
                 ),
               immediateToast: '🌿⚡ Raja & Milo are racing out the cat flap for West Lawn chase!',
+              droppedToast: '🌧️ Outdoor Garden Chase needs clear daytime weather & both pets downstairs.',
             }),
         },
         {
@@ -733,7 +755,12 @@ export function buildCharacterPillActions(
               label: '🌿🐾 Roll on Lawn',
               agentIds: ['raja'],
               dedupeKey: 'raja:lawn_roll',
-              canRunNow: () => isAgentFree(raja) && !activityDirector.isCatUsingCatFlap('raja'),
+              evaluate: () => {
+                if (getWeather() !== 'clear' || getTimeOfDay() === 'night') return 'drop';
+                return isAgentFree(raja) && !activityDirector.isCatUsingCatFlap('raja')
+                  ? 'ready'
+                  : 'wait';
+              },
               execute: () =>
                 activityDirector.triggerCatFlapTrip(
                   raja,
@@ -741,9 +768,12 @@ export function buildCharacterPillActions(
                   activityAgents,
                   agents,
                   activityCallbacks,
-                  'lawn_roll'
+                  'lawn_roll',
+                  getWeather(),
+                  getTimeOfDay()
                 ),
               immediateToast: '🌿🐾 Raja is heading out to roll around on the sunlit lawn!',
+              droppedToast: '🌧️ Lawn rolling requires clear daytime weather.',
             }),
         },
         {
@@ -756,7 +786,12 @@ export function buildCharacterPillActions(
               label: '🛋️ Snooze on Patio Furniture',
               agentIds: ['raja'],
               dedupeKey: 'raja:patio_snooze',
-              canRunNow: () => isAgentFree(raja) && !activityDirector.isCatUsingCatFlap('raja'),
+              evaluate: () => {
+                if (getWeather() !== 'clear' || getTimeOfDay() === 'night') return 'drop';
+                return isAgentFree(raja) && !activityDirector.isCatUsingCatFlap('raja')
+                  ? 'ready'
+                  : 'wait';
+              },
               execute: () =>
                 activityDirector.triggerCatFlapTrip(
                   raja,
@@ -764,9 +799,12 @@ export function buildCharacterPillActions(
                   activityAgents,
                   agents,
                   activityCallbacks,
-                  'patio_snooze'
+                  'patio_snooze',
+                  getWeather(),
+                  getTimeOfDay()
                 ),
               immediateToast: '🛋️ Raja is popping out to snooze on the West Patio cushions!',
+              droppedToast: '🌧️ Patio snoozing requires clear daytime weather.',
             }),
         },
         {
@@ -870,16 +908,25 @@ export function buildCharacterPillActions(
               label: '🚪 Cat Flap Garden Trip',
               agentIds: ['billie'],
               dedupeKey: 'billie:cat_flap',
-              canRunNow: () => isAgentFree(billie) && !activityDirector.isCatUsingCatFlap('billie'),
+              evaluate: () => {
+                if (getWeather() !== 'clear' || getTimeOfDay() === 'night') return 'drop';
+                return isAgentFree(billie) && !activityDirector.isCatUsingCatFlap('billie')
+                  ? 'ready'
+                  : 'wait';
+              },
               execute: () =>
                 activityDirector.triggerCatFlapTrip(
                   billie,
                   navGrid,
                   activityAgents,
                   agents,
-                  activityCallbacks
+                  activityCallbacks,
+                  undefined,
+                  getWeather(),
+                  getTimeOfDay()
                 ),
               immediateToast: '🚪 Billie is heading out through the Kitchen cat flap!',
+              droppedToast: '🌧️ Outdoor cat-flap trips require clear daytime weather.',
             }),
         },
         {
@@ -892,7 +939,12 @@ export function buildCharacterPillActions(
               label: '🌿🐾 Roll on Lawn',
               agentIds: ['billie'],
               dedupeKey: 'billie:lawn_roll',
-              canRunNow: () => isAgentFree(billie) && !activityDirector.isCatUsingCatFlap('billie'),
+              evaluate: () => {
+                if (getWeather() !== 'clear' || getTimeOfDay() === 'night') return 'drop';
+                return isAgentFree(billie) && !activityDirector.isCatUsingCatFlap('billie')
+                  ? 'ready'
+                  : 'wait';
+              },
               execute: () =>
                 activityDirector.triggerCatFlapTrip(
                   billie,
@@ -900,9 +952,12 @@ export function buildCharacterPillActions(
                   activityAgents,
                   agents,
                   activityCallbacks,
-                  'lawn_roll'
+                  'lawn_roll',
+                  getWeather(),
+                  getTimeOfDay()
                 ),
               immediateToast: '🌿🐾 Billie is heading out for a sunny lawn roll!',
+              droppedToast: '🌧️ Lawn rolling requires clear daytime weather.',
             }),
         },
         {
@@ -915,7 +970,12 @@ export function buildCharacterPillActions(
               label: '🛋️ Snooze on Patio Furniture',
               agentIds: ['billie'],
               dedupeKey: 'billie:patio_snooze',
-              canRunNow: () => isAgentFree(billie) && !activityDirector.isCatUsingCatFlap('billie'),
+              evaluate: () => {
+                if (getWeather() !== 'clear' || getTimeOfDay() === 'night') return 'drop';
+                return isAgentFree(billie) && !activityDirector.isCatUsingCatFlap('billie')
+                  ? 'ready'
+                  : 'wait';
+              },
               execute: () =>
                 activityDirector.triggerCatFlapTrip(
                   billie,
@@ -923,9 +983,12 @@ export function buildCharacterPillActions(
                   activityAgents,
                   agents,
                   activityCallbacks,
-                  'patio_snooze'
+                  'patio_snooze',
+                  getWeather(),
+                  getTimeOfDay()
                 ),
               immediateToast: '🛋️ Billie is strolling out to snooze on the patio furniture!',
+              droppedToast: '🌧️ Patio snoozing requires clear daytime weather.',
             }),
         },
         {
@@ -1076,16 +1139,25 @@ export function buildCharacterPillActions(
             label: '🚪 Cat Flap Garden Trip',
             agentIds: ['milo'],
             dedupeKey: 'milo:cat_flap',
-            canRunNow: () => isAgentFree(milo) && !activityDirector.isCatUsingCatFlap('milo'),
+            evaluate: () => {
+              if (getWeather() !== 'clear' || getTimeOfDay() === 'night') return 'drop';
+              return isAgentFree(milo) && !activityDirector.isCatUsingCatFlap('milo')
+                ? 'ready'
+                : 'wait';
+            },
             execute: () =>
               activityDirector.triggerCatFlapTrip(
                 milo,
                 navGrid,
                 activityAgents,
                 agents,
-                activityCallbacks
+                activityCallbacks,
+                undefined,
+                getWeather(),
+                getTimeOfDay()
               ),
             immediateToast: '🚪 Milo is scampering out through the cat flap!',
+            droppedToast: '🌧️ Outdoor cat-flap trips require clear daytime weather.',
           }),
       },
       {
@@ -1098,14 +1170,21 @@ export function buildCharacterPillActions(
             label: '🌿⚡ Outdoor Garden Chase',
             agentIds: ['raja', 'milo'],
             dedupeKey: 'pair:garden_chase',
-            canRunNow: () =>
-              isAgentFree(raja) &&
-              isAgentFree(milo) &&
-              raja.floor === 0 &&
-              milo.floor === 0 &&
-              getWeather() === 'clear' &&
-              getTimeOfDay() !== 'night' &&
-              !activityDirector.isOutdoorGardenChaseActive,
+            evaluate: () => {
+              if (
+                getWeather() !== 'clear' ||
+                getTimeOfDay() === 'night' ||
+                raja.floor !== 0 ||
+                milo.floor !== 0
+              ) {
+                return 'drop';
+              }
+              return isAgentFree(raja) &&
+                isAgentFree(milo) &&
+                !activityDirector.isOutdoorGardenChaseActive
+                ? 'ready'
+                : 'wait';
+            },
             execute: () =>
               activityDirector.triggerOutdoorRajaMiloChase(
                 navGrid,
@@ -1117,6 +1196,7 @@ export function buildCharacterPillActions(
                 true
               ),
             immediateToast: '🌿⚡ Milo & Raja are sprinting out to play chase on the West Lawn!',
+            droppedToast: '🌧️ Outdoor Garden Chase needs clear daytime weather & both pets downstairs.',
           }),
       },
       {
@@ -1129,7 +1209,12 @@ export function buildCharacterPillActions(
             label: '🌿🐾 Roll on Lawn',
             agentIds: ['milo'],
             dedupeKey: 'milo:lawn_roll',
-            canRunNow: () => isAgentFree(milo) && !activityDirector.isCatUsingCatFlap('milo'),
+            evaluate: () => {
+              if (getWeather() !== 'clear' || getTimeOfDay() === 'night') return 'drop';
+              return isAgentFree(milo) && !activityDirector.isCatUsingCatFlap('milo')
+                ? 'ready'
+                : 'wait';
+            },
             execute: () =>
               activityDirector.triggerCatFlapTrip(
                 milo,
@@ -1137,9 +1222,12 @@ export function buildCharacterPillActions(
                 activityAgents,
                 agents,
                 activityCallbacks,
-                'lawn_roll'
+                'lawn_roll',
+                getWeather(),
+                getTimeOfDay()
               ),
             immediateToast: '🌿🐾 Milo is zooming out to roll around on the grass!',
+            droppedToast: '🌧️ Lawn rolling requires clear daytime weather.',
           }),
       },
       {
@@ -1152,7 +1240,12 @@ export function buildCharacterPillActions(
             label: '🛋️ Snooze on Patio Furniture',
             agentIds: ['milo'],
             dedupeKey: 'milo:patio_snooze',
-            canRunNow: () => isAgentFree(milo) && !activityDirector.isCatUsingCatFlap('milo'),
+            evaluate: () => {
+              if (getWeather() !== 'clear' || getTimeOfDay() === 'night') return 'drop';
+              return isAgentFree(milo) && !activityDirector.isCatUsingCatFlap('milo')
+                ? 'ready'
+                : 'wait';
+            },
             execute: () =>
               activityDirector.triggerCatFlapTrip(
                 milo,
@@ -1160,9 +1253,12 @@ export function buildCharacterPillActions(
                 activityAgents,
                 agents,
                 activityCallbacks,
-                'patio_snooze'
+                'patio_snooze',
+                getWeather(),
+                getTimeOfDay()
               ),
             immediateToast: '🛋️ Milo is heading out to snooze on the West Patio furniture!',
+            droppedToast: '🌧️ Patio snoozing requires clear daytime weather.',
           }),
       },
       {

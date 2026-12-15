@@ -132,11 +132,12 @@ export class ManualActionQueue {
   update(dt: number): string[] {
     if (this.items.length === 0) return [];
 
-    // 1. Prune expired stale actions
+    // 1. Prune expired stale actions & notify callers cleanly
     for (let i = this.items.length - 1; i >= 0; i--) {
       this.items[i].remainingTtl -= dt;
       if (this.items[i].remainingTtl <= 0) {
-        this.items.splice(i, 1);
+        const [expired] = this.items.splice(i, 1);
+        expired.onDropped?.();
       }
     }
 

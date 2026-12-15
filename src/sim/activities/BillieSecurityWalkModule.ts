@@ -475,11 +475,8 @@ export class BillieSecurityWalkModule {
           return;
         }
 
-        // Wait politely if another cat is actively pushing through the shared Back Door cat flap
-        const flapBusy = [...s.catFlapTrips.values()].some(
-          (t) => t.phase === 'pushing_out' || t.phase === 'pushing_in'
-        );
-        if (flapBusy) return;
+        // Wait politely if another cat/dog/intruder is actively pushing through the shared Back Door cat flap
+        if (s.isCatFlapBusy('billie')) return;
 
         billie.inScriptOverride = true;
         billie.stopWalking(false);
@@ -590,10 +587,7 @@ export class BillieSecurityWalkModule {
       const moveSpeed = billie.maxSpeed * billie.speedMultiplier;
       const reached = glideOutdoorAroundHouse(billie, CAT_FLAP_OUTSIDE_POS, moveSpeed, dt);
       if (reached) {
-        const flapBusy = [...s.catFlapTrips.values()].some(
-          (t) => t.phase === 'pushing_out' || t.phase === 'pushing_in'
-        );
-        if (flapBusy) return;
+        if (s.isCatFlapBusy('billie')) return;
         callbacks.setCatFlapOpen?.(1);
         callbacks.playSound?.('cat_flap');
         s.catFlapCloseTimer = 0.85;

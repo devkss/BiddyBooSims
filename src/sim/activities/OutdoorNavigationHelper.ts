@@ -435,7 +435,8 @@ export class OutdoorActivityHelper {
     pet: CharacterAgent,
     door: ExteriorDoorKind,
     preferredActivity: OutdoorCatActivity | undefined,
-    callbacks: ActivityCallbacks
+    callbacks: ActivityCallbacks,
+    preferredSeatId?: OutdoorSeatId
   ): OutdoorActivityRun {
     const isMilo = pet.id === 'milo';
     const canPatioSnooze = door === 'back';
@@ -480,7 +481,7 @@ export class OutdoorActivityHelper {
 
     let reservedSeat: OutdoorPatioSeatSpec | null = null;
     if (kind === 'patio_snooze') {
-      reservedSeat = this.reserveOutdoorSeat(pet.id);
+      reservedSeat = this.reserveOutdoorSeat(pet.id, preferredSeatId);
       if (!reservedSeat) {
         kind = 'lawn_roll';
       }

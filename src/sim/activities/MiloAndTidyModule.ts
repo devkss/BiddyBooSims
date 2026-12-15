@@ -1054,8 +1054,10 @@ export class MiloAndTidyModule {
       !this.state.isAgentReservedForManual('kandy') &&
       isRoutineAutoEnabled('kandyTidy') &&
       this.state.tidyCooldown <= 0 &&
+      !kandy.isOutdoors &&
       !kandy.onStairs &&
       !kandy.inScriptOverride &&
+      !this.state.leases.hasLease(kandy) &&
       kandy.floor === 0 &&
       kandy.path.length === 0
     ) {

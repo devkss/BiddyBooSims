@@ -210,7 +210,7 @@ export interface SimStudioControllerOptions {
 
 /**
  * Unified 2-Tab Live Side Drawer right inside the 3D Dollhouse:
- * - Tab 1 (`🎛️ SIM Controls`): Presets, live clock/speeds, 10 interruption switches, 23 routine cooldowns & on/off toggles, 22 durations, 7 probabilities & JSON export/import.
+ * - Tab 1 (`🎛️ SIM Controls`): Presets, live clock/speeds, 10 interruption switches, 27 routine cooldowns & on/off toggles, 27 durations, 7 probabilities & JSON export/import.
  * - Tab 2 (`🧪 Test Harness`): Environment controls, 13 edge-case scenarios, 5 Set Scenes, Cast Teleporter, live cast/cooldown/queue diagnostics & scrolling event trace log.
  */
 export class SimStudioController {

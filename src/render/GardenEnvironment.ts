@@ -1420,7 +1420,7 @@ export class GardenEnvironment {
   }
 
   private updateAmbientFeederBirds(dt: number): void {
-    const sheltered = this.currentTimeOfDay === 'night' || this.currentWeather === 'rain';
+    const sheltered = this.currentTimeOfDay === 'night' || this.currentWeather !== 'clear';
 
     for (const b of this.feederBirds) {
       const perch: FeederPerchSpec = FEEDER_PERCH_SPOTS[b.perchIdx];

@@ -213,16 +213,19 @@ export function buildWestGardenStructure(): WestGardenBuildResult {
     arm.castShadow = true;
     sofaGroup.add(arm);
   }
-  // Plush seat & backrest grey cushions
+  // Plush seat & backrest grey cushions (West cushion -> patio_sofa_west, East cushion -> patio_sofa_east)
   for (const cx of [-0.42, 0.42]) {
+    const cushionSeatId = cx < 0 ? 'patio_sofa_west' : 'patio_sofa_east';
     const seatCush = new THREE.Mesh(new THREE.BoxGeometry(0.81, 0.11, 0.66), cushionMat);
     seatCush.position.set(cx, 0.37, 0.02);
     seatCush.castShadow = true;
     seatCush.receiveShadow = true;
+    seatCush.userData.westPatioSeat = cushionSeatId;
     const backCush = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.34, 0.15), cushionLightMat);
     backCush.position.set(cx, 0.57, -0.22);
     backCush.rotation.x = -0.14;
     backCush.castShadow = true;
+    backCush.userData.westPatioSeat = cushionSeatId;
     sofaGroup.add(seatCush, backCush);
   }
   furnitureGroup.add(sofaGroup);
@@ -251,7 +254,9 @@ export function buildWestGardenStructure(): WestGardenBuildResult {
   furnitureGroup.add(chairGroup);
 
   sofaGroup.traverse((obj) => {
-    obj.userData.westPatioSeat = 'patio_sofa_west';
+    if (!obj.userData.westPatioSeat) {
+      obj.userData.westPatioSeat = obj.position.x > 0 ? 'patio_sofa_east' : 'patio_sofa_west';
+    }
   });
   chairGroup.traverse((obj) => {
     obj.userData.westPatioSeat = 'patio_rattan_chair';

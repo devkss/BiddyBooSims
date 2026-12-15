@@ -29,6 +29,8 @@ export type RoutineKey =
   | 'bowlGuard'
   | 'playChase'
   | 'billieSecurityWalk'
+  | 'arcadeGame'
+  | 'readingBook'
   | 'setScenes'
   | 'ambientChat';
 
@@ -75,6 +77,8 @@ export interface RoutineDurationConfig {
   tugRaniDragSec: number;
   tugSulkSec: number;
   playChaseSec: number;
+  arcadePlaySec: number;
+  readingSec: number;
 }
 
 export interface RoutineProbabilityConfig {
@@ -190,6 +194,8 @@ export function createDefaultSimConfig(): SimConfig {
       bowlGuard: { enabled: true, cooldownSec: 8 },
       playChase: { enabled: true, cooldownSec: 22 },
       billieSecurityWalk: { enabled: true, cooldownSec: 68 },
+      arcadeGame: { enabled: true, cooldownSec: 64 },
+      readingBook: { enabled: true, cooldownSec: 72 },
       setScenes: { enabled: true, cooldownSec: 115 },
       ambientChat: { enabled: true, cooldownSec: 20 },
     },
@@ -214,6 +220,8 @@ export function createDefaultSimConfig(): SimConfig {
       tugRaniDragSec: 3.4,
       tugSulkSec: 4.2,
       playChaseSec: 11.5,
+      arcadePlaySec: 14.0,
+      readingSec: 22.0,
     },
     probabilities: {
       toiletPooChance: 0.5,
@@ -424,6 +432,8 @@ export function sanitizeSimConfig(raw: unknown): SimConfig {
     tugRaniDragSec: readNum(dur, 'tugRaniDragSec', def.durations.tugRaniDragSec, 1.2, 8.0),
     tugSulkSec: readNum(dur, 'tugSulkSec', def.durations.tugSulkSec, 1.0, 12.0),
     playChaseSec: readNum(dur, 'playChaseSec', def.durations.playChaseSec, 4.0, 25.0),
+    arcadePlaySec: readNum(dur, 'arcadePlaySec', def.durations.arcadePlaySec, 4.0, 35.0),
+    readingSec: readNum(dur, 'readingSec', def.durations.readingSec, 6.0, 45.0),
   };
 
   cfg.probabilities = {

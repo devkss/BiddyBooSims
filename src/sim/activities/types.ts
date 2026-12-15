@@ -116,6 +116,12 @@ export interface ActivityCallbacks {
     posA?: { x: number; y: number; z: number },
     posB?: { x: number; y: number; z: number }
   ) => void;
+  /** Optional callback to display/hide Kandy's parked open book on the Coffee Table during a reading interruption */
+  setParkedBookVFX?: (
+    genre: BookGenre | null,
+    tableCenter?: { x: number; y: number; z: number },
+    rotationDeg?: number
+  ) => void;
 }
 
 export type DoorServicePhase =
@@ -246,6 +252,31 @@ export type BillieSecurityWalkPhase =
   | 'scanning_garden'
   | 'to_flap_in'
   | 'pushing_in';
+
+export type BookGenre = 'comic_book' | 'it_manual' | 'sport_book';
+
+export type ArcadeGamePhase = 'idle' | 'walking' | 'playing' | 'reacting';
+
+export interface ArcadeGameOptions {
+  /** Deterministic override for unit tests ('high_score' cheers, 'moan' groans) */
+  forcedOutcome?: 'high_score' | 'moan';
+}
+
+export type ReadingBookPhase =
+  | 'idle'
+  | 'to_bookshelf'
+  | 'to_seat'
+  | 'reading'
+  | 'to_parked_book'
+  | 'returning_book';
+
+export interface PausedReadingState {
+  readerId: string;
+  genre: BookGenre;
+  remainingSec: number;
+  parkedOnTable: boolean;
+  resumeDelaySec: number;
+}
 
 export interface MiloTugOptions {
   /** Optional per-cat accept/refuse overrides (for deterministic tests or directed play) */
@@ -707,6 +738,28 @@ export class ActivityState {
   billieSecurityCooldown = 68;
   billieSecurityRepathRetries = 0;
 
+  // 16. Living Room 2-Player Retro Arcade Machine (V2.51 — 1P solo or 2P co-op/vs + high-score cheer/moan!)
+  arcadePhase: ArcadeGamePhase = 'idle';
+  arcadePlayer1: CharacterAgent | null = null;
+  arcadePlayer2: CharacterAgent | null = null;
+  arcadeOutcome: 'high_score' | 'moan' = 'high_score';
+  arcadeTimer = 0;
+  arcadeBeepTimer = 0;
+  arcadeHardTimeout = 0;
+  arcadeCooldown = 64;
+  arcadeRepathRetries = 0;
+
+  // 17. White & Oak Bookshelf Resumable Reading (V2.51 — Comic / IT Manual / Sport Book + Coffee Table park/resume!)
+  readingPhase: ReadingBookPhase = 'idle';
+  readingAgent: CharacterAgent | null = null;
+  readingGenre: BookGenre = 'comic_book';
+  readingRemainingSec = 0;
+  readingPageFlipTimer = 0;
+  readingHardTimeout = 0;
+  readingCooldown = 72;
+  readingRepathRetries = 0;
+  pausedReading: PausedReadingState | null = null;
+
   /** Per-tick predicate supplied by main.ts/ManualActionQueue so autonomous Tier 4 routines yield to queued Tier 3 player commands. */
   isAgentReservedForManual: (agentId: string) => boolean = () => false;
 
@@ -732,6 +785,8 @@ export class ActivityState {
     this.bellyCooldown = Math.max(this.bellyCooldown, b + 7.5);
     this.tugCooldown = Math.max(this.tugCooldown, b + 8.1);
     this.billieSecurityCooldown = Math.max(this.billieSecurityCooldown, b + 8.7);
+    this.arcadeCooldown = Math.max(this.arcadeCooldown, b + 9.2);
+    this.readingCooldown = Math.max(this.readingCooldown, b + 9.8);
   }
 
   getAutoCooldownSnapshot(): Record<string, number> {
@@ -751,6 +806,8 @@ export class ActivityState {
       belly: this.bellyCooldown,
       tug: this.tugCooldown,
       billieSecurityWalk: this.billieSecurityCooldown,
+      arcadeGame: this.arcadeCooldown,
+      readingBook: this.readingCooldown,
     };
   }
 
@@ -771,6 +828,8 @@ export class ActivityState {
     this.bellyCooldown = 0;
     this.tugCooldown = 0;
     this.billieSecurityCooldown = 0;
+    this.arcadeCooldown = 0;
+    this.readingCooldown = 0;
   }
 
   /** Live phase snapshot for every household routine (powers Test Harness live monitor). */
@@ -794,6 +853,13 @@ export class ActivityState {
       belly: this.bellyPhase === 'idle' ? 'idle' : `${this.bellyPhase}(${this.bellyPetId ?? '?'})`,
       tug: this.tugPhase === 'idle' ? 'idle' : `${this.tugPhase}(r${this.tugRound})`,
       billieSecurityWalk: this.billieSecurityPhase,
+      arcadeGame: this.arcadePhase,
+      readingBook:
+        this.readingPhase !== 'idle'
+          ? `${this.readingPhase}(${this.readingGenre})`
+          : this.pausedReading
+            ? `paused(${this.pausedReading.genre})`
+            : 'idle',
     };
   }
 }
@@ -853,5 +919,21 @@ export interface ActivityHost {
     agents: ActivityAgents,
     callbacks: ActivityCallbacks,
     grid?: NavGrid
+  ): void;
+  teardownArcadeGame(
+    grid: NavGrid | undefined,
+    allAgents: readonly CharacterAgent[] | undefined
+  ): void;
+  pauseReadingForInterruption(
+    registry: WorldRegistry,
+    callbacks: ActivityCallbacks,
+    grid?: NavGrid,
+    allAgents?: readonly CharacterAgent[]
+  ): void;
+  teardownReading(
+    callbacks: ActivityCallbacks,
+    clearPaused: boolean,
+    grid?: NavGrid,
+    allAgents?: readonly CharacterAgent[]
   ): void;
 }

@@ -11,6 +11,7 @@ import {
 } from '../dialogue/routineComments';
 import type { TimeOfDay, WeatherKind } from '../dialogue/types';
 import { AgentLeaseManager } from './AgentLeaseManager';
+import { ArcadeAndReadingModule } from './activities/ArcadeAndReadingModule';
 import { BellyAndTugModule } from './activities/BellyAndTugModule';
 import { BillieSecurityWalkModule } from './activities/BillieSecurityWalkModule';
 import { DoorAndIntruderModule } from './activities/DoorAndIntruderModule';
@@ -24,8 +25,11 @@ import {
   type ActivityAgents,
   type ActivityCallbacks,
   type ActivityHost,
+  type ArcadeGameOptions,
+  type ArcadeGamePhase,
   type BellyRubPhase,
   type BillieSecurityWalkPhase,
+  type BookGenre,
   type CatFlapPetId,
   type DoorServicePhase,
   type ExteriorDoorKind,
@@ -44,6 +48,7 @@ import {
   type RajaLaserPhase,
   type RajaTPPhase,
   type RaniMirrorPhase,
+  type ReadingBookPhase,
   type SmokeBreakPhase,
   type StoredItemHome,
 } from './activities/types';
@@ -58,8 +63,11 @@ export { THOR_INSCRIPTION_QUOTE };
 export type {
   ActivityAgents,
   ActivityCallbacks,
+  ArcadeGameOptions,
+  ArcadeGamePhase,
   BellyRubPhase,
   BillieSecurityWalkPhase,
+  BookGenre,
   ExteriorDoorKind,
   GardenFlowerKind,
   GingerIntruderPhase,
@@ -75,6 +83,7 @@ export type {
   RajaLaserPhase,
   RajaTPPhase,
   RaniMirrorPhase,
+  ReadingBookPhase,
 };
 
 /**
@@ -93,6 +102,7 @@ export class HouseholdActivityDirector {
   private readonly pranks: PetPranksAndMirrorModule;
   private readonly bellyAndTug: BellyAndTugModule;
   private readonly billieSecurity: BillieSecurityWalkModule;
+  private readonly arcadeAndReading: ArcadeAndReadingModule;
 
   constructor(leases: AgentLeaseManager = new AgentLeaseManager()) {
     this.state = new ActivityState(leases);
@@ -122,6 +132,12 @@ export class HouseholdActivityDirector {
         this.bellyAndTug.teardownMiloTugRope(agents, registry, callbacks, grid),
       teardownBillieSecurityWalk: (agents, callbacks, grid) =>
         this.billieSecurity.teardownSecurityWalk(agents, callbacks, grid),
+      teardownArcadeGame: (grid, allAgents) =>
+        this.arcadeAndReading.teardownArcadeGame(grid, allAgents),
+      pauseReadingForInterruption: (registry, callbacks, grid, allAgents) =>
+        this.arcadeAndReading.pauseReadingForInterruption(registry, callbacks, grid, allAgents),
+      teardownReading: (callbacks, clearPaused, grid, allAgents) =>
+        this.arcadeAndReading.teardownReading(callbacks, clearPaused, grid, allAgents),
     };
 
     this.doors = new DoorAndIntruderModule(this.state, this.outdoor, host);
@@ -130,6 +146,7 @@ export class HouseholdActivityDirector {
     this.pranks = new PetPranksAndMirrorModule(this.state, this.outdoor, host);
     this.bellyAndTug = new BellyAndTugModule(this.state);
     this.billieSecurity = new BillieSecurityWalkModule(this.state);
+    this.arcadeAndReading = new ArcadeAndReadingModule(this.state);
   }
 
   get leases(): AgentLeaseManager {
@@ -345,6 +362,31 @@ export class HouseholdActivityDirector {
     return this.state.billieSecurityPhase;
   }
 
+  get isArcadeGameActive(): boolean {
+    return this.state.arcadePhase !== 'idle';
+  }
+
+  get arcadeGamePhase(): ArcadeGamePhase {
+    return this.state.arcadePhase;
+  }
+
+  get isReadingBookActive(): boolean {
+    return this.state.readingPhase !== 'idle';
+  }
+
+  get readingBookPhase(): ReadingBookPhase {
+    return this.state.readingPhase;
+  }
+
+  get hasPausedReading(): boolean {
+    return this.state.pausedReading !== null;
+  }
+
+  get readingBookGenre(): BookGenre | null {
+    if (this.state.readingPhase !== 'idle') return this.state.readingGenre;
+    return this.state.pausedReading?.genre ?? null;
+  }
+
   // ==================== HOME POSITIONS, TEARDOWNS & SET SCENE COORDINATION ====================
   syncHomePositions(registry: WorldRegistry): void {
     for (const obj of registry.getAll()) {
@@ -407,6 +449,8 @@ export class HouseholdActivityDirector {
     this.bellyAndTug.teardownBellyRoll(agents);
     this.bellyAndTug.teardownMiloTugRope(agents, registry, callbacks, grid);
     this.billieSecurity.teardownSecurityWalk(agents, callbacks, grid);
+    this.arcadeAndReading.teardownArcadeGame(grid, Object.values(agents).filter((a): a is CharacterAgent => Boolean(a)));
+    this.arcadeAndReading.teardownReading(callbacks, true, grid, Object.values(agents).filter((a): a is CharacterAgent => Boolean(a)));
     this.state.pendingRaniDoorOut = null;
     this.state.pendingBilliePraises = [];
     this.state.kandyTidyingPropId = null;
@@ -465,6 +509,10 @@ export class HouseholdActivityDirector {
     if (agentId === 'kandy') {
       if (this.state.smokePhase !== 'idle') this.kandy.teardownSmokeBreak(agents);
       if (this.state.coffeePhase !== 'idle') this.kandy.teardownKandyCoffee(agents, callbacks);
+      if (this.state.arcadePhase !== 'idle') this.arcadeAndReading.teardownArcadeGame(grid);
+      if (this.state.readingPhase !== 'idle' || this.state.pausedReading) {
+        this.arcadeAndReading.teardownReading(callbacks, true, grid);
+      }
       if (this.state.kandyTidyingPropId) {
         this.state.kandyTidyingPropId = null;
         this.state.kandyTidyTimeout = 0;
@@ -537,6 +585,8 @@ export class HouseholdActivityDirector {
       this.kandy.teardownSmokeBreak(agents);
       this.kandy.teardownKandyToilet(agents, callbacks, registry, grid);
       this.kandy.teardownKandyCoffee(agents, callbacks);
+      this.arcadeAndReading.teardownArcadeGame(grid);
+      this.arcadeAndReading.pauseReadingForInterruption(registry, callbacks, grid);
       this.state.pendingRaniDoorOut = null;
       this.state.kandyTidyingPropId = null;
       this.state.kandyTidyTimeout = 0;
@@ -936,6 +986,48 @@ export class HouseholdActivityDirector {
     );
   }
 
+  triggerArcadeGame(
+    player1: CharacterAgent,
+    player2: CharacterAgent | null,
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks,
+    options?: ArcadeGameOptions
+  ): boolean {
+    return this.arcadeAndReading.triggerArcadeGame(
+      player1,
+      player2,
+      grid,
+      registry,
+      agents,
+      allAgents,
+      callbacks,
+      options
+    );
+  }
+
+  triggerReadingBook(
+    reader: CharacterAgent,
+    genre: BookGenre | undefined,
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks
+  ): boolean {
+    return this.arcadeAndReading.triggerReadingBook(
+      reader,
+      genre,
+      grid,
+      registry,
+      agents,
+      allAgents,
+      callbacks
+    );
+  }
+
   // ==================== FIXED-STEP UPDATE ====================
   update(
     dt: number,
@@ -972,6 +1064,8 @@ export class HouseholdActivityDirector {
     if (s.bellyCooldown > 0) s.bellyCooldown -= dt;
     if (s.tugCooldown > 0) s.tugCooldown -= dt;
     if (s.billieSecurityCooldown > 0) s.billieSecurityCooldown -= dt;
+    if (s.arcadeCooldown > 0) s.arcadeCooldown -= dt;
+    if (s.readingCooldown > 0) s.readingCooldown -= dt;
     if (s.catFlapCloseTimer > 0) {
       s.catFlapCloseTimer -= dt;
       if (s.catFlapCloseTimer <= 0) {
@@ -1130,6 +1224,26 @@ export class HouseholdActivityDirector {
       allowAuto,
       timeOfDay,
       weather,
+      callbacks
+    );
+    this.arcadeAndReading.updateArcadeGame(
+      dt,
+      grid,
+      registry,
+      agents,
+      allAgents,
+      allowAuto,
+      timeOfDay,
+      callbacks
+    );
+    this.arcadeAndReading.updateReadingBook(
+      dt,
+      grid,
+      registry,
+      agents,
+      allAgents,
+      allowAuto,
+      timeOfDay,
       callbacks
     );
     } finally {

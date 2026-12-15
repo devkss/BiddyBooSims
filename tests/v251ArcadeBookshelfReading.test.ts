@@ -1,11 +1,63 @@
 import * as THREE from 'three';
 import { afterEach, describe, expect, it } from 'vitest';
+import type { SoundEffectId } from '../src/audio/SoundEngine';
+import { CAST_REGISTRY } from '../src/config/castRegistry';
 import { OBJECT_CATALOG } from '../src/config/objectCatalog';
-import { resetSimConfig } from '../src/config/simConfig';
+import { createDefaultSimConfig, resetSimConfig } from '../src/config/simConfig';
 import { buildStylizedFurnitureMesh } from '../src/render/FurnitureMesh';
+import { AgentLeaseManager } from '../src/sim/AgentLeaseManager';
+import { CharacterAgent } from '../src/sim/CharacterAgent';
+import {
+  HouseholdActivityDirector,
+  type ActivityAgents,
+  type ActivityCallbacks,
+} from '../src/sim/HouseholdActivityDirector';
 import { LAYOUT_STORAGE_KEY, loadLayoutPlacements } from '../src/sim/LayoutStorage';
 import { NavGrid } from '../src/sim/NavGrid';
+import { TabletopPropManager } from '../src/sim/TabletopPropManager';
 import { WorldRegistry } from '../src/sim/WorldRegistry';
+
+function makeAgent(id: keyof typeof CAST_REGISTRY): CharacterAgent {
+  const d = CAST_REGISTRY[id];
+  return new CharacterAgent({
+    id: d.id,
+    displayName: d.displayName,
+    species: d.species,
+    startTile: d.startTile,
+    maxSpeed: d.maxSpeed,
+    radius: d.radius,
+    energyLevel: d.energyLevel,
+  });
+}
+
+function createActivityHarness(extraAgents: CharacterAgent[] = []) {
+  const grid = new NavGrid();
+  const world = new WorldRegistry(grid, true);
+  const props = new TabletopPropManager(false);
+  const leases = new AgentLeaseManager();
+  const director = new HouseholdActivityDirector(leases);
+  const agents: ActivityAgents = {
+    kandy: makeAgent('kandy'),
+    rani: makeAgent('rani'),
+    raja: makeAgent('raja'),
+    billie: makeAgent('billie'),
+    milo: makeAgent('milo'),
+    ginger: makeAgent('ginger'),
+  };
+  agents.ginger!.isOutdoors = true;
+  const allAgents = [agents.kandy, agents.rani, agents.raja, agents.billie, agents.milo, ...extraAgents];
+  const bubbles: Array<{ speakerId: string; text: string }> = [];
+  const sounds: SoundEffectId[] = [];
+  const parkedBooks: Array<string | null> = [];
+  const callbacks: ActivityCallbacks = {
+    showBubble: (speakerId, _label, _color, text) => bubbles.push({ speakerId, text }),
+    setDoorOpen: () => {},
+    setCatFlapOpen: () => {},
+    playSound: (id) => sounds.push(id),
+    runTransientWorldMutation: (fn) => fn(),
+  };
+  return { grid, world, props, leases, director, agents, allAgents, bubbles, sounds, parkedBooks, callbacks };
+}
 
 afterEach(() => {
   resetSimConfig();
@@ -133,5 +185,127 @@ describe('Milestone 2 (V2.51) — Living Room Arcade Machine, White/Oak Bookshel
     expect(loaded).not.toBeNull();
     expect(loaded!.some((p) => p.defId === 'arcade_machine' && p.x === 24 && p.z === 3 && p.rotation === 90)).toBe(true);
     expect(loaded!.some((p) => p.defId === 'white_oak_bookshelf' && p.x === 24 && p.z === 5 && p.rotation === 90)).toBe(true);
+  });
+
+  it('Task 2A: Kandy plays 1P Arcade solo with joystick pose, high-score cheer and game-over moan outcomes, and clean lease release', () => {
+    const def = createDefaultSimConfig();
+    expect(def.routines.arcadeGame).toBeDefined();
+    expect(def.durations.arcadePlaySec).toBe(14);
+
+    // 1. High-score cheer outcome
+    const hWin = createActivityHarness();
+    expect(
+      hWin.director.triggerArcadeGame(
+        hWin.agents.kandy,
+        null,
+        hWin.grid,
+        hWin.world,
+        hWin.agents,
+        hWin.allAgents,
+        hWin.callbacks,
+        { forcedOutcome: 'high_score' }
+      )
+    ).toBe(true);
+    expect(hWin.director.isArcadeGameActive).toBe(true);
+
+    let sawPlaying = false;
+    let sawCheer = false;
+    for (let tick = 0; tick < 800; tick++) {
+      hWin.director.update(0.05, hWin.grid, hWin.world, hWin.props, hWin.agents, hWin.allAgents, false, 'afternoon', 'clear', hWin.callbacks);
+      for (const a of hWin.allAgents) a.update(0.05, hWin.grid, hWin.world, hWin.allAgents, false, 'afternoon');
+      if (hWin.agents.kandy.kandyAction === 'play_arcade') sawPlaying = true;
+      if (hWin.agents.kandy.kandyAction === 'arcade_cheer') sawCheer = true;
+      if (!hWin.director.isArcadeGameActive) break;
+    }
+
+    expect(hWin.director.isArcadeGameActive).toBe(false);
+    expect(hWin.director.arcadeGamePhase).toBe('idle');
+    expect(sawPlaying).toBe(true);
+    expect(sawCheer).toBe(true);
+    expect(hWin.sounds).toContain('arcade_beep');
+    expect(hWin.sounds).toContain('arcade_cheer');
+    expect(hWin.agents.kandy.kandyAction).toBe('none');
+    expect(hWin.leases.hasLease(hWin.agents.kandy)).toBe(false);
+    expect(hWin.bubbles.some((b) => b.speakerId === 'kandy' && b.text.toLowerCase().includes('score'))).toBe(true);
+
+    // 2. Game-over moan outcome
+    const hLose = createActivityHarness();
+    expect(
+      hLose.director.triggerArcadeGame(
+        hLose.agents.kandy,
+        null,
+        hLose.grid,
+        hLose.world,
+        hLose.agents,
+        hLose.allAgents,
+        hLose.callbacks,
+        { forcedOutcome: 'moan' }
+      )
+    ).toBe(true);
+
+    let sawMoan = false;
+    for (let tick = 0; tick < 800; tick++) {
+      hLose.director.update(0.05, hLose.grid, hLose.world, hLose.props, hLose.agents, hLose.allAgents, false, 'afternoon', 'clear', hLose.callbacks);
+      for (const a of hLose.allAgents) a.update(0.05, hLose.grid, hLose.world, hLose.allAgents, false, 'afternoon');
+      if (hLose.agents.kandy.kandyAction === 'arcade_moan') sawMoan = true;
+      if (!hLose.director.isArcadeGameActive) break;
+    }
+
+    expect(hLose.director.isArcadeGameActive).toBe(false);
+    expect(sawMoan).toBe(true);
+    expect(hLose.sounds).toContain('arcade_moan');
+    expect(hLose.leases.hasLease(hLose.agents.kandy)).toBe(false);
+  });
+
+  it('Task 2B: supports 2-Player side-by-side human arcade play (Kandy + Max) and releases both leases on completion or cancelAll', () => {
+    const max = makeAgent('max');
+    max.floor = 0;
+    max.position = { x: 10.25, y: 0, z: 2.25 };
+    const h = createActivityHarness([max]);
+
+    expect(
+      h.director.triggerArcadeGame(
+        h.agents.kandy,
+        max,
+        h.grid,
+        h.world,
+        h.agents,
+        h.allAgents,
+        h.callbacks,
+        { forcedOutcome: 'high_score' }
+      )
+    ).toBe(true);
+
+    let sawBothPlaying = false;
+    let sawMaxReact = false;
+    for (let tick = 0; tick < 900; tick++) {
+      h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'afternoon', 'clear', h.callbacks);
+      for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
+      if (h.agents.kandy.kandyAction === 'play_arcade' && max.kandyAction === 'play_arcade') {
+        sawBothPlaying = true;
+      }
+      if (max.kandyAction === 'arcade_cheer' || max.kandyAction === 'arcade_moan') {
+        sawMaxReact = true;
+      }
+      if (!h.director.isArcadeGameActive) break;
+    }
+
+    expect(h.director.isArcadeGameActive).toBe(false);
+    expect(sawBothPlaying).toBe(true);
+    expect(sawMaxReact).toBe(true);
+    expect(h.leases.hasLease(h.agents.kandy)).toBe(false);
+    expect(h.leases.hasLease(max)).toBe(false);
+    expect(max.kandyAction).toBe('none');
+
+    // Mid-game cancelAll cleans up BOTH players atomically!
+    expect(
+      h.director.triggerArcadeGame(h.agents.kandy, max, h.grid, h.world, h.agents, h.allAgents, h.callbacks)
+    ).toBe(true);
+    h.director.cancelAll(h.agents, h.world, h.callbacks, h.grid);
+    expect(h.director.isArcadeGameActive).toBe(false);
+    expect(h.leases.hasLease(h.agents.kandy)).toBe(false);
+    expect(h.leases.hasLease(max)).toBe(false);
+    expect(h.agents.kandy.kandyAction).toBe('none');
+    expect(max.kandyAction).toBe('none');
   });
 });

@@ -35,7 +35,10 @@ export type CarriedPropKind =
   | 'coffee_mug'
   | 'kettle'
   | 'spray_bottle'
-  | 'laser_pointer';
+  | 'laser_pointer'
+  | 'comic_book'
+  | 'it_manual'
+  | 'sport_book';
 export type KandyRoutineAction =
   | 'none'
   | 'pull_trousers_down'
@@ -50,7 +53,11 @@ export type KandyRoutineAction =
   | 'spray_bottle'
   | 'laser_pointer'
   | 'clean_tp'
-  | 'belly_rub';
+  | 'belly_rub'
+  | 'play_arcade'
+  | 'arcade_cheer'
+  | 'arcade_moan'
+  | 'read_book';
 export type MiloRoutineAction =
   | 'none'
   | 'teddy_hump'

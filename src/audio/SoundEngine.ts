@@ -67,7 +67,11 @@ export type SoundEffectId =
   | 'cat_chatter'
   | 'laser_click'
   | 'mirror_magic'
-  | 'car_roof_motor';
+  | 'car_roof_motor'
+  | 'arcade_beep'
+  | 'arcade_cheer'
+  | 'arcade_moan'
+  | 'book_page_flip';
 
 const MIN_INTERVAL_MS: Partial<Record<SoundEffectId, number>> = {
   meow_rani: 650,
@@ -519,6 +523,18 @@ export class SoundEngine {
         break;
       case 'car_roof_motor':
         this.synthCarRoofMotor(ctx, t);
+        break;
+      case 'arcade_beep':
+        this.synthArcadeBeep(ctx, t);
+        break;
+      case 'arcade_cheer':
+        this.synthArcadeCheer(ctx, t);
+        break;
+      case 'arcade_moan':
+        this.synthArcadeMoan(ctx, t);
+        break;
+      case 'book_page_flip':
+        this.synthBookPageFlip(ctx, t);
         break;
     }
   }
@@ -1819,5 +1835,84 @@ export class SoundEngine {
 
     // Final crisp BMW roof confirmation latch click & soft chime
     this.synthPop(ctx, t + 3.65, 520, 260, 0.055, 0.18);
+  }
+
+  /** Crisp 8-bit retro arcade joystick/button action blip. */
+  private synthArcadeBeep(ctx: AudioContext, t: number): void {
+    const notes = [440, 660, 587.33];
+    for (let i = 0; i < notes.length; i++) {
+      const nt = t + i * 0.055;
+      const osc = ctx.createOscillator();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(notes[i], nt);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, nt);
+      g.gain.linearRampToValueAtTime(0.07 * this.masterGain, nt + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, nt + 0.048);
+      osc.connect(g).connect(this.getOutputNode(ctx));
+      osc.start(nt);
+      osc.stop(nt + 0.052);
+    }
+  }
+
+  /** Joyful 8-bit New High Score ascending chiptune fanfare! */
+  private synthArcadeCheer(ctx: AudioContext, t: number): void {
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+    for (let i = 0; i < notes.length; i++) {
+      const nt = t + i * 0.08;
+      const osc = ctx.createOscillator();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(notes[i], nt);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, nt);
+      g.gain.linearRampToValueAtTime(0.095 * this.masterGain, nt + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, nt + (i === notes.length - 1 ? 0.34 : 0.11));
+      osc.connect(g).connect(this.getOutputNode(ctx));
+      osc.start(nt);
+      osc.stop(nt + (i === notes.length - 1 ? 0.36 : 0.12));
+    }
+  }
+
+  /** Comedic retro descending Game Over womp-womp-womp! */
+  private synthArcadeMoan(ctx: AudioContext, t: number): void {
+    const notes = [392.0, 369.99, 349.23, 293.66];
+    for (let i = 0; i < notes.length; i++) {
+      const nt = t + i * 0.13;
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(notes[i], nt);
+      if (i === notes.length - 1) {
+        osc.frequency.exponentialRampToValueAtTime(220, nt + 0.34);
+      }
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(900, nt);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, nt);
+      g.gain.linearRampToValueAtTime(0.08 * this.masterGain, nt + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, nt + (i === notes.length - 1 ? 0.38 : 0.12));
+      osc.connect(lp).connect(g).connect(this.getOutputNode(ctx));
+      osc.start(nt);
+      osc.stop(nt + (i === notes.length - 1 ? 0.4 : 0.13));
+    }
+  }
+
+  /** Soft papery book page-flip rustle! */
+  private synthBookPageFlip(ctx: AudioContext, t: number): void {
+    if (!this.noiseBuffer) return;
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1600, t);
+    bp.frequency.exponentialRampToValueAtTime(3200, t + 0.09);
+    bp.Q.setValueAtTime(2.2, t);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.09 * this.masterGain, t + 0.025);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+    noise.connect(bp).connect(g).connect(this.getOutputNode(ctx));
+    noise.start(t);
+    noise.stop(t + 0.13);
   }
 }

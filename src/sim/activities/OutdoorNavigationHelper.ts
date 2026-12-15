@@ -11,12 +11,15 @@ import type { NavGrid } from '../NavGrid';
 import { findNearestUnoccupiedWalkableTile } from '../Occupancy';
 import type { WorldRegistry } from '../WorldRegistry';
 import {
+  OUTDOOR_PATIO_SEATS,
   clampPointClearOfGroundObstacles,
   computeNextOutdoorSteerPoint,
   hasClearOutdoorLineOfSight,
   segmentCrossesAnyFenceOrWall,
   segmentIntersectsRect2D,
   type OutdoorNavMode,
+  type OutdoorPatioSeatSpec,
+  type OutdoorSeatId,
 } from './OutdoorWorldGraph';
 import {
   GRASS_Y,
@@ -356,6 +359,38 @@ export class OutdoorActivityHelper {
       this.state.squirrelOwnerCatId = null;
       callbacks.setGardenSquirrelState?.(false);
     }
+    this.releaseOutdoorSeatFor(catId);
+  }
+
+  /** Reserves an unoccupied West Patio sofa/chair cushion for a pet or Kandy (zero stacking!). */
+  reserveOutdoorSeat(
+    agentId: string,
+    preferredSeatId?: OutdoorSeatId
+  ): OutdoorPatioSeatSpec | null {
+    this.releaseOutdoorSeatFor(agentId);
+    const ordered: OutdoorPatioSeatSpec[] = preferredSeatId
+      ? [
+          ...OUTDOOR_PATIO_SEATS.filter((s) => s.id === preferredSeatId),
+          ...OUTDOOR_PATIO_SEATS.filter((s) => s.id !== preferredSeatId),
+        ]
+      : [...OUTDOOR_PATIO_SEATS];
+    for (const seat of ordered) {
+      const occupant = this.state.outdoorSeatOccupancy.get(seat.id);
+      if (!occupant || occupant === agentId) {
+        this.state.outdoorSeatOccupancy.set(seat.id, agentId);
+        return seat;
+      }
+    }
+    return null;
+  }
+
+  /** Releases any West Patio sofa/chair cushion currently reserved by `agentId`. */
+  releaseOutdoorSeatFor(agentId: string): void {
+    for (const [seatId, owner] of [...this.state.outdoorSeatOccupancy.entries()]) {
+      if (owner === agentId) {
+        this.state.outdoorSeatOccupancy.delete(seatId);
+      }
+    }
   }
 
   /**
@@ -395,7 +430,7 @@ export class OutdoorActivityHelper {
     return { x: fallback.x, y: GRASS_Y, z: fallback.z };
   }
 
-  // ==================== 1a. OUTDOOR LAWN ACTIVITIES (BIRD CHASE, SQUIRREL CHASE & GRASS POO -> FLOWER/ROSE/CANDY STICK!) ====================
+  // ==================== 1a. OUTDOOR LAWN ACTIVITIES (BIRD/SQUIRREL CHASE, LAWN ROLL, PATIO SNOOZE & GRASS POO!) ====================
   createOutdoorActivityRun(
     pet: CharacterAgent,
     door: ExteriorDoorKind,
@@ -403,25 +438,52 @@ export class OutdoorActivityHelper {
     callbacks: ActivityCallbacks
   ): OutdoorActivityRun {
     const isMilo = pet.id === 'milo';
-    // Milo chooses 50/50 Squirrel Chase vs Grass Poo (Candy Stick!); cats split 1/3 Bird, 1/3 Squirrel, 1/3 Poo!
+    const canPatioSnooze = door === 'back';
     let kind: OutdoorCatActivity;
     if (preferredActivity) {
-      kind = isMilo && preferredActivity === 'chase_bird' ? 'chase_squirrel' : preferredActivity;
+      kind = preferredActivity === 'patio_snooze' && !canPatioSnooze ? 'lawn_roll' : preferredActivity;
     } else if (isMilo) {
-      kind = Math.random() < 0.5 ? 'chase_squirrel' : 'grass_poo';
+      const r = Math.random();
+      kind =
+        r < 0.22
+          ? 'chase_squirrel'
+          : r < 0.42
+            ? 'chase_bird'
+            : r < 0.64
+              ? 'lawn_roll'
+              : r < 0.84 && canPatioSnooze
+                ? 'patio_snooze'
+                : 'grass_poo';
     } else {
       const r = Math.random();
-      kind = r < 0.33 ? 'chase_bird' : r < 0.66 ? 'chase_squirrel' : 'grass_poo';
+      kind =
+        r < 0.22
+          ? 'chase_bird'
+          : r < 0.44
+            ? 'chase_squirrel'
+            : r < 0.66
+              ? 'lawn_roll'
+              : r < 0.84 && canPatioSnooze
+                ? 'patio_snooze'
+                : 'grass_poo';
     }
     if (kind === 'chase_bird' && this.state.birdOwnerCatId !== null && this.state.birdOwnerCatId !== pet.id) {
-      kind = this.state.squirrelOwnerCatId === null ? 'chase_squirrel' : 'grass_poo';
+      kind = this.state.squirrelOwnerCatId === null ? 'chase_squirrel' : 'lawn_roll';
     }
     if (
       kind === 'chase_squirrel' &&
       this.state.squirrelOwnerCatId !== null &&
       this.state.squirrelOwnerCatId !== pet.id
     ) {
-      kind = !isMilo && this.state.birdOwnerCatId === null ? 'chase_bird' : 'grass_poo';
+      kind = this.state.birdOwnerCatId === null ? 'chase_bird' : 'lawn_roll';
+    }
+
+    let reservedSeat: OutdoorPatioSeatSpec | null = null;
+    if (kind === 'patio_snooze') {
+      reservedSeat = this.reserveOutdoorSeat(pet.id);
+      if (!reservedSeat) {
+        kind = 'lawn_roll';
+      }
     }
 
     const seq = this.state.lawnSpotSeq++;
@@ -455,7 +517,9 @@ export class OutdoorActivityHelper {
           ? 'Ooh, a cheeky garden bird on my lawn! Royal chase! 👑🐦'
           : pet.id === 'raja'
             ? 'BIRD ON THE GRASS!! Watch me catch it gently!! 🐦👼'
-            : 'Mrow — cheeky robin on the grass. Coming for you. 🐦👼',
+            : isMilo
+              ? 'YIP!! FLUTTERING BIRDIE ON THE GRASS!! 🐦🎀'
+              : 'Mrow — cheeky robin on the grass. Coming for you. 🐦👼',
         3.0
       );
 
@@ -517,6 +581,47 @@ export class OutdoorActivityHelper {
         birdTarget: sqTarget,
         birdYaw: sqYaw,
         birdHopsLeft: 2,
+        birdHopProgress: 0,
+      };
+    }
+
+    if (kind === 'patio_snooze' && reservedSeat) {
+      pet.state = 'walking';
+      pet.statusLabel = `Heading to ${reservedSeat.label} for a snooze 🛋️`;
+      return {
+        kind: 'patio_snooze',
+        door,
+        subPhase: 'to_patio_seat',
+        targetSpot: { ...reservedSeat.approachPos },
+        stepAsideSpot: { ...reservedSeat.approachPos },
+        timer: 0,
+        chaseElapsed: 0,
+        birdPos: { ...reservedSeat.anchorPos },
+        birdTarget: { ...reservedSeat.anchorPos },
+        birdYaw: reservedSeat.facingYaw,
+        birdHopsLeft: 0,
+        birdHopProgress: 0,
+        patioSeatId: reservedSeat.id,
+      };
+    }
+
+    if (kind === 'lawn_roll') {
+      const spot = this.pickFreshFlowerSpot(door);
+      clampPointClearOfGroundObstacles(spot, door === 'front' ? { x: 14.1, z: 3.35 } : { x: -5.5, z: 3.15 });
+      pet.state = 'walking';
+      pet.statusLabel = 'Trotting onto the sunny lawn for a roll 🌿';
+      return {
+        kind: 'lawn_roll',
+        door,
+        subPhase: 'to_lawn_roll',
+        targetSpot: spot,
+        stepAsideSpot: { ...spot },
+        timer: 0,
+        chaseElapsed: 0,
+        birdPos: { ...spot },
+        birdTarget: { ...spot },
+        birdYaw: 0,
+        birdHopsLeft: 0,
         birdHopProgress: 0,
       };
     }
@@ -629,7 +734,9 @@ export class OutdoorActivityHelper {
               accent,
               cat.id === 'rani'
                 ? 'Hmph — scared that bird clean into the clouds! 👑🐦'
-                : 'Whoa — it flew right off! Great chase! 🐦👼',
+                : isMilo
+                  ? 'YIP!! It flew straight over the fence — brilliant chase!! 🐦🎀'
+                  : 'Whoa — it flew right off! Great chase! 🐦👼',
               2.6
             );
           }
@@ -913,6 +1020,158 @@ export class OutdoorActivityHelper {
 
         if (run.timer <= 0 || distE <= 0.14) {
           this.releaseOutdoorCrittersFor(cat.id, callbacks);
+          return true;
+        }
+        return false;
+      }
+    }
+
+    // Sunlit Lawn Belly-Roll (all 4 pets — Raja, Milo, Billie & Queen Rani!)
+    if (run.kind === 'lawn_roll') {
+      if (run.subPhase === 'to_lawn_roll') {
+        cat.state = 'walking';
+        const arrived = glideOutdoorAroundHouse(cat, run.targetSpot, 1.45, dt, 'ground');
+        if (arrived) {
+          cat.state = 'idle';
+          cat.speed = 0;
+          if (isMilo) {
+            cat.miloAction = 'belly_roll';
+          } else {
+            cat.catAction = 'belly_roll';
+          }
+          cat.statusLabel = 'Rolling around happily on the lawn! 🌿☀️';
+          callbacks.playSound?.('grass_rustle');
+          callbacks.showBubble(
+            cat.id,
+            `${icon} ${cat.displayName}`,
+            accent,
+            cat.id === 'rani'
+              ? 'Mmm — warm sun-baked lawn. A most acceptable royal roll! 👑🌿'
+              : cat.id === 'raja'
+                ? 'Ooh, warm sunny grass — maximum lawn rollies!! 🌿☀️👼'
+                : isMilo
+                  ? 'YIP!! Rolling in the fresh British grass!! Best smell ever!! 🌿🎀'
+                  : 'HMPH. Acceptable patch of sunshine. Tactical lawn roll. 🌿☀️👼',
+            3.0
+          );
+          run.subPhase = 'lawn_rolling';
+          run.timer = scaledDuration(getSimConfig().durations.lawnRollSec, 2.0);
+        }
+        return false;
+      }
+
+      if (run.subPhase === 'lawn_rolling') {
+        run.timer -= dt;
+        if (run.timer <= 0) {
+          if (isMilo) {
+            cat.miloAction = 'none';
+          } else {
+            cat.catAction = 'none';
+          }
+          cat.state = 'walking';
+          cat.statusLabel = 'Finished rolling on the lawn! 🌿';
+          return true;
+        }
+        return false;
+      }
+    }
+
+    // West Patio Furniture Sitting & Snoozing (all 4 pets — zero stacking via outdoorSeatOccupancy!)
+    if (run.kind === 'patio_snooze') {
+      const seat = OUTDOOR_PATIO_SEATS.find((s) => s.id === run.patioSeatId) ?? OUTDOOR_PATIO_SEATS[0];
+
+      if (run.subPhase === 'to_patio_seat') {
+        cat.state = 'walking';
+        const arrived = glideOutdoorAroundHouse(cat, seat.approachPos, 1.4, dt, 'patio_seat', seat.obstacleId);
+        if (arrived) {
+          run.hopFrom = { ...cat.position };
+          run.hopTo = { ...seat.anchorPos };
+          run.hopProgress = 0;
+          run.subPhase = 'patio_hopping_up';
+          cat.statusLabel = `Hopping onto ${seat.label} 🛋️`;
+        }
+        return false;
+      }
+
+      if (run.subPhase === 'patio_hopping_up') {
+        const from = run.hopFrom ?? seat.approachPos;
+        const to = run.hopTo ?? seat.anchorPos;
+        run.hopProgress = Math.min(1, (run.hopProgress ?? 0) + dt / 0.35);
+        const t = run.hopProgress;
+        cat.position = {
+          x: from.x + (to.x - from.x) * t,
+          y: from.y + (to.y - from.y) * t + Math.sin(t * Math.PI) * 0.24,
+          z: from.z + (to.z - from.z) * t,
+        };
+        cat.yaw = seat.facingYaw;
+        if (t >= 1) {
+          cat.position = { ...seat.anchorPos };
+          cat.yaw = seat.facingYaw;
+          cat.state = 'sitting';
+          cat.speed = 0;
+          cat.statusLabel = `Sitting on ${seat.label} ☀️`;
+          callbacks.showBubble(
+            cat.id,
+            `${icon} ${cat.displayName}`,
+            accent,
+            cat.id === 'rani'
+              ? 'This patio cushion makes an adequate outdoor throne. 👑🛋️'
+              : cat.id === 'raja'
+                ? 'Ooh, comfy garden cushion — perfect birdwatching spot! 🛋️👼'
+                : isMilo
+                  ? 'YIP!! Up on the sunny patio cushion!! So cosy!! 🛋️🎀'
+                  : 'Mrow. Good vantage point over the garden from this cushion. 🛋️👼',
+            2.8
+          );
+          run.subPhase = 'patio_sitting';
+          run.timer = 1.6;
+        }
+        return false;
+      }
+
+      if (run.subPhase === 'patio_sitting') {
+        run.timer -= dt;
+        cat.position = { ...seat.anchorPos };
+        cat.yaw = seat.facingYaw;
+        cat.state = 'sitting';
+        if (run.timer <= 0) {
+          cat.state = 'napping';
+          cat.statusLabel = `Snoozing on ${seat.label} 💤`;
+          run.subPhase = 'patio_snoozing';
+          run.timer = scaledDuration(getSimConfig().durations.patioSnoozeSec, 3.0);
+        }
+        return false;
+      }
+
+      if (run.subPhase === 'patio_snoozing') {
+        run.timer -= dt;
+        cat.position = { ...seat.anchorPos };
+        cat.yaw = seat.facingYaw;
+        cat.state = 'napping';
+        if (run.timer <= 0) {
+          run.hopFrom = { ...seat.anchorPos };
+          run.hopTo = { ...seat.approachPos };
+          run.hopProgress = 0;
+          cat.state = 'walking';
+          cat.statusLabel = `Hopping down from ${seat.label}`;
+          run.subPhase = 'patio_hopping_down';
+        }
+        return false;
+      }
+
+      if (run.subPhase === 'patio_hopping_down') {
+        const from = run.hopFrom ?? seat.anchorPos;
+        const to = run.hopTo ?? seat.approachPos;
+        run.hopProgress = Math.min(1, (run.hopProgress ?? 0) + dt / 0.35);
+        const t = run.hopProgress;
+        cat.position = {
+          x: from.x + (to.x - from.x) * t,
+          y: from.y + (to.y - from.y) * t + Math.sin(t * Math.PI) * 0.2,
+          z: from.z + (to.z - from.z) * t,
+        };
+        if (t >= 1) {
+          cat.position = { ...seat.approachPos };
+          this.releaseOutdoorSeatFor(cat.id);
           return true;
         }
         return false;

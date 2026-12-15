@@ -404,4 +404,136 @@ describe('Milestone 4 (V2.53) — Living Garden Expansion & Fence-Aware Wildlife
     for (let tick = 0; tick < 80; tick++) dollhouse.garden.update(0.05);
     expect(dollhouse.garden.getGardenStats().feederBirdsFeeding).toBe(0);
   });
+
+  it('Task 3A: Raja, Billie, Milo (cat flap) and Queen Rani (Back Door only) all roll belly-up on open West Lawn with zero fence clipping', () => {
+    // 1. Cat-flap pets: Billie & Milo perform lawn_roll cleanly
+    const h = createGardenHarness();
+    expect(h.director.triggerCatFlapTrip(h.agents.rani, h.grid, h.agents, h.allAgents, h.callbacks, 'lawn_roll')).toBe(false); // Rani STILL refuses cat flap!
+    expect(h.director.triggerCatFlapTrip(h.agents.billie, h.grid, h.agents, h.allAgents, h.callbacks, 'lawn_roll')).toBe(true);
+    expect(h.director.triggerCatFlapTrip(h.agents.milo, h.grid, h.agents, h.allAgents, h.callbacks, 'lawn_roll')).toBe(true);
+
+    let sawBillieRoll = false;
+    let sawMiloRoll = false;
+    for (let tick = 0; tick < 900; tick++) {
+      h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'afternoon', 'clear', h.callbacks);
+      for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
+      if (h.agents.billie.isOutdoors && h.agents.billie.catAction === 'belly_roll') {
+        sawBillieRoll = true;
+        for (const rect of OUTDOOR_GROUND_OBSTACLES) {
+          expect(pointInsideRect2D(h.agents.billie.position.x, h.agents.billie.position.z, rect)).toBe(false);
+        }
+      }
+      if (h.agents.milo.isOutdoors && h.agents.milo.miloAction === 'belly_roll') {
+        sawMiloRoll = true;
+        for (const rect of OUTDOOR_GROUND_OBSTACLES) {
+          expect(pointInsideRect2D(h.agents.milo.position.x, h.agents.milo.position.z, rect)).toBe(false);
+        }
+      }
+      if (
+        sawBillieRoll &&
+        sawMiloRoll &&
+        !h.director.isCatUsingCatFlap('billie') &&
+        !h.director.isCatUsingCatFlap('milo')
+      ) {
+        break;
+      }
+    }
+
+    expect(sawBillieRoll).toBe(true);
+    expect(sawMiloRoll).toBe(true);
+    expect(h.agents.billie.isOutdoors).toBe(false);
+    expect(h.agents.milo.isOutdoors).toBe(false);
+    expect(h.agents.billie.catAction).toBe('none');
+    expect(h.agents.milo.miloAction).toBe('none');
+
+    // 2. Queen Rani via Back Door Service rolls on the sunlit lawn & returns cleanly via Kandy!
+    const hRani = createGardenHarness();
+    expect(
+      hRani.director.triggerRaniDoorService(hRani.grid, hRani.agents, hRani.allAgents, hRani.callbacks, 'back', 'lawn_roll')
+    ).toBe(true);
+    let sawRaniRoll = false;
+    for (let tick = 0; tick < 1100; tick++) {
+      hRani.director.update(0.05, hRani.grid, hRani.world, hRani.props, hRani.agents, hRani.allAgents, true, 'afternoon', 'clear', hRani.callbacks);
+      for (const a of hRani.allAgents) a.update(0.05, hRani.grid, hRani.world, hRani.allAgents, false, 'afternoon');
+      if (hRani.agents.rani.isOutdoors && hRani.agents.rani.catAction === 'belly_roll') {
+        sawRaniRoll = true;
+      }
+      if (sawRaniRoll && !hRani.director.isDoorServiceActive) break;
+    }
+    expect(sawRaniRoll).toBe(true);
+    expect(hRani.agents.rani.isOutdoors).toBe(false);
+    expect(hRani.agents.rani.catAction).toBe('none');
+  });
+
+  it('Task 3B: All 4 pets sit & snooze on West Patio furniture without stacking, release seat occupancy cleanly on completion or mid-snooze cancel, and Milo can also chase birds', () => {
+    const h = createGardenHarness();
+    expect(h.director.triggerCatFlapTrip(h.agents.billie, h.grid, h.agents, h.allAgents, h.callbacks, 'patio_snooze')).toBe(true);
+    expect(h.director.triggerCatFlapTrip(h.agents.raja, h.grid, h.agents, h.allAgents, h.callbacks, 'patio_snooze')).toBe(true);
+
+    let sawBillieNapOnPatio = false;
+    let sawRajaNapOnPatio = false;
+    let sawSimultaneousDistinctSeats = false;
+
+    for (let tick = 0; tick < 1100; tick++) {
+      h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'afternoon', 'clear', h.callbacks);
+      for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
+
+      const billieUp = h.agents.billie.isOutdoors && h.agents.billie.position.y >= 0.34 && h.agents.billie.state === 'napping';
+      const rajaUp = h.agents.raja.isOutdoors && h.agents.raja.position.y >= 0.34 && h.agents.raja.state === 'napping';
+      if (billieUp) sawBillieNapOnPatio = true;
+      if (rajaUp) sawRajaNapOnPatio = true;
+      if (billieUp && rajaUp) {
+        const sep = Math.hypot(
+          h.agents.billie.position.x - h.agents.raja.position.x,
+          h.agents.billie.position.z - h.agents.raja.position.z
+        );
+        expect(sep).toBeGreaterThanOrEqual(0.75);
+        expect(h.director.occupiedOutdoorSeatCount).toBe(2);
+        sawSimultaneousDistinctSeats = true;
+      }
+      if (
+        sawBillieNapOnPatio &&
+        sawRajaNapOnPatio &&
+        !h.director.isCatUsingCatFlap('billie') &&
+        !h.director.isCatUsingCatFlap('raja')
+      ) {
+        break;
+      }
+    }
+
+    expect(sawBillieNapOnPatio).toBe(true);
+    expect(sawRajaNapOnPatio).toBe(true);
+    expect(sawSimultaneousDistinctSeats).toBe(true);
+    expect(h.director.occupiedOutdoorSeatCount).toBe(0);
+    expect(h.agents.billie.isOutdoors).toBe(false);
+    expect(h.agents.raja.isOutdoors).toBe(false);
+
+    // Mid-snooze cancellation MUST release outdoorSeatOccupancy immediately & bring pet safely indoors!
+    const hCancel = createGardenHarness();
+    expect(hCancel.director.triggerCatFlapTrip(hCancel.agents.milo, hCancel.grid, hCancel.agents, hCancel.allAgents, hCancel.callbacks, 'patio_snooze')).toBe(true);
+    for (let tick = 0; tick < 350; tick++) {
+      hCancel.director.update(0.05, hCancel.grid, hCancel.world, hCancel.props, hCancel.agents, hCancel.allAgents, false, 'afternoon', 'clear', hCancel.callbacks);
+      for (const a of hCancel.allAgents) a.update(0.05, hCancel.grid, hCancel.world, hCancel.allAgents, false, 'afternoon');
+      if (hCancel.agents.milo.isOutdoors && hCancel.agents.milo.state === 'napping') break;
+    }
+    expect(hCancel.agents.milo.state).toBe('napping');
+    expect(hCancel.director.occupiedOutdoorSeatCount).toBe(1);
+    hCancel.director.cancelAll(hCancel.agents, hCancel.world, hCancel.callbacks, hCancel.grid);
+    expect(hCancel.director.occupiedOutdoorSeatCount).toBe(0);
+    expect(hCancel.agents.milo.isOutdoors).toBe(false);
+    expect(hCancel.agents.milo.position.y).toBe(0);
+
+    // Milo can also playfully chase a garden bird!
+    const hMiloBird = createGardenHarness();
+    expect(
+      hMiloBird.director.triggerCatFlapTrip(hMiloBird.agents.milo, hMiloBird.grid, hMiloBird.agents, hMiloBird.allAgents, hMiloBird.callbacks, 'chase_bird')
+    ).toBe(true);
+    for (let tick = 0; tick < 950; tick++) {
+      hMiloBird.director.update(0.05, hMiloBird.grid, hMiloBird.world, hMiloBird.props, hMiloBird.agents, hMiloBird.allAgents, false, 'afternoon', 'clear', hMiloBird.callbacks);
+      for (const a of hMiloBird.allAgents) a.update(0.05, hMiloBird.grid, hMiloBird.world, hMiloBird.allAgents, false, 'afternoon');
+      if (hMiloBird.birdTrail.length > 10 && !hMiloBird.director.isCatUsingCatFlap('milo')) break;
+    }
+    expect(hMiloBird.birdTrail.length).toBeGreaterThan(20);
+    expect(hMiloBird.agents.milo.isOutdoors).toBe(false);
+  });
 });

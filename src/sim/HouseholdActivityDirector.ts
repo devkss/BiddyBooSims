@@ -181,6 +181,10 @@ export class HouseholdActivityDirector {
     return this.state.doorPhase !== 'idle';
   }
 
+  get occupiedOutdoorSeatCount(): number {
+    return this.state.outdoorSeatOccupancy.size;
+  }
+
   applyPostSceneGrace(baseSec = 3.5): void {
     this.state.applyPostSceneGrace(baseSec);
   }
@@ -544,6 +548,7 @@ export class HouseholdActivityDirector {
     this.mealAndKitchen.teardownSinkWashUp(callbacks, grid, allAgents);
     this.state.pendingRaniDoorOut = null;
     this.state.pendingBilliePraises = [];
+    this.state.outdoorSeatOccupancy.clear();
     this.state.kandyTidyingPropId = null;
     this.state.kandyTidyTimeout = 0;
   }

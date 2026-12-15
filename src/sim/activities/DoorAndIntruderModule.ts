@@ -1061,6 +1061,7 @@ export class DoorAndIntruderModule {
     const spec = DOOR_SPECS[this.state.activeDoor];
     const kandyWasOwned = this.isKandyOwnedByDoorService();
     this.outdoor.releaseOutdoorCrittersFor('rani', callbacks);
+    agents.rani.catAction = 'none';
     this.state.raniOutdoorRun = null;
     this.state.raniPreferredOutdoorActivity = undefined;
     if (agents.rani.isOutdoors) {
@@ -1111,18 +1112,20 @@ export class DoorAndIntruderModule {
     callbacks: ActivityCallbacks
   ): void {
     // Autonomous clear-day cat-flap grass trips for Raja, Billie & Milo (NEVER Queen Rani!)
+    // Allows up to 2 pets outdoors concurrently so the garden feels lively!
     if (
       autonomyEnabled &&
       isRoutineAutoEnabled('catFlap') &&
       weather === 'clear' &&
       timeOfDay !== 'night' &&
       this.state.catFlapAutoCooldown <= 0 &&
-      this.state.catFlapTrips.size === 0 &&
+      this.state.catFlapTrips.size < 2 &&
       this.state.gingerIntruderPhase === 'idle'
     ) {
       const candidates: CharacterAgent[] = [agents.raja, agents.billie, agents.milo];
       const eligible = candidates.filter(
         (c) =>
+          !this.state.catFlapTrips.has(c.id as CatFlapPetId) &&
           !this.state.isAgentReservedForManual(c.id) &&
           !c.onStairs &&
           !c.inScriptOverride &&
@@ -1224,6 +1227,11 @@ export class DoorAndIntruderModule {
           done = this.outdoor.stepOutdoorActivityRun(dt, cat, trip.outdoorRun, callbacks);
         }
         if (done || weather !== 'clear' || timeOfDay === 'night') {
+          if (cat.position.y > 0.1 && trip.outdoorRun?.stepAsideSpot) {
+            cat.position = { ...trip.outdoorRun.stepAsideSpot };
+          }
+          cat.catAction = 'none';
+          cat.miloAction = 'none';
           this.outdoor.releaseOutdoorCrittersFor(cat.id, callbacks);
           trip.outdoorRun = null;
           trip.phase = 'to_flap_out';
@@ -1258,10 +1266,13 @@ export class DoorAndIntruderModule {
 
   finishCatFlapTrip(cat: CharacterAgent, callbacks: ActivityCallbacks): void {
     this.outdoor.releaseOutdoorCrittersFor(cat.id, callbacks);
+    cat.catAction = 'none';
+    cat.miloAction = 'none';
     if (cat.isOutdoors) {
       cat.isOutdoors = false;
       cat.floor = 0;
       cat.position = { ...CAT_FLAP_INSIDE_POS };
+      cat.state = 'idle';
     }
     if (!this.state.leases.release(cat, 'cat_flap') && !this.state.leases.hasLease(cat)) {
       cat.releaseScriptSafely();

@@ -17,6 +17,7 @@ import type {
 } from '../../dialogue/routineComments';
 import type { CarriedPropKind } from '../../render/CharacterRig';
 import { AgentLeaseManager } from '../AgentLeaseManager';
+import type { OutdoorSeatId } from './OutdoorWorldGraph';
 import type { CharacterAgent } from '../CharacterAgent';
 import type { NavGrid } from '../NavGrid';
 import type { PetBubbleCallback } from '../PetBehaviorDirector';
@@ -33,7 +34,12 @@ export interface ActivityAgents {
 }
 
 export type GardenFlowerKind = 'yellow_flower' | 'red_rose' | 'candy_stick';
-export type OutdoorCatActivity = 'chase_bird' | 'chase_squirrel' | 'grass_poo';
+export type OutdoorCatActivity =
+  | 'chase_bird'
+  | 'chase_squirrel'
+  | 'grass_poo'
+  | 'lawn_roll'
+  | 'patio_snooze';
 export type CatFlapPetId = 'raja' | 'billie' | 'milo';
 
 export interface ActivityCallbacks {
@@ -537,7 +543,14 @@ export type OutdoorSubPhase =
   | 'squirrel_caught'
   | 'squirrel_escape'
   | 'poo_squatting'
-  | 'poo_admiring';
+  | 'poo_admiring'
+  | 'to_lawn_roll'
+  | 'lawn_rolling'
+  | 'to_patio_seat'
+  | 'patio_hopping_up'
+  | 'patio_sitting'
+  | 'patio_snoozing'
+  | 'patio_hopping_down';
 
 export interface OutdoorActivityRun {
   kind: OutdoorCatActivity;
@@ -553,6 +566,11 @@ export interface OutdoorActivityRun {
   birdYaw: number;
   birdHopsLeft: number;
   birdHopProgress: number;
+  // West Patio furniture sitting & snoozing state (V2.53)
+  patioSeatId?: OutdoorSeatId;
+  hopProgress?: number;
+  hopFrom?: { x: number; y: number; z: number };
+  hopTo?: { x: number; y: number; z: number };
 }
 
 export type CatFlapPhase =
@@ -641,6 +659,8 @@ export class ActivityState {
   catFlapCloseTimer = 0;
   birdOwnerCatId: string | null = null;
   squirrelOwnerCatId: string | null = null;
+  /** Tracks which character (Kandy or pet) currently occupies each West Patio sofa/chair cushion. */
+  outdoorSeatOccupancy = new Map<OutdoorSeatId, string>();
   spawnedFlowerSpots: Array<{ x: number; z: number }> = [];
   lawnSpotSeq = 0;
 

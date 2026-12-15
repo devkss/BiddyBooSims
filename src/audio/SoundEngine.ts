@@ -71,7 +71,12 @@ export type SoundEffectId =
   | 'arcade_beep'
   | 'arcade_cheer'
   | 'arcade_moan'
-  | 'book_page_flip';
+  | 'book_page_flip'
+  | 'cereal_pour'
+  | 'liquid_pour'
+  | 'pan_sizzle'
+  | 'cutlery_clink'
+  | 'dish_wash';
 
 const MIN_INTERVAL_MS: Partial<Record<SoundEffectId, number>> = {
   meow_rani: 650,
@@ -535,6 +540,21 @@ export class SoundEngine {
         break;
       case 'book_page_flip':
         this.synthBookPageFlip(ctx, t);
+        break;
+      case 'cereal_pour':
+        this.synthCerealPour(ctx, t);
+        break;
+      case 'liquid_pour':
+        this.synthLiquidPour(ctx, t);
+        break;
+      case 'pan_sizzle':
+        this.synthPanSizzle(ctx, t);
+        break;
+      case 'cutlery_clink':
+        this.synthCutleryClink(ctx, t);
+        break;
+      case 'dish_wash':
+        this.synthDishWash(ctx, t);
         break;
     }
   }
@@ -1914,5 +1934,110 @@ export class SoundEngine {
     noise.connect(bp).connect(g).connect(this.getOutputNode(ctx));
     noise.start(t);
     noise.stop(t + 0.13);
+  }
+
+  /** Crisp dry cereal flakes tumbling out of cardboard box into a ceramic bowl. */
+  private synthCerealPour(ctx: AudioContext, t: number): void {
+    if (!this.noiseBuffer) return;
+    for (let i = 0; i < 6; i++) {
+      const nt = t + i * 0.065;
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(2400 + (i % 3) * 420, nt);
+      bp.Q.setValueAtTime(3.0, nt);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, nt);
+      g.gain.linearRampToValueAtTime(0.08 * this.masterGain, nt + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, nt + 0.06);
+      noise.connect(bp).connect(g).connect(this.getOutputNode(ctx));
+      noise.start(nt);
+      noise.stop(nt + 0.065);
+    }
+  }
+
+  /** Smooth bubbling cold milk pouring from jug onto cereal. */
+  private synthLiquidPour(ctx: AudioContext, t: number): void {
+    if (!this.noiseBuffer) return;
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(650, t);
+    bp.frequency.exponentialRampToValueAtTime(1450, t + 0.55);
+    bp.Q.setValueAtTime(2.6, t);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.095 * this.masterGain, t + 0.08);
+    g.gain.setValueAtTime(0.085 * this.masterGain, t + 0.42);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.62);
+    noise.connect(bp).connect(g).connect(this.getOutputNode(ctx));
+    noise.start(t);
+    noise.stop(t + 0.65);
+  }
+
+  /** Warm sizzling sausages & eggs in a hot frying pan on the hob! */
+  private synthPanSizzle(ctx: AudioContext, t: number): void {
+    if (!this.noiseBuffer) return;
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(3100, t);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(7600, t);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.085 * this.masterGain, t + 0.14);
+    g.gain.setValueAtTime(0.075 * this.masterGain, t + 0.95);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 1.25);
+    noise.connect(hp).connect(lp).connect(g).connect(this.getOutputNode(ctx));
+    noise.start(t);
+    noise.stop(t + 1.3);
+  }
+
+  /** Crisp silver spoon / knife-and-fork clink against a ceramic bowl or plate. */
+  private synthCutleryClink(ctx: AudioContext, t: number): void {
+    for (const [offset, freq] of [
+      [0, 2650],
+      [0.065, 3180],
+    ] as const) {
+      const nt = t + offset;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, nt);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, nt);
+      g.gain.linearRampToValueAtTime(0.065 * this.masterGain, nt + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, nt + 0.12);
+      osc.connect(g).connect(this.getOutputNode(ctx));
+      osc.start(nt);
+      osc.stop(nt + 0.13);
+    }
+  }
+
+  /** Soapy dish scrubbing swish & ceramic rinse in the Kitchen Sink. */
+  private synthDishWash(ctx: AudioContext, t: number): void {
+    if (!this.noiseBuffer) return;
+    for (let i = 0; i < 3; i++) {
+      const nt = t + i * 0.24;
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1100 + i * 260, nt);
+      bp.frequency.exponentialRampToValueAtTime(1850, nt + 0.18);
+      bp.Q.setValueAtTime(1.8, nt);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, nt);
+      g.gain.linearRampToValueAtTime(0.09 * this.masterGain, nt + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.0001, nt + 0.21);
+      noise.connect(bp).connect(g).connect(this.getOutputNode(ctx));
+      noise.start(nt);
+      noise.stop(nt + 0.22);
+    }
+    this.synthCutleryClink(ctx, t + 0.42);
   }
 }

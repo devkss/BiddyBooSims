@@ -31,6 +31,8 @@ export type RoutineKey =
   | 'billieSecurityWalk'
   | 'arcadeGame'
   | 'readingBook'
+  | 'breakfast'
+  | 'sinkWashUp'
   | 'setScenes'
   | 'ambientChat';
 
@@ -79,6 +81,9 @@ export interface RoutineDurationConfig {
   playChaseSec: number;
   arcadePlaySec: number;
   readingSec: number;
+  breakfastCookSec: number;
+  breakfastEatSec: number;
+  sinkWashSec: number;
 }
 
 export interface RoutineProbabilityConfig {
@@ -196,6 +201,8 @@ export function createDefaultSimConfig(): SimConfig {
       billieSecurityWalk: { enabled: true, cooldownSec: 68 },
       arcadeGame: { enabled: true, cooldownSec: 64 },
       readingBook: { enabled: true, cooldownSec: 72 },
+      breakfast: { enabled: true, cooldownSec: 210 },
+      sinkWashUp: { enabled: true, cooldownSec: 18 },
       setScenes: { enabled: true, cooldownSec: 115 },
       ambientChat: { enabled: true, cooldownSec: 20 },
     },
@@ -222,6 +229,9 @@ export function createDefaultSimConfig(): SimConfig {
       playChaseSec: 11.5,
       arcadePlaySec: 14.0,
       readingSec: 22.0,
+      breakfastCookSec: 6.5,
+      breakfastEatSec: 12.0,
+      sinkWashSec: 7.5,
     },
     probabilities: {
       toiletPooChance: 0.5,
@@ -434,6 +444,9 @@ export function sanitizeSimConfig(raw: unknown): SimConfig {
     playChaseSec: readNum(dur, 'playChaseSec', def.durations.playChaseSec, 4.0, 25.0),
     arcadePlaySec: readNum(dur, 'arcadePlaySec', def.durations.arcadePlaySec, 4.0, 35.0),
     readingSec: readNum(dur, 'readingSec', def.durations.readingSec, 6.0, 45.0),
+    breakfastCookSec: readNum(dur, 'breakfastCookSec', def.durations.breakfastCookSec, 2.5, 20.0),
+    breakfastEatSec: readNum(dur, 'breakfastEatSec', def.durations.breakfastEatSec, 4.0, 30.0),
+    sinkWashSec: readNum(dur, 'sinkWashSec', def.durations.sinkWashSec, 2.5, 20.0),
   };
 
   cfg.probabilities = {

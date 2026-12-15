@@ -39,7 +39,15 @@ export type CarriedPropKind =
   | 'laser_pointer'
   | 'comic_book'
   | 'it_manual'
-  | 'sport_book';
+  | 'sport_book'
+  | 'milk_jug'
+  | 'cereal_box'
+  | 'cereal_bowl'
+  | 'milk_and_bowl'
+  | 'eggs_and_sausages'
+  | 'frying_pan'
+  | 'breakfast_plate'
+  | 'clean_dish';
 export type KandyRoutineAction =
   | 'none'
   | 'pull_trousers_down'
@@ -58,7 +66,12 @@ export type KandyRoutineAction =
   | 'play_arcade'
   | 'arcade_cheer'
   | 'arcade_moan'
-  | 'read_book';
+  | 'read_book'
+  | 'reach_high_cupboard'
+  | 'reach_low_cupboard'
+  | 'cook_hob'
+  | 'eat_meal'
+  | 'wash_dishes';
 export type MiloRoutineAction =
   | 'none'
   | 'teddy_hump'
@@ -2151,7 +2164,17 @@ export class CharacterRig {
     if (
       item === 'none' ||
       (this.descriptor.archetype === 'humanoid' &&
-        (item === 'comic_book' || item === 'it_manual' || item === 'sport_book')) ||
+        (item === 'comic_book' ||
+          item === 'it_manual' ||
+          item === 'sport_book' ||
+          item === 'milk_jug' ||
+          item === 'cereal_box' ||
+          item === 'cereal_bowl' ||
+          item === 'milk_and_bowl' ||
+          item === 'eggs_and_sausages' ||
+          item === 'frying_pan' ||
+          item === 'breakfast_plate' ||
+          item === 'clean_dish')) ||
       (this.descriptor.capabilities.hasBespokeKandyRoutines &&
         (item === 'kettle' ||
           item === 'coffee_mug' ||

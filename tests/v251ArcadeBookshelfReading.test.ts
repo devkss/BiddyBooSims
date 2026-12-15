@@ -16,9 +16,10 @@ import {
 } from '../src/sim/HouseholdActivityDirector';
 import { LAYOUT_STORAGE_KEY, loadLayoutPlacements } from '../src/sim/LayoutStorage';
 import { NavGrid } from '../src/sim/NavGrid';
+import { ReplayRecorder, type ReplayVfxSnapshot } from '../src/sim/ReplayRecorder';
 import { TabletopPropManager } from '../src/sim/TabletopPropManager';
 import { WorldRegistry } from '../src/sim/WorldRegistry';
-import { withSeededRng } from '../src/sim/rng';
+import { createSeededRng, setSimRng, withSeededRng } from '../src/sim/rng';
 
 function makeAgent(id: keyof typeof CAST_REGISTRY): CharacterAgent {
   const d = CAST_REGISTRY[id];
@@ -484,12 +485,21 @@ describe('Milestone 2 (V2.51) — Living Room Arcade Machine, White/Oak Bookshel
     // Classic CharacterRig parity across Kandy & parametric visitor Max for all 3 books & 4 poses
     for (const rigId of ['kandy', 'max'] as const) {
       const rig = new CharacterRig(rigId, { deferGlbLoad: true });
+      const carrySocket = (rig as unknown as { carrySocket: THREE.Group }).carrySocket;
       for (const item of ['comic_book', 'it_manual', 'sport_book'] as const) {
         rig.setCarriedItem(item);
+        // Critical #1: carrying a book MUST NEVER fall through to spawn a phantom Coffee Mug in carrySocket!
+        expect(carrySocket.children.length).toBe(0);
         for (const act of ['play_arcade', 'arcade_cheer', 'arcade_moan', 'read_book'] as const) {
           rig.setKandyAction(act);
           rig.syncAndUpdate(0.1, { x: 8, y: 0, z: 4 }, 0, 'sitting', 0);
         }
+        const openBook = rig.root.getObjectByName(`OpenBook_${item}`);
+        expect(openBook).toBeDefined();
+        expect(openBook!.visible).toBe(true);
+        // Critical #1b: clearing carried item MUST immediately hide held open book without waiting for syncAndUpdate!
+        rig.setCarriedItem('none');
+        expect(openBook!.visible).toBe(false);
       }
       expect(Number.isFinite(rig.root.position.y)).toBe(true);
     }
@@ -513,5 +523,224 @@ describe('Milestone 2 (V2.51) — Living Room Arcade Machine, White/Oak Bookshel
         expect(pendingId ? scriptedIds.has(pendingId) : false).toBe(false);
       }
     });
+  });
+
+  it('Pro Review Critical #2 & Minor #2: tidyForSetScene and cancelInterruptibleRoutinesForAgent vacate sofa slot/ground height and tear down 2P player2 cleanly', () => {
+    // 1. Seated reader vacated cleanly on tidyForSetScene
+    const h1 = createActivityHarness();
+    expect(
+      h1.director.triggerReadingBook(
+        h1.agents.kandy,
+        'comic_book',
+        h1.grid,
+        h1.world,
+        h1.agents,
+        h1.allAgents,
+        h1.callbacks
+      )
+    ).toBe(true);
+    for (let tick = 0; tick < 600; tick++) {
+      h1.director.update(0.05, h1.grid, h1.world, h1.props, h1.agents, h1.allAgents, false, 'afternoon', 'clear', h1.callbacks);
+      for (const a of h1.allAgents) a.update(0.05, h1.grid, h1.world, h1.allAgents, false, 'afternoon');
+      if (h1.director.readingBookPhase === 'reading') break;
+    }
+    expect(h1.director.readingBookPhase).toBe('reading');
+    expect(h1.agents.kandy.getActiveSlot()).not.toBeNull();
+    expect(h1.agents.kandy.position.y).toBeGreaterThan(0.2);
+
+    h1.director.tidyForSetScene(['kandy'], h1.agents, h1.world, h1.callbacks, h1.grid);
+    expect(h1.agents.kandy.getActiveSlot()).toBeNull();
+    expect(h1.agents.kandy.position.y).toBeCloseTo(0, 2);
+    expect(h1.director.hasPausedReading).toBe(true);
+
+    // 2. Seated reader vacated cleanly on cancelInterruptibleRoutinesForAgent
+    const h2 = createActivityHarness();
+    expect(
+      h2.director.triggerReadingBook(
+        h2.agents.kandy,
+        'sport_book',
+        h2.grid,
+        h2.world,
+        h2.agents,
+        h2.allAgents,
+        h2.callbacks
+      )
+    ).toBe(true);
+    for (let tick = 0; tick < 600; tick++) {
+      h2.director.update(0.05, h2.grid, h2.world, h2.props, h2.agents, h2.allAgents, false, 'afternoon', 'clear', h2.callbacks);
+      for (const a of h2.allAgents) a.update(0.05, h2.grid, h2.world, h2.allAgents, false, 'afternoon');
+      if (h2.director.readingBookPhase === 'reading') break;
+    }
+    expect(h2.director.readingBookPhase).toBe('reading');
+    h2.director.cancelInterruptibleRoutinesForAgent('kandy', h2.agents, h2.world, h2.callbacks, h2.grid);
+    expect(h2.agents.kandy.getActiveSlot()).toBeNull();
+    expect(h2.agents.kandy.position.y).toBeCloseTo(0, 2);
+    expect(h2.director.hasPausedReading).toBe(false);
+
+    // 3. 2P arcade player2 preemption tears down both players cleanly
+    const max = makeAgent('max');
+    max.position = { x: 9.0, y: 0, z: 3.5 };
+    const h3 = createActivityHarness([max]);
+    expect(
+      h3.director.triggerArcadeGame(
+        h3.agents.kandy,
+        max,
+        h3.grid,
+        h3.world,
+        h3.agents,
+        h3.allAgents,
+        h3.callbacks
+      )
+    ).toBe(true);
+    h3.director.cancelInterruptibleRoutinesForAgent(max.id as 'kandy', h3.agents, h3.world, h3.callbacks, h3.grid);
+    expect(h3.director.isArcadeGameActive).toBe(false);
+    expect(h3.leases.hasLease(h3.agents.kandy)).toBe(false);
+    expect(h3.leases.hasLease(max)).toBe(false);
+  });
+
+  it('Pro Review Important #1 & #3: interruption during to_parked_book preserves pausedReading and deleted Coffee Table never spawns a floating book', () => {
+    // 1. Interruption during to_parked_book preserves pausedReading so the book is never abandoned!
+    const h = createActivityHarness();
+    expect(
+      h.director.triggerReadingBook(
+        h.agents.kandy,
+        'it_manual',
+        h.grid,
+        h.world,
+        h.agents,
+        h.allAgents,
+        h.callbacks
+      )
+    ).toBe(true);
+    for (let tick = 0; tick < 600; tick++) {
+      h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'afternoon', 'clear', h.callbacks);
+      for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
+      if (h.director.readingBookPhase === 'reading') break;
+    }
+    // Pause via Set Scene -> book parks on table
+    h.director.tidyForSetScene(['kandy'], h.agents, h.world, h.callbacks, h.grid);
+    expect(h.director.hasPausedReading).toBe(true);
+    // Advance until Kandy starts walking back in to_parked_book
+    for (let tick = 0; tick < 100; tick++) {
+      h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'afternoon', 'clear', h.callbacks);
+      for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
+      if (h.director.readingBookPhase === 'to_parked_book') break;
+    }
+    expect(h.director.readingBookPhase).toBe('to_parked_book');
+
+    // Second interruption mid-walk to the parked book!
+    h.director.tidyForSetScene(['kandy'], h.agents, h.world, h.callbacks, h.grid);
+    expect(h.director.readingBookPhase).toBe('idle');
+    expect(h.director.hasPausedReading).toBe(true);
+
+    // 2. Deleted Coffee Table in Build Mode -> never spawns a floating mid-air book!
+    const h2 = createActivityHarness();
+    expect(h2.world.removeObject('rustic_iron_coffee_table_1').valid).toBe(true);
+    expect(
+      h2.director.triggerReadingBook(
+        h2.agents.kandy,
+        'comic_book',
+        h2.grid,
+        h2.world,
+        h2.agents,
+        h2.allAgents,
+        h2.callbacks
+      )
+    ).toBe(true);
+    for (let tick = 0; tick < 600; tick++) {
+      h2.director.update(0.05, h2.grid, h2.world, h2.props, h2.agents, h2.allAgents, false, 'afternoon', 'clear', h2.callbacks);
+      for (const a of h2.allAgents) a.update(0.05, h2.grid, h2.world, h2.allAgents, false, 'afternoon');
+      if (h2.director.readingBookPhase === 'reading') break;
+    }
+    h2.director.tidyForSetScene(['kandy'], h2.agents, h2.world, h2.callbacks, h2.grid);
+    expect(h2.director.hasPausedReading).toBe(false);
+    expect(h2.parkedBooks.filter((b) => b !== null)).toHaveLength(0);
+  });
+
+  it('Pro Review Important #2 & #4 & Minor #2: ReplayRecorder snapshots parkedBookVFX, ArcadeAndReading uses simRandom(), and autonomous start skips napping Kandy', () => {
+    // 1. ReplayRecorder snapshots parked book fields cleanly
+    const rec = new ReplayRecorder();
+    const baseVfx: ReplayVfxSnapshot = {
+      frontDoorOpen: false,
+      backDoorOpen: false,
+      catFlapDir: 0,
+      cabinetMjolnirVisible: true,
+      counterKettleVisible: true,
+      miloUnderBlanketMound: false,
+      bathTapActive: false,
+      kitchenTapActive: false,
+      toiletPeeActive: false,
+      tpMessAmount: 0,
+      tpMessFluttering: false,
+      redLaserActive: false,
+      magicMirrorGlow: 0,
+      magicMirrorLacyOpacity: 0,
+      magicMirrorPeeActive: false,
+      birdActive: false,
+      squirrelActive: false,
+      thorLightningActive: false,
+      olympusActive: false,
+      rajaSpeedActive: false,
+      rajaFlamesLevel: 0,
+      billieShieldActive: false,
+      billieRedAlert: false,
+      miloFlightActive: false,
+      miloLaserActive: false,
+      sceneTranslucent: false,
+      tugRopeActive: false,
+      policeLightActive: false,
+      bmwRoofProgress: 0,
+      parkedBookGenre: 'it_manual',
+      parkedBookPos: { x: 8.25, y: 0, z: 5.0 },
+      parkedBookRot: 90,
+    };
+    rec.record(0.1, (timeSec) => ({ timeSec, agents: {}, bubbles: [], sleepBubbles: [], props: [], vfx: { ...baseVfx } }));
+    rec.record(0.2, (timeSec) => ({
+      timeSec,
+      agents: {},
+      bubbles: [],
+      sleepBubbles: [],
+      props: [],
+      vfx: { ...baseVfx, parkedBookGenre: null, parkedBookPos: undefined, parkedBookRot: undefined },
+    }));
+    expect(rec.sampleAt(0.11)?.vfx.parkedBookGenre).toBe('it_manual');
+    expect(rec.sampleAt(0.11)?.vfx.parkedBookPos).toEqual({ x: 8.25, y: 0, z: 5.0 });
+    expect(rec.sampleAt(0.29)?.vfx.parkedBookGenre).toBeNull();
+
+    // 2. simRandom() determinism without patching Math.random
+    const pickGenresWithSeed = (seed: number) => {
+      const genres: string[] = [];
+      setSimRng(createSeededRng(seed));
+      try {
+        for (let i = 0; i < 4; i++) {
+          const h = createActivityHarness();
+          expect(
+            h.director.triggerReadingBook(
+              h.agents.kandy,
+              undefined,
+              h.grid,
+              h.world,
+              h.agents,
+              h.allAgents,
+              h.callbacks
+            )
+          ).toBe(true);
+          genres.push(h.agents.kandy.statusLabel);
+        }
+      } finally {
+        setSimRng(null);
+      }
+      return genres;
+    };
+    expect(pickGenresWithSeed(77771)).toEqual(pickGenresWithSeed(77771));
+
+    // 3. Autonomous arcade & reading skip when Kandy is napping!
+    const hNap = createActivityHarness();
+    hNap.agents.kandy.state = 'napping';
+    for (let tick = 0; tick < 200; tick++) {
+      hNap.director.update(1.0, hNap.grid, hNap.world, hNap.props, hNap.agents, hNap.allAgents, true, 'afternoon', 'clear', hNap.callbacks);
+    }
+    expect(hNap.director.isArcadeGameActive).toBe(false);
+    expect(hNap.director.isReadingBookActive).toBe(false);
   });
 });

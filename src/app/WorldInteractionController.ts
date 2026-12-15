@@ -493,7 +493,37 @@ export class WorldInteractionController {
       droppedToast?: string;
     }
   ): void {
-    const { hud, manualActionQueue } = this.deps;
+    const {
+      hud,
+      manualActionQueue,
+      activityDirector,
+      activityAgents,
+      activityCallbacks,
+      worldRegistry,
+      navGrid,
+      setSceneDirector,
+    } = this.deps;
+
+    // Explicit non-scene manual commands immediately yield Tier-4 interruptible Arcade/Reading routines!
+    if (opts.channel !== 'scene') {
+      for (const id of opts.agentIds) {
+        if (
+          activityDirector.isAgentInArcadeOrReading(id) &&
+          !setSceneDirector.isFullCastScene &&
+          !setSceneDirector.isParticipant(id) &&
+          !activityDirector.getUninterruptibleRoutineReason(id)
+        ) {
+          activityDirector.cancelInterruptibleRoutinesForAgent(
+            id,
+            activityAgents,
+            worldRegistry,
+            activityCallbacks,
+            navGrid
+          );
+        }
+      }
+    }
+
     const res = manualActionQueue.submit({
       channel: opts.channel,
       label: opts.label,
@@ -502,7 +532,14 @@ export class WorldInteractionController {
       ttlSec: opts.ttlSec,
       evaluate: opts.evaluate,
       canRunNow: opts.canRunNow,
-      execute: opts.execute,
+      execute: () => {
+        if (opts.channel !== 'scene') {
+          for (const id of opts.agentIds) {
+            activityDirector.clearPausedReadingForAgent(id, activityCallbacks);
+          }
+        }
+        return opts.execute();
+      },
       onStarted: (wasQueued) => {
         if (wasQueued) {
           hud.showToast(opts.queuedStartToast ?? `▶ Starting queued action: ${opts.label}`);

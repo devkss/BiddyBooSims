@@ -1,7 +1,7 @@
 # BiddyBooSims 3D — Master Project Bible (Living Edition — V2.51)
 
 > [!NOTE]
-> **Living Document Status (`V2.51`)**: Phases 0, 1, 2, Phase 4, the **Phase 3 Human Visitors Foundation**, **Living House Expansion Milestone 1 (`V2.50`: calmer pace, right-click character pill behaviour menus, Billie's Security Walk)**, and **Milestone 2 (`V2.51`: Living Room East Wall 2-Player Retro Arcade Machine with 1P/2P high-score cheers/moans + White & Natural Oak Bookshelf stocked with Comics, IT Manuals & Sport Books + Resumable Reading with Coffee Table book parking and dual-rig page-flip animation)** are **built and tested (`231` Vitest tests across `28` suites)**.
+> **Living Document Status (`V2.51`)**: Phases 0, 1, 2, Phase 4, the **Phase 3 Human Visitors Foundation**, **Living House Expansion Milestone 1 (`V2.50`: calmer pace, right-click character pill behaviour menus, Billie's Security Walk)**, and **Milestone 2 (`V2.51`: Living Room East Wall 2-Player Retro Arcade Machine with 1P/2P high-score cheers/moans + White & Natural Oak Bookshelf stocked with Comics, IT Manuals & Sport Books + Resumable Reading with Coffee Table book parking and dual-rig page-flip animation)** are **built and tested (`234` Vitest tests across `28` suites)**.
 > **Phase 3 (Live Human Visitor Arrivals & Paired Visits)** is next — all structural registries, parametric 3D rigs, sparse replay, sleep bubbles, and chat discovery seams are now live and verified; see Section 3 for the locked-in visitor canon & rules, and see [BEHAVIORS_AND_SCENES.md](BEHAVIORS_AND_SCENES.md) or the interactive **`guide.html`** visual infographic for the complete trigger-by-trigger reference.
 
 ---

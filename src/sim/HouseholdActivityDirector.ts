@@ -387,6 +387,26 @@ export class HouseholdActivityDirector {
     return this.state.pausedReading?.genre ?? null;
   }
 
+  /** True when `agentId` is currently playing the Arcade Machine or actively reading a book (Tier 4 interruptible). */
+  isAgentInArcadeOrReading(agentId: string): boolean {
+    const s = this.state;
+    if (
+      s.arcadePhase !== 'idle' &&
+      (s.arcadePlayer1?.id === agentId || s.arcadePlayer2?.id === agentId)
+    ) {
+      return true;
+    }
+    if (s.readingPhase !== 'idle' && s.readingAgent?.id === agentId) {
+      return true;
+    }
+    return false;
+  }
+
+  /** Clears a parked paused-reading book for `agentId` when an explicit manual command takes over. */
+  clearPausedReadingForAgent(agentId: string, callbacks: ActivityCallbacks): void {
+    this.arcadeAndReading.clearPausedReadingForAgent(agentId, callbacks);
+  }
+
   // ==================== HOME POSITIONS, TEARDOWNS & SET SCENE COORDINATION ====================
   syncHomePositions(registry: WorldRegistry): void {
     for (const obj of registry.getAll()) {
@@ -493,6 +513,7 @@ export class HouseholdActivityDirector {
     callbacks: ActivityCallbacks,
     grid?: NavGrid
   ): void {
+    const allAgents = Object.values(agents).filter((a): a is CharacterAgent => Boolean(a));
     if (
       this.state.bellyPhase !== 'idle' &&
       (this.state.bellyPetId === agentId || this.state.bellyHelperId === agentId)
@@ -506,13 +527,23 @@ export class HouseholdActivityDirector {
       this.bellyAndTug.teardownMiloTugRope(agents, registry, callbacks, grid);
     }
 
+    // Handle 1P & 2P Arcade and Resumable Reading for ANY participating human (Kandy or human visitors!)
+    if (
+      this.state.arcadePhase !== 'idle' &&
+      (this.state.arcadePlayer1?.id === agentId || this.state.arcadePlayer2?.id === agentId)
+    ) {
+      this.arcadeAndReading.teardownArcadeGame(grid, allAgents);
+    }
+    if (
+      (this.state.readingPhase !== 'idle' && this.state.readingAgent?.id === agentId) ||
+      this.state.pausedReading?.readerId === agentId
+    ) {
+      this.arcadeAndReading.teardownReading(callbacks, true, grid, allAgents);
+    }
+
     if (agentId === 'kandy') {
       if (this.state.smokePhase !== 'idle') this.kandy.teardownSmokeBreak(agents);
       if (this.state.coffeePhase !== 'idle') this.kandy.teardownKandyCoffee(agents, callbacks);
-      if (this.state.arcadePhase !== 'idle') this.arcadeAndReading.teardownArcadeGame(grid);
-      if (this.state.readingPhase !== 'idle' || this.state.pausedReading) {
-        this.arcadeAndReading.teardownReading(callbacks, true, grid);
-      }
       if (this.state.kandyTidyingPropId) {
         this.state.kandyTidyingPropId = null;
         this.state.kandyTidyTimeout = 0;
@@ -580,13 +611,27 @@ export class HouseholdActivityDirector {
     grid?: NavGrid
   ): void {
     const involved = new Set<SceneParticipantId>(participants);
+    const allAgents = Object.values(agents).filter((a): a is CharacterAgent => Boolean(a));
+
+    if (
+      this.state.arcadePhase !== 'idle' &&
+      ((this.state.arcadePlayer1 && involved.has(this.state.arcadePlayer1.id as SceneParticipantId)) ||
+        (this.state.arcadePlayer2 && involved.has(this.state.arcadePlayer2.id as SceneParticipantId)))
+    ) {
+      this.arcadeAndReading.teardownArcadeGame(grid, allAgents);
+    }
+    if (
+      this.state.readingPhase !== 'idle' &&
+      this.state.readingAgent &&
+      involved.has(this.state.readingAgent.id as SceneParticipantId)
+    ) {
+      this.arcadeAndReading.pauseReadingForInterruption(callbacks, grid, allAgents);
+    }
 
     if (involved.has('kandy')) {
       this.kandy.teardownSmokeBreak(agents);
       this.kandy.teardownKandyToilet(agents, callbacks, registry, grid);
       this.kandy.teardownKandyCoffee(agents, callbacks);
-      this.arcadeAndReading.teardownArcadeGame(grid);
-      this.arcadeAndReading.pauseReadingForInterruption(callbacks, grid);
       this.state.pendingRaniDoorOut = null;
       this.state.kandyTidyingPropId = null;
       this.state.kandyTidyTimeout = 0;

@@ -381,6 +381,7 @@ export class ReplaySessionController {
     dollhouse.setDoorOpen('back', vfx.backDoorOpen);
     dollhouse.setCatFlapOpen(vfx.catFlapDir);
     dollhouse.setTugRopeVFX(vfx.tugRopeActive, vfx.tugRopePosA, vfx.tugRopePosB);
+    dollhouse.setParkedBookVFX(vfx.parkedBookGenre ?? null, vfx.parkedBookPos, vfx.parkedBookRot);
     dollhouse.setPoliceLightState(vfx.policeLightActive, vfx.policeLightPos);
     if (!isLiveRestore) {
       dollhouse.setBmwRoofReplayPose(vfx.bmwRoofProgress);
@@ -558,6 +559,9 @@ export class ReplaySessionController {
         policeLightPos: liveVfxState.policeLightPos
           ? { ...liveVfxState.policeLightPos }
           : undefined,
+        parkedBookGenre: liveVfxState.parkedBookGenre ?? null,
+        parkedBookPos: liveVfxState.parkedBookPos ? { ...liveVfxState.parkedBookPos } : undefined,
+        parkedBookRot: liveVfxState.parkedBookRot,
         bmwRoofProgress: this.deps.dollhouse.getBmwRoofProgress(),
       },
     };

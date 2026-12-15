@@ -316,6 +316,7 @@ const liveVfxState: ReplayVfxSnapshot = {
   tugRopeActive: false,
   policeLightActive: false,
   bmwRoofProgress: 0,
+  parkedBookGenre: null,
 };
 for (const sceneDef of HAMMER_SCENES) {
   setSceneDirector.registerScene(sceneDef);
@@ -481,6 +482,9 @@ const activityCallbacks: ActivityCallbacks = {
     dollhouse.setTugRopeVFX(active, posA, posB);
   },
   setParkedBookVFX: (genre, tableCenter, rot) => {
+    liveVfxState.parkedBookGenre = genre;
+    liveVfxState.parkedBookPos = genre && tableCenter ? { ...tableCenter } : undefined;
+    liveVfxState.parkedBookRot = genre ? rot : undefined;
     dollhouse.setParkedBookVFX(genre, tableCenter, rot);
   },
 };

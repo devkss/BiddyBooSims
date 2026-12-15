@@ -450,5 +450,14 @@ describe('Milestone 1 (V2.50) Task 3 — Right-Click Character Pill Behaviour Me
 
     arcadeBtn!.click();
     expect(h.activityDirector.isArcadeGameActive).toBe(true);
+
+    // Pro Review Important #5: explicit manual pill command immediately cancels active Arcade/Reading & starts the new action!
+    kandyPill.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 600 }));
+    const bookBtn2 = Array.from(document.querySelectorAll<HTMLButtonElement>('#object-menu-actions button')).find(
+      (b) => b.textContent?.includes('Read a Book')
+    )!;
+    bookBtn2.click();
+    expect(h.activityDirector.isArcadeGameActive).toBe(false);
+    expect(h.activityDirector.isReadingBookActive).toBe(true);
   });
 });

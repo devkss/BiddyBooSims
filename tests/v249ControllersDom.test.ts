@@ -468,6 +468,7 @@ describe('Track 4 (V2.49) — happy-dom Controller Tests', () => {
         setOlympusVFX: vi.fn(),
         setRajaSpeedVFX: vi.fn(),
         setRajaFlamesLevel: vi.fn(),
+        setParkedBookVFX: vi.fn(),
         setBillieShieldVFX: vi.fn(),
         setMiloFlightVFX: vi.fn(),
         setMiloLaserVFX: vi.fn(),

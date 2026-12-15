@@ -645,6 +645,7 @@ describe('Track 3 (V2.48) — AgentLeaseManager, Stair-Safe Teardowns, Replay, S
       setMiloFlightVFX: vi.fn(),
       setMiloLaserVFX: vi.fn(),
       setTugRopeVFX: vi.fn(),
+      setParkedBookVFX: vi.fn(),
       setPoliceLightState: vi.fn(),
       setBmwRoofReplayPose: vi.fn(),
       getBmwRoofProgress: vi.fn(() => 0.72),

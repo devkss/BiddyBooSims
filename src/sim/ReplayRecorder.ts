@@ -117,6 +117,9 @@ export interface ReplayVfxSnapshot {
   policeLightActive: boolean;
   policeLightPos?: Vec3;
   bmwRoofProgress: number;
+  parkedBookGenre?: 'comic_book' | 'it_manual' | 'sport_book' | null;
+  parkedBookPos?: Vec3;
+  parkedBookRot?: number;
 }
 
 export interface ReplayFrame {

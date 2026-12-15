@@ -2143,9 +2143,15 @@ export class CharacterRig {
       this.kandyHeldLaserPointer.visible =
         item === 'laser_pointer' || this.kandyAction === 'laser_pointer';
     }
-    // Kandy holds kettle, coffee mug, spray bottle & laser pointer directly in his articulated right hand!
+    for (const genre of ['comic_book', 'it_manual', 'sport_book'] as const) {
+      const book = this.kandyHeldBooks[genre];
+      if (book) book.visible = item === genre;
+    }
+    // Kandy & humanoid visitors hold bespoke props & open books directly on their articulated right forearm!
     if (
       item === 'none' ||
+      (this.descriptor.archetype === 'humanoid' &&
+        (item === 'comic_book' || item === 'it_manual' || item === 'sport_book')) ||
       (this.descriptor.capabilities.hasBespokeKandyRoutines &&
         (item === 'kettle' ||
           item === 'coffee_mug' ||

@@ -10,6 +10,7 @@ import { LOCK_PRIORITY } from '../AgentLeaseManager';
 import type { CharacterAgent } from '../CharacterAgent';
 import type { NavGrid } from '../NavGrid';
 import { getSlotOccupant } from '../Occupancy';
+import { simRandom } from '../rng';
 import type { WorldRegistry } from '../WorldRegistry';
 import {
   type ActivityAgents,
@@ -170,7 +171,7 @@ export class ArcadeAndReadingModule {
     const speedFactor = Math.max(0.35, Math.min(cfg.characterSpeeds.kandy, cfg.global.actionTempo));
     s.arcadePlayer1 = player1;
     s.arcadePlayer2 = p2;
-    s.arcadeOutcome = options?.forcedOutcome ?? (Math.random() < 0.45 ? 'high_score' : 'moan');
+    s.arcadeOutcome = options?.forcedOutcome ?? (simRandom() < 0.45 ? 'high_score' : 'moan');
     s.arcadeTimer = 0;
     s.arcadeBeepTimer = 0.6;
     s.arcadeRepathRetries = 0;
@@ -236,6 +237,7 @@ export class ArcadeAndReadingModule {
         isRoutineAutoEnabled('arcadeGame') &&
         s.arcadeCooldown <= 0 &&
         timeOfDay !== 'night' &&
+        agents.kandy.state !== 'napping' &&
         !s.isAgentReservedForManual('kandy') &&
         !s.pausedReading
       ) {
@@ -344,7 +346,7 @@ export class ArcadeAndReadingModule {
         if (isWin) {
           p1.kandyAction = 'arcade_cheer';
           p1.statusLabel = 'NEW HIGH SCORE!! 🕹️🏆';
-          const winLine = ARCADE_WIN_LINES[Math.floor(Math.random() * ARCADE_WIN_LINES.length)];
+          const winLine = ARCADE_WIN_LINES[Math.floor(simRandom() * ARCADE_WIN_LINES.length)];
           callbacks.showBubble(p1.id, speakerLabel(p1), speakerColor(p1), winLine, 3.4);
           callbacks.playSound?.('arcade_cheer');
           if (p2) {
@@ -361,7 +363,7 @@ export class ArcadeAndReadingModule {
         } else {
           p1.kandyAction = 'arcade_moan';
           p1.statusLabel = 'Game Over! So close... 🕹️😩';
-          const moanLine = ARCADE_MOAN_LINES[Math.floor(Math.random() * ARCADE_MOAN_LINES.length)];
+          const moanLine = ARCADE_MOAN_LINES[Math.floor(simRandom() * ARCADE_MOAN_LINES.length)];
           callbacks.showBubble(p1.id, speakerLabel(p1), speakerColor(p1), moanLine, 3.4);
           callbacks.playSound?.('arcade_moan');
           if (p2) {
@@ -383,7 +385,7 @@ export class ArcadeAndReadingModule {
     if (s.arcadePhase === 'reacting') {
       s.arcadeTimer -= dt;
       if (s.arcadeTimer <= 0) {
-        s.arcadeCooldown = sampleRoutineCooldown('arcadeGame', 1.2);
+        s.arcadeCooldown = sampleRoutineCooldown('arcadeGame', 0.22);
         this.teardownArcadeGame(grid, allAgents);
       }
     }
@@ -449,7 +451,7 @@ export class ArcadeAndReadingModule {
           .resolveSlots(obj, 'human')
           .filter((sl) => sl.posture === 'sit' && !getSlotOccupant(sl, allAgents, reader.id, true));
         if (slots.length > 0) {
-          return slots[Math.floor(Math.random() * slots.length)];
+          return slots[Math.floor(simRandom() * slots.length)];
         }
       }
     }
@@ -500,7 +502,7 @@ export class ArcadeAndReadingModule {
     const chosenGenre: BookGenre =
       genre ??
       ArcadeAndReadingModule.BOOK_GENRES[
-        Math.floor(Math.random() * ArcadeAndReadingModule.BOOK_GENRES.length)
+        Math.floor(simRandom() * ArcadeAndReadingModule.BOOK_GENRES.length)
       ];
     const shelfSlot = this.findBookshelfSlot(registry, chosenGenre);
     if (!shelfSlot) return false;
@@ -553,6 +555,15 @@ export class ArcadeAndReadingModule {
     return true;
   }
 
+  /** Clears a parked paused-reading book for `agentId` when an explicit manual command takes over. */
+  clearPausedReadingForAgent(agentId: string, callbacks: ActivityCallbacks): void {
+    const s = this.state;
+    if (s.pausedReading && s.pausedReading.readerId === agentId) {
+      s.pausedReading = null;
+      callbacks.setParkedBookVFX?.(null);
+    }
+  }
+
   /**
    * Pauses active reading on an organic interruption (Rani Door Service, Ginger Intruder, Toilet, Set Scene):
    * parks the open book visibly on the Coffee Table so the reader picks it back up and resumes once free!
@@ -566,11 +577,23 @@ export class ArcadeAndReadingModule {
     const reader = s.readingAgent;
     if (s.readingPhase === 'idle' || !reader) return;
 
+    const wasReturningToParkedBook =
+      s.readingPhase === 'to_parked_book' && s.readingTableCenter !== null;
     const wasHoldingUnfinishedBook =
       (s.readingPhase === 'to_seat' || s.readingPhase === 'reading') &&
-      s.readingRemainingSec > 1.0;
+      s.readingRemainingSec > 1.0 &&
+      s.readingTableCenter !== null;
 
-    if (wasHoldingUnfinishedBook) {
+    if (wasReturningToParkedBook) {
+      // Book is already visibly parked on the Coffee Table — preserve pausedReading so it isn't orphaned!
+      s.pausedReading = {
+        readerId: reader.id,
+        genre: s.readingGenre,
+        remainingSec: Math.max(3.5, s.readingRemainingSec),
+        parkedOnTable: true,
+        resumeDelaySec: 1.2,
+      };
+    } else if (wasHoldingUnfinishedBook && s.readingTableCenter) {
       const meta = ArcadeAndReadingModule.BOOK_LABELS[s.readingGenre];
       s.pausedReading = {
         readerId: reader.id,
@@ -579,11 +602,7 @@ export class ArcadeAndReadingModule {
         parkedOnTable: true,
         resumeDelaySec: 1.2,
       };
-      callbacks.setParkedBookVFX?.(
-        s.readingGenre,
-        s.readingTableCenter ?? { x: 8.25, y: 0, z: 5.0 },
-        s.readingTableRot
-      );
+      callbacks.setParkedBookVFX?.(s.readingGenre, s.readingTableCenter, s.readingTableRot);
       callbacks.playSound?.('item_drop');
       callbacks.showBubble(
         reader.id,
@@ -592,6 +611,9 @@ export class ArcadeAndReadingModule {
         `Popping my ${meta.name} on the table for a sec — back to it soon! ${meta.emoji}`,
         2.6
       );
+    } else if (s.readingPhase === 'to_parked_book') {
+      // Coffee Table vanished in Build Mode mid-walk — clear stale parked VFX cleanly.
+      callbacks.setParkedBookVFX?.(null);
     }
 
     s.readingPhase = 'idle';
@@ -701,20 +723,29 @@ export class ArcadeAndReadingModule {
     s.readingHardTimeout = Math.ceil(36 / speedFactor);
     s.pausedReading = null;
 
-    if (tableSlot && reader.goToSlot(grid, tableSlot, allAgents)) {
-      s.readingPhase = 'to_parked_book';
-      reader.statusLabel = `Picking ${meta.name} back up from table ${meta.emoji}`;
-      callbacks.showBubble(
-        reader.id,
-        speakerLabel(reader),
-        speakerColor(reader),
-        `Right — back to my ${meta.name}! ${meta.emoji}`,
-        2.6
-      );
-      return true;
+    if (table) {
+      if (tableSlot && reader.goToSlot(grid, tableSlot, allAgents)) {
+        s.readingPhase = 'to_parked_book';
+        reader.statusLabel = `Picking ${meta.name} back up from table ${meta.emoji}`;
+        callbacks.showBubble(
+          reader.id,
+          speakerLabel(reader),
+          speakerColor(reader),
+          `Right — back to my ${meta.name}! ${meta.emoji}`,
+          2.6
+        );
+        return true;
+      }
+      // Coffee Table still exists, just temporarily blocked/unreachable — defer retry instead of remote pickup!
+      s.readingAgent = null;
+      s.readingPhase = 'idle';
+      s.readingHardTimeout = 0;
+      s.pausedReading = { ...paused, resumeDelaySec: 1.5 };
+      s.leases.release(reader, 'reading_book');
+      return false;
     }
 
-    // Fallback if coffee table was removed in Build Mode: pick up immediately and head to seat!
+    // Fallback ONLY when Coffee Table itself was deleted in Build Mode: clear parked VFX and head to seat!
     callbacks.setParkedBookVFX?.(null);
     reader.carriedItem = s.readingGenre;
     callbacks.playSound?.('item_pickup');
@@ -767,6 +798,7 @@ export class ArcadeAndReadingModule {
         isRoutineAutoEnabled('readingBook') &&
         s.readingCooldown <= 0 &&
         timeOfDay !== 'night' &&
+        agents.kandy.state !== 'napping' &&
         !s.isAgentReservedForManual('kandy')
       ) {
         const started = this.triggerReadingBook(
@@ -806,10 +838,14 @@ export class ArcadeAndReadingModule {
         const atShelf =
           reader.getActiveSlot()?.defId === 'white_oak_bookshelf' ||
           reader.getActiveSlot()?.defId === 'bookcase';
-        if (!atShelf && s.readingRepathRetries < 3) {
-          s.readingRepathRetries++;
-          const slot = this.findBookshelfSlot(registry, s.readingGenre);
-          if (slot && reader.goToSlot(grid, slot, allAgents)) return;
+        if (!atShelf) {
+          if (s.readingRepathRetries < 3) {
+            s.readingRepathRetries++;
+            const slot = this.findBookshelfSlot(registry, s.readingGenre);
+            if (slot && reader.goToSlot(grid, slot, allAgents)) return;
+          }
+          this.teardownReading(callbacks, true, grid, allAgents);
+          return;
         }
         if (reader.getActiveSlot()) reader.vacateActiveSlot(grid, allAgents);
 
@@ -831,6 +867,35 @@ export class ArcadeAndReadingModule {
 
     if (s.readingPhase === 'to_parked_book') {
       if (!reader.onStairs && reader.path.length === 0) {
+        const activeDef = reader.getActiveSlot()?.defId;
+        const nearTable =
+          activeDef === 'rustic_iron_coffee_table' ||
+          activeDef === 'coffee_table' ||
+          (s.readingTableCenter !== null &&
+            Math.hypot(
+              reader.position.x - s.readingTableCenter.x,
+              reader.position.z - s.readingTableCenter.z
+            ) <= 1.65);
+        if (!nearTable) {
+          if (s.readingRepathRetries < 3) {
+            s.readingRepathRetries++;
+            const table =
+              registry.getAll().find((o) => o.def.defId === 'rustic_iron_coffee_table') ??
+              registry.getAll().find((o) => o.def.defId === 'coffee_table');
+            const tableSlot = table ? registry.resolveSlots(table, 'human')[0] : null;
+            if (tableSlot && reader.goToSlot(grid, tableSlot, allAgents)) return;
+          }
+          // Still blocked — keep book parked cleanly on table and retry shortly!
+          s.pausedReading = {
+            readerId: reader.id,
+            genre: s.readingGenre,
+            remainingSec: Math.max(3.5, s.readingRemainingSec),
+            parkedOnTable: true,
+            resumeDelaySec: 2.0,
+          };
+          this.teardownReading(callbacks, false, grid, allAgents);
+          return;
+        }
         if (reader.getActiveSlot()) reader.vacateActiveSlot(grid, allAgents);
         callbacks.setParkedBookVFX?.(null);
         reader.carriedItem = s.readingGenre;
@@ -902,7 +967,7 @@ export class ArcadeAndReadingModule {
         }
 
         // Bookshelf removed mid-read: finish cleanly!
-        s.readingCooldown = sampleRoutineCooldown('readingBook', 1.2);
+        s.readingCooldown = sampleRoutineCooldown('readingBook', 0.22);
         this.teardownReading(callbacks, true, grid, allAgents);
       }
       return;
@@ -918,7 +983,7 @@ export class ArcadeAndReadingModule {
           `Good read — popping that ${meta.name} right back on the shelf. ${meta.emoji}`,
           2.6
         );
-        s.readingCooldown = sampleRoutineCooldown('readingBook', 1.2);
+        s.readingCooldown = sampleRoutineCooldown('readingBook', 0.22);
         this.teardownReading(callbacks, true, grid, allAgents);
       }
     }

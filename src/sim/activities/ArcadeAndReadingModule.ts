@@ -60,6 +60,7 @@ export class ArcadeAndReadingModule {
       if (s.laserPhase !== 'idle') return true;
       if (s.bellyPhase !== 'idle' && s.bellyHelperId === 'kandy') return true;
       if (s.kitchenRefugees.has('kandy')) return true;
+      if (s.mealPhase !== 'idle' || s.sinkWashPhase !== 'idle') return true;
     }
     if (s.arcadePhase !== 'idle' && (s.arcadePlayer1 === agent || s.arcadePlayer2 === agent)) {
       return true;
@@ -239,7 +240,8 @@ export class ArcadeAndReadingModule {
         timeOfDay !== 'night' &&
         agents.kandy.state !== 'napping' &&
         !s.isAgentReservedForManual('kandy') &&
-        !s.pausedReading
+        !s.pausedReading &&
+        !s.pausedMeal
       ) {
         // Optional 2P partner if another human visitor is indoors & free in the Living Room!
         const partner =
@@ -799,7 +801,8 @@ export class ArcadeAndReadingModule {
         s.readingCooldown <= 0 &&
         timeOfDay !== 'night' &&
         agents.kandy.state !== 'napping' &&
-        !s.isAgentReservedForManual('kandy')
+        !s.isAgentReservedForManual('kandy') &&
+        !s.pausedMeal
       ) {
         const started = this.triggerReadingBook(
           agents.kandy,

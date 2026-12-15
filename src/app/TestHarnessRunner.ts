@@ -331,6 +331,7 @@ export class TestHarnessRunner {
       d.activityCallbacks,
       d.navGrid
     );
+    d.activityDirector.clearDirtySink(d.activityCallbacks);
     d.activityCallbacks.setBathroomTPMessVFX?.(0, false);
     for (const knocked of d.propManager.getKnocked()) {
       d.propManager.resetProp(knocked.id);

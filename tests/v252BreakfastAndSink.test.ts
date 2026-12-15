@@ -446,12 +446,18 @@ describe('Milestone 3 (V2.52) — Kandy Breakfast & Kitchen Sink Dirty-Dish Wash
     expect(h.director.dirtySinkItems).toEqual(['frying_pan', 'breakfast_plate']); // Still dirty in sink!
 
     // Now Kandy enters the Kitchen autonomously in the afternoon -> automatically washes up & puts away!
-    // Silence unrelated Tier-1 auto triggers so this test deterministically exercises Kitchen-entry Wash-Up!
+    // Silence unrelated auto triggers so this test deterministically isolates Kitchen-entry Wash-Up & lease release!
     updateSimConfig((d) => {
       d.routines.toilet.enabled = false;
       d.routines.raniDoor.enabled = false;
       d.routines.gingerRaid.enabled = false;
       d.routines.catFlap.enabled = false;
+      d.routines.coffee.enabled = false;
+      d.routines.smoke.enabled = false;
+      d.routines.arcadeGame.enabled = false;
+      d.routines.readingBook.enabled = false;
+      d.routines.laser.enabled = false;
+      d.routines.bellyRoll.enabled = false;
     });
     h.agents.kandy.position = { x: 2.8, y: 0, z: 2.5 };
     h.director.zeroAllAutoCooldowns();
@@ -617,5 +623,137 @@ describe('Milestone 3 (V2.52) — Kandy Breakfast & Kitchen Sink Dirty-Dish Wash
     rec.record(0.1, (timeSec) => ({ timeSec, agents: {}, bubbles: [], sleepBubbles: [], props: [], vfx: { ...baseVfx } }));
     expect(rec.sampleAt(0.1)?.vfx.kitchenMealVfx?.hobPan).toBe('cooking');
     expect(rec.sampleAt(0.1)?.vfx.dirtySinkVfx?.items).toEqual(['frying_pan']);
+  });
+
+  it('Pro Review Critical #1 & Important #1: pausing mid-performing at counter_plate_up or counter_pour_milk_spoon NEVER leaks resumeStepRemainingSec to skip later onArrive steps, and canceling resumed meal never breaks Step 0 of next breakfast', () => {
+    // 1. Interrupt Cooked Breakfast mid-counter_plate_up -> resume MUST still drop frying_pan in sink AND place plate on Coffee Table!
+    const h = createMealHarness();
+    expect(
+      h.director.triggerKandyBreakfast('cooked_breakfast', h.grid, h.world, h.agents, h.allAgents, h.callbacks)
+    ).toBe(true);
+
+    for (let tick = 0; tick < 1800; tick++) {
+      h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'morning', 'clear', h.callbacks, false, undefined, 9);
+      for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'morning');
+      if (h.director.activeMealStepId === 'counter_plate_up' && h.director.mealPhase === 'performing_step') {
+        break;
+      }
+    }
+    expect(h.director.activeMealStepId).toBe('counter_plate_up');
+
+    // Pause via Set Scene mid-counter_plate_up
+    h.director.tidyForSetScene(['kandy'], h.agents, h.world, h.callbacks, h.grid);
+    expect(h.director.hasPausedMeal).toBe(true);
+
+    let sawTablePlate = false;
+    for (let tick = 0; tick < 3000; tick++) {
+      h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'morning', 'clear', h.callbacks, false, undefined, 9);
+      for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'morning');
+      const lastVfx = h.mealVfxHistory[h.mealVfxHistory.length - 1];
+      if (lastVfx?.tableItems.includes('breakfast_plate')) sawTablePlate = true;
+      if (!h.director.isMealActive && !h.director.hasPausedMeal) break;
+    }
+
+    expect(h.director.isMealActive).toBe(false);
+    expect(h.director.hasPausedMeal).toBe(false);
+    expect(h.director.dirtySinkItems).toContain('frying_pan');
+    expect(h.director.dirtySinkItems).toContain('breakfast_plate');
+    expect(sawTablePlate).toBe(true);
+
+    // 2. Cancel a resumed breakfast mid-walk, then trigger a brand-new Cereal Breakfast -> Step 0 fridge_get_milk MUST pick up milk_jug!
+    const h2 = createMealHarness();
+    expect(
+      h2.director.triggerKandyBreakfast('cereal_breakfast', h2.grid, h2.world, h2.agents, h2.allAgents, h2.callbacks)
+    ).toBe(true);
+    for (let tick = 0; tick < 1800; tick++) {
+      h2.director.update(0.05, h2.grid, h2.world, h2.props, h2.agents, h2.allAgents, false, 'morning', 'clear', h2.callbacks, false, undefined, 9);
+      for (const a of h2.allAgents) a.update(0.05, h2.grid, h2.world, h2.allAgents, false, 'morning');
+      if (h2.director.activeMealStepId === 'sofa_eat_cereal' && h2.director.mealPhase === 'performing_step') break;
+    }
+    h2.director.tidyForSetScene(['kandy'], h2.agents, h2.world, h2.callbacks, h2.grid);
+    expect(h2.director.hasPausedMeal).toBe(true);
+    // Let resume begin walking in to_parked_resume / walking_step, then hard-cancel!
+    for (let tick = 0; tick < 60; tick++) {
+      h2.director.update(0.05, h2.grid, h2.world, h2.props, h2.agents, h2.allAgents, false, 'morning', 'clear', h2.callbacks, false, undefined, 9);
+      for (const a of h2.allAgents) a.update(0.05, h2.grid, h2.world, h2.allAgents, false, 'morning');
+      if (h2.director.isMealActive) break;
+    }
+    h2.director.cancelAll(h2.agents, h2.world, h2.callbacks, h2.grid);
+
+    // Move Kandy to Living Room center (>1.25m from Fridge) and start brand-new Cereal Breakfast
+    h2.agents.kandy.position = { x: 8.5, y: 0, z: 3.0 };
+    expect(
+      h2.director.triggerKandyBreakfast('cereal_breakfast', h2.grid, h2.world, h2.agents, h2.allAgents, h2.callbacks)
+    ).toBe(true);
+    let sawFreshMilkPickup = false;
+    for (let tick = 0; tick < 600; tick++) {
+      h2.director.update(0.05, h2.grid, h2.world, h2.props, h2.agents, h2.allAgents, false, 'morning', 'clear', h2.callbacks, false, undefined, 9);
+      for (const a of h2.allAgents) a.update(0.05, h2.grid, h2.world, h2.allAgents, false, 'morning');
+      if (h2.agents.kandy.carriedItem === 'milk_jug') {
+        sawFreshMilkPickup = true;
+        break;
+      }
+    }
+    expect(sawFreshMilkPickup).toBe(true);
+  });
+
+  it('Pro Review Important #4, #5 & #6: clearDirtySink resets sink VFX, pausedMeal blocks autonomous Arcade/Coffee/Smoke, and slow tempo finishes Breakfast cleanly', () => {
+    // 1. clearDirtySink clears persistent dirty dishes & emits empty sink VFX
+    const h = createMealHarness();
+    expect(
+      h.director.triggerKandyBreakfast('cereal_breakfast', h.grid, h.world, h.agents, h.allAgents, h.callbacks)
+    ).toBe(true);
+    for (let tick = 0; tick < 2400; tick++) {
+      h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'morning', 'clear', h.callbacks, false, undefined, 9);
+      for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'morning');
+      if (!h.director.isMealActive) break;
+    }
+    expect(h.director.dirtySinkItems).toContain('cereal_bowl');
+    h.director.clearDirtySink(h.callbacks);
+    expect(h.director.dirtySinkItems).toHaveLength(0);
+    expect(h.sinkVfxHistory[h.sinkVfxHistory.length - 1]?.items).toEqual([]);
+
+    // 2. While pausedMeal is waiting to resume, autonomous Arcade / Coffee / Smoke MUST NOT hijack Kandy!
+    const h2 = createMealHarness();
+    expect(
+      h2.director.triggerKandyBreakfast('cereal_breakfast', h2.grid, h2.world, h2.agents, h2.allAgents, h2.callbacks)
+    ).toBe(true);
+    for (let tick = 0; tick < 1800; tick++) {
+      h2.director.update(0.05, h2.grid, h2.world, h2.props, h2.agents, h2.allAgents, false, 'morning', 'clear', h2.callbacks, false, undefined, 9);
+      for (const a of h2.allAgents) a.update(0.05, h2.grid, h2.world, h2.allAgents, false, 'morning');
+      if (h2.director.activeMealStepId === 'sofa_eat_cereal' && h2.director.mealPhase === 'performing_step') break;
+    }
+    h2.director.tidyForSetScene(['kandy'], h2.agents, h2.world, h2.callbacks, h2.grid);
+    expect(h2.director.hasPausedMeal).toBe(true);
+    h2.director.zeroAllAutoCooldowns();
+    updateSimConfig((d) => {
+      d.routines.toilet.enabled = false;
+      d.routines.raniDoor.enabled = false;
+      d.routines.gingerRaid.enabled = false;
+    });
+    // Tick 0.5s (while pausedMeal resumeDelaySec ~1.4s is still counting down): Arcade/Coffee/Smoke MUST stay idle!
+    for (let tick = 0; tick < 10; tick++) {
+      h2.director.update(0.05, h2.grid, h2.world, h2.props, h2.agents, h2.allAgents, true, 'afternoon', 'clear', h2.callbacks);
+    }
+    expect(h2.director.isArcadeGameActive).toBe(false);
+    expect(h2.director.isKandyMakingCoffee).toBe(false);
+    expect(h2.director.isKandySmoking).toBe(false);
+
+    // 3. Slow tempo (actionTempo 0.5, kandy speed 0.5) finishes Cereal Breakfast without premature timeout
+    updateSimConfig((d) => {
+      d.global.actionTempo = 0.5;
+      d.characterSpeeds.kandy = 0.5;
+    });
+    const hSlow = createMealHarness();
+    expect(
+      hSlow.director.triggerKandyBreakfast('cereal_breakfast', hSlow.grid, hSlow.world, hSlow.agents, hSlow.allAgents, hSlow.callbacks)
+    ).toBe(true);
+    for (let tick = 0; tick < 4500; tick++) {
+      hSlow.director.update(0.05, hSlow.grid, hSlow.world, hSlow.props, hSlow.agents, hSlow.allAgents, false, 'morning', 'clear', hSlow.callbacks, false, undefined, 9);
+      for (const a of hSlow.allAgents) a.update(0.05, hSlow.grid, hSlow.world, hSlow.allAgents, false, 'morning');
+      if (!hSlow.director.isMealActive) break;
+    }
+    expect(hSlow.director.isMealActive).toBe(false);
+    expect(hSlow.director.dirtySinkItems).toContain('cereal_bowl');
   });
 });

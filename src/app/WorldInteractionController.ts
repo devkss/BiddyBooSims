@@ -1529,10 +1529,12 @@ export class WorldInteractionController {
       return true;
     }
 
-    // 6a. Kitchen Cooker / Hob & Cupboards or Kitchen Sink as Kandy -> Breakfast & Dirty Dish Wash-Up!
+    // 6a. Kitchen Cooker / Hob, Sink, or Fridge as Kandy -> Breakfast & Dirty Dish Wash-Up!
     if (
       (clickedObj.def.defId === 'kitchen_cooker_run' ||
-        clickedObj.def.defId === 'kitchen_sink_washer_run') &&
+        clickedObj.def.defId === 'kitchen_sink_washer_run' ||
+        clickedObj.def.defId === 'photo_fridge_freezer' ||
+        clickedObj.def.defId === 'fridge') &&
       activeAgent.id === 'kandy'
     ) {
       const queueMeal = (kind: 'cereal_breakfast' | 'cooked_breakfast' | undefined, label: string) => {
@@ -1611,7 +1613,9 @@ export class WorldInteractionController {
         e.clientY,
         clickedObj.def.defId === 'kitchen_sink_washer_run'
           ? '🫧 Kitchen Sink & Washing Up'
-          : '🔥 Fitted Kitchen Hob & Cupboards',
+          : clickedObj.def.defId === 'photo_fridge_freezer' || clickedObj.def.defId === 'fridge'
+            ? '🧊 Fridge & Breakfast'
+            : '🔥 Fitted Kitchen Hob & Cupboards',
         actions
       );
       return true;

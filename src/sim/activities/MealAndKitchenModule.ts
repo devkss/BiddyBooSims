@@ -589,7 +589,10 @@ export class MealAndKitchenModule {
       s.laserPhase !== 'idle' ||
       s.arcadePhase !== 'idle' ||
       s.readingPhase !== 'idle' ||
-      s.sinkWashPhase !== 'idle'
+      s.sinkWashPhase !== 'idle' ||
+      (s.bellyPhase !== 'idle' && s.bellyHelperId === 'kandy') ||
+      s.teddyPhase === 'caught_spray' ||
+      Boolean(s.kandyTidyingPropId)
     );
   }
 
@@ -642,10 +645,12 @@ export class MealAndKitchenModule {
       findNearestUnoccupiedWalkableTile(grid, slot.approachTile, allAgents, kandy.id, 2) ??
       slot.approachTile;
     const distNow = Math.hypot(kandy.position.x - slot.anchorPos.x, kandy.position.z - slot.anchorPos.z);
-    if (kandy.floor === 0 && !kandy.onStairs && distNow <= 1.25) {
-      // Already standing right at the station — arrive immediately without redundant walking!
+    if (kandy.floor === 0 && !kandy.onStairs && distNow <= 0.35) {
+      // Already standing right at this exact station — consume any pending resume remaining timer cleanly!
+      const overrideDur = this.resumeStepRemainingSec > 0 ? this.resumeStepRemainingSec : undefined;
+      this.resumeStepRemainingSec = 0;
       kandy.stopWalking(false);
-      this.enterPerformingStep(step, slot, kandy, registry, callbacks);
+      this.enterPerformingStep(step, slot, kandy, registry, callbacks, overrideDur);
       return true;
     }
     if (!kandy.walkToTile(grid, approach, step.walkingStatus, allAgents)) {
@@ -747,6 +752,9 @@ export class MealAndKitchenModule {
 
     this.cacheKitchenStationPoses(registry);
     if (!s.mealCounterPos && !s.mealHobPos) return false;
+    // Pre-check Fridge & downstairs Sofa/Chair availability before emitting start bubble or locking lease!
+    if (!this.resolveStationSlot('fridge', registry, kandy, allAgents)) return false;
+    if (!this.resolveStationSlot('sofa', registry, kandy, allAgents)) return false;
 
     if (
       !s.leases.tryAcquire(kandy, {
@@ -758,8 +766,11 @@ export class MealAndKitchenModule {
       return false;
     }
 
-    // Clear any stale paused breakfast if starting fresh
+    // Clear any stale paused breakfast or leftover resume state when starting fresh!
     s.pausedMeal = null;
+    this.resumeStepRemainingSec = 0;
+    this.resumeCarriedItem = 'none';
+    this.resumePropVisual = null;
     s.mealKind = chosenKind;
     s.mealStepIndex = 0;
     s.mealStepId = null;
@@ -897,7 +908,9 @@ export class MealAndKitchenModule {
     const carried = kandy.carriedItem;
     const parkedVisual = carried !== 'none' ? this.parkVisualOnSurface(chosenSurface, carried) : null;
     const remainingSec =
-      s.mealPhase === 'performing_step' ? Math.max(1.5, s.mealStepTimer) : 0;
+      s.mealPhase === 'performing_step'
+        ? Math.max(1.5, s.mealStepTimer)
+        : this.resumeStepRemainingSec;
 
     s.pausedMeal = {
       mealKind: s.mealKind,
@@ -1060,6 +1073,9 @@ export class MealAndKitchenModule {
   }
 
   clearPausedMeal(callbacks: ActivityCallbacks): void {
+    this.resumeStepRemainingSec = 0;
+    this.resumeCarriedItem = 'none';
+    this.resumePropVisual = null;
     if (this.state.pausedMeal) {
       this.state.pausedMeal = null;
       this.state.mealCounterItems = [];
@@ -1067,6 +1083,14 @@ export class MealAndKitchenModule {
       this.state.mealTableItems = [];
       callbacks.setKitchenMealVFX?.(EMPTY_MEAL_VFX());
     }
+  }
+
+  /** Clears all persistent dirty Kitchen Sink dishes & VFX (used by Test Harness Reset All & Reset Layout). */
+  clearDirtySink(callbacks: ActivityCallbacks): void {
+    this.state.dirtySinkItems = [];
+    this.state.sinkPutAwayQueue = [];
+    callbacks.setKitchenTapVFX?.(false);
+    this.emitSinkVfx(callbacks);
   }
 
   teardownMeal(
@@ -1089,6 +1113,9 @@ export class MealAndKitchenModule {
 
     if (clearPaused) {
       s.pausedMeal = null;
+      this.resumeStepRemainingSec = 0;
+      this.resumeCarriedItem = 'none';
+      this.resumePropVisual = null;
       s.mealCounterItems = [];
       s.mealHobPan = 'none';
       s.mealTableItems = [];
@@ -1240,6 +1267,7 @@ export class MealAndKitchenModule {
 
     s.sinkWashHardTimeout -= dt;
     if (s.sinkWashHardTimeout <= 0) {
+      s.sinkWashCooldown = 8;
       this.teardownSinkWashUp(callbacks, grid, allAgents);
       return;
     }
@@ -1251,6 +1279,7 @@ export class MealAndKitchenModule {
       if (!kandy.onStairs && kandy.path.length === 0) {
         const sinkSlot = this.resolveStationSlot('sink', registry, kandy, allAgents);
         if (!sinkSlot) {
+          s.sinkWashCooldown = 8;
           this.teardownSinkWashUp(callbacks, grid, allAgents);
           return;
         }
@@ -1263,6 +1292,7 @@ export class MealAndKitchenModule {
               sinkSlot.approachTile;
             if (kandy.walkToTile(grid, approach, 'Heading to kitchen sink to wash up 🫧', allAgents)) return;
           }
+          s.sinkWashCooldown = 8;
           this.teardownSinkWashUp(callbacks, grid, allAgents);
           return;
         }
@@ -1350,6 +1380,7 @@ export class MealAndKitchenModule {
                 ? 'Putting clean frying pan in floor cupboard 🍳'
                 : 'Putting clean dishes in wall cupboard 🍽️';
             s.sinkWashTimer = scaledDuration(1.15, 0.45);
+            s.sinkWashHardTimeout = Math.max(s.sinkWashHardTimeout, 14);
             return;
           }
           callbacks.showBubble(
@@ -1369,6 +1400,7 @@ export class MealAndKitchenModule {
       if (!kandy.onStairs && kandy.path.length === 0) {
         const cupSlot = this.resolveStationSlot(dest, registry, kandy, allAgents);
         if (!cupSlot) {
+          s.sinkWashCooldown = 8;
           this.teardownSinkWashUp(callbacks, grid, allAgents);
           return;
         }
@@ -1381,6 +1413,7 @@ export class MealAndKitchenModule {
               cupSlot.approachTile;
             if (kandy.walkToTile(grid, approach, 'Putting washed dishes back in cupboard 🍽️', allAgents)) return;
           }
+          s.sinkWashCooldown = 8;
           this.teardownSinkWashUp(callbacks, grid, allAgents);
           return;
         }
@@ -1393,6 +1426,7 @@ export class MealAndKitchenModule {
             ? 'Putting clean frying pan in floor cupboard 🍳'
             : 'Putting clean dishes in wall cupboard 🍽️';
         s.sinkWashTimer = scaledDuration(1.15, 0.45);
+        s.sinkWashHardTimeout = Math.max(s.sinkWashHardTimeout, 14);
       }
     }
   }
@@ -1458,6 +1492,7 @@ export class MealAndKitchenModule {
         isRoutineAutoEnabled('breakfast') &&
         isBreakfastWindow(timeOfDay, ukHour) &&
         s.breakfastCooldown <= 0 &&
+        !s.pausedReading &&
         kandy.state !== 'napping' &&
         !s.isAgentReservedForManual('kandy')
       ) {

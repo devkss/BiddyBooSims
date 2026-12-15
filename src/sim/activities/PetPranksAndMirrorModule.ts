@@ -1109,6 +1109,8 @@ export class PetPranksAndMirrorModule {
         this.state.toiletPhase === 'idle' &&
         this.state.coffeePhase === 'idle' &&
         this.state.laserPhase === 'idle' &&
+        this.state.mealPhase === 'idle' &&
+        this.state.sinkWashPhase === 'idle' &&
         !this.host.isKandyBusyWithDoor();
 
       if (kandyReadyToTidy) {
@@ -1345,6 +1347,9 @@ export class PetPranksAndMirrorModule {
         this.state.laserCooldown <= 0 &&
         this.state.toiletPhase === 'idle' &&
         this.state.coffeePhase === 'idle' &&
+        this.state.mealPhase === 'idle' &&
+        this.state.sinkWashPhase === 'idle' &&
+        !this.state.pausedMeal &&
         !this.host.isKandyBusyWithDoor() &&
         kandy.floor === 0 &&
         kandy.currentRoom === 'living_room' &&

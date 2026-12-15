@@ -1211,12 +1211,35 @@ export class HumanoidGlbAdapter {
       leftHand.add(tp);
       this.heldToiletPaper = tp;
 
+      // Model-agnostic LeftHand palm anchor (mirrors RightHandPropAnchor so dual-hand milk jug stays upright!)
+      const leftAnchor = new THREE.Group();
+      leftAnchor.name = 'GlbKandy_LeftHandPropAnchor';
+      leftAnchor.position.set(
+        this.isFullCostumeModel ? -0.006 : -0.008,
+        this.isFullCostumeModel ? 0.084 : 0.070,
+        this.isFullCostumeModel ? 0.012 : 0.018
+      );
+      const hangingLeftFore = this.hangingCharQuat.get('LeftForeArm');
+      const restLeftHandLocal = this.restLocalQuat.get(leftHand);
+      if (hangingLeftFore && restLeftHandLocal) {
+        const leftHandHangingCharQuat = hangingLeftFore.clone().multiply(restLeftHandLocal);
+        const targetLeftHangingAnchor = new THREE.Quaternion().setFromRotationMatrix(
+          new THREE.Matrix4().makeBasis(
+            new THREE.Vector3(1, 0, 0),
+            new THREE.Vector3(0, 0, 1),
+            new THREE.Vector3(0, -1, 0)
+          )
+        );
+        leftAnchor.quaternion.copy(leftHandHangingCharQuat.invert().multiply(targetLeftHangingAnchor));
+      }
+      leftHand.add(leftAnchor);
+
       // Left-hand UK milk jug for dual-hand carry (`milk_and_bowl` -> cereal bowl in right hand, milk in left!)
       const leftMilk = buildMilkJugMesh();
       leftMilk.name = 'GlbKitchenPropLeft_milk_jug';
-      leftMilk.position.set(0.02, 0.06, 0.04);
+      leftMilk.position.set(0, -0.02, 0.04);
       leftMilk.visible = false;
-      leftHand.add(leftMilk);
+      leftAnchor.add(leftMilk);
       this.heldLeftMilkJug = leftMilk;
     }
 
@@ -1530,6 +1553,15 @@ export class HumanoidGlbAdapter {
     const rest = this.restLocalQuat.get(rightHand);
     if (rest) {
       rightHand.quaternion.copy(rest);
+    }
+  }
+
+  private straightenLeftWrist(): void {
+    const leftHand = this.bones.LeftHand;
+    if (!leftHand) return;
+    const rest = this.restLocalQuat.get(leftHand);
+    if (rest) {
+      leftHand.quaternion.copy(rest);
     }
   }
 
@@ -2105,6 +2137,7 @@ export class HumanoidGlbAdapter {
         if (p.carriedItem === 'milk_and_bowl') {
           this.setBoneCharPose('LeftArm', -0.34, -0.06, 0.1, 1, true);
           this.setBoneCharPose('LeftForeArm', -1.26, -0.08, 0, 1, true);
+          this.straightenLeftWrist();
         }
         this.straightenRightWrist();
       }
@@ -2116,7 +2149,10 @@ export class HumanoidGlbAdapter {
       p.kandyAction === 'drink_coffee' ||
       p.kandyAction === 'fill_kettle' ||
       p.kandyAction === 'spray_bottle' ||
-      p.kandyAction === 'laser_pointer'
+      p.kandyAction === 'laser_pointer' ||
+      p.kandyAction === 'eat_meal' ||
+      p.kandyAction === 'reach_high_cupboard' ||
+      p.kandyAction === 'reach_low_cupboard'
     ) {
       this.straightenRightWrist();
     }

@@ -282,6 +282,9 @@ export class KandyRoutinesModule {
         !this.state.isAgentReservedForManual('kandy') &&
         isRoutineAutoEnabled('smoke') &&
         this.state.smokeCooldown <= 0 &&
+        this.state.mealPhase === 'idle' &&
+        this.state.sinkWashPhase === 'idle' &&
+        !this.state.pausedMeal &&
         !kandy.onStairs &&
         !kandy.inScriptOverride &&
         kandy.floor === 0 &&
@@ -908,6 +911,9 @@ export class KandyRoutinesModule {
         !this.state.isAgentReservedForManual('kandy') &&
         isRoutineAutoEnabled('coffee') &&
         this.state.coffeeCooldown <= 0 &&
+        this.state.mealPhase === 'idle' &&
+        this.state.sinkWashPhase === 'idle' &&
+        !this.state.pausedMeal &&
         !kandy.onStairs &&
         !kandy.inScriptOverride &&
         !kandy.isOutdoors &&

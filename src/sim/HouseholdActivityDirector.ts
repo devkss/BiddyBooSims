@@ -470,6 +470,11 @@ export class HouseholdActivityDirector {
     return this.state.mealPhase !== 'idle' || this.state.sinkWashPhase !== 'idle';
   }
 
+  /** Clears all persistent dirty Kitchen Sink dishes & VFX (Test Harness Reset All & Reset Layout). */
+  clearDirtySink(callbacks: ActivityCallbacks): void {
+    this.mealAndKitchen.clearDirtySink(callbacks);
+  }
+
   // ==================== HOME POSITIONS, TEARDOWNS & SET SCENE COORDINATION ====================
   syncHomePositions(registry: WorldRegistry): void {
     for (const obj of registry.getAll()) {

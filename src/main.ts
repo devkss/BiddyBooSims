@@ -923,6 +923,7 @@ const hud = new HudController({
     setSceneDirector.cancelActiveScene(activityAgents, setSceneCallbacks);
     petDirector.cancelAll(billieAgent, miloAgent, rajaAgent);
     activityDirector.cancelAll(activityAgents, worldRegistry, activityCallbacks, navGrid);
+    activityDirector.clearDirtySink(activityCallbacks);
     dollhouse.clearGardenFlowers();
     isSyncingExternalLayout = true;
     worldRegistry.loadPlacements(INITIAL_PLACEMENTS, true);

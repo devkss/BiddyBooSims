@@ -402,18 +402,20 @@ export class DollhouseVfxController {
     // Pre-allocate V2.52 Kitchen Counter Prep, Hob Sizzling Pan + Steam, Coffee Table Breakfast & Dirty Sink VFX (0 PointLights!)
     this.kitchenCounterVfxGroup.name = 'KitchenMeal_CounterVFX';
     this.kitchenCounterVfxGroup.visible = false;
-    const counterSpecs: Array<[KitchenPropItem, () => THREE.Group, [number, number, number]]> = [
-      ['milk_jug', buildMilkJugMesh, [-0.14, 0.908, -0.22]],
-      ['cereal_box', buildCerealBoxMesh, [-0.12, 0.908, 0.24]],
-      ['cereal_bowl', () => buildCerealBowlMesh(true), [0.06, 0.908, -0.02]],
-      ['eggs_and_sausages', buildEggsAndSausagesMesh, [0.04, 0.908, 0.14]],
-      ['frying_pan_empty', () => buildFryingPanMesh('empty'), [0.02, 0.908, -0.18]],
-      ['breakfast_plate', () => buildBreakfastPlateMesh(true), [0.05, 0.908, -0.04]],
+    // Open front-middle worktop strip strictly clear of kitchen_mug_2 (-0.14, 0.26) & Prop_MaggieTeapot (0.20, -0.10)!
+    const counterSpecs: Array<[KitchenPropItem, () => THREE.Group, [number, number, number], number]> = [
+      ['milk_jug', buildMilkJugMesh, [-0.14, 0.908, -0.24], 0],
+      ['cereal_box', buildCerealBoxMesh, [-0.12, 0.908, 0.06], 0.12],
+      ['cereal_bowl', () => buildCerealBowlMesh(true), [0.02, 0.908, -0.02], 0],
+      ['eggs_and_sausages', buildEggsAndSausagesMesh, [-0.04, 0.908, 0.12], 0],
+      ['frying_pan_empty', () => buildFryingPanMesh('empty'), [-0.04, 0.908, -0.12], Math.PI],
+      ['breakfast_plate', () => buildBreakfastPlateMesh(true), [-0.02, 0.908, -0.04], 0],
     ];
-    for (const [key, build, pos] of counterSpecs) {
+    for (const [key, build, pos, ry] of counterSpecs) {
       const m = build();
       m.name = `CounterProp_${key}`;
       m.position.set(pos[0], pos[1], pos[2]);
+      m.rotation.y = ry;
       m.visible = false;
       this.kitchenCounterVfxGroup.add(m);
       this.kitchenCounterMeshes[key] = m;
@@ -446,18 +448,20 @@ export class DollhouseVfxController {
 
     this.tableBreakfastVfxGroup.name = 'CoffeeTable_BreakfastVFX';
     this.tableBreakfastVfxGroup.visible = false;
-    const tableSpecs: Array<[KitchenPropItem, () => THREE.Group, [number, number, number]]> = [
-      ['breakfast_plate', () => buildBreakfastPlateMesh(true), [0.16, 0.458, 0.08]],
-      ['cereal_bowl', () => buildCerealBowlMesh(true), [0.14, 0.458, 0.1]],
-      ['milk_jug', buildMilkJugMesh, [-0.14, 0.458, 0.14]],
-      ['eggs_and_sausages', buildEggsAndSausagesMesh, [0.12, 0.458, 0.12]],
-      ['frying_pan_empty', () => buildFryingPanMesh('empty'), [0.14, 0.458, 0.1]],
-      ['cereal_box', buildCerealBoxMesh, [-0.16, 0.458, 0.12]],
+    // Front-left quadrant strictly clear of ashtray (0.06, 0.14), cigarettes (0.30, 0.08), mug (-0.36, -0.14), & parked book (-0.02, -0.18)!
+    const tableSpecs: Array<[KitchenPropItem, () => THREE.Group, [number, number, number], number]> = [
+      ['breakfast_plate', () => buildBreakfastPlateMesh(true), [-0.22, 0.458, 0.12], 0],
+      ['cereal_bowl', () => buildCerealBowlMesh(true), [-0.22, 0.458, 0.12], 0],
+      ['milk_jug', buildMilkJugMesh, [-0.38, 0.458, 0.16], 0],
+      ['eggs_and_sausages', buildEggsAndSausagesMesh, [-0.22, 0.458, 0.14], 0],
+      ['frying_pan_empty', () => buildFryingPanMesh('empty'), [-0.22, 0.458, 0.14], Math.PI],
+      ['cereal_box', buildCerealBoxMesh, [-0.38, 0.458, 0.14], 0.15],
     ];
-    for (const [key, build, pos] of tableSpecs) {
+    for (const [key, build, pos, ry] of tableSpecs) {
       const m = build();
       m.name = `TableBreakfast_${key}`;
       m.position.set(pos[0], pos[1], pos[2]);
+      m.rotation.y = ry;
       m.visible = false;
       this.tableBreakfastVfxGroup.add(m);
       this.tableBreakfastMeshes[key] = m;
@@ -472,8 +476,8 @@ export class DollhouseVfxController {
     dirtyBowl.visible = false;
     const dirtyPan = buildFryingPanMesh('dirty');
     dirtyPan.name = 'SinkDirty_frying_pan';
-    dirtyPan.position.set(0.02, 0.928, 0.08);
-    dirtyPan.rotation.set(0.18, 0.5, 0.14);
+    dirtyPan.position.set(0.02, 0.928, 0.06);
+    dirtyPan.rotation.set(-0.18, 0.5, 0.14); // Negative X tilts +Z handle UP resting cleanly on the sink rim!
     dirtyPan.visible = false;
     const dirtyPlate = buildBreakfastPlateMesh(false);
     dirtyPlate.name = 'SinkDirty_breakfast_plate';

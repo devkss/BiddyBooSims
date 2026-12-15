@@ -383,7 +383,13 @@ export class ReplaySessionController {
     dollhouse.setTugRopeVFX(vfx.tugRopeActive, vfx.tugRopePosA, vfx.tugRopePosB);
     dollhouse.setParkedBookVFX(vfx.parkedBookGenre ?? null, vfx.parkedBookPos, vfx.parkedBookRot);
     dollhouse.setKitchenMealVFX(
-      vfx.kitchenMealVfx ?? { counterItems: [], hobPan: 'none', tableItems: [] }
+      vfx.kitchenMealVfx ?? {
+        counterItems: [],
+        hobPan: 'none',
+        ovenState: 'none',
+        tableItems: [],
+        diningItems: [],
+      }
     );
     dollhouse.setDirtySinkVFX(vfx.dirtySinkVfx ?? { items: [], washing: false });
     dollhouse.setPoliceLightState(vfx.policeLightActive, vfx.policeLightPos);
@@ -570,7 +576,11 @@ export class ReplaySessionController {
           ? {
               ...liveVfxState.kitchenMealVfx,
               counterItems: [...liveVfxState.kitchenMealVfx.counterItems],
+              ovenState: liveVfxState.kitchenMealVfx.ovenState ?? 'none',
               tableItems: [...liveVfxState.kitchenMealVfx.tableItems],
+              diningItems: liveVfxState.kitchenMealVfx.diningItems
+                ? [...liveVfxState.kitchenMealVfx.diningItems]
+                : [],
               counterPos: liveVfxState.kitchenMealVfx.counterPos
                 ? { ...liveVfxState.kitchenMealVfx.counterPos }
                 : undefined,
@@ -579,6 +589,9 @@ export class ReplaySessionController {
                 : undefined,
               tablePos: liveVfxState.kitchenMealVfx.tablePos
                 ? { ...liveVfxState.kitchenMealVfx.tablePos }
+                : undefined,
+              diningPos: liveVfxState.kitchenMealVfx.diningPos
+                ? { ...liveVfxState.kitchenMealVfx.diningPos }
                 : undefined,
             }
           : undefined,

@@ -1,4 +1,4 @@
-# BiddyBooSims — Complete Cast, Behaviors & Set Scenes Reference (`V2.53`)
+# BiddyBooSims — Complete Cast, Behaviors & Set Scenes Reference (`V2.54`)
 
 > [!TIP]
 > Prefer a visual interactive poster with the full **⚖️ Priority & Interruption Rules** matrix and A4 PDF export? Open **`guide.html`** from the top-right **🔐 Admin → Cast & Guide** menu!
@@ -53,7 +53,7 @@ Click **Mjölnir** on the Living Room Filing Cabinet (`mjolnir_filing_cabinet_1`
 
 ---
 
-## 3. Complete Household & Outdoor Behaviors Matrix (24 Routines)
+## 3. Complete Household & Outdoor Behaviors Matrix (26 Routines)
 
 ### Kandy Routines (`KandyRoutinesModule`)
 | Behavior | Trigger (Manual & Auto) | Key Rules & Visual Details |
@@ -65,7 +65,9 @@ Click **Mjölnir** on the Living Room Filing Cabinet (`mjolnir_filing_cabinet_1`
 | **🕹️ 2-Player Retro Arcade Machine** | Click East Wall **Arcade Machine** (`1P` or `2P`), right-click Kandy pill → **Play Arcade Machine**, or autonomous (`ArcadeAndReadingModule`) | Plays solo or 2-player side-by-side at the East Wall upright cabinet (blank matte CRT screen for now); celebrates New High Scores with arms-up cheers or groans on Game Over! |
 | **📚 White & Oak Bookshelf (Resumable Reading)** | Click **White & Oak Bookshelf** (`Comic Book` / `IT Manual` / `Sport Book`), right-click Kandy pill → **Read a Book**, or autonomous (`ArcadeAndReadingModule`) | Grabs a Comic, IT Manual, or Sport Book, sits on the sofa/chair flipping pages periodically, and returns it to the shelf. If interrupted (Rani's door call, Toilet, Set Scene), parks the open book visibly on the Coffee Table and automatically picks it back up to finish reading afterward! |
 | **🍳 50/50 Cereal or Cooked Breakfast** | Auto **8:00–11:00 AM UK time** (`210s`), right-click Kandy pill (**50/50 / Cereal / Cooked**), or click Kitchen Counter / Hob / Sink (`MealAndKitchenModule`) | **Cereal**: Fridge milk → Counter → head-height cupboard cereal & bowl → pour cereal & return box → pour milk & spoon → carry **both** milk & bowl back to Fridge → eat on Sofa → drop bowl in Sink. **Cooked**: Fridge eggs & sausages → Counter → floor cupboard frying pan → Hob sizzle → wall cupboard plate → plate up & drop pan in Sink → take plate + cutlery to Coffee Table → eat on Sofa → drop plate in Sink. **Rani Door** parks carried items on nearest Counter/Table & auto-resumes; **Ginger Intruder** parks on Counter, hides behind sofa, then resumes after Ginger leaves! |
-| **🫧 Kitchen Sink Dirty-Dish Stack & Wash-Up** | Automatic whenever Kandy enters the Kitchen with dirty dishes in the Sink, or right-click Kandy pill / click Kitchen Sink (`MealAndKitchenModule`) | Used cereal bowls, frying pans, and breakfast plates + cutlery accumulate visibly inside the stainless Kitchen Sink until Kandy's next Kitchen visit, when he runs the tap with soapy suds (`7.5s`), scrubs clean, and returns bowls/plates to head-height cupboards and pans to floor cupboards! |
+| **🥪 50/50 Ham or Cheese Sandwich & Coffee Lunch** | Auto **1:00–2:59 PM UK time** (`210s`) or manual `Afternoon`, right-click Kandy pill (**50/50 / Ham / Cheese**), or click Fridge / Kitchen Counter (`MealAndKitchenModule`) | Fridge (50/50 ham pack or mature cheddar block) → Counter → head-height cupboard bread loaf → assemble triangular sandwich on plate → return bread & filling → brew steaming lunch coffee → dual-hand carry sandwich plate & coffee mug to the **Round Oak Pedestal Table** (seated in Sihoo chair, fallback yellow chair → sofa) for alternating sandwich bites & coffee sips (`eat_lunch`) → clear lunch plate to Kitchen Sink. Interruption-safe parking & auto-resume! |
+| **🍗 Oven Roast Chicken & Veg Dinner** | Auto **6:00–8:59 PM UK time** (`210s`) or manual `Evening`, right-click Kandy pill (**Make Roast Chicken & Veg Dinner**), or click Fridge / Built-in Oven (`MealAndKitchenModule`) | Fridge (raw chicken & vegetables) → Counter (season roasting tray) → Built-in Double Oven (`oven_roast_wait` with warm emissive orange oven window glow + rising vent steam, `9s`) → take sizzling golden roast out → head-height cupboard dinner plate → plate up on Counter → drop dirty roasting tray in Sink → carry dinner plate + fork to **Navy Sofa** (`sit_center` centered eating) → clear dinner plate to Sink. Ginger raids during roasting preserve the warm oven glow & auto-resume cleanly! |
+| **🫧 Kitchen Sink Dirty-Dish Stack & Wash-Up** | Automatic whenever Kandy enters the Kitchen with dirty dishes in the Sink, or right-click Kandy pill / click Kitchen Sink (`MealAndKitchenModule`) | Used cereal bowls, frying pans, breakfast/lunch/dinner plates, and roasting trays accumulate visibly inside the stainless Kitchen Sink until Kandy's next Kitchen visit, when he runs the tap with soapy suds (`7.5s`), scrubs clean, and returns bowls/plates to head-height cupboards and pans/roasting trays to floor cupboards! |
 
 ### Exterior Doors, Garden & Intruder (`DoorAndIntruderModule`, `GardenLivingModule`, `OutdoorWorldGraph`)
 | Behavior | Trigger (Manual & Auto) | Key Rules & Visual Details |

@@ -311,7 +311,12 @@ export interface PausedReadingState {
   resumeDelaySec: number;
 }
 
-export type MealKind = 'cereal_breakfast' | 'cooked_breakfast';
+export type MealKind =
+  | 'cereal_breakfast'
+  | 'cooked_breakfast'
+  | 'ham_sandwich_lunch'
+  | 'cheese_sandwich_lunch'
+  | 'roast_dinner';
 
 export type KitchenPropItem =
   | 'milk_jug'
@@ -320,20 +325,39 @@ export type KitchenPropItem =
   | 'eggs_and_sausages'
   | 'frying_pan_empty'
   | 'frying_pan_sizzling'
-  | 'breakfast_plate';
+  | 'breakfast_plate'
+  | 'ham_pack'
+  | 'cheese_block'
+  | 'bread_loaf'
+  | 'lunch_plate_ham'
+  | 'lunch_plate_cheese'
+  | 'lunch_coffee_mug'
+  | 'roast_tray_raw'
+  | 'roast_tray_cooked'
+  | 'dinner_plate';
 
-export type DirtySinkItem = 'cereal_bowl' | 'frying_pan' | 'breakfast_plate';
+export type DirtySinkItem =
+  | 'cereal_bowl'
+  | 'frying_pan'
+  | 'breakfast_plate'
+  | 'lunch_plate'
+  | 'roast_tray'
+  | 'dinner_plate';
 
 export interface KitchenMealVfxState {
   counterItems: KitchenPropItem[];
   hobPan: 'none' | 'empty' | 'cooking' | 'cooked';
+  ovenState?: 'none' | 'cooking';
   tableItems: KitchenPropItem[];
+  diningItems?: KitchenPropItem[];
   counterPos?: { x: number; y: number; z: number };
   counterRot?: number;
   hobPos?: { x: number; y: number; z: number };
   hobRot?: number;
   tablePos?: { x: number; y: number; z: number };
   tableRot?: number;
+  diningPos?: { x: number; y: number; z: number };
+  diningRot?: number;
 }
 
 export interface DirtySinkVfxState {
@@ -351,12 +375,14 @@ export interface PausedMealState {
   mealKind: MealKind;
   stepIndex: number;
   stepRemainingSec: number;
-  parkedLocation: 'counter' | 'table';
+  parkedLocation: 'counter' | 'table' | 'dining';
   parkedCarriedItem: CarriedPropKind;
   parkedPropVisual: KitchenPropItem | null;
   counterItems: KitchenPropItem[];
   hobPan: 'none' | 'empty' | 'cooking' | 'cooked';
+  ovenState: 'none' | 'cooking';
   tableItems: KitchenPropItem[];
+  diningItems: KitchenPropItem[];
   resumeDelaySec: number;
 }
 
@@ -871,15 +897,21 @@ export class ActivityState {
   mealHardTimeout = 0;
   mealRepathRetries = 0;
   breakfastCooldown = 30;
+  lunchCooldown = 36;
+  dinnerCooldown = 42;
   mealCounterItems: KitchenPropItem[] = [];
   mealHobPan: 'none' | 'empty' | 'cooking' | 'cooked' = 'none';
+  mealOvenState: 'none' | 'cooking' = 'none';
   mealTableItems: KitchenPropItem[] = [];
+  mealDiningItems: KitchenPropItem[] = [];
   mealCounterPos: { x: number; y: number; z: number } | null = null;
   mealCounterRot = 0;
   mealHobPos: { x: number; y: number; z: number } | null = null;
   mealHobRot = 0;
   mealTablePos: { x: number; y: number; z: number } | null = null;
   mealTableRot = 0;
+  mealDiningPos: { x: number; y: number; z: number } | null = null;
+  mealDiningRot = 0;
   mealSinkPos: { x: number; y: number; z: number } | null = null;
   mealSinkRot = 0;
   pausedMeal: PausedMealState | null = null;
@@ -977,6 +1009,8 @@ export class ActivityState {
     this.arcadeCooldown = Math.max(this.arcadeCooldown, b + 9.2);
     this.readingCooldown = Math.max(this.readingCooldown, b + 9.8);
     this.breakfastCooldown = Math.max(this.breakfastCooldown, b + 10.4);
+    this.lunchCooldown = Math.max(this.lunchCooldown, b + 10.6);
+    this.dinnerCooldown = Math.max(this.dinnerCooldown, b + 10.8);
     this.sinkWashCooldown = Math.max(this.sinkWashCooldown, b + 4.0);
     this.gardenSmokeCooldown = Math.max(this.gardenSmokeCooldown, b + 11.0);
     this.gardenChaseCooldown = Math.max(this.gardenChaseCooldown, b + 11.5);
@@ -1002,6 +1036,8 @@ export class ActivityState {
       arcadeGame: this.arcadeCooldown,
       readingBook: this.readingCooldown,
       breakfast: this.breakfastCooldown,
+      lunch: this.lunchCooldown,
+      dinner: this.dinnerCooldown,
       sinkWashUp: this.sinkWashCooldown,
       gardenSmoke: this.gardenSmokeCooldown,
       gardenChase: this.gardenChaseCooldown,
@@ -1028,6 +1064,8 @@ export class ActivityState {
     this.arcadeCooldown = 0;
     this.readingCooldown = 0;
     this.breakfastCooldown = 0;
+    this.lunchCooldown = 0;
+    this.dinnerCooldown = 0;
     this.sinkWashCooldown = 0;
     this.gardenSmokeCooldown = 0;
     this.gardenChaseCooldown = 0;
@@ -1062,6 +1100,12 @@ export class ActivityState {
             ? `paused(${this.pausedReading.genre})`
             : 'idle',
       breakfast:
+        this.mealPhase !== 'idle'
+          ? `${this.mealKind ?? 'meal'}:${this.mealStepId ?? this.mealPhase}`
+          : this.pausedMeal
+            ? `paused(${this.pausedMeal.mealKind})`
+            : 'idle',
+      meal:
         this.mealPhase !== 'idle'
           ? `${this.mealKind ?? 'meal'}:${this.mealStepId ?? this.mealPhase}`
           : this.pausedMeal

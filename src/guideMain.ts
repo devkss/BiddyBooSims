@@ -592,10 +592,34 @@ const BEHAVIORS_DATA: readonly BehaviorCardData[] = [
     category: 'Kandy Routine',
     actors: ['kandy'],
     description:
-      '50/50 Cereal (Fridge milk → Counter → head-height cupboard cereal & bowl → pour cereal & return box → pour milk & spoon → carry BOTH milk & bowl back to Fridge → eat on Sofa → drop bowl in Sink) or Cooked (Fridge eggs & sausages → Counter → floor cupboard frying pan → Hob sizzle → wall cupboard plate → pan in Sink → plate to Coffee Table → eat on Sofa → plate in Sink)!',
-    manualTrigger: 'Automatic 8:00–11:00 AM UK time, or anytime via right-click Kandy pill / Kitchen Counter, Hob, or Sink.',
+      '50/50 Cereal (Fridge milk → Counter → head-height cupboard cereal & bowl → pour cereal & return box → pour milk & spoon → carry BOTH milk & bowl back to Fridge → eat on Sofa → drop bowl in Sink) or Cooked (Fridge eggs & sausages → Counter → floor cupboard frying pan → Hob sizzle → wall cupboard plate → pan in Sink → plate to Coffee Table → eat centered on Sofa → plate in Sink)!',
+    manualTrigger: 'Automatic 8:00–11:00 AM UK time, or anytime via right-click Kandy pill / Kitchen Counter, Hob, or Fridge.',
     specialRule:
       'Rani Door Service parks carried items on nearest Counter/Table & resumes; Ginger Intruder parks on Counter while Kandy hides behind sofa, then resumes after Ginger leaves!',
+  },
+  {
+    id: 'kandy_lunch',
+    icon: '🥪',
+    title: 'Kandy 50/50 Ham or Cheese Sandwich & Coffee Lunch',
+    category: 'Kandy Routine',
+    actors: ['kandy'],
+    description:
+      '50/50 Ham or Mature Cheddar from Fridge → Kitchen Counter → head-height cupboard for bread → assembles fresh triangle sandwiches on plate → stores bread & filling back → brews steaming coffee → carries both plate & mug to the Round Oak Pedestal Table → alternates sandwich bites & coffee sips → drops plate in Kitchen Sink!',
+    manualTrigger: 'Automatic 1:00–3:00 PM UK time (or HUD Afternoon), or anytime via right-click Kandy pill / Fridge / Kitchen Counter.',
+    specialRule:
+      'Seats Kandy at the Round Oak Pedestal Table (SIHOO chair → Mustard chair → Sofa fallback) strictly clear of desk mat & mug; Rani Door & Ginger interruptions park & resume seamlessly!',
+  },
+  {
+    id: 'kandy_dinner',
+    icon: '🍗',
+    title: 'Kandy Oven-Roasted Chicken & Veg Dinner',
+    category: 'Kandy Routine',
+    actors: ['kandy'],
+    description:
+      'Gets chicken & vegetables from Fridge → seasons roasting tray on Counter → slides tray into built-in Double Oven (warm glowing oven window & rising steam while roasting) → pulls golden roast out → grabs plate from wall cupboard & plates up → pops roasting tray in Sink → eats centered on Sofa with knife & fork → drops dinner plate in Sink!',
+    manualTrigger: 'Automatic 6:00–9:00 PM UK time (or HUD Evening), or anytime via right-click Kandy pill / Fridge / Kitchen Oven.',
+    specialRule:
+      'Mid-roast Ginger or Rani interruptions keep the oven cooking safely while Kandy handles the interruption, then returns to finish plating & eating!',
   },
   {
     id: 'kitchen_sink_washup',
@@ -604,7 +628,7 @@ const BEHAVIORS_DATA: readonly BehaviorCardData[] = [
     category: 'Kandy Routine',
     actors: ['kandy'],
     description:
-      'Used breakfast bowls, frying pans, plates, and cutlery stay visibly stacked inside the stainless Kitchen Sink until Kandy next enters the Kitchen — when he runs the tap with soapy bubbles, scrubs clean, and puts bowls/plates back in wall cupboards and pans in floor cupboards.',
+      'Used breakfast bowls, lunch sandwich plates, dinner plates, frying pans, roasting trays, and cutlery stay visibly stacked inside the stainless Kitchen Sink until Kandy next enters the Kitchen — when he runs the tap with soapy bubbles, scrubs clean, and puts bowls/plates back in wall cupboards and pans/trays in floor cupboards.',
     manualTrigger: 'Automatic whenever Kandy enters the Kitchen with dirty dishes in the sink, or via right-click Kandy pill / Kitchen Sink click.',
     specialRule:
       'Interruptions immediately shut the tap OFF while keeping unwashed dishes safely in the sink until finished.',

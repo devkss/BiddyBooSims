@@ -1,7 +1,7 @@
-# BiddyBooSims 3D — Master Project Bible (Living Edition — V2.53)
+# BiddyBooSims 3D — Master Project Bible (Living Edition — V2.54)
 
 > [!NOTE]
-> **Living Document Status (`V2.53`)**: Phases 0, 1, 2, Phase 4, the **Phase 3 Human Visitors Foundation**, and ALL **4 Milestones of the Living House Expansion (`V2.50`–`V2.53`)** — Milestone 1 (`V2.50`: calmer pace, right-click character pill behaviour menus, Billie's Security Walk), Milestone 2 (`V2.51`: Living Room East Wall 2-Player Retro Arcade Machine + White & Natural Oak Bookshelf + Resumable Reading), Milestone 3 (`V2.52`: Reusable Meal & Kitchen Engine — Kandy's 50/50 Cereal & Cooked Breakfast, Rani Door & Ginger Intruder pause-and-resume parking, and Kitchen Sink Dirty-Dish Stack + Wash-Up), and Milestone 4 (`V2.53`: Unified `OutdoorWorldGraph` fence-aware wildlife & pets, ambient Robin/Blue Tit/Blackbird feeder flock, West Patio furniture pet snoozing & sunlit lawn belly-rolls for all 4 pets, Kandy Back-Door Garden Smoke watching animals play, and Outdoor Raja+Milo Garden Chase) — are **built and tested (`257` Vitest tests across `30` suites)**.
+> **Living Document Status (`V2.54`)**: Phases 0, 1, 2, Phase 4, the **Phase 3 Human Visitors Foundation**, ALL **4 Milestones of the Living House Expansion (`V2.50`–`V2.53`)**, and **V2.54 (Sims-reference Pose Polish + Kandy Daily Lunch 1–3 PM at the Round Oak Pedestal Table & Oven-Roasted Chicken/Veg Dinner 6–9 PM)** are **built and tested (`271` Vitest tests across `32` suites)**.
 > **Phase 3 (Live Human Visitor Arrivals & Paired Visits)** is next — all structural registries, parametric 3D rigs, sparse replay, sleep bubbles, and chat discovery seams are now live and verified; see Section 3 for the locked-in visitor canon & rules, and see [BEHAVIORS_AND_SCENES.md](BEHAVIORS_AND_SCENES.md) or the interactive **`guide.html`** visual infographic for the complete trigger-by-trigger reference.
 
 ---
@@ -10,7 +10,7 @@
 
 ### Origin & Evolution
 - **Classic Edition (`www.biddyboo.co.uk` — safely parked at `V1.24` in `BiddyBooCoUK`)**: Started as a 2D Saturday-morning cartoon cutaway screensaver and grew into a beloved living-house sim.
-- **3D Dollhouse Edition (`BiddyBooSims`, currently `V2.53`)**: A clean-slate **Vite + TypeScript + Three.js (`0.174`)** 3D *Sims*-inspired living dollhouse focused tightly on Kandy's real-life 2-floor home, pets, and upcoming visitors — deploying 100% statically to GitHub Pages.
+- **3D Dollhouse Edition (`BiddyBooSims`, currently `V2.54`)**: A clean-slate **Vite + TypeScript + Three.js (`0.174`)** 3D *Sims*-inspired living dollhouse focused tightly on Kandy's real-life 2-floor home, pets, and upcoming visitors — deploying 100% statically to GitHub Pages.
 
 ### Implemented Technical Pillars
 1. **2-Floor L-Shaped 3D Cutaway Dollhouse (`12.5m × 7.0m`, `0.5m` Tile Grid)**:

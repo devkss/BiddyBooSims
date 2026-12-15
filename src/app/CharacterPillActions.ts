@@ -329,6 +329,99 @@ export function buildCharacterPillActions(
             }),
         },
         {
+          id: 'kandy:lunch:random',
+          label: '🥪 Make Lunch (50/50 Ham/Cheese)',
+          onClick: () =>
+            submitManualAction({
+              channel: 'kandy',
+              ownerLabel: kandy.displayName,
+              label: '🥪 Make Lunch (50/50)',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:lunch:random',
+              canRunNow: () => isAgentFree(kandy) && !activityDirector.isMealActive,
+              execute: () =>
+                activityDirector.triggerKandyLunch(
+                  undefined,
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks
+                ),
+              immediateToast: '🥪 Kandy is heading to the Fridge to make a lunch sandwich & coffee!',
+              droppedToast: '🥪 Kitchen or table stayed busy — lunch command cleared.',
+            }),
+        },
+        {
+          id: 'kandy:lunch:ham',
+          label: '🥪 Make Ham Sandwich & Coffee',
+          onClick: () =>
+            submitManualAction({
+              channel: 'kandy',
+              ownerLabel: kandy.displayName,
+              label: '🥪 Ham Sandwich Lunch',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:lunch:ham',
+              canRunNow: () => isAgentFree(kandy) && !activityDirector.isMealActive,
+              execute: () =>
+                activityDirector.triggerKandyLunch(
+                  'ham_sandwich_lunch',
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks
+                ),
+              immediateToast: '🥪 Kandy is making a fresh ham sandwich & hot coffee!',
+            }),
+        },
+        {
+          id: 'kandy:lunch:cheese',
+          label: '🧀 Make Cheese Sandwich & Coffee',
+          onClick: () =>
+            submitManualAction({
+              channel: 'kandy',
+              ownerLabel: kandy.displayName,
+              label: '🧀 Cheese Sandwich Lunch',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:lunch:cheese',
+              canRunNow: () => isAgentFree(kandy) && !activityDirector.isMealActive,
+              execute: () =>
+                activityDirector.triggerKandyLunch(
+                  'cheese_sandwich_lunch',
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks
+                ),
+              immediateToast: '🧀 Kandy is making a mature cheddar sandwich & hot coffee!',
+            }),
+        },
+        {
+          id: 'kandy:dinner:roast',
+          label: '🍗 Make Roast Chicken & Veg Dinner',
+          onClick: () =>
+            submitManualAction({
+              channel: 'kandy',
+              ownerLabel: kandy.displayName,
+              label: '🍗 Roast Chicken Dinner',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:dinner:roast',
+              canRunNow: () => isAgentFree(kandy) && !activityDirector.isMealActive,
+              execute: () =>
+                activityDirector.triggerKandyDinner(
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks
+                ),
+              immediateToast: '🍗 Kandy is prepping chicken & vegetables for the oven!',
+              droppedToast: '🍗 Kitchen or sofa stayed busy — dinner command cleared.',
+            }),
+        },
+        {
           id: 'kandy:sink_wash',
           label:
             activityDirector.dirtySinkItems.length > 0
@@ -354,7 +447,7 @@ export function buildCharacterPillActions(
                   agents,
                   activityCallbacks
                 ),
-              immediateToast: '🫧 Kandy is washing up the breakfast dishes in the Kitchen Sink!',
+              immediateToast: '🫧 Kandy is washing up the dishes in the Kitchen Sink!',
             }),
         },
         {

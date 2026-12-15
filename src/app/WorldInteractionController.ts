@@ -1819,6 +1819,51 @@ export class WorldInteractionController {
               immediateToast: '🍳 Kandy is heading to the Fridge to make breakfast!',
             }),
         },
+        {
+          label: '🥪 Make Lunch (Ham/Cheese Sandwich & Coffee)',
+          onClick: () =>
+            this.submitManualAction({
+              channel: 'kandy',
+              ownerLabel: 'Kandy',
+              label: '🥪 Make Lunch (50/50)',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:lunch:random',
+              canRunNow: () =>
+                this.isAgentFreeForManualCommand(agentById.kandy) && !activityDirector.isMealActive,
+              execute: () =>
+                activityDirector.triggerKandyLunch(
+                  undefined,
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks
+                ),
+              immediateToast: '🥪 Kandy is heading to the Fridge to make a lunch sandwich & coffee!',
+            }),
+        },
+        {
+          label: '🍗 Make Roast Chicken & Veg Dinner (Oven)',
+          onClick: () =>
+            this.submitManualAction({
+              channel: 'kandy',
+              ownerLabel: 'Kandy',
+              label: '🍗 Roast Chicken Dinner',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:dinner:roast',
+              canRunNow: () =>
+                this.isAgentFreeForManualCommand(agentById.kandy) && !activityDirector.isMealActive,
+              execute: () =>
+                activityDirector.triggerKandyDinner(
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks
+                ),
+              immediateToast: '🍗 Kandy is prepping chicken & veg for the oven!',
+            }),
+        },
       ]);
       return true;
     }
@@ -1858,7 +1903,7 @@ export class WorldInteractionController {
         actions.push({
           label:
             dirtyCount > 0
-              ? `🫧 Wash Dirty Breakfast Dishes (${dirtyCount} in sink)`
+              ? `🫧 Wash Dirty Kitchen Dishes (${dirtyCount} in sink)`
               : '🫧 Kitchen Sink is Sparkling Clean',
           disabled: dirtyCount === 0,
           onClick: () =>
@@ -1890,7 +1935,52 @@ export class WorldInteractionController {
       actions.push(
         { label: '🍳 Make Breakfast (50/50)', onClick: () => queueMeal(undefined, '🍳 Make Breakfast (50/50)') },
         { label: '🥣 Make Cereal Breakfast', onClick: () => queueMeal('cereal_breakfast', '🥣 Cereal Breakfast') },
-        { label: '🍳 Make Cooked Breakfast', onClick: () => queueMeal('cooked_breakfast', '🍳 Cooked Breakfast') }
+        { label: '🍳 Make Cooked Breakfast', onClick: () => queueMeal('cooked_breakfast', '🍳 Cooked Breakfast') },
+        {
+          label: '🥪 Make Lunch (50/50 Sandwich & Coffee)',
+          onClick: () =>
+            this.submitManualAction({
+              channel: 'kandy',
+              ownerLabel: 'Kandy',
+              label: '🥪 Make Lunch (50/50)',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:lunch:random',
+              canRunNow: () =>
+                this.isAgentFreeForManualCommand(agentById.kandy) && !activityDirector.isMealActive,
+              execute: () =>
+                activityDirector.triggerKandyLunch(
+                  undefined,
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks
+                ),
+              immediateToast: '🥪 Kandy is making a sandwich & coffee for lunch!',
+            }),
+        },
+        {
+          label: '🍗 Make Roast Chicken & Veg Dinner (Oven)',
+          onClick: () =>
+            this.submitManualAction({
+              channel: 'kandy',
+              ownerLabel: 'Kandy',
+              label: '🍗 Roast Chicken Dinner',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:dinner:roast',
+              canRunNow: () =>
+                this.isAgentFreeForManualCommand(agentById.kandy) && !activityDirector.isMealActive,
+              execute: () =>
+                activityDirector.triggerKandyDinner(
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks
+                ),
+              immediateToast: '🍗 Kandy is prepping chicken & vegetables for the oven!',
+            }),
+        }
       );
       const slots = worldRegistry.resolveSlots(clickedObj, activeAgent.species);
       for (const slot of slots) {
@@ -1908,8 +1998,8 @@ export class WorldInteractionController {
         clickedObj.def.defId === 'kitchen_sink_washer_run'
           ? '🫧 Kitchen Sink & Washing Up'
           : clickedObj.def.defId === 'photo_fridge_freezer' || clickedObj.def.defId === 'fridge'
-            ? '🧊 Fridge & Breakfast'
-            : '🔥 Fitted Kitchen Hob & Cupboards',
+            ? '🧊 Fridge & Daily Meals'
+            : '🔥 Fitted Kitchen Oven, Hob & Cupboards',
         actions
       );
       return true;

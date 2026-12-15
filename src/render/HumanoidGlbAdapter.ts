@@ -13,15 +13,22 @@ import { loadGltfShared } from './gltfAssetPool';
 import { buildCoffeeMugMesh, buildKettleMesh } from './models/householdProps';
 import { buildOpenBookMesh, type BookGenre } from './models/arcadeAndBookshelf';
 import {
+  buildBreadLoafMesh,
   buildBreakfastPlateMesh,
   buildCerealBowlMesh,
   buildCerealBoxMesh,
+  buildCheeseBlockMesh,
+  buildChickenVegTrayMesh,
   buildCleanDishMesh,
+  buildDinnerPlateMesh,
   buildEatingForkMesh,
   buildEatingSpoonMesh,
   buildEggsAndSausagesMesh,
   buildFryingPanMesh,
+  buildHamPackMesh,
+  buildLunchSandwichPlateMesh,
   buildMilkJugMesh,
+  buildSandwichHalfMesh,
 } from './models/breakfastAndSinkProps';
 import { buildMjolnirHandheldMesh } from './models/marvelCollectorFurniture';
 
@@ -398,10 +405,15 @@ export class HumanoidGlbAdapter {
   private heldBooks: Partial<Record<BookGenre, THREE.Group>> = {};
   private heldKitchenProps: Partial<Record<string, THREE.Group>> = {};
   private heldLeftMilkJug: THREE.Group | null = null;
+  private heldLeftCarryLunchPlateHam: THREE.Group | null = null;
+  private heldLeftCarryLunchPlateCheese: THREE.Group | null = null;
   private heldLeftEatBowl: THREE.Group | null = null;
   private heldLeftEatPlate: THREE.Group | null = null;
+  private heldLeftEatDinnerPlate: THREE.Group | null = null;
   private heldEatingSpoon: THREE.Group | null = null;
   private heldEatingFork: THREE.Group | null = null;
+  private heldSandwichHam: THREE.Group | null = null;
+  private heldSandwichCheese: THREE.Group | null = null;
   private readonly cigRestQuat = new THREE.Quaternion().setFromEuler(
     new THREE.Euler(0.35, -0.22, 0.2, 'XYZ')
   );
@@ -1230,7 +1242,24 @@ export class HumanoidGlbAdapter {
       anchor.add(eatFork);
       this.heldEatingFork = eatFork;
 
-      // 5c. Held Kitchen Breakfast & Dish Props (V2.52 — right hand walking/carrying!)
+      // 5b2. Held Triangular Sandwich Halves (right hand during `eat_lunch` Beat 1 at the Oak Pedestal Table!)
+      const hamHalf = buildSandwichHalfMesh('ham');
+      hamHalf.name = 'GlbKandy_SandwichHalf_ham';
+      hamHalf.position.set(0.0, 0.014, 0.046);
+      hamHalf.rotation.set(0.35, 0.25, 0.15);
+      hamHalf.visible = false;
+      anchor.add(hamHalf);
+      this.heldSandwichHam = hamHalf;
+
+      const cheeseHalf = buildSandwichHalfMesh('cheese');
+      cheeseHalf.name = 'GlbKandy_SandwichHalf_cheese';
+      cheeseHalf.position.set(0.0, 0.014, 0.046);
+      cheeseHalf.rotation.set(0.35, 0.25, 0.15);
+      cheeseHalf.visible = false;
+      anchor.add(cheeseHalf);
+      this.heldSandwichCheese = cheeseHalf;
+
+      // 5c. Held Kitchen Breakfast, Lunch & Dinner Props (right hand walking/carrying!)
       const kitchenBuilders: Array<[string, () => THREE.Group, [number, number, number], [number, number, number]]> = [
         ['milk_jug', buildMilkJugMesh, [0, -0.02, 0.04], [0, 0, 0]],
         ['cereal_box', buildCerealBoxMesh, [-0.02, -0.04, 0.05], [0, 0.2, 0]],
@@ -1238,6 +1267,15 @@ export class HumanoidGlbAdapter {
         ['eggs_and_sausages', buildEggsAndSausagesMesh, [-0.02, 0.01, 0.06], [0, 0, 0]],
         ['frying_pan', () => buildFryingPanMesh('empty'), [0, 0.01, 0.16], [0, Math.PI, 0]],
         ['breakfast_plate', () => buildBreakfastPlateMesh(true), [-0.02, 0.02, 0.09], [0, 0, 0]],
+        ['ham_pack', buildHamPackMesh, [-0.02, 0.01, 0.06], [0, 0, 0]],
+        ['cheese_block', buildCheeseBlockMesh, [-0.02, 0.01, 0.06], [0, 0.2, 0]],
+        ['bread_loaf', buildBreadLoafMesh, [-0.02, -0.01, 0.07], [0, 0.15, 0]],
+        ['lunch_plate_ham', () => buildLunchSandwichPlateMesh('ham', true), [-0.02, 0.02, 0.08], [0, 0, 0]],
+        ['lunch_plate_cheese', () => buildLunchSandwichPlateMesh('cheese', true), [-0.02, 0.02, 0.08], [0, 0, 0]],
+        ['chicken_and_veg', () => buildChickenVegTrayMesh('raw'), [-0.02, 0.01, 0.09], [0, 0, 0]],
+        ['roast_tray_cooked', () => buildChickenVegTrayMesh('cooked'), [-0.02, 0.01, 0.09], [0, 0, 0]],
+        ['clean_roast_tray', () => buildChickenVegTrayMesh('clean'), [-0.02, 0.01, 0.09], [0, 0, 0]],
+        ['dinner_plate', () => buildDinnerPlateMesh(true), [-0.02, 0.02, 0.09], [0, 0, 0]],
         ['clean_dish', buildCleanDishMesh, [-0.02, 0.02, 0.08], [0, 0, 0]],
       ];
       for (const [key, build, pos, rot] of kitchenBuilders) {
@@ -1306,6 +1344,21 @@ export class HumanoidGlbAdapter {
       leftAnchor.add(leftMilk);
       this.heldLeftMilkJug = leftMilk;
 
+      // Left-hand lunch sandwich plates for dual-hand carry (`lunch_and_coffee_ham` / `_cheese` -> mug in right hand, matching plate in left!)
+      const leftLunchHam = buildLunchSandwichPlateMesh('ham', true);
+      leftLunchHam.name = 'GlbKitchenPropLeft_lunch_plate_ham';
+      leftLunchHam.position.set(0.01, 0.01, 0.07);
+      leftLunchHam.visible = false;
+      leftAnchor.add(leftLunchHam);
+      this.heldLeftCarryLunchPlateHam = leftLunchHam;
+
+      const leftLunchCheese = buildLunchSandwichPlateMesh('cheese', true);
+      leftLunchCheese.name = 'GlbKitchenPropLeft_lunch_plate_cheese';
+      leftLunchCheese.position.set(0.01, 0.01, 0.07);
+      leftLunchCheese.visible = false;
+      leftAnchor.add(leftLunchCheese);
+      this.heldLeftCarryLunchPlateCheese = leftLunchCheese;
+
       // Left-hand Open Books (Comic / IT Manual / Sport Book) — held ROCK-STEADY in left hand while right hand flips pages!
       for (const genre of ['comic_book', 'it_manual', 'sport_book'] as const) {
         const book = buildOpenBookMesh(genre);
@@ -1333,6 +1386,14 @@ export class HumanoidGlbAdapter {
       leftEatPlate.visible = false;
       leftAnchor.add(leftEatPlate);
       this.heldLeftEatPlate = leftEatPlate;
+
+      const leftEatDinnerPlate = buildDinnerPlateMesh(true, false);
+      leftEatDinnerPlate.name = 'GlbLeftEat_dinner_plate';
+      leftEatDinnerPlate.position.set(0.004, 0.017, 0.038);
+      leftEatDinnerPlate.rotation.set(-0.061, 0.579, 0.033);
+      leftEatDinnerPlate.visible = false;
+      leftAnchor.add(leftEatDinnerPlate);
+      this.heldLeftEatDinnerPlate = leftEatDinnerPlate;
     }
 
     // ---- SKIN-MATCHED UNDERWEAR, BARE 3D LEGS & BUNCHED ANKLE TROUSER CUFFS (Toilet Trousers-Down on 3D Avaturn Kandy!) ----
@@ -1961,8 +2022,14 @@ export class HumanoidGlbAdapter {
       this.heldLaserPointer.visible =
         p.carriedItem === 'laser_pointer' || p.kandyAction === 'laser_pointer';
     }
+    const isEatingLunch = p.kandyAction === 'eat_lunch';
+    const lunchSipBeat = isEatingLunch && (p.kandyActionElapsed % 6.4) >= 3.2;
     if (this.heldMug) {
-      this.heldMug.visible = p.carriedItem === 'coffee_mug';
+      this.heldMug.visible =
+        p.carriedItem === 'coffee_mug' ||
+        p.carriedItem === 'lunch_and_coffee_ham' ||
+        p.carriedItem === 'lunch_and_coffee_cheese' ||
+        lunchSipBeat;
       if (this.heldMug.visible) {
         for (let i = 0; i < this.mugSteamPuffs.length; i++) {
           const puff = this.mugSteamPuffs[i];
@@ -2001,7 +2068,9 @@ export class HumanoidGlbAdapter {
     for (const key in this.heldKitchenProps) {
       const mesh = this.heldKitchenProps[key];
       if (!mesh) continue;
-      const hideForEating = isEatingMeal && (key === 'cereal_bowl' || key === 'breakfast_plate');
+      const hideForEating =
+        (isEatingMeal && (key === 'cereal_bowl' || key === 'breakfast_plate' || key === 'dinner_plate')) ||
+        (isEatingLunch && (key === 'lunch_plate_ham' || key === 'lunch_plate_cheese'));
       mesh.visible =
         !hideForEating &&
         (p.carriedItem === key || (p.carriedItem === 'milk_and_bowl' && key === 'cereal_bowl'));
@@ -2009,17 +2078,35 @@ export class HumanoidGlbAdapter {
     if (this.heldLeftMilkJug) {
       this.heldLeftMilkJug.visible = p.carriedItem === 'milk_and_bowl';
     }
+    if (this.heldLeftCarryLunchPlateHam) {
+      this.heldLeftCarryLunchPlateHam.visible = p.carriedItem === 'lunch_and_coffee_ham';
+    }
+    if (this.heldLeftCarryLunchPlateCheese) {
+      this.heldLeftCarryLunchPlateCheese.visible = p.carriedItem === 'lunch_and_coffee_cheese';
+    }
     if (this.heldLeftEatBowl) {
       this.heldLeftEatBowl.visible = isEatingMeal && p.carriedItem === 'cereal_bowl';
     }
     if (this.heldLeftEatPlate) {
       this.heldLeftEatPlate.visible = isEatingMeal && p.carriedItem === 'breakfast_plate';
     }
+    if (this.heldLeftEatDinnerPlate) {
+      this.heldLeftEatDinnerPlate.visible = isEatingMeal && p.carriedItem === 'dinner_plate';
+    }
     if (this.heldEatingSpoon) {
       this.heldEatingSpoon.visible = isEatingMeal && p.carriedItem === 'cereal_bowl';
     }
     if (this.heldEatingFork) {
-      this.heldEatingFork.visible = isEatingMeal && p.carriedItem === 'breakfast_plate';
+      this.heldEatingFork.visible =
+        isEatingMeal && (p.carriedItem === 'breakfast_plate' || p.carriedItem === 'dinner_plate');
+    }
+    if (this.heldSandwichHam) {
+      this.heldSandwichHam.visible =
+        isEatingLunch && !lunchSipBeat && p.carriedItem !== 'lunch_plate_cheese';
+    }
+    if (this.heldSandwichCheese) {
+      this.heldSandwichCheese.visible =
+        isEatingLunch && !lunchSipBeat && p.carriedItem === 'lunch_plate_cheese';
     }
 
     if (p.scenePose === 'none' && p.mjolnirMode === 'none' && !p.isSmoking) {
@@ -2354,6 +2441,83 @@ export class HumanoidGlbAdapter {
           true
         );
         this.straightenRightWrist();
+      } else if (p.kandyAction === 'eat_lunch') {
+        // Seated Lunch at Round Oak Pedestal Table (6.4s 2-beat cycle):
+        // Beat 1 (0..3.2s): right hand lifts triangular ham/cheese sandwich straight to center lips & chews;
+        // Beat 2 (3.2..6.4s): right hand lifts steaming coffee mug for a relaxed midday sip!
+        const BEAT = 3.2;
+        const beatLocal = t % BEAT;
+        const phase = beatLocal / BEAT;
+        const smooth = (x: number) => x * x * (3 - 2 * x);
+        let lift = 0;
+        let chewNod = 0;
+        if (phase >= 0.16 && phase < 0.36) {
+          lift = smooth((phase - 0.16) / 0.2);
+        } else if (phase >= 0.36 && phase < 0.56) {
+          lift = 1;
+        } else if (phase >= 0.56 && phase < 0.76) {
+          lift = 1 - smooth((phase - 0.56) / 0.2);
+        } else if (phase >= 0.76) {
+          chewNod = Math.sin(((phase - 0.76) / 0.24) * Math.PI * 4) * 0.032;
+        }
+
+        // Upright seated dining posture FIRST
+        this.setBoneCharPose('Spine', 0.03, 0, 0, 0.95);
+        this.setBoneCharPose('Spine1', 0.04 + (1 - lift) * 0.03, 0, 0, 0.95);
+        this.setBoneCharPose('Spine2', 0.02, 0, 0, 0.95);
+        this.setBoneCharPose('Neck', 0.03 + (1 - lift) * 0.04, 0, 0, 0.94);
+        this.setBoneCharPose(
+          'Head',
+          (lunchSipBeat ? -0.05 * lift : 0.05) + (1 - lift) * 0.12 + chewNod,
+          Math.sin(t * 0.75) * 0.05,
+          0,
+          0.95
+        );
+        this.setBoneCharPose('LeftShoulder', 0, 0, 0, 0.9);
+        this.setBoneCharPose('RightShoulder', 0, 0, 0, 0.9);
+
+        // Left arm rests comfortably by oak tabletop edge
+        this.setBoneCharPose('LeftArm', -0.36, 0, 0.08, 1, true);
+        this.setBoneCharPose('LeftForeArm', -1.24, 0, -0.26, 1, true);
+        this.straightenLeftWrist();
+
+        // Right arm raises sandwich half (Beat 1) OR upright steaming coffee mug matching drink_coffee calibration (Beat 2)!
+        if (lunchSipBeat) {
+          this.setBoneCharPose(
+            'RightArm',
+            THREE.MathUtils.lerp(-0.42, -1.12, lift),
+            THREE.MathUtils.lerp(0, 0.22, lift),
+            THREE.MathUtils.lerp(-0.14, 0.18, lift),
+            1,
+            true
+          );
+          this.setBoneCharPose(
+            'RightForeArm',
+            THREE.MathUtils.lerp(-1.22, -2.25, lift),
+            THREE.MathUtils.lerp(0.08, 0.34, lift),
+            THREE.MathUtils.lerp(0, 0.3, lift),
+            1,
+            true
+          );
+        } else {
+          this.setBoneCharPose(
+            'RightArm',
+            THREE.MathUtils.lerp(-0.46, -0.85, lift),
+            0,
+            THREE.MathUtils.lerp(-0.18, 0.0, lift),
+            1,
+            true
+          );
+          this.setBoneCharPose(
+            'RightForeArm',
+            THREE.MathUtils.lerp(-1.42, -3.05, lift),
+            0,
+            THREE.MathUtils.lerp(0.32, 0.4, lift),
+            1,
+            true
+          );
+        }
+        this.straightenRightWrist();
       } else if (p.kandyAction === 'wash_dishes') {
         // Standing over kitchen sink scrubbing dishes briskly under running tap!
         const scrub = Math.sin(t * 10.5);
@@ -2384,11 +2548,26 @@ export class HumanoidGlbAdapter {
         p.carriedItem === 'eggs_and_sausages' ||
         p.carriedItem === 'frying_pan' ||
         p.carriedItem === 'breakfast_plate' ||
+        p.carriedItem === 'ham_pack' ||
+        p.carriedItem === 'cheese_block' ||
+        p.carriedItem === 'bread_loaf' ||
+        p.carriedItem === 'lunch_plate_ham' ||
+        p.carriedItem === 'lunch_plate_cheese' ||
+        p.carriedItem === 'lunch_and_coffee_ham' ||
+        p.carriedItem === 'lunch_and_coffee_cheese' ||
+        p.carriedItem === 'chicken_and_veg' ||
+        p.carriedItem === 'roast_tray_cooked' ||
+        p.carriedItem === 'clean_roast_tray' ||
+        p.carriedItem === 'dinner_plate' ||
         p.carriedItem === 'clean_dish'
       ) {
         this.setBoneCharPose('RightArm', -0.34, 0.06, -0.1, 1, true);
         this.setBoneCharPose('RightForeArm', -1.32, 0.08, 0, 1, true);
-        if (p.carriedItem === 'milk_and_bowl') {
+        if (
+          p.carriedItem === 'milk_and_bowl' ||
+          p.carriedItem === 'lunch_and_coffee_ham' ||
+          p.carriedItem === 'lunch_and_coffee_cheese'
+        ) {
           this.setBoneCharPose('LeftArm', -0.34, -0.06, 0.1, 1, true);
           this.setBoneCharPose('LeftForeArm', -1.26, -0.08, 0, 1, true);
           this.straightenLeftWrist();
@@ -2405,6 +2584,7 @@ export class HumanoidGlbAdapter {
       p.kandyAction === 'spray_bottle' ||
       p.kandyAction === 'laser_pointer' ||
       p.kandyAction === 'eat_meal' ||
+      p.kandyAction === 'eat_lunch' ||
       p.kandyAction === 'reach_high_cupboard' ||
       p.kandyAction === 'reach_low_cupboard'
     ) {

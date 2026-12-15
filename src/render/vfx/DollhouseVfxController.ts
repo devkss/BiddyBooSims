@@ -6,14 +6,20 @@ import {
   buildGardenSquirrelMesh,
   buildInstancedGardenFlowerTemplates,
 } from '../models/gardenLife';
-import { buildMiloTugRopeMesh } from '../models/householdProps';
+import { buildCoffeeMugMesh, buildMiloTugRopeMesh } from '../models/householdProps';
 import { buildOpenBookMesh, type BookGenre } from '../models/arcadeAndBookshelf';
 import {
+  buildBreadLoafMesh,
   buildBreakfastPlateMesh,
   buildCerealBowlMesh,
   buildCerealBoxMesh,
+  buildCheeseBlockMesh,
+  buildChickenVegTrayMesh,
+  buildDinnerPlateMesh,
   buildEggsAndSausagesMesh,
   buildFryingPanMesh,
+  buildHamPackMesh,
+  buildLunchSandwichPlateMesh,
   buildMilkJugMesh,
 } from '../models/breakfastAndSinkProps';
 import type {
@@ -295,9 +301,19 @@ export class DollhouseVfxController {
   private kitchenHobState: 'none' | 'empty' | 'cooking' | 'cooked' = 'none';
   private kitchenHobElapsed = 0;
 
+  private kitchenOvenGlowGroup = new THREE.Group();
+  private ovenGlowWindowMat: THREE.MeshBasicMaterial;
+  private ovenSteamPuffs: THREE.Mesh[] = [];
+  private kitchenOvenActive = false;
+  private kitchenOvenElapsed = 0;
+
   private tableBreakfastVfxGroup = new THREE.Group();
   private tableBreakfastMeshes: Partial<Record<KitchenPropItem, THREE.Group>> = {};
   private tableBreakfastActive = false;
+
+  private diningLunchVfxGroup = new THREE.Group();
+  private diningLunchMeshes: Partial<Record<KitchenPropItem, THREE.Group>> = {};
+  private diningLunchActive = false;
 
   private dirtySinkVfxGroup = new THREE.Group();
   private dirtySinkMeshes: Record<DirtySinkItem, THREE.Group>;
@@ -410,6 +426,15 @@ export class DollhouseVfxController {
       ['eggs_and_sausages', buildEggsAndSausagesMesh, [-0.04, 0.908, 0.12], 0],
       ['frying_pan_empty', () => buildFryingPanMesh('empty'), [-0.04, 0.908, -0.12], Math.PI],
       ['breakfast_plate', () => buildBreakfastPlateMesh(true), [-0.02, 0.908, -0.04], 0],
+      ['ham_pack', buildHamPackMesh, [-0.16, 0.908, -0.22], 0.12],
+      ['cheese_block', buildCheeseBlockMesh, [-0.16, 0.908, -0.22], -0.15],
+      ['bread_loaf', buildBreadLoafMesh, [-0.12, 0.908, 0.08], 0.08],
+      ['lunch_plate_ham', () => buildLunchSandwichPlateMesh('ham', true), [0.02, 0.908, -0.04], 0],
+      ['lunch_plate_cheese', () => buildLunchSandwichPlateMesh('cheese', true), [0.02, 0.908, -0.04], 0],
+      ['lunch_coffee_mug', () => buildCoffeeMugMesh(0xd97706), [-0.16, 0.908, -0.04], 0],
+      ['roast_tray_raw', () => buildChickenVegTrayMesh('raw'), [-0.04, 0.908, -0.02], 0.1],
+      ['roast_tray_cooked', () => buildChickenVegTrayMesh('cooked'), [-0.04, 0.908, -0.02], 0.1],
+      ['dinner_plate', () => buildDinnerPlateMesh(true), [0.04, 0.908, 0.1], 0],
     ];
     for (const [key, build, pos, ry] of counterSpecs) {
       const m = build();
@@ -446,6 +471,48 @@ export class DollhouseVfxController {
     }
     this.scene.add(this.kitchenHobPanVfxGroup);
 
+    // V2.54 Built-in Double Oven Warm Emissive Glow + Vent Steam (strictly 0 PointLights!)
+    this.kitchenOvenGlowGroup.name = 'KitchenMeal_OvenGlowVFX';
+    this.kitchenOvenGlowGroup.visible = false;
+    this.ovenGlowWindowMat = new THREE.MeshBasicMaterial({
+      color: 0xff8c24,
+      transparent: true,
+      opacity: 0.72,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const ovenGlassGlow = new THREE.Mesh(new THREE.PlaneGeometry(0.54, 0.3), this.ovenGlowWindowMat);
+    ovenGlassGlow.name = 'OvenGlow_WindowPane';
+    ovenGlassGlow.position.set(-0.15, 0.27, 0.358);
+    const ovenInnerBar = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.46, 0.06),
+      new THREE.MeshBasicMaterial({
+        color: 0xfde047,
+        transparent: true,
+        opacity: 0.78,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    ovenInnerBar.position.set(-0.15, 0.36, 0.36);
+    this.kitchenOvenGlowGroup.add(ovenGlassGlow, ovenInnerBar);
+    const ovenSteamGeo = new THREE.SphereGeometry(0.042, 8, 8);
+    for (let i = 0; i < 3; i++) {
+      const puff = new THREE.Mesh(
+        ovenSteamGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xfff7ed,
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+        })
+      );
+      puff.visible = false;
+      this.kitchenOvenGlowGroup.add(puff);
+      this.ovenSteamPuffs.push(puff);
+    }
+    this.scene.add(this.kitchenOvenGlowGroup);
+
     this.tableBreakfastVfxGroup.name = 'CoffeeTable_BreakfastVFX';
     this.tableBreakfastVfxGroup.visible = false;
     // Sofa-side centered zone strictly clear of ashtray (0.06, 0.14), cigarettes (0.30, 0.08), mug (-0.36, -0.14), & parked book (-0.02, -0.18)!
@@ -456,6 +523,12 @@ export class DollhouseVfxController {
       ['eggs_and_sausages', buildEggsAndSausagesMesh, [-0.22, 0.458, 0.14], 0],
       ['frying_pan_empty', () => buildFryingPanMesh('empty'), [-0.22, 0.458, 0.14], Math.PI],
       ['cereal_box', buildCerealBoxMesh, [-0.38, 0.458, 0.14], 0.15],
+      ['lunch_plate_ham', () => buildLunchSandwichPlateMesh('ham', true), [-0.14, 0.458, 0.22], 0],
+      ['lunch_plate_cheese', () => buildLunchSandwichPlateMesh('cheese', true), [-0.14, 0.458, 0.22], 0],
+      ['lunch_coffee_mug', () => buildCoffeeMugMesh(0xd97706), [-0.34, 0.458, 0.22], 0],
+      ['dinner_plate', () => buildDinnerPlateMesh(true), [-0.14, 0.458, 0.22], 0],
+      ['roast_tray_raw', () => buildChickenVegTrayMesh('raw'), [-0.22, 0.458, 0.14], 0],
+      ['roast_tray_cooked', () => buildChickenVegTrayMesh('cooked'), [-0.22, 0.458, 0.14], 0],
     ];
     for (const [key, build, pos, ry] of tableSpecs) {
       const m = build();
@@ -467,6 +540,32 @@ export class DollhouseVfxController {
       this.tableBreakfastMeshes[key] = m;
     }
     this.scene.add(this.tableBreakfastVfxGroup);
+
+    // V2.54 Round Oak Pedestal Table Lunch VFX: open front wooden edge (`z = 0.40..0.43`, radius < 0.56 < 0.62m),
+    // strictly clear of sage desk mat (`z <= 0.30`), keyboard, mouse, and `desk_mug` (`x = 0.45, z = 0.12`)!
+    this.diningLunchVfxGroup.name = 'DiningTable_LunchVFX';
+    this.diningLunchVfxGroup.visible = false;
+    const diningSpecs: Array<[KitchenPropItem, () => THREE.Group, [number, number, number], number]> = [
+      ['lunch_plate_ham', () => buildLunchSandwichPlateMesh('ham', true), [-0.08, 0.742, 0.47], 0],
+      ['lunch_plate_cheese', () => buildLunchSandwichPlateMesh('cheese', true), [-0.08, 0.742, 0.47], 0],
+      ['lunch_coffee_mug', () => buildCoffeeMugMesh(0xd97706), [0.18, 0.742, 0.42], -0.4],
+      ['ham_pack', buildHamPackMesh, [-0.14, 0.742, 0.45], 0],
+      ['cheese_block', buildCheeseBlockMesh, [-0.14, 0.742, 0.45], 0],
+      ['bread_loaf', buildBreadLoafMesh, [0.12, 0.742, 0.45], 0],
+      ['dinner_plate', () => buildDinnerPlateMesh(true), [-0.08, 0.742, 0.47], 0],
+      ['breakfast_plate', () => buildBreakfastPlateMesh(true), [-0.08, 0.742, 0.47], 0],
+      ['cereal_bowl', () => buildCerealBowlMesh(true), [-0.08, 0.742, 0.47], 0],
+    ];
+    for (const [key, build, pos, ry] of diningSpecs) {
+      const m = build();
+      m.name = `DiningLunch_${key}`;
+      m.position.set(pos[0], pos[1], pos[2]);
+      m.rotation.y = ry;
+      m.visible = false;
+      this.diningLunchVfxGroup.add(m);
+      this.diningLunchMeshes[key] = m;
+    }
+    this.scene.add(this.diningLunchVfxGroup);
 
     this.dirtySinkVfxGroup.name = 'KitchenSink_DirtyDishesVFX';
     this.dirtySinkVfxGroup.visible = false;
@@ -484,12 +583,37 @@ export class DollhouseVfxController {
     dirtyPlate.position.set(0.0, 0.935, -0.08);
     dirtyPlate.rotation.set(0.12, -0.35, -0.1);
     dirtyPlate.visible = false;
+    const dirtyLunchPlate = buildLunchSandwichPlateMesh('ham', false);
+    dirtyLunchPlate.name = 'SinkDirty_lunch_plate';
+    dirtyLunchPlate.position.set(-0.03, 0.942, 0.04);
+    dirtyLunchPlate.rotation.set(0.08, 0.25, 0.08);
+    dirtyLunchPlate.visible = false;
+    const dirtyRoastTray = buildChickenVegTrayMesh('dirty');
+    dirtyRoastTray.name = 'SinkDirty_roast_tray';
+    dirtyRoastTray.position.set(0.01, 0.926, 0.0);
+    dirtyRoastTray.rotation.set(0.1, 0.3, -0.06);
+    dirtyRoastTray.visible = false;
+    const dirtyDinnerPlate = buildDinnerPlateMesh(false, false);
+    dirtyDinnerPlate.name = 'SinkDirty_dinner_plate';
+    dirtyDinnerPlate.position.set(0.02, 0.948, -0.04);
+    dirtyDinnerPlate.rotation.set(0.14, -0.25, -0.08);
+    dirtyDinnerPlate.visible = false;
     this.dirtySinkMeshes = {
       cereal_bowl: dirtyBowl,
       frying_pan: dirtyPan,
       breakfast_plate: dirtyPlate,
+      lunch_plate: dirtyLunchPlate,
+      roast_tray: dirtyRoastTray,
+      dinner_plate: dirtyDinnerPlate,
     };
-    this.dirtySinkVfxGroup.add(dirtyBowl, dirtyPan, dirtyPlate);
+    this.dirtySinkVfxGroup.add(
+      dirtyBowl,
+      dirtyPan,
+      dirtyPlate,
+      dirtyLunchPlate,
+      dirtyRoastTray,
+      dirtyDinnerPlate
+    );
 
     this.sinkSudsGroup.name = 'SinkWashingSuds';
     this.sinkSudsGroup.visible = false;
@@ -1439,8 +1563,14 @@ export class DollhouseVfxController {
     if (this.kitchenHobState !== 'none') {
       this.kitchenHobPanVfxGroup.visible = showDownstairs;
     }
+    if (this.kitchenOvenActive) {
+      this.kitchenOvenGlowGroup.visible = showDownstairs;
+    }
     if (this.tableBreakfastActive) {
       this.tableBreakfastVfxGroup.visible = showDownstairs;
+    }
+    if (this.diningLunchActive) {
+      this.diningLunchVfxGroup.visible = showDownstairs;
     }
     if (this.dirtySinkActive) {
       this.dirtySinkVfxGroup.visible = showDownstairs;
@@ -2715,6 +2845,26 @@ export class DollhouseVfxController {
       for (const puff of this.hobSteamPuffs) puff.visible = false;
     }
 
+    // V2.54 Warm pulsing emissive oven glow + gentle rising roast steam while dinner roasts!
+    if (this.kitchenOvenActive && this.kitchenOvenGlowGroup.visible) {
+      this.kitchenOvenElapsed += dt;
+      this.ovenGlowWindowMat.opacity = 0.62 + Math.sin(this.kitchenOvenElapsed * 3.8) * 0.14;
+      for (let i = 0; i < this.ovenSteamPuffs.length; i++) {
+        const puff = this.ovenSteamPuffs[i];
+        const phase = (this.kitchenOvenElapsed * 0.55 + i / this.ovenSteamPuffs.length) % 1;
+        puff.visible = true;
+        puff.position.set(
+          -0.15 + Math.sin(this.kitchenOvenElapsed * 2.1 + i * 2.1) * 0.14,
+          0.5 + phase * 0.48,
+          0.38 + phase * 0.08
+        );
+        puff.scale.setScalar(0.62 + phase * 1.25);
+        (puff.material as THREE.MeshBasicMaterial).opacity = Math.sin(phase * Math.PI) * 0.52;
+      }
+    } else {
+      for (const puff of this.ovenSteamPuffs) puff.visible = false;
+    }
+
     // V2.52 Rising soapy bubbles while Kandy washes dirty breakfast dishes in the Kitchen Sink!
     if (this.dirtySinkWashing && this.dirtySinkVfxGroup.visible) {
       this.dirtySinkElapsed += dt;
@@ -2838,7 +2988,19 @@ export class DollhouseVfxController {
       for (const puff of this.hobSteamPuffs) puff.visible = false;
     }
 
-    // 3. Coffee Table breakfast plate / parked bowl
+    // 2b. Built-in Double Oven warm emissive glow while roasting Chicken & Veg dinner!
+    this.kitchenOvenActive = state.ovenState === 'cooking' && Boolean(state.hobPos);
+    if (this.kitchenOvenActive && state.hobPos) {
+      const rad = (-(state.hobRot ?? 0) * Math.PI) / 180;
+      this.kitchenOvenGlowGroup.position.set(state.hobPos.x, state.hobPos.y, state.hobPos.z);
+      this.kitchenOvenGlowGroup.rotation.set(0, rad, 0);
+      this.kitchenOvenGlowGroup.visible = showDown;
+    } else {
+      this.kitchenOvenGlowGroup.visible = false;
+      for (const puff of this.ovenSteamPuffs) puff.visible = false;
+    }
+
+    // 3. Coffee Table breakfast/dinner plate / parked bowl
     this.tableBreakfastActive = state.tableItems.length > 0 && Boolean(state.tablePos);
     for (const [key, mesh] of Object.entries(this.tableBreakfastMeshes)) {
       if (mesh) mesh.visible = state.tableItems.includes(key as KitchenPropItem);
@@ -2851,10 +3013,25 @@ export class DollhouseVfxController {
     } else {
       this.tableBreakfastVfxGroup.visible = false;
     }
+
+    // 4. Round Oak Pedestal Table lunch sandwich plate & coffee mug
+    const diningItems = state.diningItems ?? [];
+    this.diningLunchActive = diningItems.length > 0 && Boolean(state.diningPos);
+    for (const [key, mesh] of Object.entries(this.diningLunchMeshes)) {
+      if (mesh) mesh.visible = diningItems.includes(key as KitchenPropItem);
+    }
+    if (this.diningLunchActive && state.diningPos) {
+      const rad = (-(state.diningRot ?? 0) * Math.PI) / 180;
+      this.diningLunchVfxGroup.position.set(state.diningPos.x, state.diningPos.y, state.diningPos.z);
+      this.diningLunchVfxGroup.rotation.set(0, rad, 0);
+      this.diningLunchVfxGroup.visible = showDown;
+    } else {
+      this.diningLunchVfxGroup.visible = false;
+    }
   }
 
   /**
-   * Renders persistent dirty breakfast dishes stacked inside the stainless Kitchen Sink basin
+   * Renders persistent dirty meal dishes stacked inside the stainless Kitchen Sink basin
    * plus animated soap suds bubbles while Kandy washes up (strictly 0 added PointLights).
    */
   setDirtySinkVFX(state: DirtySinkVfxState): void {
@@ -2862,7 +3039,14 @@ export class DollhouseVfxController {
     this.dirtySinkActive = state.items.length > 0 && Boolean(state.sinkPos);
     this.dirtySinkWashing = this.dirtySinkActive && state.washing;
 
-    for (const key of ['cereal_bowl', 'frying_pan', 'breakfast_plate'] as const) {
+    for (const key of [
+      'cereal_bowl',
+      'frying_pan',
+      'breakfast_plate',
+      'lunch_plate',
+      'roast_tray',
+      'dinner_plate',
+    ] as const) {
       this.dirtySinkMeshes[key].visible = state.items.includes(key);
     }
     this.sinkSudsGroup.visible = this.dirtySinkWashing;

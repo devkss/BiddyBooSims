@@ -317,7 +317,7 @@ const liveVfxState: ReplayVfxSnapshot = {
   policeLightActive: false,
   bmwRoofProgress: 0,
   parkedBookGenre: null,
-  kitchenMealVfx: { counterItems: [], hobPan: 'none', tableItems: [] },
+  kitchenMealVfx: { counterItems: [], hobPan: 'none', ovenState: 'none', tableItems: [], diningItems: [] },
   dirtySinkVfx: { items: [], washing: false },
 };
 for (const sceneDef of HAMMER_SCENES) {
@@ -493,10 +493,14 @@ const activityCallbacks: ActivityCallbacks = {
     liveVfxState.kitchenMealVfx = {
       ...state,
       counterItems: [...state.counterItems],
+      ovenState: state.ovenState ?? 'none',
       tableItems: [...state.tableItems],
+      diningItems: [...(state.diningItems ?? [])],
       counterPos: state.counterPos ? { ...state.counterPos } : undefined,
       hobPos: state.hobPos ? { ...state.hobPos } : undefined,
       tablePos: state.tablePos ? { ...state.tablePos } : undefined,
+      diningPos: state.diningPos ? { ...state.diningPos } : undefined,
+      diningRot: state.diningRot,
     };
     dollhouse.setKitchenMealVFX(state);
   },

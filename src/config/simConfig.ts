@@ -32,6 +32,8 @@ export type RoutineKey =
   | 'arcadeGame'
   | 'readingBook'
   | 'breakfast'
+  | 'lunch'
+  | 'dinner'
   | 'sinkWashUp'
   | 'gardenSmoke'
   | 'gardenChase'
@@ -85,6 +87,9 @@ export interface RoutineDurationConfig {
   readingSec: number;
   breakfastCookSec: number;
   breakfastEatSec: number;
+  lunchEatSec: number;
+  dinnerCookSec: number;
+  dinnerEatSec: number;
   sinkWashSec: number;
   patioSnoozeSec: number;
   lawnRollSec: number;
@@ -206,6 +211,8 @@ export function createDefaultSimConfig(): SimConfig {
       arcadeGame: { enabled: true, cooldownSec: 64 },
       readingBook: { enabled: true, cooldownSec: 72 },
       breakfast: { enabled: true, cooldownSec: 210 },
+      lunch: { enabled: true, cooldownSec: 210 },
+      dinner: { enabled: true, cooldownSec: 210 },
       sinkWashUp: { enabled: true, cooldownSec: 18 },
       gardenSmoke: { enabled: true, cooldownSec: 75 },
       gardenChase: { enabled: true, cooldownSec: 68 },
@@ -237,6 +244,9 @@ export function createDefaultSimConfig(): SimConfig {
       readingSec: 22.0,
       breakfastCookSec: 6.5,
       breakfastEatSec: 12.0,
+      lunchEatSec: 13.0,
+      dinnerCookSec: 9.0,
+      dinnerEatSec: 14.0,
       sinkWashSec: 7.5,
       patioSnoozeSec: 10.0,
       lawnRollSec: 6.5,
@@ -454,6 +464,9 @@ export function sanitizeSimConfig(raw: unknown): SimConfig {
     readingSec: readNum(dur, 'readingSec', def.durations.readingSec, 6.0, 45.0),
     breakfastCookSec: readNum(dur, 'breakfastCookSec', def.durations.breakfastCookSec, 2.5, 20.0),
     breakfastEatSec: readNum(dur, 'breakfastEatSec', def.durations.breakfastEatSec, 4.0, 30.0),
+    lunchEatSec: readNum(dur, 'lunchEatSec', def.durations.lunchEatSec, 4.0, 30.0),
+    dinnerCookSec: readNum(dur, 'dinnerCookSec', def.durations.dinnerCookSec, 3.0, 25.0),
+    dinnerEatSec: readNum(dur, 'dinnerEatSec', def.durations.dinnerEatSec, 4.0, 30.0),
     sinkWashSec: readNum(dur, 'sinkWashSec', def.durations.sinkWashSec, 2.5, 20.0),
     patioSnoozeSec: readNum(dur, 'patioSnoozeSec', def.durations.patioSnoozeSec, 4.0, 30.0),
     lawnRollSec: readNum(dur, 'lawnRollSec', def.durations.lawnRollSec, 3.0, 20.0),

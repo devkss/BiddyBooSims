@@ -47,7 +47,9 @@ export type HarnessScenarioId =
   | 'tug_all_refuse_sulk'
   | 'belly_kandy_rubs'
   | 'belly_rani_mocks'
-  | 'kitchen_ginger_raid';
+  | 'kitchen_ginger_raid'
+  | 'lunch_routine'
+  | 'dinner_routine';
 
 export interface HarnessScenarioMeta {
   id: HarnessScenarioId;
@@ -160,6 +162,22 @@ export const HARNESS_SCENARIOS: readonly HarnessScenarioMeta[] = [
     tag: 'Intruder',
     description:
       'Stages Kandy, Rani, Raja & Milo in Kitchen, Billie in Living Room, and launches Ginger Raid + Police Halo ejection.',
+  },
+  {
+    id: 'lunch_routine',
+    emoji: '🥪',
+    title: 'Kandy 50/50 Lunch (Oak Table)',
+    tag: 'Meals',
+    description:
+      'Sets Afternoon, stages Kandy in Kitchen, and starts the full 50/50 Ham or Cheese Sandwich & Coffee Lunch at the Round Oak Pedestal Table.',
+  },
+  {
+    id: 'dinner_routine',
+    emoji: '🍗',
+    title: 'Kandy Roast Chicken & Veg Dinner',
+    tag: 'Meals',
+    description:
+      'Sets Evening, stages Kandy in Kitchen, and starts the Oven Roast Chicken & Veg Dinner with glowing oven window and sofa dining.',
   },
 ];
 
@@ -710,6 +728,41 @@ export class TestHarnessRunner {
         d.showToast('🚨 Ginger Intruder Raid: Watch Kitchen residents panic & Officer Billie respond!');
         return ok;
       }
+
+      case 'lunch_routine': {
+        d.setFloorMode('downstairs');
+        d.setTimeMode('afternoon');
+        place(kandy, { floor: 0, x: 5, z: 4 });
+        const ok = d.activityDirector.triggerKandyLunch(
+          undefined,
+          d.navGrid,
+          d.worldRegistry,
+          d.activityAgents,
+          d.agents,
+          d.activityCallbacks
+        );
+        d.focusCharacter('kandy');
+        recordSimTrace('harness', '🥪 Scenario: Kandy 50/50 Sandwich & Coffee Lunch (Oak Pedestal Table)');
+        d.showToast('🥪 Kandy Lunch: Ham or Cheese Sandwich + Coffee at the Round Oak Table!');
+        return ok;
+      }
+
+      case 'dinner_routine': {
+        d.setFloorMode('downstairs');
+        d.setTimeMode('evening');
+        place(kandy, { floor: 0, x: 5, z: 4 });
+        const ok = d.activityDirector.triggerKandyDinner(
+          d.navGrid,
+          d.worldRegistry,
+          d.activityAgents,
+          d.agents,
+          d.activityCallbacks
+        );
+        d.focusCharacter('kandy');
+        recordSimTrace('harness', '🍗 Scenario: Kandy Oven Roast Chicken & Veg Dinner');
+        d.showToast('🍗 Kandy Dinner: Oven Roast Chicken & Vegetables + Sofa Dining!');
+        return ok;
+      }
     }
   }
 
@@ -953,6 +1006,25 @@ export class TestHarnessRunner {
       case 'breakfast':
         ok = d.activityDirector.triggerKandyBreakfast(
           undefined,
+          d.navGrid,
+          d.worldRegistry,
+          d.activityAgents,
+          d.agents,
+          d.activityCallbacks
+        );
+        break;
+      case 'lunch':
+        ok = d.activityDirector.triggerKandyLunch(
+          undefined,
+          d.navGrid,
+          d.worldRegistry,
+          d.activityAgents,
+          d.agents,
+          d.activityCallbacks
+        );
+        break;
+      case 'dinner':
+        ok = d.activityDirector.triggerKandyDinner(
           d.navGrid,
           d.worldRegistry,
           d.activityAgents,

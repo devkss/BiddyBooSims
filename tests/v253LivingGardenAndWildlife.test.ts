@@ -753,8 +753,8 @@ describe('Milestone 4 (V2.53) — Living Garden Expansion & Fence-Aware Wildlife
     expect(hRain.leases.hasLease(hRain.agents.milo)).toBe(false);
   });
 
-  it('Task 5: wires right-click garden pill actions for all 5 cast, 60s DVR Replay outdoor smoke/patio-snooze/lawn-roll parity, Priority Matrix rows & V2.53 version', () => {
-    expect(APP_VERSION).toBe('V2.53');
+  it('Task 5: wires right-click garden pill actions for all 5 cast, 60s DVR Replay outdoor smoke/patio-snooze/lawn-roll parity, Priority Matrix rows & V2.53+ version', () => {
+    expect(APP_VERSION).toMatch(/^V2\.(5[3-9]|[6-9]\d)$/);
     expect(MASTER_MATRIX_ROWS.some((r) => r.behavior.toLowerCase().includes('garden smoke'))).toBe(true);
     expect(MASTER_MATRIX_ROWS.some((r) => r.behavior.toLowerCase().includes('garden chase'))).toBe(true);
 

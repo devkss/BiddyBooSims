@@ -1276,6 +1276,40 @@ export class HouseholdActivityDirector {
     );
   }
 
+  triggerKandyLunch(
+    kind: 'ham_sandwich_lunch' | 'cheese_sandwich_lunch' | undefined,
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks
+  ): boolean {
+    return this.mealAndKitchen.triggerKandyLunch(
+      kind,
+      grid,
+      registry,
+      agents,
+      allAgents,
+      callbacks
+    );
+  }
+
+  triggerKandyDinner(
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks
+  ): boolean {
+    return this.mealAndKitchen.triggerKandyDinner(
+      grid,
+      registry,
+      agents,
+      allAgents,
+      callbacks
+    );
+  }
+
   triggerKandySinkWashUp(
     grid: NavGrid,
     registry: WorldRegistry,
@@ -1370,6 +1404,8 @@ export class HouseholdActivityDirector {
     if (s.arcadeCooldown > 0) s.arcadeCooldown -= dt;
     if (s.readingCooldown > 0) s.readingCooldown -= dt;
     if (s.breakfastCooldown > 0) s.breakfastCooldown -= dt;
+    if (s.lunchCooldown > 0) s.lunchCooldown -= dt;
+    if (s.dinnerCooldown > 0) s.dinnerCooldown -= dt;
     if (s.sinkWashCooldown > 0) s.sinkWashCooldown -= dt;
     if (s.gardenSmokeCooldown > 0) s.gardenSmokeCooldown -= dt;
     if (s.gardenChaseCooldown > 0) s.gardenChaseCooldown -= dt;

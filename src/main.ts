@@ -480,6 +480,9 @@ const activityCallbacks: ActivityCallbacks = {
     liveVfxState.tugRopePosB = active && posB ? { ...posB } : undefined;
     dollhouse.setTugRopeVFX(active, posA, posB);
   },
+  setParkedBookVFX: (genre, tableCenter, rot) => {
+    dollhouse.setParkedBookVFX(genre, tableCenter, rot);
+  },
 };
 
 let preSceneFloorMode: FloorViewMode | null = null;

@@ -927,6 +927,28 @@ export class TestHarnessRunner {
         );
         break;
       }
+      case 'arcadeGame':
+        ok = d.activityDirector.triggerArcadeGame(
+          kandy,
+          null,
+          d.navGrid,
+          d.worldRegistry,
+          d.activityAgents,
+          d.agents,
+          d.activityCallbacks
+        );
+        break;
+      case 'readingBook':
+        ok = d.activityDirector.triggerReadingBook(
+          kandy,
+          undefined,
+          d.navGrid,
+          d.worldRegistry,
+          d.activityAgents,
+          d.agents,
+          d.activityCallbacks
+        );
+        break;
       case 'setScenes':
         ok = d.triggerSetScene('kandy_thor');
         break;

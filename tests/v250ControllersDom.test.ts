@@ -433,4 +433,22 @@ describe('Milestone 1 (V2.50) Task 3 — Right-Click Character Pill Behaviour Me
     hScene.controller.dispose();
     hScene.hud.dispose();
   });
+
+  it('Milestone 2 (V2.51) Task 4B: Kandy right-click pill menu includes Arcade Machine & Read a Book and launches cleanly', () => {
+    const h = createInteractionHarness();
+    activeHud = h.hud;
+    activeController = h.controller;
+
+    const kandyPill = document.querySelector<HTMLButtonElement>('[data-select-agent="kandy"]')!;
+    kandyPill.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 600 }));
+    const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('#object-menu-actions button'));
+    const arcadeBtn = buttons.find((b) => b.textContent?.includes('Arcade'));
+    const bookBtn = buttons.find((b) => b.textContent?.includes('Read a Book'));
+
+    expect(arcadeBtn).toBeDefined();
+    expect(bookBtn).toBeDefined();
+
+    arcadeBtn!.click();
+    expect(h.activityDirector.isArcadeGameActive).toBe(true);
+  });
 });

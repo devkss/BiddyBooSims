@@ -11,6 +11,7 @@ import type {
 } from './CharacterRig';
 import { loadGltfShared } from './gltfAssetPool';
 import { buildCoffeeMugMesh, buildKettleMesh } from './models/householdProps';
+import { buildOpenBookMesh, type BookGenre } from './models/arcadeAndBookshelf';
 import { buildMjolnirHandheldMesh } from './models/marvelCollectorFurniture';
 
 export type StandardHumanoidBoneName =
@@ -345,6 +346,7 @@ export class HumanoidGlbAdapter {
   private heldSprayBottle: THREE.Group | null = null;
   private heldLaserPointer: THREE.Group | null = null;
   private heldToiletPaper: THREE.Group | null = null;
+  private heldBooks: Partial<Record<BookGenre, THREE.Group>> = {};
   private mjolnirGroup: THREE.Group | null = null;
   private mjolnirAuraMat: THREE.MeshBasicMaterial | null = null;
   private thorTorsoGroup: THREE.Group | null = null;
@@ -1142,6 +1144,17 @@ export class HumanoidGlbAdapter {
       anchor.add(laserPen);
       this.heldLaserPointer = laserPen;
 
+      // 5b. Held Open Books (Comic Book, IT Manual, Sport Book — with animated turning page!)
+      for (const genre of ['comic_book', 'it_manual', 'sport_book'] as const) {
+        const book = buildOpenBookMesh(genre);
+        book.position.set(-0.07, 0.02, 0.055);
+        book.rotation.set(-0.42, 0, 0.12);
+        book.scale.setScalar(0.95);
+        book.visible = false;
+        anchor.add(book);
+        this.heldBooks[genre] = book;
+      }
+
       // 6. Handheld Mjölnir (Thor's Hammer + live head lightning socket!)
       const mjolnir = buildMjolnirHandheldMesh();
       mjolnir.name = 'GlbKandy_Mjolnir';
@@ -1782,6 +1795,20 @@ export class HumanoidGlbAdapter {
         }
       }
     }
+    for (const genre of ['comic_book', 'it_manual', 'sport_book'] as const) {
+      const book = this.heldBooks[genre];
+      if (!book) continue;
+      book.visible = p.carriedItem === genre;
+      if (book.visible && p.kandyAction === 'read_book') {
+        const pagePivot = book.getObjectByName('Book_TurningPage');
+        if (pagePivot) {
+          const cycle = p.kandyActionElapsed % 3.8;
+          const flipT = cycle < 0.65 ? cycle / 0.65 : 0;
+          const ease = flipT * flipT * (3 - 2 * flipT);
+          pagePivot.rotation.z = 0.18 + ease * (Math.PI - 0.36);
+        }
+      }
+    }
 
     if (p.scenePose === 'none' && p.mjolnirMode === 'none' && !p.isSmoking) {
       const t = p.kandyActionElapsed;
@@ -1929,11 +1956,52 @@ export class HumanoidGlbAdapter {
         this.setBoneCharPose('RightArm', -0.24 - rub * 0.1, -0.14, 0.14, 1, true);
         this.setBoneCharPose('LeftForeArm', -0.34 - rub * 0.14, -0.18, -0.12, 1, true);
         this.setBoneCharPose('RightForeArm', -0.34 + rub * 0.14, 0.18, 0.12, 1, true);
+      } else if (p.kandyAction === 'play_arcade') {
+        // Focused 2-hand joystick & button-mashing stance facing the arcade control deck!
+        const stick = Math.sin(t * 11.5);
+        const mash = Math.sin(t * 22.0);
+        this.addBoneCharDelta('Spine1', 0.11 + Math.sin(t * 3.8) * 0.03, Math.sin(t * 2.6) * 0.04, 0);
+        this.addBoneCharDelta('Head', 0.08, Math.sin(t * 3.1) * 0.07, 0);
+        this.setBoneCharPose('LeftArm', -0.68 + stick * 0.06, 0.12, -0.14, 1, true);
+        this.setBoneCharPose('LeftForeArm', -1.24 + stick * 0.12, -0.14, -0.18, 1, true);
+        this.setBoneCharPose('RightArm', -0.66 - mash * 0.04, -0.12, 0.14, 1, true);
+        this.setBoneCharPose('RightForeArm', -1.22 + mash * 0.09, 0.14, 0.18, 1, true);
+      } else if (p.kandyAction === 'arcade_cheer') {
+        // Both arms fist-pumping high celebrating a NEW HIGH SCORE!
+        const pump = Math.sin(t * 10.5);
+        this.addBoneCharDelta('Spine1', -0.08, 0, 0);
+        this.addBoneCharDelta('Head', -0.12 + pump * 0.05, Math.sin(t * 4.0) * 0.08, 0);
+        this.setBoneCharPose('LeftArm', -2.55 + pump * 0.16, 0.12, -0.26, 1, true);
+        this.setBoneCharPose('LeftForeArm', -2.85 + pump * 0.22, 0, -0.18, 1, true);
+        this.setBoneCharPose('RightArm', -2.55 - pump * 0.16, -0.12, 0.26, 1, true);
+        this.setBoneCharPose('RightForeArm', -2.85 - pump * 0.22, 0, 0.18, 1, true);
+      } else if (p.kandyAction === 'arcade_moan') {
+        // Slumped shoulders & slow head shake groaning on Game Over!
+        const shake = Math.sin(t * 7.2);
+        this.addBoneCharDelta('Spine1', 0.22, 0, 0);
+        this.addBoneCharDelta('Head', 0.24, shake * 0.28, 0);
+        this.setBoneCharPose('LeftArm', -0.45, 0.1, -0.12, 1, true);
+        this.setBoneCharPose('LeftForeArm', -1.12, -0.1, -0.1, 1, true);
+        this.setBoneCharPose('RightArm', -1.32, -0.16, 0.22, 1, true);
+        this.setBoneCharPose('RightForeArm', -2.12, 0.18, 0.16, 1, true);
+      } else if (p.kandyAction === 'read_book') {
+        // Seated cozy two-handed reading posture with periodic right-hand page-flip sweep every 3.8s!
+        const cycle = t % 3.8;
+        const flip = cycle < 0.65 ? Math.sin((cycle / 0.65) * Math.PI) : 0;
+        this.addBoneCharDelta('Spine1', 0.1, 0, 0);
+        this.addBoneCharDelta('Head', 0.28 + Math.sin(t * 1.1) * 0.03, Math.sin(t * 0.85) * 0.06, 0);
+        this.setBoneCharPose('LeftArm', -0.58, 0.14, -0.2, 1, true);
+        this.setBoneCharPose('LeftForeArm', -1.32, -0.22, -0.22, 1, true);
+        this.setBoneCharPose('RightArm', -0.62 - flip * 0.16, -0.14 + flip * 0.28, 0.2 - flip * 0.12, 1, true);
+        this.setBoneCharPose('RightForeArm', -1.34 - flip * 0.22, 0.22 - flip * 0.32, 0.2, 1, true);
       } else if (
         p.carriedItem === 'kettle' ||
         p.carriedItem === 'coffee_mug' ||
         p.carriedItem === 'spray_bottle' ||
-        p.carriedItem === 'laser_pointer'
+        p.carriedItem === 'laser_pointer' ||
+        p.carriedItem === 'comic_book' ||
+        p.carriedItem === 'it_manual' ||
+        p.carriedItem === 'sport_book'
       ) {
         this.setBoneCharPose('RightArm', -0.32, 0.06, -0.1, 1, true);
         this.setBoneCharPose('RightForeArm', -1.32, 0.08, 0, 1, true);

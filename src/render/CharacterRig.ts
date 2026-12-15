@@ -18,6 +18,7 @@ import {
   buildMiloTeddyMesh,
   buildMiloTugRopeMesh,
 } from './models/householdProps';
+import { buildOpenBookMesh, type BookGenre } from './models/arcadeAndBookshelf';
 import { HumanoidGlbAdapter } from './HumanoidGlbAdapter';
 import { QuadrupedGlbAdapter } from './QuadrupedGlbAdapter';
 
@@ -219,6 +220,7 @@ export class CharacterRig {
   private kandyHeldMug: THREE.Group | null = null;
   private kandyHeldSprayBottle: THREE.Group | null = null;
   private kandyHeldLaserPointer: THREE.Group | null = null;
+  private kandyHeldBooks: Partial<Record<BookGenre, THREE.Group>> = {};
   private kandyLaserTipSocket: THREE.Object3D | null = null;
   private kandyMugSteamPuffs: THREE.Mesh[] = [];
   private kandyTrousersDown = false;
@@ -1124,8 +1126,8 @@ export class CharacterRig {
       }
     }
 
-    // 3b. Classic Kandy Toilet, Hand-Wash, Kettle-Fill, Coffee-Sip & Sprint Animations!
-    if (this.descriptor.capabilities.hasBespokeKandyRoutines && this.scenePose === 'none' && this.mjolnirMode === 'none') {
+    // 3b. Classic Human Routine Animations (Kandy routines + shared Arcade & Reading poses for ALL humans!)
+    if (this.descriptor.species === 'human' && this.scenePose === 'none' && this.mjolnirMode === 'none') {
       if (this.kandyToiletPaperMesh) {
         this.kandyToiletPaperMesh.visible = this.kandyAction === 'toilet_wipe';
       }
@@ -1139,6 +1141,34 @@ export class CharacterRig {
       if (this.kandyHeldLaserPointer) {
         this.kandyHeldLaserPointer.visible =
           this.carriedItem === 'laser_pointer' || this.kandyAction === 'laser_pointer';
+      }
+      // Lazily attach Classic held open books on the right forearm for Kandy & parametric humanoid visitors!
+      if (
+        this.kandyArmRFore &&
+        (this.carriedItem === 'comic_book' ||
+          this.carriedItem === 'it_manual' ||
+          this.carriedItem === 'sport_book') &&
+        !this.kandyHeldBooks[this.carriedItem]
+      ) {
+        const book = buildOpenBookMesh(this.carriedItem);
+        book.position.set(-0.08, -0.22, 0.14);
+        book.rotation.set(0.35, 0, 0);
+        this.kandyArmRFore.add(book);
+        this.kandyHeldBooks[this.carriedItem] = book;
+      }
+      for (const genre of ['comic_book', 'it_manual', 'sport_book'] as const) {
+        const book = this.kandyHeldBooks[genre];
+        if (!book) continue;
+        book.visible = this.carriedItem === genre;
+        if (book.visible && this.kandyAction === 'read_book') {
+          const pivot = book.getObjectByName('Book_TurningPage');
+          if (pivot) {
+            const cycle = this.kandyActionElapsed % 3.8;
+            const flipT = cycle < 0.65 ? cycle / 0.65 : 0;
+            const ease = flipT * flipT * (3 - 2 * flipT);
+            pivot.rotation.z = 0.18 + ease * (Math.PI - 0.36);
+          }
+        }
       }
       if (this.kandyHeldMug) {
         this.kandyHeldMug.visible = this.carriedItem === 'coffee_mug';
@@ -1313,11 +1343,48 @@ export class CharacterRig {
           this.kandyArmRUpper.rotation.set(-0.56 - rub * 0.12, 0, -0.16);
           this.kandyArmLFore.rotation.set(-0.34 - rub * 0.14, 0, -0.14);
           this.kandyArmRFore.rotation.set(-0.34 + rub * 0.14, 0, 0.14);
+        } else if (this.kandyAction === 'play_arcade') {
+          const stick = Math.sin(t * 11.5);
+          const mash = Math.sin(t * 22.0);
+          if (this.kandyTorso) this.kandyTorso.rotation.x = 0.1;
+          if (this.kandyHead) this.kandyHead.rotation.set(0.08, Math.sin(t * 3.1) * 0.08, 0);
+          this.kandyArmLUpper.rotation.set(-0.72 + stick * 0.08, 0.1, 0.12);
+          this.kandyArmLFore.rotation.set(-0.55 + stick * 0.14, 0, -0.1);
+          this.kandyArmRUpper.rotation.set(-0.7 - mash * 0.05, -0.1, -0.12);
+          this.kandyArmRFore.rotation.set(-0.52 + mash * 0.1, 0, 0.1);
+        } else if (this.kandyAction === 'arcade_cheer') {
+          const pump = Math.sin(t * 10.5);
+          if (this.kandyTorso) this.kandyTorso.rotation.x = -0.06;
+          if (this.kandyHead) this.kandyHead.rotation.set(-0.12 + pump * 0.05, 0, 0);
+          this.kandyArmLUpper.rotation.set(-2.55 + pump * 0.18, 0, 0.25);
+          this.kandyArmLFore.rotation.set(-0.35 + pump * 0.14, 0, 0);
+          this.kandyArmRUpper.rotation.set(-2.55 - pump * 0.18, 0, -0.25);
+          this.kandyArmRFore.rotation.set(-0.35 - pump * 0.14, 0, 0);
+        } else if (this.kandyAction === 'arcade_moan') {
+          const shake = Math.sin(t * 7.2);
+          if (this.kandyTorso) this.kandyTorso.rotation.x = 0.22;
+          if (this.kandyHead) this.kandyHead.rotation.set(0.24, shake * 0.28, 0);
+          this.kandyArmLUpper.rotation.set(-0.4, 0, 0.12);
+          this.kandyArmLFore.rotation.set(-0.45, 0, 0);
+          this.kandyArmRUpper.rotation.set(-1.35, -0.12, -0.2);
+          this.kandyArmRFore.rotation.set(-0.9, 0, 0.2);
+        } else if (this.kandyAction === 'read_book') {
+          const cycle = t % 3.8;
+          const flip = cycle < 0.65 ? Math.sin((cycle / 0.65) * Math.PI) : 0;
+          if (this.kandyTorso) this.kandyTorso.rotation.x = 0.1;
+          if (this.kandyHead) this.kandyHead.rotation.set(0.26, Math.sin(t * 0.9) * 0.06, 0);
+          this.kandyArmLUpper.rotation.set(-0.62, 0.14, 0.18);
+          this.kandyArmLFore.rotation.set(-0.66, 0, -0.18);
+          this.kandyArmRUpper.rotation.set(-0.66 - flip * 0.18, -0.14 + flip * 0.25, -0.18);
+          this.kandyArmRFore.rotation.set(-0.68 - flip * 0.18, 0, 0.18);
         } else if (
           this.carriedItem === 'kettle' ||
           this.carriedItem === 'coffee_mug' ||
           this.carriedItem === 'spray_bottle' ||
-          this.carriedItem === 'laser_pointer'
+          this.carriedItem === 'laser_pointer' ||
+          this.carriedItem === 'comic_book' ||
+          this.carriedItem === 'it_manual' ||
+          this.carriedItem === 'sport_book'
         ) {
           // Hold carried kettle, mug, spray bottle, or laser pointer level & upright while walking!
           this.kandyArmRUpper.rotation.set(-0.36, 0.06, -0.1);

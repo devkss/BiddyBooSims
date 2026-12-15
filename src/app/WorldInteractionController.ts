@@ -1468,6 +1468,92 @@ export class WorldInteractionController {
       return true;
     }
 
+    // 6b. Living Room 2-Player Arcade Machine (1P solo or 2P co-op/vs human play!)
+    if (clickedObj.def.defId === 'arcade_machine' && activeAgent.species === 'human') {
+      const otherHuman =
+        agents.find((a) => a !== activeAgent && a.species === 'human' && !a.isOutdoors) ?? null;
+      const queueArcade = (partner: CharacterAgent | null, label: string) => {
+        const agentIds: HouseholdCharacterId[] = [activeAgent.id as HouseholdCharacterId];
+        if (partner && partner.id in agentById) {
+          agentIds.push(partner.id as HouseholdCharacterId);
+        }
+        this.submitManualAction({
+          channel: activeAgent.id,
+          ownerLabel: activeAgent.displayName,
+          label,
+          agentIds,
+          dedupeKey: `arcade:${activeAgent.id}:${partner?.id ?? '1p'}`,
+          canRunNow: () =>
+            this.isAgentFreeForManualCommand(activeAgent) &&
+            (!partner || this.isAgentFreeForManualCommand(partner)) &&
+            !activityDirector.isArcadeGameActive,
+          execute: () =>
+            activityDirector.triggerArcadeGame(
+              activeAgent,
+              partner,
+              navGrid,
+              worldRegistry,
+              activityAgents,
+              agents,
+              activityCallbacks
+            ),
+          immediateToast: partner
+            ? `🕹️ ${activeAgent.displayName} & ${partner.displayName} are heading to the 2P Arcade Machine!`
+            : `🕹️ ${activeAgent.displayName} is heading over to play the Arcade Machine!`,
+          droppedToast: '🕹️ Arcade Machine stayed busy — command cleared.',
+        });
+      };
+
+      const actions: Array<{ label: string; onClick: () => void }> = [
+        {
+          label: '🕹️ Play 1-Player Arcade',
+          onClick: () => queueArcade(null, '🕹️ Play 1P Arcade'),
+        },
+      ];
+      if (otherHuman) {
+        actions.push({
+          label: `🕹️ Play 2-Player Arcade with ${otherHuman.displayName}`,
+          onClick: () => queueArcade(otherHuman, `🕹️ 2P Arcade with ${otherHuman.displayName}`),
+        });
+      }
+      hud.showActionMenu(e.clientX, e.clientY, '🕹️ 2-Player Retro Arcade Machine', actions);
+      return true;
+    }
+
+    // 6c. White & Oak Bookshelf (Comics, IT Manuals & Sport Books — resumable reading!)
+    if (clickedObj.def.defId === 'white_oak_bookshelf' && activeAgent.species === 'human') {
+      const queueRead = (genre: 'comic_book' | 'it_manual' | 'sport_book', label: string) => {
+        this.submitManualAction({
+          channel: activeAgent.id,
+          ownerLabel: activeAgent.displayName,
+          label,
+          agentIds: [activeAgent.id as HouseholdCharacterId],
+          dedupeKey: `read:${activeAgent.id}:${genre}`,
+          canRunNow: () =>
+            this.isAgentFreeForManualCommand(activeAgent) &&
+            !activityDirector.isReadingBookActive,
+          execute: () =>
+            activityDirector.triggerReadingBook(
+              activeAgent,
+              genre,
+              navGrid,
+              worldRegistry,
+              activityAgents,
+              agents,
+              activityCallbacks
+            ),
+          immediateToast: `${label} — ${activeAgent.displayName} is picking a book from the shelf!`,
+          droppedToast: '📚 No free reading seat right now — command cleared.',
+        });
+      };
+      hud.showActionMenu(e.clientX, e.clientY, '📚 White & Oak Bookshelf', [
+        { label: '💥 Read a Comic Book', onClick: () => queueRead('comic_book', '💥 Read Comic Book') },
+        { label: '💻 Read an IT Manual', onClick: () => queueRead('it_manual', '💻 Read IT Manual') },
+        { label: '⚽ Read a Sport Book', onClick: () => queueRead('sport_book', '⚽ Read Sport Book') },
+      ]);
+      return true;
+    }
+
     // 7. Kitchen Cat Bowls -> Regular slots + Trigger Ginger Intruder Raid
     if (clickedObj.def.defId === 'pet_bowls') {
       const bowlSlots = worldRegistry.resolveSlots(clickedObj, activeAgent.species);

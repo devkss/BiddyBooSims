@@ -165,6 +165,64 @@ export function buildCharacterPillActions(
             }),
         },
         {
+          id: 'kandy:arcade',
+          label: '🕹️ Play Arcade Machine',
+          onClick: () =>
+            submitManualAction({
+              channel: 'kandy',
+              ownerLabel: kandy.displayName,
+              label: '🕹️ Play Arcade Machine',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:arcade',
+              canRunNow: () =>
+                isAgentFree(kandy) &&
+                !activityDirector.isArcadeGameActive &&
+                worldRegistry.getAll().some((o) => o.def.defId === 'arcade_machine'),
+              execute: () =>
+                activityDirector.triggerArcadeGame(
+                  kandy,
+                  null,
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks
+                ),
+              immediateToast: '🕹️ Kandy is heading over to play the 2-Player Arcade Machine!',
+              droppedToast: '🕹️ Arcade Machine was busy or removed — command cleared.',
+            }),
+        },
+        {
+          id: 'kandy:read_book',
+          label: '📚 Read a Book (Bookshelf)',
+          onClick: () =>
+            submitManualAction({
+              channel: 'kandy',
+              ownerLabel: kandy.displayName,
+              label: '📚 Read a Book',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:read_book',
+              canRunNow: () =>
+                isAgentFree(kandy) &&
+                !activityDirector.isReadingBookActive &&
+                worldRegistry
+                  .getAll()
+                  .some((o) => o.def.defId === 'white_oak_bookshelf' || o.def.defId === 'bookcase'),
+              execute: () =>
+                activityDirector.triggerReadingBook(
+                  kandy,
+                  undefined,
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks
+                ),
+              immediateToast: '📚 Kandy is picking out a book from the White & Oak Bookshelf!',
+              droppedToast: '📚 Bookshelf or seating stayed busy — reading command cleared.',
+            }),
+        },
+        {
           id: 'kandy:toilet',
           label: '🚽 Use Bathroom (50/50)',
           onClick: () =>

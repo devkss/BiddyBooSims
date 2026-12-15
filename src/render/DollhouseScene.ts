@@ -14,6 +14,7 @@ import {
 import { getUkSeasonFromDate, type SeasonKind } from '../config/season';
 import type { TimeOfDay, WeatherKind } from '../dialogue/types';
 import { GardenEnvironment } from './GardenEnvironment';
+import type { BookGenre } from './models/arcadeAndBookshelf';
 import { WallCutawaySystem, type WallCutawayMode } from './WallCutaway';
 import { disposeObject3D } from './resourceManager';
 import {
@@ -722,6 +723,14 @@ export class DollhouseScene {
     posB?: { x: number; y: number; z: number }
   ): void {
     this.vfx.setTugRopeVFX(active, posA, posB);
+  }
+
+  setParkedBookVFX(
+    genre: BookGenre | null,
+    tableCenter?: { x: number; y: number; z: number },
+    rotationDeg = 0
+  ): void {
+    this.vfx.setParkedBookVFX(genre, tableCenter, rotationDeg);
   }
 
   getBmwRoofProgress(): number {

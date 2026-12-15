@@ -5,6 +5,8 @@ import { CAST_REGISTRY } from '../src/config/castRegistry';
 import { OBJECT_CATALOG } from '../src/config/objectCatalog';
 import { createDefaultSimConfig, resetSimConfig } from '../src/config/simConfig';
 import { buildStylizedFurnitureMesh } from '../src/render/FurnitureMesh';
+import { CharacterRig } from '../src/render/CharacterRig';
+import { DollhouseVfxController } from '../src/render/vfx/DollhouseVfxController';
 import { AgentLeaseManager } from '../src/sim/AgentLeaseManager';
 import { CharacterAgent } from '../src/sim/CharacterAgent';
 import {
@@ -445,5 +447,50 @@ describe('Milestone 2 (V2.51) — Living Room Arcade Machine, White/Oak Bookshel
     h.director.cancelInterruptibleRoutinesForAgent('kandy', h.agents, h.world, h.callbacks, h.grid);
     expect(h.director.hasPausedReading).toBe(false);
     expect(h.parkedBooks[h.parkedBooks.length - 1]).toBeNull();
+  });
+
+  it('Task 4A: DollhouseVfxController parked Coffee Table book VFX & dual-rig held book/arcade poses run cleanly with 0 added PointLights', () => {
+    const scene = new THREE.Scene();
+    const l1 = new THREE.PointLight(0xffffff, 0, 5);
+    const l2 = new THREE.PointLight(0xffffff, 0, 5);
+    scene.add(l1, l2);
+    const vfx = new DollhouseVfxController(scene, l1, l2);
+
+    const countLights = () => {
+      let n = 0;
+      scene.traverse((c) => {
+        if (c instanceof THREE.PointLight) n++;
+      });
+      return n;
+    };
+    expect(countLights()).toBe(2);
+
+    vfx.setParkedBookVFX('comic_book', { x: 8.25, y: 0, z: 5.0 }, 0);
+    const parkedGroup = scene.getObjectByName('CoffeeTable_ParkedBookVFX');
+    expect(parkedGroup).toBeDefined();
+    expect(parkedGroup!.visible).toBe(true);
+    expect(parkedGroup!.getObjectByName('OpenBook_comic_book')!.visible).toBe(true);
+    expect(parkedGroup!.getObjectByName('OpenBook_it_manual')!.visible).toBe(false);
+    expect(countLights()).toBe(2); // Zero added PointLights!
+
+    vfx.setParkedBookVFX('it_manual', { x: 8.25, y: 0, z: 5.0 }, 0);
+    expect(parkedGroup!.getObjectByName('OpenBook_it_manual')!.visible).toBe(true);
+    expect(parkedGroup!.getObjectByName('OpenBook_comic_book')!.visible).toBe(false);
+
+    vfx.setParkedBookVFX(null);
+    expect(parkedGroup!.visible).toBe(false);
+
+    // Classic CharacterRig parity across Kandy & parametric visitor Max for all 3 books & 4 poses
+    for (const rigId of ['kandy', 'max'] as const) {
+      const rig = new CharacterRig(rigId, { deferGlbLoad: true });
+      for (const item of ['comic_book', 'it_manual', 'sport_book'] as const) {
+        rig.setCarriedItem(item);
+        for (const act of ['play_arcade', 'arcade_cheer', 'arcade_moan', 'read_book'] as const) {
+          rig.setKandyAction(act);
+          rig.syncAndUpdate(0.1, { x: 8, y: 0, z: 4 }, 0, 'sitting', 0);
+        }
+      }
+      expect(Number.isFinite(rig.root.position.y)).toBe(true);
+    }
   });
 });

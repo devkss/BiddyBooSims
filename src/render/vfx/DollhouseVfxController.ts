@@ -7,6 +7,7 @@ import {
   buildInstancedGardenFlowerTemplates,
 } from '../models/gardenLife';
 import { buildMiloTugRopeMesh } from '../models/householdProps';
+import { buildOpenBookMesh, type BookGenre } from '../models/arcadeAndBookshelf';
 
 export type GardenFlowerKind = 'yellow_flower' | 'red_rose' | 'candy_stick';
 export type VfxFloorViewMode = 'downstairs' | 'upstairs' | 'both';
@@ -263,6 +264,11 @@ export class DollhouseVfxController {
   private tugRopeActive = false;
   private tugRopeElapsed = 0;
 
+  // Coffee Table parked open book VFX while Kandy handles an interruption mid-reading (V2.51)!
+  private parkedBookVfxGroup = new THREE.Group();
+  private parkedBookMeshes: Record<BookGenre, THREE.Group>;
+  private parkedBookGenre: BookGenre | null = null;
+
   constructor(
     scene: THREE.Scene,
     vfxLightPrimary: THREE.PointLight,
@@ -339,6 +345,21 @@ export class DollhouseVfxController {
     this.tugRopeVfxMesh.position.set(0, -0.028, -0.022); // Center rope shaft cleanly on local origin!
     this.tugRopeVfxGroup.add(this.tugRopeVfxMesh);
     this.scene.add(this.tugRopeVfxGroup);
+
+    // Pre-allocate parked open books (Comic / IT Manual / Sport Book) for Coffee Table reading interruptions (0 PointLights!)
+    this.parkedBookVfxGroup.name = 'CoffeeTable_ParkedBookVFX';
+    this.parkedBookVfxGroup.visible = false;
+    this.parkedBookMeshes = {
+      comic_book: buildOpenBookMesh('comic_book'),
+      it_manual: buildOpenBookMesh('it_manual'),
+      sport_book: buildOpenBookMesh('sport_book'),
+    };
+    for (const genre of ['comic_book', 'it_manual', 'sport_book'] as const) {
+      const m = this.parkedBookMeshes[genre];
+      m.visible = false;
+      this.parkedBookVfxGroup.add(m);
+    }
+    this.scene.add(this.parkedBookVfxGroup);
 
     // Outdoor garden flowers (4 instanced pools for up to 64 yellow flowers, red roses & Milo candy sticks!)
     this.gardenFlowersGroup.name = 'Outdoor_GardenFlowers';
@@ -1254,6 +1275,9 @@ export class DollhouseVfxController {
 
   setFloorMode(mode: VfxFloorViewMode): void {
     this.floorMode = mode;
+    if (this.parkedBookGenre) {
+      this.parkedBookVfxGroup.visible = mode !== 'upstairs';
+    }
   }
 
   /**
@@ -2539,5 +2563,34 @@ export class DollhouseVfxController {
     const stretchX = THREE.MathUtils.clamp(dist / 0.34, 0.9, 3.2);
     this.tugRopeVfxGroup.scale.set(stretchX, 1.15, 1.15);
     this.tugRopeVfxGroup.visible = this.floorMode !== 'upstairs';
+  }
+
+  /**
+   * Shows or hides an open book parked cleanly on top of the Coffee Table while Kandy
+   * steps away to deal with a reading interruption (Rani Door, Ginger Intruder, etc.).
+   */
+  setParkedBookVFX(
+    genre: BookGenre | null,
+    tableCenter?: { x: number; y: number; z: number },
+    rotationDeg = 0
+  ): void {
+    this.parkedBookGenre = genre;
+    for (const g of ['comic_book', 'it_manual', 'sport_book'] as const) {
+      this.parkedBookMeshes[g].visible = g === genre;
+    }
+    if (!genre || !tableCenter) {
+      this.parkedBookVfxGroup.visible = false;
+      return;
+    }
+    const rad = (-rotationDeg * Math.PI) / 180;
+    const lx = -0.02;
+    const lz = -0.18;
+    this.parkedBookVfxGroup.position.set(
+      tableCenter.x + lx * Math.cos(rad) + lz * Math.sin(rad),
+      tableCenter.y + 0.456,
+      tableCenter.z - lx * Math.sin(rad) + lz * Math.cos(rad)
+    );
+    this.parkedBookVfxGroup.rotation.set(0, rad + 0.14, 0);
+    this.parkedBookVfxGroup.visible = this.floorMode !== 'upstairs';
   }
 }

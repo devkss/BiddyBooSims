@@ -60,6 +60,8 @@ const ROUTINE_CONTROL_LIST: readonly RoutineControlMeta[] = [
   { key: 'bowlGuard', emoji: '🥣', label: 'Billie Bowl Guardian', who: 'Billie & Milo', cooldownKey: 'bowlGuard' },
   { key: 'playChase', emoji: '⚡', label: 'Raja + Milo Tag Zoomies', who: 'Raja & Milo', cooldownKey: 'playChase' },
   { key: 'billieSecurityWalk', emoji: '🛡️', label: 'Billie Security Walk', who: 'Billie', cooldownKey: 'billieSecurityWalk' },
+  { key: 'arcadeGame', emoji: '🕹️', label: 'Arcade Machine Play', who: 'Kandy / Humans', cooldownKey: 'arcadeGame' },
+  { key: 'readingBook', emoji: '📚', label: 'Bookshelf Resumable Read', who: 'Kandy / Humans', cooldownKey: 'readingBook' },
   { key: 'setScenes', emoji: '🔨', label: 'Auto Hammer Set Scenes', who: 'All 5 Cast', cooldownKey: 'setScenes' },
   { key: 'ambientChat', emoji: '💬', label: 'Ambient Bio Banter', who: 'Co-Located Cast', cooldownKey: 'ambientChat' },
 ];
@@ -157,6 +159,8 @@ const DURATION_SLIDERS: ReadonlyArray<{
   { key: 'tugRaniDragSec', label: '👑 Rani Upside-Down Drag', min: 1.2, max: 8, step: 0.2 },
   { key: 'tugSulkSec', label: '🥺 Milo All-Refuse Sulk', min: 1, max: 12, step: 0.5 },
   { key: 'playChaseSec', label: '⚡ Raja + Milo Zoomies', min: 4, max: 25, step: 0.5 },
+  { key: 'arcadePlaySec', label: '🕹️ Arcade Session Length', min: 4, max: 35, step: 0.5 },
+  { key: 'readingSec', label: '📚 Book Reading Length', min: 6, max: 45, step: 1.0 },
 ];
 
 const PROBABILITY_SLIDERS: ReadonlyArray<{
@@ -197,7 +201,7 @@ export interface SimStudioControllerOptions {
 
 /**
  * Unified 2-Tab Live Side Drawer right inside the 3D Dollhouse:
- * - Tab 1 (`🎛️ SIM Controls`): Presets, live clock/speeds, 10 interruption switches, 21 routine cooldowns & on/off toggles, 20 durations, 7 probabilities & JSON export/import.
+ * - Tab 1 (`🎛️ SIM Controls`): Presets, live clock/speeds, 10 interruption switches, 23 routine cooldowns & on/off toggles, 22 durations, 7 probabilities & JSON export/import.
  * - Tab 2 (`🧪 Test Harness`): Environment controls, 13 edge-case scenarios, 5 Set Scenes, Cast Teleporter, live cast/cooldown/queue diagnostics & scrolling event trace log.
  */
 export class SimStudioController {

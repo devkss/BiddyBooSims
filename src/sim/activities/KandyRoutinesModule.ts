@@ -62,7 +62,7 @@ export class KandyRoutinesModule {
     allAgents: readonly CharacterAgent[],
     callbacks: ActivityCallbacks
   ): boolean {
-    if (this.state.smokePhase !== 'idle') return false;
+    if (this.state.smokePhase !== 'idle' || this.state.gardenSmokePhase !== 'idle') return false;
     const { kandy } = agents;
     if (kandy.onStairs || kandy.inScriptOverride) return false;
     if (!props.hasIntactOnSurface('rustic_iron_coffee_table', 'cigarettes')) return false;
@@ -284,6 +284,7 @@ export class KandyRoutinesModule {
         this.state.smokeCooldown <= 0 &&
         this.state.mealPhase === 'idle' &&
         this.state.sinkWashPhase === 'idle' &&
+        this.state.gardenSmokePhase === 'idle' &&
         !this.state.pausedMeal &&
         !kandy.onStairs &&
         !kandy.inScriptOverride &&
@@ -913,6 +914,7 @@ export class KandyRoutinesModule {
         this.state.coffeeCooldown <= 0 &&
         this.state.mealPhase === 'idle' &&
         this.state.sinkWashPhase === 'idle' &&
+        this.state.gardenSmokePhase === 'idle' &&
         !this.state.pausedMeal &&
         !kandy.onStairs &&
         !kandy.inScriptOverride &&

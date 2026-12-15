@@ -536,4 +536,193 @@ describe('Milestone 4 (V2.53) — Living Garden Expansion & Fence-Aware Wildlife
     expect(hMiloBird.birdTrail.length).toBeGreaterThan(20);
     expect(hMiloBird.agents.milo.isOutdoors).toBe(false);
   });
+
+  it('Task 4A: Kandy walks out the Back Door to sit on a West Patio seat, smokes while watching outdoor pets play without sharing cushions, and returns cleanly (plus rain abort)', () => {
+    const h = createGardenHarness();
+    // Have Billie snoozing on a patio seat simultaneously so Kandy MUST pick a DIFFERENT patio cushion!
+    expect(
+      h.director.triggerCatFlapTrip(h.agents.billie, h.grid, h.agents, h.allAgents, h.callbacks, 'patio_snooze')
+    ).toBe(true);
+    expect(
+      h.director.triggerKandyGardenSmoke(h.grid, h.world, h.props, h.agents, h.allAgents, h.callbacks, 'clear', 'afternoon')
+    ).toBe(true);
+
+    let sawBackDoorOpenOut = false;
+    let sawKandySmokingOnPatio = false;
+    let sawWatchingPetBubble = false;
+    let sawBothOnDistinctPatioSeats = false;
+    const kandyOutdoorTrail: Array<{ x: number; z: number }> = [];
+
+    for (let tick = 0; tick < 1400; tick++) {
+      h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'afternoon', 'clear', h.callbacks);
+      for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
+
+      if (h.doorState.back) sawBackDoorOpenOut = true;
+      if (h.agents.kandy.isOutdoors) {
+        kandyOutdoorTrail.push({ x: h.agents.kandy.position.x, z: h.agents.kandy.position.z });
+      }
+      if (
+        h.agents.kandy.isOutdoors &&
+        h.agents.kandy.isSmoking &&
+        h.agents.kandy.state === 'sitting' &&
+        h.agents.kandy.position.y >= 0.34
+      ) {
+        sawKandySmokingOnPatio = true;
+        if (h.agents.billie.isOutdoors && h.agents.billie.position.y >= 0.34) {
+          const sep = Math.hypot(
+            h.agents.kandy.position.x - h.agents.billie.position.x,
+            h.agents.kandy.position.z - h.agents.billie.position.z
+          );
+          expect(sep).toBeGreaterThanOrEqual(0.75);
+          sawBothOnDistinctPatioSeats = true;
+        }
+      }
+      if (h.bubbles.some((b) => b.speakerId === 'kandy' && b.text.toLowerCase().includes('garden'))) {
+        sawWatchingPetBubble = true;
+      }
+      if (sawKandySmokingOnPatio && !h.director.isKandyGardenSmoking) break;
+    }
+
+    expect(sawBackDoorOpenOut).toBe(true);
+    expect(sawKandySmokingOnPatio).toBe(true);
+    expect(sawBothOnDistinctPatioSeats).toBe(true);
+    expect(sawWatchingPetBubble).toBe(true);
+    expect(h.sounds).toContain('door_open');
+    expect(h.sounds).toContain('door_close');
+    expect(h.sounds).toContain('smoke_lighter');
+    expect(h.agents.kandy.isOutdoors).toBe(false);
+    expect(h.agents.kandy.isSmoking).toBe(false);
+    expect(h.doorState.back).toBe(false);
+    expect(h.leases.hasLease(h.agents.kandy)).toBe(false);
+    expect(kandyOutdoorTrail.length).toBeGreaterThan(20);
+
+    // Rain starting mid-garden-smoke smoothly sends Kandy back indoors via Back Door & releases seat!
+    const hRain = createGardenHarness();
+    expect(
+      hRain.director.triggerKandyGardenSmoke(hRain.grid, hRain.world, hRain.props, hRain.agents, hRain.allAgents, hRain.callbacks, 'clear', 'afternoon')
+    ).toBe(true);
+    for (let tick = 0; tick < 500; tick++) {
+      hRain.director.update(0.05, hRain.grid, hRain.world, hRain.props, hRain.agents, hRain.allAgents, false, 'afternoon', 'clear', hRain.callbacks);
+      for (const a of hRain.allAgents) a.update(0.05, hRain.grid, hRain.world, hRain.allAgents, false, 'afternoon');
+      if (hRain.director.kandyGardenSmokePhase === 'smoking_watching') break;
+    }
+    expect(hRain.director.kandyGardenSmokePhase).toBe('smoking_watching');
+    for (let tick = 0; tick < 500; tick++) {
+      hRain.director.update(0.05, hRain.grid, hRain.world, hRain.props, hRain.agents, hRain.allAgents, false, 'afternoon', 'rain', hRain.callbacks);
+      for (const a of hRain.allAgents) a.update(0.05, hRain.grid, hRain.world, hRain.allAgents, false, 'afternoon');
+      if (!hRain.director.isKandyGardenSmoking) break;
+    }
+    expect(hRain.director.isKandyGardenSmoking).toBe(false);
+    expect(hRain.agents.kandy.isOutdoors).toBe(false);
+    expect(hRain.agents.kandy.isSmoking).toBe(false);
+    expect(hRain.doorState.back).toBe(false);
+    expect(hRain.director.occupiedOutdoorSeatCount).toBe(0);
+  });
+
+  it('Task 4B: Queen Rani Back Door Service cleanly preempts Kandy Garden Smoke without stranding Kandy or leaving Back Door stuck open', () => {
+    const h = createGardenHarness();
+    expect(
+      h.director.triggerKandyGardenSmoke(h.grid, h.world, h.props, h.agents, h.allAgents, h.callbacks, 'clear', 'afternoon')
+    ).toBe(true);
+    for (let tick = 0; tick < 500; tick++) {
+      h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'afternoon', 'clear', h.callbacks);
+      for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
+      if (h.director.kandyGardenSmokePhase === 'smoking_watching') break;
+    }
+    expect(h.director.kandyGardenSmokePhase).toBe('smoking_watching');
+
+    expect(
+      h.director.triggerRaniDoorService(h.grid, h.agents, h.allAgents, h.callbacks, 'back', 'lawn_roll')
+    ).toBe(true);
+    for (let tick = 0; tick < 1100; tick++) {
+      h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, true, 'afternoon', 'clear', h.callbacks);
+      for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
+      if (!h.director.isDoorServiceActive) break;
+    }
+
+    expect(h.director.isKandyGardenSmoking).toBe(false);
+    expect(h.director.isDoorServiceActive).toBe(false);
+    expect(h.agents.kandy.isOutdoors).toBe(false);
+    expect(h.agents.kandy.isSmoking).toBe(false);
+    expect(h.agents.rani.isOutdoors).toBe(false);
+    expect(h.doorState.back).toBe(false);
+    expect(h.director.occupiedOutdoorSeatCount).toBe(0);
+  });
+
+  it('Task 4C: Raja & Milo play high-energy Best-Pals Chase outside on the West Garden Lawn with zero fence/wall clipping and safe mid-flap rain abort', () => {
+    const h = createGardenHarness();
+    expect(
+      h.director.triggerOutdoorRajaMiloChase(h.grid, h.agents, h.allAgents, h.callbacks, 'clear', 'afternoon', true)
+    ).toBe(true);
+
+    let sawBothOnWestLawn = false;
+    const rajaTrail: Array<{ x: number; z: number }> = [];
+    const miloTrail: Array<{ x: number; z: number }> = [];
+
+    for (let tick = 0; tick < 1200; tick++) {
+      h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'afternoon', 'clear', h.callbacks);
+      for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
+
+      if (h.agents.raja.isOutdoors && h.director.outdoorGardenChasePhase === 'chasing_lawn') {
+        rajaTrail.push({ x: h.agents.raja.position.x, z: h.agents.raja.position.z });
+      }
+      if (h.agents.milo.isOutdoors && h.director.outdoorGardenChasePhase === 'chasing_lawn') {
+        miloTrail.push({ x: h.agents.milo.position.x, z: h.agents.milo.position.z });
+      }
+      if (
+        h.agents.raja.isOutdoors &&
+        h.agents.milo.isOutdoors &&
+        h.agents.raja.position.x < -2.9 &&
+        h.agents.milo.position.x < -2.9
+      ) {
+        sawBothOnWestLawn = true;
+      }
+      if (sawBothOnWestLawn && !h.director.isOutdoorGardenChaseActive) break;
+    }
+
+    expect(sawBothOnWestLawn).toBe(true);
+    expect(rajaTrail.length).toBeGreaterThan(20);
+    expect(miloTrail.length).toBeGreaterThan(20);
+    for (let i = 1; i < rajaTrail.length; i++) {
+      for (const rect of OUTDOOR_GROUND_OBSTACLES) {
+        expect(segmentIntersectsRect2D(rajaTrail[i - 1].x, rajaTrail[i - 1].z, rajaTrail[i].x, rajaTrail[i].z, rect)).toBe(false);
+      }
+    }
+    for (let i = 1; i < miloTrail.length; i++) {
+      for (const rect of OUTDOOR_GROUND_OBSTACLES) {
+        expect(segmentIntersectsRect2D(miloTrail[i - 1].x, miloTrail[i - 1].z, miloTrail[i].x, miloTrail[i].z, rect)).toBe(false);
+      }
+    }
+    expect(h.agents.raja.isOutdoors).toBe(false);
+    expect(h.agents.milo.isOutdoors).toBe(false);
+    expect(h.agents.raja.speedMultiplier).toBe(1.0);
+    expect(h.agents.milo.speedMultiplier).toBe(1.0);
+    expect(h.leases.hasLease(h.agents.raja)).toBe(false);
+    expect(h.leases.hasLease(h.agents.milo)).toBe(false);
+
+    // Mid-flap rain abort (when Raja is outside and Milo is still heading to flap indoors) returns both safely indoors!
+    const hRain = createGardenHarness();
+    hRain.agents.milo.position = { x: 10.25, y: 0, z: 3.25 }; // Far in Living Room while Raja is right in Kitchen
+    expect(
+      hRain.director.triggerOutdoorRajaMiloChase(hRain.grid, hRain.agents, hRain.allAgents, hRain.callbacks, 'clear', 'afternoon', true)
+    ).toBe(true);
+    for (let tick = 0; tick < 200; tick++) {
+      hRain.director.update(0.05, hRain.grid, hRain.world, hRain.props, hRain.agents, hRain.allAgents, false, 'afternoon', 'clear', hRain.callbacks);
+      for (const a of hRain.allAgents) a.update(0.05, hRain.grid, hRain.world, hRain.allAgents, false, 'afternoon');
+      if (hRain.agents.raja.isOutdoors && !hRain.agents.milo.isOutdoors) break;
+    }
+    // Rain starts mid-exit!
+    for (let tick = 0; tick < 400; tick++) {
+      hRain.director.update(0.05, hRain.grid, hRain.world, hRain.props, hRain.agents, hRain.allAgents, false, 'afternoon', 'rain', hRain.callbacks);
+      for (const a of hRain.allAgents) a.update(0.05, hRain.grid, hRain.world, hRain.allAgents, false, 'afternoon');
+      if (!hRain.director.isOutdoorGardenChaseActive) break;
+    }
+    expect(hRain.director.isOutdoorGardenChaseActive).toBe(false);
+    expect(hRain.agents.raja.isOutdoors).toBe(false);
+    expect(hRain.agents.milo.isOutdoors).toBe(false);
+    expect(hRain.agents.raja.position.y).toBe(0);
+    expect(hRain.agents.milo.position.y).toBe(0);
+    expect(hRain.leases.hasLease(hRain.agents.raja)).toBe(false);
+    expect(hRain.leases.hasLease(hRain.agents.milo)).toBe(false);
+  });
 });

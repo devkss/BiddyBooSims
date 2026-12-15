@@ -15,11 +15,13 @@ import { ArcadeAndReadingModule } from './activities/ArcadeAndReadingModule';
 import { BellyAndTugModule } from './activities/BellyAndTugModule';
 import { BillieSecurityWalkModule } from './activities/BillieSecurityWalkModule';
 import { DoorAndIntruderModule } from './activities/DoorAndIntruderModule';
+import { GardenLivingModule } from './activities/GardenLivingModule';
 import { KandyRoutinesModule } from './activities/KandyRoutinesModule';
 import { MealAndKitchenModule } from './activities/MealAndKitchenModule';
 import { MiloAndTidyModule } from './activities/MiloAndTidyModule';
 import { OutdoorActivityHelper } from './activities/OutdoorNavigationHelper';
 import { PetPranksAndMirrorModule } from './activities/PetPranksAndMirrorModule';
+import type { OutdoorSeatId } from './activities/OutdoorWorldGraph';
 import {
   ActivityState,
   MILO_PROTECTED_DEFS,
@@ -40,6 +42,7 @@ import {
   type GingerIntruderPhase,
   type KandyCoffeeLocation,
   type KandyCoffeePhase,
+  type KandyGardenSmokePhase,
   type KandyToiletMode,
   type KandyToiletPhase,
   type KitchenMealVfxState,
@@ -52,6 +55,7 @@ import {
   type MiloTugOptions,
   type MiloTugPhase,
   type OutdoorCatActivity,
+  type OutdoorGardenChasePhase,
   type RajaLaserPhase,
   type RajaTPPhase,
   type RaniMirrorPhase,
@@ -83,6 +87,7 @@ export type {
   GingerIntruderPhase,
   KandyCoffeeLocation,
   KandyCoffeePhase,
+  KandyGardenSmokePhase,
   KandyToiletMode,
   KandyToiletPhase,
   KitchenMealVfxState,
@@ -94,6 +99,8 @@ export type {
   MiloTugOptions,
   MiloTugPhase,
   OutdoorCatActivity,
+  OutdoorGardenChasePhase,
+  OutdoorSeatId,
   RajaLaserPhase,
   RajaTPPhase,
   RaniMirrorPhase,
@@ -119,6 +126,7 @@ export class HouseholdActivityDirector {
   private readonly billieSecurity: BillieSecurityWalkModule;
   private readonly arcadeAndReading: ArcadeAndReadingModule;
   private readonly mealAndKitchen: MealAndKitchenModule;
+  private readonly gardenLiving: GardenLivingModule;
 
   constructor(leases: AgentLeaseManager = new AgentLeaseManager()) {
     this.state = new ActivityState(leases);
@@ -160,6 +168,10 @@ export class HouseholdActivityDirector {
         this.mealAndKitchen.teardownMeal(callbacks, clearPaused, grid, allAgents),
       teardownSinkWashUp: (callbacks, grid, allAgents) =>
         this.mealAndKitchen.teardownSinkWashUp(callbacks, grid, allAgents),
+      teardownKandyGardenSmoke: (agents, callbacks, grid) =>
+        this.gardenLiving.teardownKandyGardenSmoke(agents, callbacks, grid),
+      teardownOutdoorRajaMiloChase: (agents, callbacks) =>
+        this.gardenLiving.teardownOutdoorRajaMiloChase(agents, callbacks),
     };
 
     this.doors = new DoorAndIntruderModule(this.state, this.outdoor, host);
@@ -170,6 +182,7 @@ export class HouseholdActivityDirector {
     this.billieSecurity = new BillieSecurityWalkModule(this.state);
     this.arcadeAndReading = new ArcadeAndReadingModule(this.state);
     this.mealAndKitchen = new MealAndKitchenModule(this.state);
+    this.gardenLiving = new GardenLivingModule(this.state, this.outdoor, host);
   }
 
   get leases(): AgentLeaseManager {
@@ -183,6 +196,22 @@ export class HouseholdActivityDirector {
 
   get occupiedOutdoorSeatCount(): number {
     return this.state.outdoorSeatOccupancy.size;
+  }
+
+  get isKandyGardenSmoking(): boolean {
+    return this.state.gardenSmokePhase !== 'idle';
+  }
+
+  get kandyGardenSmokePhase(): KandyGardenSmokePhase {
+    return this.state.gardenSmokePhase;
+  }
+
+  get isOutdoorGardenChaseActive(): boolean {
+    return this.state.gardenChasePhase !== 'idle';
+  }
+
+  get outdoorGardenChasePhase(): OutdoorGardenChasePhase {
+    return this.state.gardenChasePhase;
   }
 
   applyPostSceneGrace(baseSec = 3.5): void {
@@ -546,6 +575,8 @@ export class HouseholdActivityDirector {
     this.arcadeAndReading.teardownReading(callbacks, true, grid, allAgents);
     this.mealAndKitchen.teardownMeal(callbacks, true, grid, allAgents);
     this.mealAndKitchen.teardownSinkWashUp(callbacks, grid, allAgents);
+    this.gardenLiving.teardownKandyGardenSmoke(agents, callbacks, grid);
+    this.gardenLiving.teardownOutdoorRajaMiloChase(agents, callbacks);
     this.state.pendingRaniDoorOut = null;
     this.state.pendingBilliePraises = [];
     this.state.outdoorSeatOccupancy.clear();
@@ -619,6 +650,9 @@ export class HouseholdActivityDirector {
 
     if (agentId === 'kandy') {
       if (this.state.smokePhase !== 'idle') this.kandy.teardownSmokeBreak(agents);
+      if (this.state.gardenSmokePhase !== 'idle') {
+        this.gardenLiving.teardownKandyGardenSmoke(agents, callbacks, grid);
+      }
       if (this.state.coffeePhase !== 'idle') this.kandy.teardownKandyCoffee(agents, callbacks);
       if (this.state.mealPhase !== 'idle' || this.state.pausedMeal) {
         this.mealAndKitchen.teardownMeal(callbacks, true, grid, allAgents);
@@ -654,6 +688,9 @@ export class HouseholdActivityDirector {
         this.miloAndTidy.teardownMiloGuard(agents, registry, callbacks, grid);
       }
     } else if (agentId === 'raja') {
+      if (this.state.gardenChasePhase !== 'idle') {
+        this.gardenLiving.teardownOutdoorRajaMiloChase(agents, callbacks);
+      }
       if (
         this.state.rajaTpPhase === 'to_roll' ||
         this.state.rajaTpPhase === 'unraveling' ||
@@ -673,6 +710,9 @@ export class HouseholdActivityDirector {
         this.miloAndTidy.teardownMiloGuard(agents, registry, callbacks, grid);
       }
     } else if (agentId === 'milo') {
+      if (this.state.gardenChasePhase !== 'idle') {
+        this.gardenLiving.teardownOutdoorRajaMiloChase(agents, callbacks);
+      }
       if (this.state.blanketPhase !== 'idle') {
         this.miloAndTidy.teardownBlanketRoutine(agents, registry, callbacks, grid);
       }
@@ -712,6 +752,9 @@ export class HouseholdActivityDirector {
 
     if (involved.has('kandy')) {
       this.kandy.teardownSmokeBreak(agents);
+      if (this.state.gardenSmokePhase !== 'idle') {
+        this.gardenLiving.teardownKandyGardenSmoke(agents, callbacks, grid);
+      }
       this.kandy.teardownKandyToilet(agents, callbacks, registry, grid);
       this.kandy.teardownKandyCoffee(agents, callbacks);
       if (this.state.mealPhase !== 'idle') {
@@ -737,6 +780,9 @@ export class HouseholdActivityDirector {
 
     if (involved.has('raja') && this.state.catFlapTrips.has('raja')) {
       this.doors.finishCatFlapTrip(agents.raja, callbacks);
+    }
+    if ((involved.has('raja') || involved.has('milo')) && this.state.gardenChasePhase !== 'idle') {
+      this.gardenLiving.teardownOutdoorRajaMiloChase(agents, callbacks);
     }
     if ((involved.has('raja') || involved.has('kandy')) && this.state.rajaTpPhase !== 'idle') {
       this.pranks.teardownRajaToiletPaper(agents, callbacks);
@@ -1189,6 +1235,50 @@ export class HouseholdActivityDirector {
     return this.mealAndKitchen.triggerSinkWashUp(grid, registry, agents, allAgents, callbacks);
   }
 
+  triggerKandyGardenSmoke(
+    grid: NavGrid,
+    registry: WorldRegistry,
+    props: TabletopPropManager,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks,
+    weather: WeatherKind = 'clear',
+    timeOfDay: TimeOfDay = 'afternoon',
+    preferredSeatId?: OutdoorSeatId
+  ): boolean {
+    return this.gardenLiving.triggerKandyGardenSmoke(
+      grid,
+      registry,
+      props,
+      agents,
+      allAgents,
+      callbacks,
+      weather,
+      timeOfDay,
+      preferredSeatId
+    );
+  }
+
+  triggerOutdoorRajaMiloChase(
+    grid: NavGrid,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks,
+    weather: WeatherKind = 'clear',
+    timeOfDay: TimeOfDay = 'afternoon',
+    allowNapping = false
+  ): boolean {
+    return this.gardenLiving.triggerOutdoorRajaMiloChase(
+      grid,
+      agents,
+      allAgents,
+      callbacks,
+      weather,
+      timeOfDay,
+      allowNapping
+    );
+  }
+
   // ==================== FIXED-STEP UPDATE ====================
   update(
     dt: number,
@@ -1230,6 +1320,8 @@ export class HouseholdActivityDirector {
     if (s.readingCooldown > 0) s.readingCooldown -= dt;
     if (s.breakfastCooldown > 0) s.breakfastCooldown -= dt;
     if (s.sinkWashCooldown > 0) s.sinkWashCooldown -= dt;
+    if (s.gardenSmokeCooldown > 0) s.gardenSmokeCooldown -= dt;
+    if (s.gardenChaseCooldown > 0) s.gardenChaseCooldown -= dt;
     if (s.catFlapCloseTimer > 0) {
       s.catFlapCloseTimer -= dt;
       if (s.catFlapCloseTimer <= 0) {
@@ -1419,6 +1511,28 @@ export class HouseholdActivityDirector {
       allAgents,
       allowAuto,
       timeOfDay,
+      callbacks
+    );
+    this.gardenLiving.updateKandyGardenSmoke(
+      dt,
+      grid,
+      registry,
+      props,
+      agents,
+      allAgents,
+      allowAuto,
+      timeOfDay,
+      weather,
+      callbacks
+    );
+    this.gardenLiving.updateOutdoorRajaMiloChase(
+      dt,
+      grid,
+      agents,
+      allAgents,
+      allowAuto,
+      timeOfDay,
+      weather,
       callbacks
     );
     } finally {

@@ -115,6 +115,10 @@ export class DoorAndIntruderModule {
       this.host.teardownSmokeBreak(agents);
       recordSimTrace('interrupt', '👑 Rani Door preempted Kandy Smoke Break');
     }
+    if (this.state.gardenSmokePhase !== 'idle') {
+      this.host.teardownKandyGardenSmoke(agents, callbacks, grid);
+      recordSimTrace('interrupt', '👑 Rani Door preempted Kandy Garden Smoke');
+    }
     if (this.state.coffeePhase !== 'idle') {
       this.host.teardownKandyCoffee(agents, callbacks);
       recordSimTrace('interrupt', '👑 Rani Door preempted Kandy Coffee');
@@ -433,6 +437,7 @@ export class DoorAndIntruderModule {
     if (petId === 'billie' && s.billieSecurityPhase !== 'idle') {
       return true;
     }
+    if (s.gardenChasePhase !== 'idle' && (petId === 'raja' || petId === 'milo')) return true;
     if (petId !== 'billie' && s.kitchenRefugees.has(petId)) return true;
     return false;
   }
@@ -459,6 +464,11 @@ export class DoorAndIntruderModule {
     if (existing) {
       // If pet is already outside on the grass and user clicks Back Door, call them back in through flap!
       if (existing.phase === 'outside_activity') {
+        if (pet.position.y > 0.1 && existing.outdoorRun?.stepAsideSpot) {
+          pet.position = { ...existing.outdoorRun.stepAsideSpot };
+        }
+        pet.catAction = 'none';
+        pet.miloAction = 'none';
         this.outdoor.releaseOutdoorCrittersFor(pet.id, callbacks);
         existing.outdoorRun = null;
         existing.phase = 'to_flap_out';
@@ -572,9 +582,12 @@ export class DoorAndIntruderModule {
       .find((o) => o.def.defId === 'pet_bowls' && o.floor === 0);
     if (!catBowls) return false;
 
-    // Preempt any routine Billie Security Walk cleanly so Officer Billie takes immediate emergency priority!
+    // Preempt any routine Billie Security Walk or outdoor Raja+Milo chase cleanly before Ginger raid!
     if (this.state.billieSecurityPhase !== 'idle') {
       this.host.teardownBillieSecurityWalk(agents, callbacks, grid);
+    }
+    if (this.state.gardenChasePhase !== 'idle') {
+      this.host.teardownOutdoorRajaMiloChase(agents, callbacks);
     }
 
     ginger.floor = 0;

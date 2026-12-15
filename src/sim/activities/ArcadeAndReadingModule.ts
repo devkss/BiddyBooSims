@@ -56,7 +56,7 @@ export class ArcadeAndReadingModule {
     if (agent.id === 'kandy') {
       if (s.toiletPhase !== 'idle') return true;
       if (s.doorPhase !== 'idle' && (s.kandySummonedForOut || s.kandySummonedForReturn)) return true;
-      if (s.smokePhase !== 'idle' || s.coffeePhase !== 'idle') return true;
+      if (s.smokePhase !== 'idle' || s.gardenSmokePhase !== 'idle' || s.coffeePhase !== 'idle') return true;
       if (s.laserPhase !== 'idle') return true;
       if (s.bellyPhase !== 'idle' && s.bellyHelperId === 'kandy') return true;
       if (s.kitchenRefugees.has('kandy')) return true;

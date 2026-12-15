@@ -581,6 +581,7 @@ export class MealAndKitchenModule {
     return (
       s.toiletPhase !== 'idle' ||
       s.smokePhase !== 'idle' ||
+      s.gardenSmokePhase !== 'idle' ||
       s.coffeePhase !== 'idle' ||
       s.doorPhase !== 'idle' ||
       s.kitchenRefugees.has('kandy') ||

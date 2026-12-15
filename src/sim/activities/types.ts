@@ -253,6 +253,28 @@ export type MiloTugPhase =
   | 'returning_rope'
   | 'sulking';
 
+export type KandyGardenSmokePhase =
+  | 'idle'
+  | 'to_cigs'
+  | 'to_back_door_out'
+  | 'opening_out'
+  | 'stepping_out'
+  | 'closing_out'
+  | 'to_patio_seat'
+  | 'smoking_watching'
+  | 'returning_door'
+  | 'opening_in'
+  | 'stepping_in'
+  | 'closing_in';
+
+export type OutdoorGardenChasePhase =
+  | 'idle'
+  | 'to_flap_out'
+  | 'pushing_out'
+  | 'chasing_lawn'
+  | 'returning_flap'
+  | 'pushing_in';
+
 export type BillieSecurityWalkPhase =
   | 'idle'
   | 'walking_indoor'
@@ -868,6 +890,30 @@ export class ActivityState {
   sinkWashRepathRetries = 0;
   sinkPutAwayQueue: Array<'high_cupboard' | 'low_cupboard'> = [];
 
+  // 19. Living Garden Expansion (V2.53 — Kandy Back-Door Garden Smoke + Raja & Milo Outdoor Garden Chase!)
+  gardenSmokePhase: KandyGardenSmokePhase = 'idle';
+  gardenSmokeSeatId: OutdoorSeatId | null = null;
+  gardenSmokeTimer = 0;
+  gardenSmokeHardTimeout = 0;
+  gardenSmokeCooldown = 62;
+  gardenSmokeRepathRetries = 0;
+  gardenSmokeWatchedPetSpoken = false;
+
+  gardenChasePhase: OutdoorGardenChasePhase = 'idle';
+  gardenChaseTimer = 0;
+  gardenChaseHardTimeout = 0;
+  gardenChaseCooldown = 58;
+  gardenChaseLeaderId: 'raja' | 'milo' = 'raja';
+  gardenChaseWaypointIdx = 0;
+  gardenChaseTagCooldown = 1.6;
+  gardenChaseLeapTimer = 0.7;
+  gardenChaseRajaScore = 0;
+  gardenChaseMiloScore = 0;
+  gardenChaseRajaOut = false;
+  gardenChaseMiloOut = false;
+  gardenChaseRajaIn = false;
+  gardenChaseMiloIn = false;
+
   /** Per-tick predicate supplied by main.ts/ManualActionQueue so autonomous Tier 4 routines yield to queued Tier 3 player commands. */
   isAgentReservedForManual: (agentId: string) => boolean = () => false;
 
@@ -897,6 +943,8 @@ export class ActivityState {
     this.readingCooldown = Math.max(this.readingCooldown, b + 9.8);
     this.breakfastCooldown = Math.max(this.breakfastCooldown, b + 10.4);
     this.sinkWashCooldown = Math.max(this.sinkWashCooldown, b + 4.0);
+    this.gardenSmokeCooldown = Math.max(this.gardenSmokeCooldown, b + 11.0);
+    this.gardenChaseCooldown = Math.max(this.gardenChaseCooldown, b + 11.5);
   }
 
   getAutoCooldownSnapshot(): Record<string, number> {
@@ -920,6 +968,8 @@ export class ActivityState {
       readingBook: this.readingCooldown,
       breakfast: this.breakfastCooldown,
       sinkWashUp: this.sinkWashCooldown,
+      gardenSmoke: this.gardenSmokeCooldown,
+      gardenChase: this.gardenChaseCooldown,
     };
   }
 
@@ -944,6 +994,8 @@ export class ActivityState {
     this.readingCooldown = 0;
     this.breakfastCooldown = 0;
     this.sinkWashCooldown = 0;
+    this.gardenSmokeCooldown = 0;
+    this.gardenChaseCooldown = 0;
   }
 
   /** Live phase snapshot for every household routine (powers Test Harness live monitor). */
@@ -986,6 +1038,8 @@ export class ActivityState {
           : this.dirtySinkItems.length > 0
             ? `dirty(${this.dirtySinkItems.length})`
             : 'idle',
+      gardenSmoke: this.gardenSmokePhase,
+      gardenChase: this.gardenChasePhase,
     };
   }
 }
@@ -1077,5 +1131,14 @@ export interface ActivityHost {
     callbacks: ActivityCallbacks,
     grid?: NavGrid,
     allAgents?: readonly CharacterAgent[]
+  ): void;
+  teardownKandyGardenSmoke(
+    agents: ActivityAgents,
+    callbacks: ActivityCallbacks,
+    grid?: NavGrid
+  ): void;
+  teardownOutdoorRajaMiloChase(
+    agents: ActivityAgents,
+    callbacks: ActivityCallbacks
   ): void;
 }

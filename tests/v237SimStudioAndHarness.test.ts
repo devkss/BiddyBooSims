@@ -404,5 +404,8 @@ describe('V2.37 Test Harness Scenarios, Teleport & Live Diagnostics', () => {
     expect(parsed.diagnostics.cast).toHaveLength(5);
     expect(parsed.simConfig.version).toBe(2);
     expect(Array.isArray(parsed.traceLog)).toBe(true);
+
+    // Pro Review Critical #2: SIM Studio ▶ button launches billieSecurityWalk cleanly!
+    expect(harness.triggerRoutineNow('billieSecurityWalk')).toBe(true);
   });
 });

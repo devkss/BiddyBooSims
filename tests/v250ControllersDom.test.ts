@@ -377,4 +377,60 @@ describe('Milestone 1 (V2.50) Task 3 — Right-Click Character Pill Behaviour Me
     miloPill.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     expect(h.onSelectAgent).not.toHaveBeenCalled();
   });
+
+  it('Pro Review Critical #1: pill actions queue cleanly instead of silently dropping when preconditions are temporarily unmet', () => {
+    // 1. Rani Magic Mirror while Rani is napping wakes Rani cleanly & starts; while Kandy washes hands it QUEUES!
+    const h = createInteractionHarness();
+    activeHud = h.hud;
+    activeController = h.controller;
+
+    h.agentById.rani.state = 'napping';
+    const raniPill = document.querySelector<HTMLButtonElement>('[data-select-agent="rani"]')!;
+    raniPill.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 160, clientY: 600 }));
+    const mirrorBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('#object-menu-actions button')).find(
+      (b) => b.textContent?.includes('Magic Mirror')
+    )!;
+    mirrorBtn.click();
+    expect(h.activityDirector.isRaniMagicMirrorActive).toBe(true);
+
+    // 2. Raja TP Prank while Kandy is standing in the Bathroom QUEUES instead of silently dropping!
+    h.agentById.kandy.floor = 1;
+    h.agentById.kandy.position = { x: 2.25, y: 3.1, z: 2.25 }; // Upstairs Bathroom
+    const rajaPill = document.querySelector<HTMLButtonElement>('[data-select-agent="raja"]')!;
+    rajaPill.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 220, clientY: 600 }));
+    const tpBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('#object-menu-actions button')).find(
+      (b) => b.textContent?.includes('Toilet-Paper Prank')
+    )!;
+    tpBtn.click();
+    expect(h.activityDirector.isRajaTpPrankActive).toBe(false);
+    expect(h.manualActionQueue.hasPendingFor('raja')).toBe(true);
+
+    // 3. Raja Zoomies while Milo is upstairs on Floor 1 QUEUES instead of silently dropping!
+    h.agentById.milo.floor = 1;
+    h.agentById.raja.floor = 0;
+    rajaPill.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 220, clientY: 600 }));
+    const zoomBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('#object-menu-actions button')).find(
+      (b) => b.textContent?.includes('Zoomies')
+    )!;
+    zoomBtn.click();
+    expect(h.petDirector.isPlayChaseActive).toBe(false);
+    expect(h.manualActionQueue.hasPendingFor('milo')).toBe(true);
+
+    // 4. Billie Ginger Intruder Patrol while Set Scene is active QUEUES instead of silently dropping!
+    const hScene = createInteractionHarness();
+    activeHud = hScene.hud;
+    activeController = hScene.controller;
+    // Simulate active Set Scene owning Billie
+    (hScene.controller as unknown as { deps: { setSceneDirector: { isFullCastScene: boolean } } }).deps.setSceneDirector.isFullCastScene = true;
+    const billiePill = document.querySelector<HTMLButtonElement>('[data-select-agent="billie"]')!;
+    billiePill.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 280, clientY: 600 }));
+    const gingerBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('#object-menu-actions button')).find(
+      (b) => b.textContent?.includes('Ginger Intruder')
+    )!;
+    gingerBtn.click();
+    expect(hScene.activityDirector.isGingerIntruderActive).toBe(false);
+    expect(hScene.manualActionQueue.hasPendingFor('billie')).toBe(true);
+    hScene.controller.dispose();
+    hScene.hud.dispose();
+  });
 });

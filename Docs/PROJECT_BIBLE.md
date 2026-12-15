@@ -1,7 +1,7 @@
 # BiddyBooSims 3D — Master Project Bible (Living Edition — V2.50)
 
 > [!NOTE]
-> **Living Document Status (`V2.50`)**: Phases 0, 1, 2, Phase 4, the **Phase 3 Human Visitors Foundation**, and **Living House Expansion Milestone 1 (`V2.50`: calmer household pace with longer daytime cat/Milo naps and extended Kandy coffee/smoke breaks, right-click & mobile long-press behaviour menus on bottom character pills routed through `ManualActionQueue`, and Billie's room-by-room & garden perimeter Security Walk patrol with live knocked-prop & bathroom TP callouts)** are **built and tested (`217` Vitest tests across `27` suites)**.
+> **Living Document Status (`V2.50`)**: Phases 0, 1, 2, Phase 4, the **Phase 3 Human Visitors Foundation**, and **Living House Expansion Milestone 1 (`V2.50`: calmer household pace with longer daytime cat/Milo naps and extended Kandy coffee/smoke breaks, right-click & mobile long-press behaviour menus on bottom character pills routed through `ManualActionQueue`, and Billie's room-by-room & garden perimeter Security Walk patrol with live knocked-prop & bathroom TP callouts)** are **built and tested (`220` Vitest tests across `27` suites)**.
 > **Phase 3 (Live Human Visitor Arrivals & Paired Visits)** is next — all structural registries, parametric 3D rigs, sparse replay, sleep bubbles, and chat discovery seams are now live and verified; see Section 3 for the locked-in visitor canon & rules, and see [BEHAVIORS_AND_SCENES.md](BEHAVIORS_AND_SCENES.md) or the interactive **`guide.html`** visual infographic for the complete trigger-by-trigger reference.
 
 ---
@@ -25,12 +25,13 @@
    - **Build / Move Mode** (`BuildModeTool` + searchable Catalog + `LayoutStorage` with declarative versioned migrations) updates the NavGrid live and persists edits across tabs via `localStorage`.
    - **Manual Action Queue** (`ManualActionQueue`): Any user-requested action queues next in FIFO order when a character is busy instead of being silently dropped.
 4. **Modular Simulation & VFX Architecture (`Phase 4 / V2.31+`)**:
-   - `HouseholdActivityDirector` coordinates 5 clean domain modules with shared atomic `ActivityState`:
+   - `HouseholdActivityDirector` coordinates 6 clean domain modules with shared atomic `ActivityState`:
      - `DoorAndIntruderModule` (Queen Rani Front/Back Door Service, Back Door Cat Flap garden trips, Ginger Intruder & Officer Billie Police Halo)
      - `KandyRoutinesModule` (Smoke Break, 50/50 Toilet Routine, Full Coffee Routine)
      - `MiloAndTidyModule` (Milo Night/Morning Blanket, Protective Toy Guard, Cat Surface Knock-Offs & Kandy Tidy-Up)
      - `PetPranksAndMirrorModule` (Milo 2× Teddy Routine, Raja Toilet-Paper Unravel Prank, Red Laser Pointer Frenzy, Queen Rani Magic Bathroom Mirror)
      - `BellyAndTugModule` (All-Pets Belly-Up Floor Rolls & Affection/Kandy Rubs, Milo's Rainbow Tug-of-War)
+     - `BillieSecurityWalkModule` (Billie's room-by-room & garden perimeter Security Walk patrol with knocked-prop & Bathroom TP alerts)
    - `PetBehaviorDirector` handles Billie's Bowl Guardian & Raja+Milo Best-Pals Tag Zoomies.
    - `SetSceneDirector` (`scenes/hammerScenes.ts`) orchestrates full-cast choreographed Set Scenes with smooth gather, camera lock (freeable with `Esc`), VFX, and staggered post-scene cooldown grace.
    - `AgentLeaseManager` (`LOCK_PRIORITY`) arbitrates exclusive script ownership across `HouseholdActivityDirector`, `PetBehaviorDirector`, and `SetSceneDirector`, preventing cross-routine lock-stealing, preserving mid-staircase climbs via `CharacterAgent.releaseScriptSafely()`, and yielding autonomous Tier 4 starts whenever Tier 3 `ManualActionQueue` has a queued player command.
@@ -49,8 +50,8 @@ Keep every character's exact visual identity, markings, accessories, scale, and 
 - **Live Behaviors & Quirks**:
   - Retired & free; **Rani is openly his #1 favourite** — drops casual tasks and sprints to the Front or Back Door *once Rani is waiting at the door* (never runs down early while she's still on the stairs, and finishes bathroom privacy first!).
   - **50/50 Toilet Routine**: Sit-for-Poo (trousers bunched around ankles over skin-matched boxers, **2-second sit**, gentle knee-level wipe, trousers up, flush vortex, waits if Rani is on the sink, then soapy hand wash!) vs. Stand-and-Pee (3s golden arc, flush, hand wash). Auto-cleans Raja's shredded toilet paper mess first whenever walking into the Bathroom!
-  - **Full Coffee Routine**: Fetches counter kettle → fills under running kitchen tap → brews mug → 5s leisurely sip in Kitchen or on Living Room Sofa/Armchair → returns mug.
-  - **10s Smoke Break**: Grabs cigarette from coffee table → sits → tilts head gently back looking up to blow expanding 3D smoke rings.
+  - **Full Coffee Routine**: Fetches counter kettle → fills under running kitchen tap → brews mug → 12s leisurely sip in Kitchen or on Living Room Sofa/Armchair → returns mug.
+  - **Relaxed Smoke Break (18s)**: Grabs cigarette from coffee table → sits → tilts head gently back looking up to blow expanding 3D smoke rings.
   - **Extra-Affectionate Belly Rubs**: Kneels beside any belly-up pet with warm smiles and 4 completely distinct styles (royal velvet pampering for Rani, bongo-belly drums for Raja, slow soothing scritches for Billie, goofy baby-talk tickles for Milo).
   - **House Care**: Tidies knocked tabletop/Baker's Rack props; squirts Milo gently with a water spray bottle (`"PSST!! NO MILO!! 💦"`) if he catches Milo humping his 2× Teddy Bear in the Living Room; sweeps up Raja's TP snowstorm; sweeps the red laser dot for Raja.
 

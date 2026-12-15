@@ -211,7 +211,8 @@ export class KandyRoutinesModule {
       preferredLocation ?? (Math.random() < kitchenProb ? 'kitchen' : 'living_room');
     this.state.coffeePhase = 'to_kettle';
     this.state.coffeeTimer = 0;
-    this.state.coffeeHardTimeout = 42;
+    const kandySpeedScale = Math.max(0.35, getSimConfig().characterSpeeds.kandy);
+    this.state.coffeeHardTimeout = Math.ceil(42 / kandySpeedScale);
     this.state.coffeeMakeCommentDone = false;
     this.state.coffeeDrinkCommentDone = false;
     kandy.speedMultiplier = 1.0;
@@ -305,7 +306,8 @@ export class KandyRoutinesModule {
       }
       kandy.statusLabel = `Heading to ${chosen.objectName} for a smoke`;
       this.state.smokePhase = 'to_seat';
-      this.state.smokeHardTimeout = 18;
+      const kandySpeedScale = Math.max(0.35, getSimConfig().characterSpeeds.kandy);
+      this.state.smokeHardTimeout = Math.ceil(20 / kandySpeedScale);
       return;
     }
 
@@ -953,7 +955,8 @@ export class KandyRoutinesModule {
           sinkSlot.approachTile;
         if (kandy.walkToTile(grid, sinkApproach, 'Carrying kettle to kitchen sink 🫖', allAgents)) {
           this.state.coffeePhase = 'to_sink';
-          this.state.coffeeHardTimeout = 22;
+          const kandySpeedScale = Math.max(0.35, getSimConfig().characterSpeeds.kandy);
+          this.state.coffeeHardTimeout = Math.ceil(24 / kandySpeedScale);
           return;
         }
       }
@@ -994,7 +997,9 @@ export class KandyRoutinesModule {
       callbacks.setKitchenTapVFX?.(true, sinkCenter, sink.rotation);
       callbacks.playSound?.('tap_running');
       this.state.coffeePhase = 'filling_kettle';
-      this.state.coffeeTimer = scaledDuration(getSimConfig().durations.coffeeFillSec, 0.5);
+      const fillDur = scaledDuration(getSimConfig().durations.coffeeFillSec, 0.5);
+      this.state.coffeeTimer = fillDur;
+      this.state.coffeeHardTimeout = Math.max(24, fillDur + 14);
       return;
     }
 

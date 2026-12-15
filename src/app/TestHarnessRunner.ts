@@ -912,6 +912,21 @@ export class TestHarnessRunner {
           d.agents
         );
         break;
+      case 'billieSecurityWalk': {
+        const tm = d.getTimeMode();
+        ok = d.activityDirector.triggerBillieSecurityWalk(
+          d.navGrid,
+          d.worldRegistry,
+          d.propManager,
+          d.activityAgents,
+          d.agents,
+          d.activityCallbacks,
+          d.getWeather(),
+          tm === 'auto' ? 'afternoon' : tm,
+          true
+        );
+        break;
+      }
       case 'setScenes':
         ok = d.triggerSetScene('kandy_thor');
         break;

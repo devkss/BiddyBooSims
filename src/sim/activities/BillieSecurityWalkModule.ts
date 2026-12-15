@@ -5,6 +5,7 @@ import {
   type TileCoord,
 } from '../../config/houseLayout';
 import {
+  getSimConfig,
   isRoutineAutoEnabled,
   sampleRoutineCooldown,
   scaledDuration,
@@ -70,7 +71,8 @@ const INDOOR_PATROL_STOPS: ReadonlyArray<IndoorPatrolStop> = [
   },
 ];
 
-// Cleanly obstacle-free perimeter loop: Back Patio -> West Lawn -> South Lawn -> Front Verge -> Back Patio
+// Cleanly obstacle-free perimeter loop: Back Patio -> West Lawn -> South Lawn -> Footpath -> Open Front Gate -> Front Garden -> Back out Front Gate -> Back Patio
+// Strictly stays outside the Front-Garden South brick wall (Z=6.86, X:12.55..15.10) and East wall south of gate (X=15.08, Z:2.38..6.88)!
 const OUTDOOR_PATROL_WAYPOINTS: ReadonlyArray<OutdoorPatrolWaypoint> = [
   { pos: SW_KITCHEN_CORNER_GATE, scan: false },
   { pos: WEST_LAWN_ENTRY_GATE, scan: false },
@@ -84,13 +86,19 @@ const OUTDOOR_PATROL_WAYPOINTS: ReadonlyArray<OutdoorPatrolWaypoint> = [
   { pos: SW_KITCHEN_CORNER_GATE, scan: false },
   { pos: { x: 4.32, y: GRASS_Y, z: 7.65 }, scan: false },
   { pos: { x: 13.15, y: GRASS_Y, z: 7.65 }, scan: false },
+  { pos: { x: 15.75, y: GRASS_Y, z: 7.65 }, scan: false }, // East past South brick wall onto footpath
+  { pos: { x: 15.75, y: GRASS_Y, z: 1.55 }, scan: false }, // North along footpath to open Front Gate
+  { pos: { x: 14.35, y: GRASS_Y, z: 1.55 }, scan: false }, // Through open wooden Front Gate
   {
-    pos: { x: 13.75, y: GRASS_Y, z: 2.2 },
+    pos: { x: 13.85, y: GRASS_Y, z: 2.2 },
     scan: true,
     label: 'Checking Front Garden & Driveway 🛡️',
     line: 'Front garden & driveway clear! House perimeter secure. 🛡️',
   },
-  { pos: { x: 13.15, y: GRASS_Y, z: 7.65 }, scan: false },
+  { pos: { x: 14.35, y: GRASS_Y, z: 1.55 }, scan: false }, // Exit back through open Front Gate
+  { pos: { x: 15.75, y: GRASS_Y, z: 1.55 }, scan: false }, // Onto footpath outside gate
+  { pos: { x: 15.75, y: GRASS_Y, z: 7.65 }, scan: false }, // South along footpath clear of East brick wall
+  { pos: { x: 13.15, y: GRASS_Y, z: 7.65 }, scan: false }, // West clear of South brick wall
   { pos: { x: 4.32, y: GRASS_Y, z: 7.65 }, scan: false },
 ];
 
@@ -161,7 +169,9 @@ export class BillieSecurityWalkModule {
     s.billieSecurityIncludeGarden = weather === 'clear' && timeOfDay !== 'night';
     s.billieSecurityTimer = 0;
     s.billieSecurityRepathRetries = 0;
-    s.billieSecurityHardTimeout = 115;
+    const cfg = getSimConfig();
+    const paceFactor = Math.max(0.35, Math.min(cfg.characterSpeeds.billie, cfg.global.actionTempo));
+    s.billieSecurityHardTimeout = Math.ceil(145 / paceFactor);
     s.billieSecurityPhase = 'walking_indoor';
     billie.isSecurityMode = false;
     billie.speedMultiplier = 1.0;
@@ -281,7 +291,9 @@ export class BillieSecurityWalkModule {
         ? tileToWorld(CAT_FLAP_IN_TILE.x, CAT_FLAP_IN_TILE.z, 0)
         : CAT_FLAP_INSIDE_POS;
       billie.position = { x: safeIndoor.x, y: 0, z: safeIndoor.z };
-      callbacks.setCatFlapOpen?.(0);
+      if (s.catFlapTrips.size === 0) {
+        callbacks.setCatFlapOpen?.(0);
+      }
     }
 
     billie.releaseScriptSafely();
@@ -381,9 +393,22 @@ export class BillieSecurityWalkModule {
         const stop = INDOOR_PATROL_STOPS[s.billieSecurityStopIdx];
         const arrivedInRoom =
           stop && !billie.onStairs && billie.floor === stop.tile.floor && billie.currentRoom === stop.room;
-        if (!arrivedInRoom && s.billieSecurityRepathRetries < 3) {
-          s.billieSecurityRepathRetries++;
-          if (this.dispatchIndoorStop(grid, billie, allAgents)) return;
+        if (!arrivedInRoom) {
+          if (s.billieSecurityRepathRetries < 3) {
+            s.billieSecurityRepathRetries++;
+            if (this.dispatchIndoorStop(grid, billie, allAgents)) return;
+          }
+          // Never declare an unreached room clear — advance cleanly to the next stop!
+          s.billieSecurityRepathRetries = 0;
+          s.billieSecurityStopIdx++;
+          if (s.billieSecurityStopIdx < INDOOR_PATROL_STOPS.length) {
+            if (!this.dispatchIndoorStop(grid, billie, allAgents)) {
+              this.finishSecurityWalkCleanly(agents, callbacks, false);
+            }
+            return;
+          }
+          this.finishSecurityWalkCleanly(agents, callbacks, false);
+          return;
         }
         s.billieSecurityRepathRetries = 0;
         s.billieSecurityPhase = 'scanning_room';
@@ -450,6 +475,12 @@ export class BillieSecurityWalkModule {
           return;
         }
 
+        // Wait politely if another cat is actively pushing through the shared Back Door cat flap
+        const flapBusy = [...s.catFlapTrips.values()].some(
+          (t) => t.phase === 'pushing_out' || t.phase === 'pushing_in'
+        );
+        if (flapBusy) return;
+
         billie.inScriptOverride = true;
         billie.stopWalking(false);
         billie.statusLabel = 'Pushing out cat flap for garden patrol 🛡️';
@@ -477,6 +508,36 @@ export class BillieSecurityWalkModule {
     }
 
     if (s.billieSecurityPhase === 'patrolling_garden') {
+      // Mid-walk rain or nightfall cuts the garden loop short safely without crossing brick walls!
+      if (s.billieSecurityIncludeGarden && (weather !== 'clear' || timeOfDay === 'night')) {
+        s.billieSecurityIncludeGarden = false;
+        callbacks.showBubble(
+          'billie',
+          BILLIE_LABEL,
+          BILLIE_COLOR,
+          weather !== 'clear'
+            ? 'Rain starting — wrapping up garden patrol and heading inside! 🛡️'
+            : 'Getting dark — wrapping up garden patrol and heading inside! 🛡️',
+          2.8
+        );
+        if (billie.position.x < 5.0) {
+          s.billieSecurityPhase = 'to_flap_in';
+          billie.statusLabel = 'Heading back inside from garden 🛡️';
+          return;
+        }
+        if (billie.position.z < 6.8) {
+          s.billieSecurityGardenIdx = billie.position.x >= 15.3 ? 12 : 11;
+        } else {
+          s.billieSecurityGardenIdx = 15;
+        }
+      }
+
+      if (!s.billieSecurityIncludeGarden && s.billieSecurityGardenIdx === 5) {
+        s.billieSecurityPhase = 'to_flap_in';
+        billie.statusLabel = 'Returning to Back Door cat flap 🛡️';
+        return;
+      }
+
       const wp = OUTDOOR_PATROL_WAYPOINTS[s.billieSecurityGardenIdx];
       if (!wp) {
         s.billieSecurityPhase = 'to_flap_in';
@@ -487,7 +548,7 @@ export class BillieSecurityWalkModule {
       const moveSpeed = billie.maxSpeed * billie.speedMultiplier;
       const reached = glideOutdoorAroundHouse(billie, wp.pos, moveSpeed, dt);
       if (reached) {
-        if (wp.scan) {
+        if (wp.scan && s.billieSecurityIncludeGarden) {
           s.billieSecurityPhase = 'scanning_garden';
           s.billieSecurityTimer = 0;
           billie.state = 'idle';
@@ -504,6 +565,11 @@ export class BillieSecurityWalkModule {
     }
 
     if (s.billieSecurityPhase === 'scanning_garden') {
+      if (weather !== 'clear' || timeOfDay === 'night') {
+        s.billieSecurityIncludeGarden = false;
+        s.billieSecurityPhase = 'patrolling_garden';
+        return;
+      }
       s.billieSecurityTimer += dt;
       billie.yaw += Math.sin(s.billieSecurityTimer * 3.5) * 1.1 * dt;
       if (s.billieSecurityTimer >= scaledDuration(1.25)) {
@@ -524,6 +590,10 @@ export class BillieSecurityWalkModule {
       const moveSpeed = billie.maxSpeed * billie.speedMultiplier;
       const reached = glideOutdoorAroundHouse(billie, CAT_FLAP_OUTSIDE_POS, moveSpeed, dt);
       if (reached) {
+        const flapBusy = [...s.catFlapTrips.values()].some(
+          (t) => t.phase === 'pushing_out' || t.phase === 'pushing_in'
+        );
+        if (flapBusy) return;
         callbacks.setCatFlapOpen?.(1);
         callbacks.playSound?.('cat_flap');
         s.catFlapCloseTimer = 0.85;

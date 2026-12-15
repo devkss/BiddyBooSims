@@ -348,4 +348,97 @@ describe('Milestone 1 (V2.50) — Calmer Pace & Billie Security Walk', () => {
     expect(h2.agents.billie.position.y).toBe(0);
     expect(h2.leases.hasLease(h2.agents.billie)).toBe(false);
   });
+
+  it('Pro Review Important #1 & #4: outdoor Security Walk routes through open Front Gate (never through South/East brick walls) and aborts outdoor leg on mid-walk rain', () => {
+    const h = createHarness();
+    expect(
+      h.director.triggerBillieSecurityWalk(h.grid, h.world, h.props, h.agents, h.allAgents, h.callbacks, 'clear', 'afternoon')
+    ).toBe(true);
+
+    let hitSouthBrickWall = false;
+    let hitEastBrickWall = false;
+    for (let tick = 0; tick < 3600; tick++) {
+      h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'afternoon', 'clear', h.callbacks);
+      for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
+      if (h.agents.billie.isOutdoors) {
+        const { x, z } = h.agents.billie.position;
+        // Front-garden South return wall: X: 12.55..15.10, Z = 6.86 (±0.18m thickness)
+        if (x >= 12.55 && x <= 15.1 && z >= 6.68 && z <= 7.04) hitSouthBrickWall = true;
+        // Front-garden East wall south of gate: X = 15.08 (±0.16m), Z: 2.38..6.88
+        if (x >= 14.92 && x <= 15.24 && z >= 2.38 && z <= 6.88) hitEastBrickWall = true;
+      }
+      if (!h.director.isBillieSecurityWalkActive) break;
+    }
+
+    expect(h.director.isBillieSecurityWalkActive).toBe(false);
+    expect(hitSouthBrickWall).toBe(false);
+    expect(hitEastBrickWall).toBe(false);
+
+    // Mid-walk rain cuts garden patrol short without visiting the Front Garden!
+    const hRain = createHarness();
+    expect(
+      hRain.director.triggerBillieSecurityWalk(hRain.grid, hRain.world, hRain.props, hRain.agents, hRain.allAgents, hRain.callbacks, 'clear', 'afternoon')
+    ).toBe(true);
+
+    let weather: 'clear' | 'rain' = 'clear';
+    let sawFrontAfterRain = false;
+    for (let tick = 0; tick < 2400; tick++) {
+      hRain.director.update(0.05, hRain.grid, hRain.world, hRain.props, hRain.agents, hRain.allAgents, false, 'afternoon', weather, hRain.callbacks);
+      for (const a of hRain.allAgents) a.update(0.05, hRain.grid, hRain.world, hRain.allAgents, false, 'afternoon');
+      if (weather === 'clear' && hRain.agents.billie.isOutdoors && hRain.agents.billie.position.x < -3.0) {
+        weather = 'rain';
+      }
+      if (weather === 'rain' && hRain.agents.billie.isOutdoors && hRain.agents.billie.position.x > 13.0) {
+        sawFrontAfterRain = true;
+      }
+      if (!hRain.director.isBillieSecurityWalkActive) break;
+    }
+    expect(weather).toBe('rain');
+    expect(hRain.director.isBillieSecurityWalkActive).toBe(false);
+    expect(hRain.agents.billie.isOutdoors).toBe(false);
+    expect(sawFrontAfterRain).toBe(false);
+  });
+
+  it('Pro Review Important #3 & #5: slow-speed/slow-tempo timeouts scale cleanly and v1->v2 migration upgrades named presets without dropping partial JSON', () => {
+    // 1. Named v1 preset 'chill_evening' upgrades cleanly to V2.50 canonical values (24s / 16s)
+    const upgradedChill = sanitizeSimConfig({
+      version: 1,
+      activePreset: 'chill_evening',
+      durations: { smokeSec: 14, coffeeSipSec: 8 },
+    });
+    expect(upgradedChill.version).toBe(2);
+    expect(upgradedChill.activePreset).toBe('chill_evening');
+    expect(upgradedChill.durations.smokeSec).toBe(24);
+    expect(upgradedChill.durations.coffeeSipSec).toBe(16);
+
+    // 2. Partial JSON snippet omitting `version` preserves caller overrides instead of discarding them!
+    const partialDefault = sanitizeSimConfig({
+      activePreset: 'default',
+      durations: { smokeSec: 25, coffeeSipSec: 15 },
+    });
+    expect(partialDefault.durations.smokeSec).toBe(25);
+    expect(partialDefault.durations.coffeeSipSec).toBe(15);
+
+    // 3. Slow Kandy coffee fill (coffeeFillSec=6, actionTempo=0.4, speed=0.35) does NOT prematurely timeout!
+    updateSimConfig((d) => {
+      d.global.actionTempo = 0.4;
+      d.characterSpeeds.kandy = 0.35;
+      d.durations.coffeeFillSec = 6.0;
+      d.durations.coffeeSipSec = 2.0;
+    });
+    const h = createHarness();
+    h.agents.kandy.position = { x: 10.5, y: 0, z: 5.5 }; // Far Living Room corner
+    expect(
+      h.director.triggerKandyCoffeeRoutine(h.grid, h.world, h.agents, h.allAgents, h.callbacks, 'kitchen')
+    ).toBe(true);
+    let sawDrinking = false;
+    for (let tick = 0; tick < 2000; tick++) {
+      h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'afternoon', 'clear', h.callbacks);
+      for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
+      if (h.director.kandyCoffeePhase === 'drinking') sawDrinking = true;
+      if (sawDrinking && h.director.kandyCoffeePhase === 'idle') break;
+    }
+    expect(sawDrinking).toBe(true);
+    expect(h.director.kandyCoffeePhase).toBe('idle');
+  });
 });

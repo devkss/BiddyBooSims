@@ -232,7 +232,7 @@ export const SIM_PRESETS: readonly SimPresetMeta[] = [
     id: 'default',
     emoji: '🏡',
     label: 'Default House',
-    description: 'Canonical V2.36 balanced frequencies, speeds & interruption locks.',
+    description: 'Canonical V2.50 calm pacing, longer cat/Milo naps & balanced routines.',
     apply: () => createDefaultSimConfig(),
   },
   {
@@ -367,10 +367,12 @@ export function sanitizeSimConfig(raw: unknown): SimConfig {
       ? (presetRaw as SimConfig['activePreset'])
       : 'custom';
 
-  const savedVersion = typeof src.version === 'number' ? src.version : 1;
-  // Returning users on the unmodified v1 'default' preset automatically adopt V2.50 calm pacing!
-  if (savedVersion < 2 && validPreset === 'default') {
-    return createDefaultSimConfig();
+  const hasExplicitVersion = typeof src.version === 'number';
+  const savedVersion: number = typeof src.version === 'number' ? src.version : def.version;
+  // Returning users on unmodified v1 named presets ('default', 'chill_evening', etc.) auto-upgrade to V2.50!
+  if (hasExplicitVersion && savedVersion < 2 && validPreset !== 'custom') {
+    const presetMeta = SIM_PRESETS.find((p) => p.id === validPreset);
+    return presetMeta ? presetMeta.apply(createDefaultSimConfig()) : createDefaultSimConfig();
   }
 
   const cfg = createDefaultSimConfig();

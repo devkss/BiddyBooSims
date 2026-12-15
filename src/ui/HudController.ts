@@ -118,6 +118,7 @@ export class HudController {
       let longPressX = 0;
       let longPressY = 0;
       let suppressNextClick = false;
+      let lastLongPressMs = 0;
 
       const clearLongPress = () => {
         if (longPressTimer !== null) {
@@ -133,6 +134,8 @@ export class HudController {
           e.preventDefault();
           e.stopPropagation();
           clearLongPress();
+          // Skip trailing mobile-synthesized contextmenu immediately after touch long-press already opened the menu
+          if (Date.now() - lastLongPressMs < 400) return;
           handlers.onCharacterPillContextMenu(id, e.clientX, e.clientY);
         },
         { signal }
@@ -149,6 +152,7 @@ export class HudController {
           longPressTimer = window.setTimeout(() => {
             longPressTimer = null;
             suppressNextClick = true;
+            lastLongPressMs = Date.now();
             handlers.onCharacterPillContextMenu?.(id, longPressX, longPressY);
           }, 450);
         },

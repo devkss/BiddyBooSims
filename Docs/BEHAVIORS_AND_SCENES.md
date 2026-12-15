@@ -106,7 +106,7 @@ Every behavior obeys a strict 6-tier priority ladder (expanded in interactive fi
 | **Tier 1** | **Uninterruptible Core** | Kandy Toilet Routine (`start 58s / repeat 62–96s`), Officer Billie & Kitchen Refugees during Ginger Raid (`start 32s / repeat 58–80s`), Queen Rani Door Service (`start 26s / repeat 42–48s`), & Outdoor Cat Flap trips (`start 28s / repeat 44–64s`). |
 | **Tier 2** | **Full-Cast Set Scenes** | All 5 Thor's Hammer Set Scenes (`auto 95s / repeat 115–160s`). Wait for Tier 1 locks, tear down Tier 4–5 routines cleanly, and apply `3.5s–11.6s` post-scene grace. |
 | **Tier 3** | **Player Manual Queue** | FIFO per-character queue for every user click. Preempts Autonomy and waits cleanly for Tier 1–2 locks. |
-| **Tier 4** | **Household Routines** | Coffee (`46s / 50–82s`), Smoke (`38s / 55–80s`), Tidy (`10s`), Teddy (`54s / 58–90s`), TP Prank (`66s / 72–100s`), Laser (`56s / 64–92s`), Magic Mirror (`62s / 78–106s`), Belly Rolls (`34s / 44–72s`), Tug-of-War (`48s / 48–90s`), Night/Morning Blanket, Toy/Bowl Guard, & Zoomies (`10s / 16–26s`). |
+| **Tier 4** | **Household Routines** | Coffee (`46s / 50–82s`), Smoke (`38s / 55–80s`), Tidy (`10s`), Teddy (`54s / 58–90s`), TP Prank (`66s / 72–100s`), Laser (`56s / 64–92s`), Magic Mirror (`62s / 78–106s`), Belly Rolls (`34s / 44–72s`), Tug-of-War (`48s / 48–90s`), Billie Security Walk (`68s / 62–86s`), Night/Morning Blanket, Toy/Bowl Guard, & Zoomies (`10s / 22s+`). |
 | **Tier 5** | **Ambient & Banter** | Autonomous roaming, furniture slots, and bio-driven chats (`18–28s`). Immediately yields to Tiers 1–4. |
 
 ### Key Shared-Object & Cross-Behavior Guards

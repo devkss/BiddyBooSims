@@ -821,9 +821,17 @@ export class HouseholdActivityDirector {
     registry: WorldRegistry,
     agents: ActivityAgents,
     allAgents: readonly CharacterAgent[],
-    callbacks: ActivityCallbacks
+    callbacks: ActivityCallbacks,
+    allowNapping = false
   ): boolean {
-    return this.pranks.triggerRajaToiletPaper(grid, registry, agents, allAgents, callbacks);
+    return this.pranks.triggerRajaToiletPaper(
+      grid,
+      registry,
+      agents,
+      allAgents,
+      callbacks,
+      allowNapping
+    );
   }
 
   getRajaLaserBlockReason(agents: ActivityAgents): string | null {
@@ -853,9 +861,17 @@ export class HouseholdActivityDirector {
     registry: WorldRegistry,
     agents: ActivityAgents,
     allAgents: readonly CharacterAgent[],
-    callbacks: ActivityCallbacks
+    callbacks: ActivityCallbacks,
+    allowNapping = false
   ): boolean {
-    return this.pranks.triggerRaniMagicMirror(grid, registry, agents, allAgents, callbacks);
+    return this.pranks.triggerRaniMagicMirror(
+      grid,
+      registry,
+      agents,
+      allAgents,
+      callbacks,
+      allowNapping
+    );
   }
 
   triggerPetBellyRoll(

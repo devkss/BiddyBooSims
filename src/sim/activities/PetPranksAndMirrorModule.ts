@@ -166,7 +166,8 @@ export class PetPranksAndMirrorModule {
     registry: WorldRegistry,
     agents: ActivityAgents,
     allAgents: readonly CharacterAgent[],
-    callbacks: ActivityCallbacks
+    callbacks: ActivityCallbacks,
+    allowNapping = false
   ): boolean {
     if (this.state.rajaTpPhase !== 'idle' || this.state.toiletPhase !== 'idle') return false;
     const { raja, kandy } = agents;
@@ -175,7 +176,7 @@ export class PetPranksAndMirrorModule {
       raja.isOutdoors ||
       raja.onStairs ||
       raja.inScriptOverride ||
-      raja.state === 'napping' ||
+      (!allowNapping && raja.state === 'napping') ||
       this.state.catFlapTrips.has('raja') ||
       this.state.kitchenRefugees.has('raja')
     ) {
@@ -434,7 +435,8 @@ export class PetPranksAndMirrorModule {
     registry: WorldRegistry,
     agents: ActivityAgents,
     allAgents: readonly CharacterAgent[],
-    callbacks: ActivityCallbacks
+    callbacks: ActivityCallbacks,
+    allowNapping = false
   ): boolean {
     if (
       this.state.raniMirrorPhase !== 'idle' ||
@@ -450,7 +452,7 @@ export class PetPranksAndMirrorModule {
       rani.isOutdoors ||
       rani.onStairs ||
       rani.inScriptOverride ||
-      rani.state === 'napping' ||
+      (!allowNapping && rani.state === 'napping') ||
       this.state.kitchenRefugees.has('rani')
     ) {
       return false;

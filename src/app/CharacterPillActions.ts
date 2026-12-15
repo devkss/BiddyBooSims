@@ -306,16 +306,24 @@ export function buildCharacterPillActions(
               label: '🪞 Consult Magic Mirror',
               agentIds: ['rani'],
               dedupeKey: 'rani:magic_mirror',
-              canRunNow: () => isAgentFree(rani) && !activityDirector.isRaniMagicMirrorActive,
+              canRunNow: () =>
+                isAgentFree(rani) &&
+                !activityDirector.isRaniMagicMirrorActive &&
+                !activityDirector.isDoorServiceActive &&
+                activityDirector.kandyToiletPhase !== 'to_sink' &&
+                activityDirector.kandyToiletPhase !== 'washing_hands' &&
+                activityDirector.kandyToiletPhase !== 'turning_tap_off',
               execute: () =>
                 activityDirector.triggerRaniMagicMirror(
                   navGrid,
                   worldRegistry,
                   activityAgents,
                   agents,
-                  activityCallbacks
+                  activityCallbacks,
+                  true
                 ),
               immediateToast: '🪞 Queen Rani is heading upstairs to consult the Magic Mirror!',
+              droppedToast: '🪞 Bathroom sink stayed busy — Magic Mirror command cleared.',
             }),
         },
         {
@@ -405,16 +413,19 @@ export function buildCharacterPillActions(
               canRunNow: () =>
                 isAgentFree(raja) &&
                 !activityDirector.isRajaTpPrankActive &&
-                !activityDirector.isKandyOnToilet,
+                !activityDirector.isKandyOnToilet &&
+                !(kandy.floor === 1 && kandy.currentRoom === 'bathroom'),
               execute: () =>
                 activityDirector.triggerRajaToiletPaper(
                   navGrid,
                   worldRegistry,
                   activityAgents,
                   agents,
-                  activityCallbacks
+                  activityCallbacks,
+                  true
                 ),
               immediateToast: '🧻 Mischievous Raja is sneaking upstairs toward the loo roll!',
+              droppedToast: '🧻 Kandy stayed in the Bathroom — Raja skipped the loo-roll prank.',
             }),
         },
         {
@@ -474,7 +485,10 @@ export function buildCharacterPillActions(
               agentIds: ['raja', 'milo'],
               dedupeKey: 'pair:zoomies',
               canRunNow: () =>
-                isAgentFree(raja) && isAgentFree(milo) && !petDirector.isPlayChaseActive,
+                isAgentFree(raja) &&
+                isAgentFree(milo) &&
+                raja.floor === milo.floor &&
+                !petDirector.isPlayChaseActive,
               execute: () =>
                 petDirector.triggerPlayChase(
                   navGrid,
@@ -486,6 +500,7 @@ export function buildCharacterPillActions(
                   true
                 ),
               immediateToast: '⚡ Raja & Milo kicked off indoor best-pals zoomies!',
+              droppedToast: '⚡ Raja & Milo were on different floors — zoomies command cleared.',
             }),
         },
       ],
@@ -561,7 +576,8 @@ export function buildCharacterPillActions(
               canRunNow: () =>
                 !billie.isOutdoors &&
                 !billie.onStairs &&
-                !activityDirector.isGingerIntruderActive,
+                !activityDirector.isGingerIntruderActive &&
+                (isAgentFree(billie) || activityDirector.isBillieSecurityWalkActive),
               execute: () =>
                 activityDirector.triggerGingerIntruder(
                   navGrid,
@@ -571,6 +587,7 @@ export function buildCharacterPillActions(
                   activityCallbacks
                 ),
               immediateToast: '🚨 Ginger Intruder spotted near the cat flap — Officer Billie on alert!',
+              droppedToast: '🚨 Billie stayed busy — Ginger Intruder patrol command cleared.',
             }),
         },
         {
@@ -741,7 +758,10 @@ export function buildCharacterPillActions(
             agentIds: ['raja', 'milo'],
             dedupeKey: 'pair:zoomies',
             canRunNow: () =>
-              isAgentFree(raja) && isAgentFree(milo) && !petDirector.isPlayChaseActive,
+              isAgentFree(raja) &&
+              isAgentFree(milo) &&
+              raja.floor === milo.floor &&
+              !petDirector.isPlayChaseActive,
             execute: () =>
               petDirector.triggerPlayChase(
                 navGrid,
@@ -753,6 +773,7 @@ export function buildCharacterPillActions(
                 true
               ),
             immediateToast: '⚡ Milo & Raja kicked off indoor best-pals zoomies!',
+            droppedToast: '⚡ Milo & Raja were on different floors — zoomies command cleared.',
           }),
       },
     ],

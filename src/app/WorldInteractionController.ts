@@ -1457,11 +1457,11 @@ export class WorldInteractionController {
           onClick: () => queueCoffee(undefined, '☕ Make Coffee'),
         },
         {
-          label: '🫖 Make Coffee & Drink in Kitchen (5s)',
+          label: '🫖 Make Coffee & Drink in Kitchen (12s)',
           onClick: () => queueCoffee('kitchen', '🫖 Coffee in Kitchen'),
         },
         {
-          label: '🛋️ Make Coffee & Drink on Sofa / Armchair (5s)',
+          label: '🛋️ Make Coffee & Drink on Sofa / Armchair (12s)',
           onClick: () => queueCoffee('living_room', '🛋️ Coffee in Living Room'),
         },
       ]);

@@ -1,7 +1,7 @@
-# BiddyBooSims 3D — Master Project Bible (Living Edition — V2.51)
+# BiddyBooSims 3D — Master Project Bible (Living Edition — V2.52)
 
 > [!NOTE]
-> **Living Document Status (`V2.51`)**: Phases 0, 1, 2, Phase 4, the **Phase 3 Human Visitors Foundation**, **Living House Expansion Milestone 1 (`V2.50`: calmer pace, right-click character pill behaviour menus, Billie's Security Walk)**, and **Milestone 2 (`V2.51`: Living Room East Wall 2-Player Retro Arcade Machine with 1P/2P high-score cheers/moans + White & Natural Oak Bookshelf stocked with Comics, IT Manuals & Sport Books + Resumable Reading with Coffee Table book parking and dual-rig page-flip animation)** are **built and tested (`234` Vitest tests across `28` suites)**.
+> **Living Document Status (`V2.52`)**: Phases 0, 1, 2, Phase 4, the **Phase 3 Human Visitors Foundation**, **Living House Expansion Milestone 1 (`V2.50`: calmer pace, right-click character pill behaviour menus, Billie's Security Walk)**, **Milestone 2 (`V2.51`: Living Room East Wall 2-Player Retro Arcade Machine + White & Natural Oak Bookshelf + Resumable Reading)**, and **Milestone 3 (`V2.52`: Reusable Meal & Kitchen Engine — Kandy's 50/50 Cereal & Cooked Breakfast during 8:00–11:00 AM UK time or via right-click menu, Rani Door & Ginger Intruder pause-and-resume prop parking, and persistent Kitchen Sink Dirty-Dish Stack + automatic next-visit Wash-Up & Cupboard Put-Away)** are **built and tested (`243` Vitest tests across `29` suites)**.
 > **Phase 3 (Live Human Visitor Arrivals & Paired Visits)** is next — all structural registries, parametric 3D rigs, sparse replay, sleep bubbles, and chat discovery seams are now live and verified; see Section 3 for the locked-in visitor canon & rules, and see [BEHAVIORS_AND_SCENES.md](BEHAVIORS_AND_SCENES.md) or the interactive **`guide.html`** visual infographic for the complete trigger-by-trigger reference.
 
 ---
@@ -10,7 +10,7 @@
 
 ### Origin & Evolution
 - **Classic Edition (`www.biddyboo.co.uk` — safely parked at `V1.24` in `BiddyBooCoUK`)**: Started as a 2D Saturday-morning cartoon cutaway screensaver and grew into a beloved living-house sim.
-- **3D Dollhouse Edition (`BiddyBooSims`, currently `V2.51`)**: A clean-slate **Vite + TypeScript + Three.js (`0.174`)** 3D *Sims*-inspired living dollhouse focused tightly on Kandy's real-life 2-floor home, pets, and upcoming visitors — deploying 100% statically to GitHub Pages.
+- **3D Dollhouse Edition (`BiddyBooSims`, currently `V2.52`)**: A clean-slate **Vite + TypeScript + Three.js (`0.174`)** 3D *Sims*-inspired living dollhouse focused tightly on Kandy's real-life 2-floor home, pets, and upcoming visitors — deploying 100% statically to GitHub Pages.
 
 ### Implemented Technical Pillars
 1. **2-Floor L-Shaped 3D Cutaway Dollhouse (`12.5m × 7.0m`, `0.5m` Tile Grid)**:
@@ -25,7 +25,7 @@
    - **Build / Move Mode** (`BuildModeTool` + searchable Catalog + `LayoutStorage` with declarative versioned migrations) updates the NavGrid live and persists edits across tabs via `localStorage`.
    - **Manual Action Queue** (`ManualActionQueue`): Any user-requested action queues next in FIFO order when a character is busy instead of being silently dropped.
 4. **Modular Simulation & VFX Architecture (`Phase 4 / V2.31+`)**:
-   - `HouseholdActivityDirector` coordinates 7 clean domain modules with shared atomic `ActivityState`:
+   - `HouseholdActivityDirector` coordinates 8 clean domain modules with shared atomic `ActivityState`:
      - `DoorAndIntruderModule` (Queen Rani Front/Back Door Service, Back Door Cat Flap garden trips, Ginger Intruder & Officer Billie Police Halo)
      - `KandyRoutinesModule` (Smoke Break, 50/50 Toilet Routine, Full Coffee Routine)
      - `MiloAndTidyModule` (Milo Night/Morning Blanket, Protective Toy Guard, Cat Surface Knock-Offs & Kandy Tidy-Up)
@@ -33,6 +33,7 @@
      - `BellyAndTugModule` (All-Pets Belly-Up Floor Rolls & Affection/Kandy Rubs, Milo's Rainbow Tug-of-War)
      - `BillieSecurityWalkModule` (Billie's room-by-room & garden perimeter Security Walk patrol with knocked-prop & Bathroom TP alerts)
      - `ArcadeAndReadingModule` (Living Room East Wall 1P/2P Retro Arcade Machine high-score cheer/moan & White/Oak Bookshelf Resumable Reading with Coffee Table book parking)
+     - `MealAndKitchenModule` (Reusable Meal Engine — Kandy's 50/50 Cereal & Cooked Breakfast with Rani Door/Ginger pause-and-resume parking + persistent Kitchen Sink Dirty-Dish Stack & automatic next-visit Wash-Up)
    - `PetBehaviorDirector` handles Billie's Bowl Guardian & Raja+Milo Best-Pals Tag Zoomies.
    - `SetSceneDirector` (`scenes/hammerScenes.ts`) orchestrates full-cast choreographed Set Scenes with smooth gather, camera lock (freeable with `Esc`), VFX, and staggered post-scene cooldown grace.
    - `AgentLeaseManager` (`LOCK_PRIORITY`) arbitrates exclusive script ownership across `HouseholdActivityDirector`, `PetBehaviorDirector`, and `SetSceneDirector`, preventing cross-routine lock-stealing, preserving mid-staircase climbs via `CharacterAgent.releaseScriptSafely()`, and yielding autonomous Tier 4 starts whenever Tier 3 `ManualActionQueue` has a queued player command.

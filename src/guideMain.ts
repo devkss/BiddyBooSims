@@ -585,6 +585,30 @@ const BEHAVIORS_DATA: readonly BehaviorCardData[] = [
     manualTrigger: 'Select Raja or Billie → click Coffee Table, PC Desk, Counter, or Baker’s Rack.',
     specialRule: 'PC Tower & Printer stay anchored on the bottom shelf; Queen Rani never bats the Baker’s Rack.',
   },
+  {
+    id: 'kandy_breakfast',
+    icon: '🍳',
+    title: 'Kandy 50/50 Cereal or Cooked Breakfast',
+    category: 'Kandy Routine',
+    actors: ['kandy'],
+    description:
+      '50/50 Cereal (Fridge milk → Counter → head-height cupboard cereal & bowl → pour cereal & return box → pour milk & spoon → carry BOTH milk & bowl back to Fridge → eat on Sofa → drop bowl in Sink) or Cooked (Fridge eggs & sausages → Counter → floor cupboard frying pan → Hob sizzle → wall cupboard plate → pan in Sink → plate to Coffee Table → eat on Sofa → plate in Sink)!',
+    manualTrigger: 'Automatic 8:00–11:00 AM UK time, or anytime via right-click Kandy pill / Kitchen Counter, Hob, or Sink.',
+    specialRule:
+      'Rani Door Service parks carried items on nearest Counter/Table & resumes; Ginger Intruder parks on Counter while Kandy hides behind sofa, then resumes after Ginger leaves!',
+  },
+  {
+    id: 'kitchen_sink_washup',
+    icon: '🫧',
+    title: 'Kitchen Sink Dirty-Dish Stack & Wash-Up',
+    category: 'Kandy Routine',
+    actors: ['kandy'],
+    description:
+      'Used breakfast bowls, frying pans, plates, and cutlery stay visibly stacked inside the stainless Kitchen Sink until Kandy next enters the Kitchen — when he runs the tap with soapy bubbles, scrubs clean, and puts bowls/plates back in wall cupboards and pans in floor cupboards.',
+    manualTrigger: 'Automatic whenever Kandy enters the Kitchen with dirty dishes in the sink, or via right-click Kandy pill / Kitchen Sink click.',
+    specialRule:
+      'Interruptions immediately shut the tap OFF while keeping unwashed dishes safely in the sink until finished.',
+  },
 ];
 
 const VISITORS_DATA: readonly VisitorPreviewData[] = [

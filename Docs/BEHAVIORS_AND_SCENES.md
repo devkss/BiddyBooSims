@@ -1,4 +1,4 @@
-# BiddyBooSims — Complete Cast, Behaviors & Set Scenes Reference (`V2.51`)
+# BiddyBooSims — Complete Cast, Behaviors & Set Scenes Reference (`V2.52`)
 
 > [!TIP]
 > Prefer a visual interactive poster with the full **⚖️ Priority & Interruption Rules** matrix and A4 PDF export? Open **`guide.html`** from the top-right **🔐 Admin → Cast & Guide** menu!
@@ -53,7 +53,7 @@ Click **Mjölnir** on the Living Room Filing Cabinet (`mjolnir_filing_cabinet_1`
 
 ---
 
-## 3. Complete Household & Outdoor Behaviors Matrix (20 Routines)
+## 3. Complete Household & Outdoor Behaviors Matrix (22 Routines)
 
 ### Kandy Routines (`KandyRoutinesModule`)
 | Behavior | Trigger (Manual & Auto) | Key Rules & Visual Details |
@@ -64,6 +64,8 @@ Click **Mjölnir** on the Living Room Filing Cabinet (`mjolnir_filing_cabinet_1`
 | **🧹 Tabletop & Rack Tidy-Up** | Autonomous whenever a cat knocks props off tables/shelves | Walks over to knocked mugs, ashtrays, VR headsets, VR controllers, or gamepads and tidies them neatly back into place. |
 | **🕹️ 2-Player Retro Arcade Machine** | Click East Wall **Arcade Machine** (`1P` or `2P`), right-click Kandy pill → **Play Arcade Machine**, or autonomous (`ArcadeAndReadingModule`) | Plays solo or 2-player side-by-side at the East Wall upright cabinet (blank matte CRT screen for now); celebrates New High Scores with arms-up cheers or groans on Game Over! |
 | **📚 White & Oak Bookshelf (Resumable Reading)** | Click **White & Oak Bookshelf** (`Comic Book` / `IT Manual` / `Sport Book`), right-click Kandy pill → **Read a Book**, or autonomous (`ArcadeAndReadingModule`) | Grabs a Comic, IT Manual, or Sport Book, sits on the sofa/chair flipping pages periodically, and returns it to the shelf. If interrupted (Rani's door call, Toilet, Set Scene), parks the open book visibly on the Coffee Table and automatically picks it back up to finish reading afterward! |
+| **🍳 50/50 Cereal or Cooked Breakfast** | Auto **8:00–11:00 AM UK time** (`210s`), right-click Kandy pill (**50/50 / Cereal / Cooked**), or click Kitchen Counter / Hob / Sink (`MealAndKitchenModule`) | **Cereal**: Fridge milk → Counter → head-height cupboard cereal & bowl → pour cereal & return box → pour milk & spoon → carry **both** milk & bowl back to Fridge → eat on Sofa → drop bowl in Sink. **Cooked**: Fridge eggs & sausages → Counter → floor cupboard frying pan → Hob sizzle → wall cupboard plate → plate up & drop pan in Sink → take plate + cutlery to Coffee Table → eat on Sofa → drop plate in Sink. **Rani Door** parks carried items on nearest Counter/Table & auto-resumes; **Ginger Intruder** parks on Counter, hides behind sofa, then resumes after Ginger leaves! |
+| **🫧 Kitchen Sink Dirty-Dish Stack & Wash-Up** | Automatic whenever Kandy enters the Kitchen with dirty dishes in the Sink, or right-click Kandy pill / click Kitchen Sink (`MealAndKitchenModule`) | Used cereal bowls, frying pans, and breakfast plates + cutlery accumulate visibly inside the stainless Kitchen Sink until Kandy's next Kitchen visit, when he runs the tap with soapy suds (`7.5s`), scrubs clean, and returns bowls/plates to head-height cupboards and pans to floor cupboards! |
 
 ### Exterior Doors, Garden & Intruder (`DoorAndIntruderModule`)
 | Behavior | Trigger (Manual & Auto) | Key Rules & Visual Details |
@@ -91,7 +93,7 @@ Click **Mjölnir** on the Living Room Filing Cabinet (`mjolnir_filing_cabinet_1`
 
 ## 4. Autonomy Toggle & Manual Action Queue
 
-- **✨ Autonomy ON (default)**: Characters live at a relaxed, cozy pace — cats snooze often and longer, Milo regularly naps under his plaid blanket, Kandy takes leisurely 18s smoke breaks, 12s coffee breaks, plays the arcade, and reads books from the East Wall shelf — with all 20 household/outdoor routines plus Hammer Set Scenes running organically.
+- **✨ Autonomy ON (default)**: Characters live at a relaxed, cozy pace — cats snooze often and longer, Milo regularly naps under his plaid blanket, Kandy takes leisurely 18s smoke breaks, 12s coffee breaks, makes 50/50 cereal/cooked breakfast between 8–11 AM UK time (and washes up dirty sink dishes on his next Kitchen visit), plays the arcade, and reads books from the East Wall shelf — with all 22 household/outdoor routines plus Hammer Set Scenes running organically.
 - **✨ Autonomy OFF**: Pauses all self-directed roaming, random chats, and autonomous triggers — turning the house into a peaceful manual sandbox where characters only act when *you* click them!
 - **🖱️ Right-Click Character Pill Behaviour Menu**: Right-click any character pill at the bottom (or long-press `450ms` on mobile/tablet) to open that character's curated behaviour menu — pick an action to launch or queue it cleanly, or click anywhere off the menu to dismiss!
 - **⏳ Manual Action Queue (`ManualActionQueue`)**: Whether Autonomy is ON or OFF, clicking any action while a character is busy (e.g., on the stairs, in a scene, or finishing the toilet) **queues it next in FIFO order** with a toast notification instead of ignoring your click!
@@ -108,7 +110,7 @@ Every behavior obeys a strict 6-tier priority ladder (expanded in interactive fi
 | **Tier 1** | **Uninterruptible Core** | Kandy Toilet Routine (`start 58s / repeat 62–96s`), Officer Billie & Kitchen Refugees during Ginger Raid (`start 32s / repeat 58–80s`), Queen Rani Door Service (`start 26s / repeat 42–48s`), & Outdoor Cat Flap trips (`start 28s / repeat 44–64s`). |
 | **Tier 2** | **Full-Cast Set Scenes** | All 5 Thor's Hammer Set Scenes (`auto 95s / repeat 115–160s`). Wait for Tier 1 locks, tear down Tier 4–5 routines cleanly, and apply `3.5s–11.6s` post-scene grace. |
 | **Tier 3** | **Player Manual Queue** | FIFO per-character queue for every user click. Preempts Autonomy and waits cleanly for Tier 1–2 locks. |
-| **Tier 4** | **Household Routines** | Coffee (`46s / 50–82s`), Smoke (`38s / 55–80s`), Arcade (`64s / 64–78s`), Resumable Reading (`72s / 72–88s`), Tidy (`10s`), Teddy (`54s / 58–90s`), TP Prank (`66s / 72–100s`), Laser (`56s / 64–92s`), Magic Mirror (`62s / 78–106s`), Belly Rolls (`34s / 44–72s`), Tug-of-War (`48s / 48–90s`), Billie Security Walk (`68s / 62–86s`), Night/Morning Blanket, Toy/Bowl Guard, & Zoomies (`10s / 22s+`). |
+| **Tier 4** | **Household Routines** | Breakfast (`8–11 AM UK / 210s`), Kitchen Sink Wash-Up (`on Kitchen entry / 18s`), Coffee (`46s / 50–82s`), Smoke (`38s / 55–80s`), Arcade (`64s / 64–78s`), Resumable Reading (`72s / 72–88s`), Tidy (`10s`), Teddy (`54s / 58–90s`), TP Prank (`66s / 72–100s`), Laser (`56s / 64–92s`), Magic Mirror (`62s / 78–106s`), Belly Rolls (`34s / 44–72s`), Tug-of-War (`48s / 48–90s`), Billie Security Walk (`68s / 62–86s`), Night/Morning Blanket, Toy/Bowl Guard, & Zoomies (`10s / 22s+`). |
 | **Tier 5** | **Ambient & Banter** | Autonomous roaming, furniture slots, and bio-driven chats (`18–28s`). Immediately yields to Tiers 1–4. |
 
 ### Key Shared-Object & Cross-Behavior Guards

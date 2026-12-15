@@ -1458,7 +1458,12 @@ export class CharacterAgent {
           slot.slotId === 'cat_pickup_milo_teddy' ||
           slot.slotId === 'grab_smoke' ||
           slot.slotId === 'use_loo' ||
-          slot.slotId === 'prep_brew'
+          slot.slotId === 'prep_brew' ||
+          slot.slotId === 'play_arcade_p1' ||
+          slot.slotId === 'play_arcade_p2' ||
+          slot.slotId === 'read_comic' ||
+          slot.slotId === 'read_it_manual' ||
+          slot.slotId === 'read_sport_book'
         ) {
           continue;
         }
@@ -1521,14 +1526,15 @@ export class CharacterAgent {
       (s) => s.approachTile.floor !== this.floor
     );
     const exploreEmptyOtherFloor =
-      otherFloorSlots.length === 0 && Math.random() < 0.32;
+      otherFloorSlots.length === 0 &&
+      Math.random() < (this.id === 'milo' ? 0.14 : 0.32);
 
     const useObjectChance =
       this.energyLevel === 'high' ? 0.62 : this.energyLevel === 'chill' ? 0.78 : 0.68;
     const useObject = !exploreEmptyOtherFloor && Math.random() < useObjectChance;
     if (useObject && allSlots.length > 0) {
       // Cozy daytime Milo blanket snooze preference!
-      if (this.id === 'milo' && Math.random() < 0.36) {
+      if (this.id === 'milo' && Math.random() < 0.44) {
         const blanketNap = allSlots.filter(
           (s) => s.defId === 'milo_blanket' && s.posture === 'nap'
         );

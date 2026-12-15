@@ -421,6 +421,28 @@ const BEHAVIORS_DATA: readonly BehaviorCardData[] = [
     specialRule: 'Requires cigarette pack intact on coffee table (Kandy tidies it first if a cat knocked it off!).',
   },
   {
+    id: 'arcade_machine',
+    icon: '🕹️',
+    title: '2-Player Retro Arcade Machine (1P / 2P)',
+    category: 'Kandy Routine',
+    actors: ['kandy'],
+    description:
+      'Step up to the East Wall 2-player upright arcade cabinet (solo or side-by-side with another human), work the joysticks & buttons, and celebrate New High Scores with arms-up cheers or groan on Game Over!',
+    manualTrigger: 'Click the East Wall Arcade Machine (1P or 2P) or right-click Kandy pill → Play Arcade Machine.',
+    specialRule: 'CRT screen intentionally left dark/blank until the dedicated TV, Monitor & Arcade screen pass.',
+  },
+  {
+    id: 'resumable_reading',
+    icon: '📚',
+    title: 'White & Oak Bookshelf — Resumable Reading',
+    category: 'Kandy Routine',
+    actors: ['kandy'],
+    description:
+      'Pick a Comic Book, IT Manual, or Sport Book from the White & Oak Bookshelf, sit on the sofa or armchair flipping pages periodically, and return the book neatly when finished.',
+    manualTrigger: 'Click the White & Oak Bookshelf (choose Comic / IT Manual / Sport Book) or right-click Kandy pill → Read a Book.',
+    specialRule: 'If interrupted (Rani’s door call, Toilet, Set Scene), Kandy parks the open book visibly on the Coffee Table and picks it right back up afterward!',
+  },
+  {
     id: 'rani_door',
     icon: '👑',
     title: 'Queen Rani Royal Front/Back Door Service',

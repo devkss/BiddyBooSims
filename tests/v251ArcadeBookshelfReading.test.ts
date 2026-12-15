@@ -18,6 +18,7 @@ import { LAYOUT_STORAGE_KEY, loadLayoutPlacements } from '../src/sim/LayoutStora
 import { NavGrid } from '../src/sim/NavGrid';
 import { TabletopPropManager } from '../src/sim/TabletopPropManager';
 import { WorldRegistry } from '../src/sim/WorldRegistry';
+import { withSeededRng } from '../src/sim/rng';
 
 function makeAgent(id: keyof typeof CAST_REGISTRY): CharacterAgent {
   const d = CAST_REGISTRY[id];
@@ -492,5 +493,25 @@ describe('Milestone 2 (V2.51) — Living Room Arcade Machine, White/Oak Bookshel
       }
       expect(Number.isFinite(rig.root.position.y)).toBe(true);
     }
+  });
+
+  it('Task 5: plain CharacterAgent autonomy excludes scripted arcade and bookshelf slots (director owns them)', () => {
+    const h = createActivityHarness();
+    const scriptedIds = new Set([
+      'play_arcade_p1',
+      'play_arcade_p2',
+      'read_comic',
+      'read_it_manual',
+      'read_sport_book',
+    ]);
+    withSeededRng(20260251, () => {
+      for (let tick = 0; tick < 1200; tick++) {
+        h.agents.kandy.update(0.1, h.grid, h.world, h.allAgents, true, 'afternoon');
+        const activeId = h.agents.kandy.getActiveSlot()?.slotId;
+        const pendingId = h.agents.kandy.getPendingSlot()?.slotId;
+        expect(activeId ? scriptedIds.has(activeId) : false).toBe(false);
+        expect(pendingId ? scriptedIds.has(pendingId) : false).toBe(false);
+      }
+    });
   });
 });

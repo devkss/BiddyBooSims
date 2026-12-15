@@ -4,7 +4,9 @@ import type { SeasonKind } from '../config/season';
 import type { TimeOfDay, WeatherKind } from '../dialogue/types';
 import type { BmwE93Convertible, ConvertibleRoofTarget } from './models/bmwE93Convertible';
 import { buildFrontGardenStructure } from './models/frontGardenStructure';
+import { buildGardenBirdMesh, type GardenBirdSpecies } from './models/gardenLife';
 import { buildWestGardenStructure } from './models/westGardenStructure';
+import { FEEDER_PERCH_SPOTS, type FeederPerchSpec } from '../sim/activities/OutdoorWorldGraph';
 import {
   createBlossomClusterTexture,
   createGardenMulchTexture,
@@ -60,6 +62,33 @@ export interface GardenStats {
   summerHouseLit: boolean;
   bmwRoofTarget: ConvertibleRoofTarget;
   bmwRoofProgress: number;
+  feederBirdCount: number;
+  feederBirdsFeeding: number;
+  feederBirdSpecies: GardenBirdSpecies[];
+}
+
+export type AmbientFeederBirdPhase = 'away' | 'flying_in' | 'feeding' | 'flying_out';
+
+export interface AmbientFeederBirdSnapshot {
+  species: GardenBirdSpecies;
+  phase: AmbientFeederBirdPhase;
+  pos: { x: number; y: number; z: number };
+  feederName: string;
+}
+
+interface AmbientFeederBirdActor {
+  species: GardenBirdSpecies;
+  mesh: THREE.Group;
+  wingL: THREE.Object3D | null;
+  wingR: THREE.Object3D | null;
+  phase: AmbientFeederBirdPhase;
+  perchIdx: number;
+  timer: number;
+  flightT: number;
+  flightDur: number;
+  startPos: THREE.Vector3;
+  endPos: THREE.Vector3;
+  peckSeed: number;
 }
 
 /**
@@ -172,6 +201,11 @@ export class GardenEnvironment {
   private summerHouseGlassMat!: THREE.MeshStandardMaterial;
   private summerHouseInteriorMat!: THREE.MeshStandardMaterial;
 
+  // Ambient British feeder bird flock (Robin, Blue Tit, Blackbird) visiting existing feeders (0 PointLights!)
+  private feederBirdsGroup = new THREE.Group();
+  private feederBirds: AmbientFeederBirdActor[] = [];
+  private feederBirdSeq = 0;
+
   constructor(parentScene: THREE.Scene, initialSeason: SeasonKind = 'summer') {
     this.root.name = 'Realistic_British_Garden';
     this.currentSeason = initialSeason;
@@ -196,6 +230,7 @@ export class GardenEnvironment {
     this.buildBirdTable();
     this.buildShepherdCrookFeeder();
     this.buildEastSquirrelFeederPost();
+    this.buildAmbientFeederBirds();
 
     this.setEnvironment(initialSeason, 'clear', 'afternoon');
     parentScene.add(this.root);
@@ -1314,6 +1349,198 @@ export class GardenEnvironment {
     this.root.add(g);
   }
 
+  // ==================== 7b. AMBIENT BRITISH FEEDER BIRDS (ROBIN, BLUE TIT & BLACKBIRD) ====================
+
+  private buildAmbientFeederBirds(): void {
+    this.feederBirdsGroup.name = 'Ambient_Feeder_Birds_Flock';
+    const speciesRoster: GardenBirdSpecies[] = ['robin', 'blue_tit', 'blackbird', 'blue_tit'];
+
+    speciesRoster.forEach((species, idx) => {
+      const mesh = buildGardenBirdMesh(species);
+      const wingL = mesh.getObjectByName('BirdWingL') ?? null;
+      const wingR = mesh.getObjectByName('BirdWingR') ?? null;
+      const perchIdx = idx % FEEDER_PERCH_SPOTS.length;
+      const perch = FEEDER_PERCH_SPOTS[perchIdx];
+
+      // Stagger arrivals so 1 bird is immediately feeding and 3 more arrive over the opening seconds
+      const startFeeding = idx === 0;
+      const startFlyingIn = idx === 1;
+      const actor: AmbientFeederBirdActor = {
+        species,
+        mesh,
+        wingL,
+        wingR,
+        phase: startFeeding ? 'feeding' : startFlyingIn ? 'flying_in' : 'away',
+        perchIdx,
+        timer: startFeeding ? 8.5 : startFlyingIn ? 0 : 1.6 + (idx - 2) * 2.4,
+        flightT: 0,
+        flightDur: 2.35 + (idx % 2) * 0.45,
+        startPos: new THREE.Vector3(
+          perch.approachSkyPos.x,
+          perch.approachSkyPos.y,
+          perch.approachSkyPos.z
+        ),
+        endPos: new THREE.Vector3(perch.perchPos.x, perch.perchPos.y, perch.perchPos.z),
+        peckSeed: idx * 1.9 + 0.5,
+      };
+
+      if (startFeeding) {
+        mesh.position.copy(actor.endPos);
+        mesh.rotation.set(0, perch.facingYaw, 0);
+        mesh.visible = true;
+      } else if (startFlyingIn) {
+        mesh.position.copy(actor.startPos);
+        mesh.visible = true;
+      } else {
+        mesh.position.copy(actor.startPos);
+        mesh.visible = false;
+      }
+
+      this.feederBirds.push(actor);
+      this.feederBirdsGroup.add(mesh);
+    });
+
+    this.root.add(this.feederBirdsGroup);
+  }
+
+  private pickFreeFeederPerch(excludeActor: AmbientFeederBirdActor): number {
+    const used = new Set<number>();
+    for (const b of this.feederBirds) {
+      if (b !== excludeActor && b.phase !== 'away') {
+        used.add(b.perchIdx);
+      }
+    }
+    for (let attempt = 0; attempt < FEEDER_PERCH_SPOTS.length; attempt++) {
+      const idx = (this.feederBirdSeq++ + attempt) % FEEDER_PERCH_SPOTS.length;
+      if (!used.has(idx)) return idx;
+    }
+    return this.feederBirdSeq++ % FEEDER_PERCH_SPOTS.length;
+  }
+
+  private updateAmbientFeederBirds(dt: number): void {
+    const sheltered = this.currentTimeOfDay === 'night' || this.currentWeather === 'rain';
+
+    for (const b of this.feederBirds) {
+      const perch: FeederPerchSpec = FEEDER_PERCH_SPOTS[b.perchIdx];
+
+      if (sheltered) {
+        if (b.phase === 'feeding' || b.phase === 'flying_in') {
+          b.phase = 'flying_out';
+          b.flightT = 0;
+          b.flightDur = 1.6;
+          b.startPos.copy(b.mesh.position);
+          b.endPos.set(
+            perch.approachSkyPos.x,
+            Math.max(2.6, perch.approachSkyPos.y + 0.6),
+            perch.approachSkyPos.z
+          );
+        }
+      }
+
+      if (b.phase === 'away') {
+        b.mesh.visible = false;
+        if (sheltered) continue;
+        b.timer -= dt;
+        if (b.timer <= 0) {
+          b.perchIdx = this.pickFreeFeederPerch(b);
+          const nextPerch = FEEDER_PERCH_SPOTS[b.perchIdx];
+          b.startPos.set(
+            nextPerch.approachSkyPos.x,
+            nextPerch.approachSkyPos.y,
+            nextPerch.approachSkyPos.z
+          );
+          b.endPos.set(nextPerch.perchPos.x, nextPerch.perchPos.y, nextPerch.perchPos.z);
+          b.flightT = 0;
+          b.flightDur = 2.2 + (b.peckSeed % 0.9);
+          b.phase = 'flying_in';
+          b.mesh.position.copy(b.startPos);
+          b.mesh.visible = true;
+        }
+        continue;
+      }
+
+      if (b.phase === 'flying_in' || b.phase === 'flying_out') {
+        b.flightT = Math.min(1, b.flightT + dt / Math.max(0.5, b.flightDur));
+        const t = b.flightT;
+        const smooth = t * t * (3 - 2 * t);
+        const nx = THREE.MathUtils.lerp(b.startPos.x, b.endPos.x, smooth);
+        const nz = THREE.MathUtils.lerp(b.startPos.z, b.endPos.z, smooth);
+        // Raised parabolic aerial arc strictly clears all garden walls, fences & bushes (y >= 1.5m until final perch descent!)
+        const linearY = THREE.MathUtils.lerp(b.startPos.y, b.endPos.y, smooth);
+        const arcLift = Math.sin(t * Math.PI) * 1.35;
+        const ny = linearY + arcLift;
+
+        const dx = nx - b.mesh.position.x;
+        const dz = nz - b.mesh.position.z;
+        b.mesh.position.set(nx, ny, nz);
+        if (Math.hypot(dx, dz) > 0.001) {
+          b.mesh.rotation.y = Math.atan2(dx, dz);
+        }
+        b.mesh.rotation.x = b.phase === 'flying_in' ? 0.14 : -0.18;
+        b.mesh.visible = true;
+
+        // Crisp wing flapping in flight
+        const flap = Math.sin(this.animTime * 28 + b.peckSeed) * 0.72;
+        if (b.wingL) b.wingL.rotation.z = flap;
+        if (b.wingR) b.wingR.rotation.z = -flap;
+
+        if (t >= 1) {
+          if (b.phase === 'flying_in') {
+            b.phase = 'feeding';
+            b.timer = 7.5 + ((b.peckSeed * 3.1) % 6.5);
+            b.mesh.position.copy(b.endPos);
+            b.mesh.rotation.set(0, perch.facingYaw, 0);
+            if (b.wingL) b.wingL.rotation.z = 0;
+            if (b.wingR) b.wingR.rotation.z = 0;
+          } else {
+            b.phase = 'away';
+            b.timer = 4.5 + ((b.peckSeed * 2.7) % 6.0);
+            b.mesh.visible = false;
+          }
+        }
+        continue;
+      }
+
+      // Perched & pecking happily on feeder!
+      b.timer -= dt;
+      b.mesh.visible = true;
+      const peckWave = Math.sin(this.animTime * 4.4 + b.peckSeed);
+      const isPecking = peckWave > 0.45;
+      const peckPitch = isPecking ? (peckWave - 0.45) * 0.95 : 0;
+      const lookYaw = Math.sin(this.animTime * 1.1 + b.peckSeed) * 0.42;
+      b.mesh.position.set(
+        perch.perchPos.x,
+        perch.perchPos.y + (isPecking ? -0.008 : 0),
+        perch.perchPos.z
+      );
+      b.mesh.rotation.set(peckPitch, perch.facingYaw + lookYaw, 0);
+      const wingTwitch = Math.sin(this.animTime * 3.2 + b.peckSeed) > 0.92 ? 0.16 : 0;
+      if (b.wingL) b.wingL.rotation.z = wingTwitch;
+      if (b.wingR) b.wingR.rotation.z = -wingTwitch;
+
+      if (b.timer <= 0) {
+        b.phase = 'flying_out';
+        b.flightT = 0;
+        b.flightDur = 2.0;
+        b.startPos.copy(b.mesh.position);
+        b.endPos.set(
+          perch.approachSkyPos.x,
+          perch.approachSkyPos.y + 0.4,
+          perch.approachSkyPos.z
+        );
+      }
+    }
+  }
+
+  getFeederBirdSnapshot(): ReadonlyArray<AmbientFeederBirdSnapshot> {
+    return this.feederBirds.map((b) => ({
+      species: b.species,
+      phase: b.phase,
+      pos: { x: b.mesh.position.x, y: b.mesh.position.y, z: b.mesh.position.z },
+      feederName: FEEDER_PERCH_SPOTS[b.perchIdx].feederName,
+    }));
+  }
+
   // ==================== 8. SEASONAL & WEATHER APPEARANCE ENGINE ====================
 
   setEnvironment(
@@ -1479,10 +1706,15 @@ export class GardenEnvironment {
     }
 
     this.bmwCar.update(dt);
+    this.updateAmbientFeederBirds(dt);
   }
 
   getGardenStats(): GardenStats {
     const roofState = this.bmwCar.getRoofState();
+    let feederBirdsFeeding = 0;
+    for (const b of this.feederBirds) {
+      if (b.phase === 'feeding') feederBirdsFeeding++;
+    }
     return {
       season: this.currentSeason,
       weather: this.currentWeather,
@@ -1498,6 +1730,9 @@ export class GardenEnvironment {
       summerHouseLit: this.summerHouseInteriorMat.emissiveIntensity >= 0.35,
       bmwRoofTarget: roofState.target,
       bmwRoofProgress: roofState.progress,
+      feederBirdCount: this.feederBirds.length,
+      feederBirdsFeeding,
+      feederBirdSpecies: this.feederBirds.map((b) => b.species),
     };
   }
 }

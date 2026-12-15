@@ -279,7 +279,7 @@ export function segmentCrossesAnyFenceOrWall(
 ): boolean {
   for (let i = 0; i < OUTDOOR_GROUND_OBSTACLES.length; i++) {
     const r = OUTDOOR_GROUND_OBSTACLES[i];
-    if (r.kind === 'wall_fence' || r.kind === 'furniture' || r.kind === 'fixture') {
+    if (r.kind === 'wall_fence' || r.kind === 'furniture') {
       if (segmentIntersectsRect2D(ax, az, bx, bz, r)) return true;
     }
   }

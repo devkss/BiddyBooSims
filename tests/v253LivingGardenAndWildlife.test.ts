@@ -1,6 +1,9 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SoundEffectId } from '../src/audio/SoundEngine';
 import { getSimConfig, resetSimConfig } from '../src/config/simConfig';
+import { DollhouseScene } from '../src/render/DollhouseScene';
+import { buildGardenBirdMesh, type GardenBirdSpecies } from '../src/render/models/gardenLife';
 import { AgentLeaseManager } from '../src/sim/AgentLeaseManager';
 import { CharacterAgent } from '../src/sim/CharacterAgent';
 import {
@@ -142,6 +145,8 @@ describe('Milestone 4 (V2.53) — Living Garden Expansion & Fence-Aware Wildlife
   afterEach(() => {
     resetSimConfig();
     setSimRng(null);
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it('Task 1A: OutdoorWorldGraph models all garden fences, walls, patio furniture, fixtures & BMW, computes obstacle-free ground paths, and clamps prey deflections clear of fences', () => {
@@ -299,5 +304,104 @@ describe('Milestone 4 (V2.53) — Living Garden Expansion & Fence-Aware Wildlife
         expect(Math.min(a.y, b.y)).toBeGreaterThanOrEqual(1.25);
       }
     }
+  });
+
+  it('Task 2: builds Robin, Blue Tit & Blackbird feeder birds (0 PointLights), perches them on garden feeders in daytime, flies strictly over fences, and shelters in rain/night', () => {
+    const noop = () => {};
+    const grad = { addColorStop: noop };
+    const ctx = new Proxy(
+      {
+        fillStyle: '',
+        strokeStyle: '',
+        lineWidth: 1,
+        font: '',
+        createLinearGradient: () => grad,
+        createRadialGradient: () => grad,
+        measureText: () => ({ width: 40 }),
+      } as Record<string, unknown>,
+      { get: (t, p: string) => (p in t ? t[p] : noop) }
+    );
+    vi.stubGlobal('document', {
+      createElement: () => ({ width: 256, height: 256, getContext: () => ctx }),
+    });
+    vi.stubGlobal(
+      'Image',
+      class MockImage {
+        crossOrigin = '';
+        onload: (() => void) | null = null;
+        set src(_v: string) {}
+      }
+    );
+
+    const speciesList: GardenBirdSpecies[] = ['robin', 'blue_tit', 'blackbird'];
+    for (const sp of speciesList) {
+      const mesh = buildGardenBirdMesh(sp);
+      expect(mesh.name).toContain('GardenBird_');
+      expect(mesh.getObjectByName('BirdWingL')).toBeTruthy();
+      expect(mesh.getObjectByName('BirdWingR')).toBeTruthy();
+      let lights = 0;
+      mesh.traverse((o) => {
+        if (o instanceof THREE.PointLight) lights++;
+      });
+      expect(lights).toBe(0);
+    }
+
+    const dollhouse = new DollhouseScene();
+    dollhouse.setGardenEnvironment('summer', 'clear', 'afternoon');
+    expect(dollhouse.scene.getObjectByName('Ambient_Feeder_Birds_Flock')).toBeTruthy();
+
+    // Strict 4-PointLight GPU budget preserved!
+    let pointLightCount = 0;
+    dollhouse.scene.traverse((o) => {
+      if (o instanceof THREE.PointLight) pointLightCount++;
+    });
+    expect(pointLightCount).toBe(4);
+
+    const statsStart = dollhouse.garden.getGardenStats();
+    expect(statsStart.feederBirdCount).toBeGreaterThanOrEqual(4);
+    expect(statsStart.feederBirdSpecies).toContain('robin');
+    expect(statsStart.feederBirdSpecies).toContain('blue_tit');
+    expect(statsStart.feederBirdSpecies).toContain('blackbird');
+
+    // Step 22 seconds of daytime garden activity -> verify multiple birds land & feed on feeders and fly strictly OVER fences!
+    let maxFeedingObserved = 0;
+    const feedersVisited = new Set<string>();
+    let prevPositions = dollhouse.garden.getFeederBirdSnapshot().map((b) => ({ ...b.pos, phase: b.phase }));
+
+    for (let tick = 0; tick < 440; tick++) {
+      dollhouse.garden.update(0.05);
+      const snap = dollhouse.garden.getFeederBirdSnapshot();
+      let feedingNow = 0;
+      for (let i = 0; i < snap.length; i++) {
+        const b = snap[i];
+        const prev = prevPositions[i];
+        if (b.phase === 'feeding') {
+          feedingNow++;
+          feedersVisited.add(b.feederName);
+          expect(b.pos.y).toBeGreaterThanOrEqual(0.95);
+        }
+        if (
+          (b.phase === 'flying_in' || b.phase === 'flying_out') &&
+          (prev.phase === 'flying_in' || prev.phase === 'flying_out') &&
+          segmentCrossesAnyFenceOrWall(prev.x, prev.z, b.pos.x, b.pos.z)
+        ) {
+          expect(Math.min(prev.y, b.pos.y)).toBeGreaterThanOrEqual(1.35);
+        }
+      }
+      if (feedingNow > maxFeedingObserved) maxFeedingObserved = feedingNow;
+      prevPositions = snap.map((b) => ({ ...b.pos, phase: b.phase }));
+    }
+
+    expect(maxFeedingObserved).toBeGreaterThanOrEqual(2);
+    expect(feedersVisited.size).toBeGreaterThanOrEqual(2);
+
+    // Rain & Night: ambient birds shelter cleanly away from feeders!
+    dollhouse.setGardenEnvironment('summer', 'rain', 'afternoon');
+    for (let tick = 0; tick < 80; tick++) dollhouse.garden.update(0.05);
+    expect(dollhouse.garden.getGardenStats().feederBirdsFeeding).toBe(0);
+
+    dollhouse.setGardenEnvironment('summer', 'clear', 'night');
+    for (let tick = 0; tick < 80; tick++) dollhouse.garden.update(0.05);
+    expect(dollhouse.garden.getGardenStats().feederBirdsFeeding).toBe(0);
   });
 });

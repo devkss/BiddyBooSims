@@ -353,29 +353,82 @@ export function buildInstancedGardenFlowerTemplates(): InstancedGardenFlowerTemp
   };
 }
 
-/**
- * Adorable stylized 3D British Garden Robin with articulated flapping wings
- * (`BirdWingL` / `BirdWingR`) that cats love chasing across the lawn!
- */
-export function buildGardenBirdMesh(): THREE.Group {
-  const g = new THREE.Group();
-  g.name = 'GardenBird_Robin';
+export type GardenBirdSpecies = 'robin' | 'blue_tit' | 'blackbird';
 
-  const backMat = stdMat(0x7c5838, 0.78);
-  const breastMat = stdMat(0xea580c, 0.72);
-  const bellyMat = stdMat(0xf5efe6, 0.82);
-  const wingMat = stdMat(0x5c3e26, 0.76);
-  const beakMat = stdMat(0xf59e0b, 0.45);
+const BIRD_SPECIES_PALETTE: Record<
+  GardenBirdSpecies,
+  {
+    name: string;
+    back: number;
+    breast: number;
+    belly: number;
+    wing: number;
+    head: number;
+    cheek?: number;
+    beak: number;
+    eyeRing?: number;
+    scale: number;
+  }
+> = {
+  robin: {
+    name: 'GardenBird_Robin',
+    back: 0x7c5838,
+    breast: 0xea580c,
+    belly: 0xf5efe6,
+    wing: 0x5c3e26,
+    head: 0x7c5838,
+    beak: 0xf59e0b,
+    scale: 1.0,
+  },
+  blue_tit: {
+    name: 'GardenBird_BlueTit',
+    back: 0x65a30d,
+    breast: 0xfacc15,
+    belly: 0xfef08a,
+    wing: 0x2563eb,
+    head: 0x1d4ed8,
+    cheek: 0xf8fafc,
+    beak: 0x334155,
+    scale: 0.88,
+  },
+  blackbird: {
+    name: 'GardenBird_Blackbird',
+    back: 0x181c22,
+    breast: 0x1f242c,
+    belly: 0x232830,
+    wing: 0x111419,
+    head: 0x14181e,
+    beak: 0xf59e0b,
+    eyeRing: 0xf59e0b,
+    scale: 1.16,
+  },
+};
+
+/**
+ * Stylized 3D British Garden Bird (`robin`, `blue_tit`, or `blackbird`) with articulated
+ * flapping wings (`BirdWingL` / `BirdWingR`) and 0 PointLights.
+ */
+export function buildGardenBirdMesh(species: GardenBirdSpecies = 'robin'): THREE.Group {
+  const pal = BIRD_SPECIES_PALETTE[species];
+  const g = new THREE.Group();
+  g.name = pal.name;
+
+  const backMat = stdMat(pal.back, 0.76);
+  const breastMat = stdMat(pal.breast, 0.72);
+  const bellyMat = stdMat(pal.belly, 0.82);
+  const wingMat = stdMat(pal.wing, 0.74);
+  const headMat = stdMat(pal.head, 0.72);
+  const beakMat = stdMat(pal.beak, 0.42);
   const eyeMat = stdMat(0x111827, 0.15);
 
-  // Plump robin body
+  // Plump garden bird body
   const body = new THREE.Mesh(new THREE.SphereGeometry(0.056, 12, 10), backMat);
   body.scale.set(0.85, 0.82, 1.25);
   body.position.set(0, 0.078, 0);
   body.castShadow = true;
   g.add(body);
 
-  // Iconic warm orange-red robin breast & pale lower tummy
+  // Signature breast & pale lower tummy
   const breast = new THREE.Mesh(new THREE.SphereGeometry(0.044, 10, 8), breastMat);
   breast.scale.set(0.86, 0.84, 0.92);
   breast.position.set(0, 0.076, 0.036);
@@ -386,20 +439,36 @@ export function buildGardenBirdMesh(): THREE.Group {
   belly.position.set(0, 0.052, 0.008);
   g.add(belly);
 
-  // Cute round head + pointed beak + beady dark eyes
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.038, 10, 10), backMat);
+  // Cute round head + optional Blue Tit white cheeks + pointed beak + beady dark eyes
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.038, 10, 10), headMat);
   head.position.set(0, 0.125, 0.055);
   head.castShadow = true;
   g.add(head);
 
-  const beak = new THREE.Mesh(new THREE.ConeGeometry(0.01, 0.032, 6), beakMat);
+  if (pal.cheek !== undefined) {
+    const cheekMat = stdMat(pal.cheek, 0.8);
+    for (const sx of [-1, 1]) {
+      const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 6), cheekMat);
+      cheek.scale.set(0.65, 0.72, 0.92);
+      cheek.position.set(sx * 0.024, 0.118, 0.064);
+      g.add(cheek);
+    }
+  }
+
+  const beak = new THREE.Mesh(new THREE.ConeGeometry(0.01, 0.034, 6), beakMat);
   beak.rotation.x = Math.PI / 2;
   beak.position.set(0, 0.122, 0.098);
   g.add(beak);
 
+  const ringMat = pal.eyeRing !== undefined ? stdMat(pal.eyeRing, 0.45) : null;
   for (const sx of [-1, 1]) {
+    if (ringMat) {
+      const ring = new THREE.Mesh(new THREE.SphereGeometry(0.0095, 6, 6), ringMat);
+      ring.position.set(sx * 0.023, 0.132, 0.078);
+      g.add(ring);
+    }
     const eye = new THREE.Mesh(new THREE.SphereGeometry(0.0065, 6, 6), eyeMat);
-    eye.position.set(sx * 0.024, 0.132, 0.08);
+    eye.position.set(sx * 0.025, 0.132, 0.081);
     g.add(eye);
   }
 
@@ -410,7 +479,7 @@ export function buildGardenBirdMesh(): THREE.Group {
   tail.castShadow = true;
   g.add(tail);
 
-  // Articulated Left & Right Wing Pivots so the bird visibly flaps when hopping or flying away!
+  // Articulated Left & Right Wing Pivots so the bird visibly flaps when flying or hopping!
   for (const side of [-1, 1] as const) {
     const wingPivot = new THREE.Group();
     wingPivot.name = side < 0 ? 'BirdWingL' : 'BirdWingR';
@@ -427,6 +496,10 @@ export function buildGardenBirdMesh(): THREE.Group {
     const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.044, 6), beakMat);
     leg.position.set(sx, 0.022, 0.005);
     g.add(leg);
+  }
+
+  if (pal.scale !== 1.0) {
+    g.scale.setScalar(pal.scale);
   }
 
   return g;

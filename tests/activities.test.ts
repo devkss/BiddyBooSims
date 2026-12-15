@@ -344,7 +344,7 @@ describe('V1.60 Household Activities: Door Service, Cat Flap, Blanket Routine, M
 
     let sawBackDoorOpen = false;
     let sawRaniOnPatio = false;
-    for (let tick = 0; tick < 900; tick++) {
+    for (let tick = 0; tick < 1200; tick++) {
       h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, true, 'afternoon', 'clear', h.callbacks);
       for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
       if (h.doorState.back) sawBackDoorOpen = true;
@@ -461,14 +461,14 @@ describe('V1.60 Household Activities: Door Service, Cat Flap, Blanket Routine, M
     expect(h.bubbles.some((b) => b.speakerId === 'kandy')).toBe(true);
   });
 
-  it('Kandy grabs cigarettes from the coffee table, sits on a sofa or chair, and smokes for 10 seconds', () => {
+  it('Kandy grabs cigarettes from the coffee table, sits on a sofa or chair, and smokes for 18 seconds (V2.50 calm pace)', () => {
     const h = createHouseholdHarness();
     expect(
       h.director.triggerKandySmokeBreak(h.grid, h.world, h.props, h.agents, h.allAgents, h.callbacks)
     ).toBe(true);
 
     let smokingTicks = 0;
-    for (let tick = 0; tick < 500; tick++) {
+    for (let tick = 0; tick < 700; tick++) {
       h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'afternoon', 'clear', h.callbacks);
       for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
       if (h.agents.kandy.isSmoking) {
@@ -479,9 +479,9 @@ describe('V1.60 Household Activities: Door Service, Cat Flap, Blanket Routine, M
       }
     }
 
-    // 10 seconds at 0.05s/tick = ~200 ticks!
-    expect(smokingTicks).toBeGreaterThanOrEqual(195);
-    expect(smokingTicks).toBeLessThanOrEqual(205);
+    // 18 seconds at 0.05s/tick = ~360 ticks!
+    expect(smokingTicks).toBeGreaterThanOrEqual(355);
+    expect(smokingTicks).toBeLessThanOrEqual(365);
     expect(h.sounds).toContain('smoke_lighter');
     expect(h.agents.kandy.isSmoking).toBe(false);
     expect(h.director.smokeBreakPhase).toBe('idle');
@@ -1417,7 +1417,7 @@ describe('V1.60 Household Activities: Door Service, Cat Flap, Blanket Routine, M
     let sawFillKettle = false;
     let sawReturnMug = false;
 
-    for (let tick = 0; tick < 600; tick++) {
+    for (let tick = 0; tick < 800; tick++) {
       h1.director.update(
         0.05,
         h1.grid,
@@ -1455,8 +1455,8 @@ describe('V1.60 Household Activities: Door Service, Cat Flap, Blanket Routine, M
     expect(h1.routineVfx.counterKettleVisible).toBe(true);
     expect(h1.routineVfx.sawKitchenTapOn).toBe(true);
     expect(h1.routineVfx.kitchenTapActive).toBe(false);
-    expect(kitchenDrinkDuration).toBeGreaterThanOrEqual(4.85);
-    expect(kitchenDrinkDuration).toBeLessThanOrEqual(5.2);
+    expect(kitchenDrinkDuration).toBeGreaterThanOrEqual(11.85);
+    expect(kitchenDrinkDuration).toBeLessThanOrEqual(12.25);
     expect(sawReturnMug).toBe(true);
     expect(h1.director.kandyCoffeePhase).toBe('idle');
     expect(h1.agents.kandy.carriedItem).toBe('none');
@@ -1484,7 +1484,7 @@ describe('V1.60 Household Activities: Door Service, Cat Flap, Blanket Routine, M
     let satInLivingRoom = false;
     let finishedReturnMug = false;
 
-    for (let tick = 0; tick < 900; tick++) {
+    for (let tick = 0; tick < 1100; tick++) {
       h2.director.update(
         0.05,
         h2.grid,
@@ -1517,8 +1517,8 @@ describe('V1.60 Household Activities: Door Service, Cat Flap, Blanket Routine, M
     }
 
     expect(satInLivingRoom).toBe(true);
-    expect(livingDrinkDuration).toBeGreaterThanOrEqual(4.85);
-    expect(livingDrinkDuration).toBeLessThanOrEqual(5.2);
+    expect(livingDrinkDuration).toBeGreaterThanOrEqual(11.85);
+    expect(livingDrinkDuration).toBeLessThanOrEqual(12.25);
     expect(finishedReturnMug).toBe(true);
     expect(h2.director.kandyCoffeePhase).toBe('idle');
     expect(h2.agents.kandy.carriedItem).toBe('none');

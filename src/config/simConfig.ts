@@ -28,6 +28,7 @@ export type RoutineKey =
   | 'kandyTidy'
   | 'bowlGuard'
   | 'playChase'
+  | 'billieSecurityWalk'
   | 'setScenes'
   | 'ambientChat';
 
@@ -117,7 +118,7 @@ export interface InterruptionRulesConfig {
 }
 
 export interface SimConfig {
-  version: 1;
+  version: 2;
   activePreset: SimPresetId | 'custom';
   global: GlobalSimControls;
   characterSpeeds: Record<CharacterSpeedId, number>;
@@ -139,7 +140,7 @@ export interface SimPresetMeta {
 
 export function createDefaultSimConfig(): SimConfig {
   return {
-    version: 1,
+    version: 2,
     activePreset: 'default',
     global: {
       timeScale: 1.0,
@@ -187,17 +188,18 @@ export function createDefaultSimConfig(): SimConfig {
       catKnockOff: { enabled: true, cooldownSec: 14 },
       kandyTidy: { enabled: true, cooldownSec: 10 },
       bowlGuard: { enabled: true, cooldownSec: 8 },
-      playChase: { enabled: true, cooldownSec: 16 },
+      playChase: { enabled: true, cooldownSec: 22 },
+      billieSecurityWalk: { enabled: true, cooldownSec: 68 },
       setScenes: { enabled: true, cooldownSec: 115 },
-      ambientChat: { enabled: true, cooldownSec: 18 },
+      ambientChat: { enabled: true, cooldownSec: 20 },
     },
     durations: {
-      smokeSec: 10.0,
+      smokeSec: 18.0,
       toiletSitSec: 2.0,
       toiletWipeSec: 1.65,
       toiletPeeSec: 3.0,
       toiletWashSec: 2.6,
-      coffeeSipSec: 5.0,
+      coffeeSipSec: 12.0,
       coffeeFillSec: 2.2,
       outdoorChaseMinSec: 5.5,
       raniRainRefusalSec: 2.0,
@@ -263,8 +265,8 @@ export const SIM_PRESETS: readonly SimPresetMeta[] = [
       cfg.global.globalCooldownScale = 1.6;
       cfg.global.actionTempo = 0.85;
       cfg.characterSpeeds = { kandy: 0.9, rani: 0.88, raja: 0.95, billie: 0.85, milo: 0.95, ginger: 0.95 };
-      cfg.durations.smokeSec = 14.0;
-      cfg.durations.coffeeSipSec = 8.5;
+      cfg.durations.smokeSec = 24.0;
+      cfg.durations.coffeeSipSec = 16.0;
       cfg.durations.bellyRubSec = 6.5;
       cfg.routines.gingerRaid.cooldownSec = 140;
       cfg.routines.rajaTp.cooldownSec = 130;
@@ -305,7 +307,7 @@ export const SIM_PRESETS: readonly SimPresetMeta[] = [
 
 export function cloneSimConfig(cfg: SimConfig): SimConfig {
   return {
-    version: 1,
+    version: 2,
     activePreset: cfg.activePreset,
     global: { ...cfg.global },
     characterSpeeds: { ...cfg.characterSpeeds },
@@ -365,6 +367,12 @@ export function sanitizeSimConfig(raw: unknown): SimConfig {
       ? (presetRaw as SimConfig['activePreset'])
       : 'custom';
 
+  const savedVersion = typeof src.version === 'number' ? src.version : 1;
+  // Returning users on the unmodified v1 'default' preset automatically adopt V2.50 calm pacing!
+  if (savedVersion < 2 && validPreset === 'default') {
+    return createDefaultSimConfig();
+  }
+
   const cfg = createDefaultSimConfig();
   cfg.activePreset = validPreset;
 
@@ -394,12 +402,12 @@ export function sanitizeSimConfig(raw: unknown): SimConfig {
   }
 
   cfg.durations = {
-    smokeSec: readNum(dur, 'smokeSec', def.durations.smokeSec, 2.0, 30.0),
+    smokeSec: readNum(dur, 'smokeSec', def.durations.smokeSec, 2.0, 45.0),
     toiletSitSec: readNum(dur, 'toiletSitSec', def.durations.toiletSitSec, 0.5, 8.0),
     toiletWipeSec: readNum(dur, 'toiletWipeSec', def.durations.toiletWipeSec, 0.5, 5.0),
     toiletPeeSec: readNum(dur, 'toiletPeeSec', def.durations.toiletPeeSec, 1.0, 8.0),
     toiletWashSec: readNum(dur, 'toiletWashSec', def.durations.toiletWashSec, 0.8, 8.0),
-    coffeeSipSec: readNum(dur, 'coffeeSipSec', def.durations.coffeeSipSec, 1.5, 20.0),
+    coffeeSipSec: readNum(dur, 'coffeeSipSec', def.durations.coffeeSipSec, 1.5, 30.0),
     coffeeFillSec: readNum(dur, 'coffeeFillSec', def.durations.coffeeFillSec, 0.8, 6.0),
     outdoorChaseMinSec: readNum(dur, 'outdoorChaseMinSec', def.durations.outdoorChaseMinSec, 2.0, 20.0),
     raniRainRefusalSec: readNum(dur, 'raniRainRefusalSec', def.durations.raniRainRefusalSec, 0.5, 6.0),

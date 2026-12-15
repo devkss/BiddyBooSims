@@ -87,7 +87,10 @@ export class KandyRoutinesModule {
     }
 
     this.state.smokePhase = 'to_cigs';
-    this.state.smokeHardTimeout = 24;
+    this.state.smokeHardTimeout = Math.max(
+      28,
+      scaledDuration(getSimConfig().durations.smokeSec, 1.5) + 18
+    );
     recordSimTrace('routine', '🚬 Kandy Smoke Break started');
     callbacks.showBubble('kandy', '👓 Kandy', '#d97706', 'Fancy a quick smoke break.', 2.6);
     return true;
@@ -314,7 +317,7 @@ export class KandyRoutinesModule {
         callbacks.playSound?.('smoke_lighter');
         this.state.smokePhase = 'smoking';
         this.state.smokeTimer = smokeDur;
-        this.state.smokeHardTimeout = smokeDur + 6;
+        this.state.smokeHardTimeout = smokeDur + 10;
       } else if (kandy.path.length === 0 && !kandy.getActiveSlot()) {
         this.teardownSmokeBreak(agents);
       }
@@ -1066,11 +1069,12 @@ export class KandyRoutinesModule {
           this.state.coffeeLocation = 'kitchen';
         }
 
-        // Standing 5-second Kitchen coffee break facing cleanly into the room/camera!
+        // Standing Kitchen coffee break facing cleanly into the room/camera!
+        const sipDur = scaledDuration(getSimConfig().durations.coffeeSipSec, 1.0);
         kandy.yaw = 0.25;
         kandy.state = 'idle';
         kandy.kandyAction = 'drink_coffee';
-        kandy.statusLabel = 'Having a coffee break in kitchen (5s) ☕';
+        kandy.statusLabel = `Having a coffee break in kitchen (${Math.ceil(sipDur)}s) ☕`;
         callbacks.showBubble(
           'kandy',
           '👓 Kandy',
@@ -1078,10 +1082,9 @@ export class KandyRoutinesModule {
           'Ahh, nothing beats a fresh hot coffee! ☕',
           2.8
         );
-        const sipDur = scaledDuration(getSimConfig().durations.coffeeSipSec, 1.0);
         this.state.coffeePhase = 'drinking';
         this.state.coffeeTimer = sipDur;
-        this.state.coffeeHardTimeout = sipDur + 9;
+        this.state.coffeeHardTimeout = sipDur + 14;
       }
       return;
     }
@@ -1101,7 +1104,7 @@ export class KandyRoutinesModule {
         );
         this.state.coffeePhase = 'drinking';
         this.state.coffeeTimer = sipDur;
-        this.state.coffeeHardTimeout = sipDur + 9;
+        this.state.coffeeHardTimeout = sipDur + 14;
       } else if (kandy.path.length === 0 && !kandy.getActiveSlot()) {
         // Seat became occupied en route -> take standing coffee break instead!
         kandy.carriedItem = 'coffee_mug';
@@ -1109,7 +1112,7 @@ export class KandyRoutinesModule {
         kandy.statusLabel = `Enjoying a coffee break (${Math.ceil(sipDur)}s) ☕`;
         this.state.coffeePhase = 'drinking';
         this.state.coffeeTimer = sipDur;
-        this.state.coffeeHardTimeout = sipDur + 9;
+        this.state.coffeeHardTimeout = sipDur + 14;
       }
       return;
     }

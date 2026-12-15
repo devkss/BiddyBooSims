@@ -258,7 +258,7 @@ describe('V2.37 SimConfig Store, Presets, Clamping & JSON Serialization', () => 
     expect(dirty.global.globalCooldownScale).toBe(0.2);
     expect(dirty.characterSpeeds.kandy).toBe(2.5);
     expect(dirty.characterSpeeds.milo).toBe(0.35);
-    expect(dirty.durations.smokeSec).toBe(30.0);
+    expect(dirty.durations.smokeSec).toBe(45.0);
     expect(dirty.durations.toiletSitSec).toBe(0.5);
     expect(dirty.probabilities.toiletPooChance).toBe(1);
     expect(dirty.probabilities.tugAcceptRani).toBe(0);
@@ -270,7 +270,7 @@ describe('V2.37 SimConfig Store, Presets, Clamping & JSON Serialization', () => 
     });
     const exported = exportSimConfigJson();
     resetSimConfig();
-    expect(getSimConfig().durations.smokeSec).toBe(10.0);
+    expect(getSimConfig().durations.smokeSec).toBe(18.0);
 
     const res = importSimConfigJson(exported);
     expect(res.ok).toBe(true);
@@ -402,7 +402,7 @@ describe('V2.37 Test Harness Scenarios, Teleport & Live Diagnostics', () => {
 
     const parsed = JSON.parse(harness.exportDiagnosticsJson());
     expect(parsed.diagnostics.cast).toHaveLength(5);
-    expect(parsed.simConfig.version).toBe(1);
+    expect(parsed.simConfig.version).toBe(2);
     expect(Array.isArray(parsed.traceLog)).toBe(true);
   });
 });

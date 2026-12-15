@@ -59,6 +59,7 @@ const ROUTINE_CONTROL_LIST: readonly RoutineControlMeta[] = [
   { key: 'kandyTidy', emoji: '🧹', label: 'Kandy Tabletop Tidy-Up', who: 'Kandy', cooldownKey: 'tidy' },
   { key: 'bowlGuard', emoji: '🥣', label: 'Billie Bowl Guardian', who: 'Billie & Milo', cooldownKey: 'bowlGuard' },
   { key: 'playChase', emoji: '⚡', label: 'Raja + Milo Tag Zoomies', who: 'Raja & Milo', cooldownKey: 'playChase' },
+  { key: 'billieSecurityWalk', emoji: '🛡️', label: 'Billie Security Walk', who: 'Billie', cooldownKey: 'billieSecurityWalk' },
   { key: 'setScenes', emoji: '🔨', label: 'Auto Hammer Set Scenes', who: 'All 5 Cast', cooldownKey: 'setScenes' },
   { key: 'ambientChat', emoji: '💬', label: 'Ambient Bio Banter', who: 'Co-Located Cast', cooldownKey: 'ambientChat' },
 ];
@@ -136,12 +137,12 @@ const DURATION_SLIDERS: ReadonlyArray<{
   max: number;
   step: number;
 }> = [
-  { key: 'smokeSec', label: '🚬 Kandy Smoke Duration', min: 2, max: 30, step: 0.5 },
+  { key: 'smokeSec', label: '🚬 Kandy Smoke Duration', min: 2, max: 45, step: 0.5 },
   { key: 'toiletSitSec', label: '🚽 Toilet Poo Sit Wait', min: 0.5, max: 8, step: 0.25 },
   { key: 'toiletWipeSec', label: '🧻 Toilet Wipe Length', min: 0.5, max: 5, step: 0.15 },
   { key: 'toiletPeeSec', label: '🚽 Toilet Stand-Pee Stream', min: 1, max: 8, step: 0.25 },
   { key: 'toiletWashSec', label: '🧼 Bathroom Hand Wash', min: 0.8, max: 8, step: 0.2 },
-  { key: 'coffeeSipSec', label: '☕ Coffee Sip Break', min: 1.5, max: 20, step: 0.5 },
+  { key: 'coffeeSipSec', label: '☕ Coffee Sip Break', min: 1.5, max: 30, step: 0.5 },
   { key: 'coffeeFillSec', label: '🫖 Kettle Sink Fill', min: 0.8, max: 6, step: 0.2 },
   { key: 'outdoorChaseMinSec', label: '🐦 Outdoor Chase Min', min: 2, max: 20, step: 0.5 },
   { key: 'raniRainRefusalSec', label: '🌧️ Rani Rain Turn-Back', min: 0.5, max: 6, step: 0.25 },

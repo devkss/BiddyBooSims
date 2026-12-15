@@ -1163,22 +1163,33 @@ export class CharacterAgent {
 
   private nextIdlePauseDuration(): number {
     if (this.energyLevel === 'high') {
-      return 0.9 + Math.random() * 1.4; // Milo & Raja stay zippy and lively!
+      return 2.2 + Math.random() * 2.4; // Lively pets still take natural breathers between roams
     }
     if (this.energyLevel === 'chill') {
-      return 4.8 + Math.random() * 4.0; // Queen Rani & Billie take calm regal pauses
+      return 6.5 + Math.random() * 5.0; // Queen Rani & Billie take calm regal pauses
     }
-    return 2.6 + Math.random() * 3.0;
+    return 4.5 + Math.random() * 4.0;
   }
 
-  private nextActivityDuration(): number {
+  private nextActivityDuration(isNap = false): number {
+    let base: number;
     if (this.energyLevel === 'high') {
-      return 3.8 + Math.random() * 3.2;
+      base = 5.2 + Math.random() * 3.8;
+    } else if (this.energyLevel === 'chill') {
+      base = 11.0 + Math.random() * 7.5;
+    } else {
+      base = 8.5 + Math.random() * 6.0;
     }
-    if (this.energyLevel === 'chill') {
-      return 8.5 + Math.random() * 6.5;
+    if (isNap) {
+      if (this.species === 'cat') {
+        return base * 1.85; // Longer, cosier cat snoozes!
+      }
+      if (this.id === 'milo') {
+        return base * 2.0; // Longer Milo blanket naps!
+      }
+      return base * 1.5;
     }
-    return 6.5 + Math.random() * 5.5;
+    return base;
   }
 
   /**
@@ -1373,14 +1384,14 @@ export class CharacterAgent {
       this.floor = slot.approachTile.floor;
       this.state = this.postureToState(slot.posture);
       this.statusLabel = slot.label;
+      const isNapSlot = slot.posture === 'nap';
       const isNightBedSlot =
         slot.defId === 'raja_cat_bed' ||
         slot.defId === 'billie_cat_bed' ||
         slot.defId === 'double_bed' ||
         slot.defId === 'milo_blanket';
-      this.activityTimer = isNightBedSlot
-        ? this.nextActivityDuration() * 1.45
-        : this.nextActivityDuration();
+      const baseDur = this.nextActivityDuration(isNapSlot);
+      this.activityTimer = isNightBedSlot ? baseDur * 1.35 : baseDur;
 
       if (isCatElevatedJump) {
         const riseH = Math.abs(slot.anchorPos.y - prevPos.y);
@@ -1513,9 +1524,34 @@ export class CharacterAgent {
       otherFloorSlots.length === 0 && Math.random() < 0.32;
 
     const useObjectChance =
-      this.energyLevel === 'high' ? 0.45 : this.energyLevel === 'chill' ? 0.65 : 0.56;
+      this.energyLevel === 'high' ? 0.62 : this.energyLevel === 'chill' ? 0.78 : 0.68;
     const useObject = !exploreEmptyOtherFloor && Math.random() < useObjectChance;
     if (useObject && allSlots.length > 0) {
+      // Cozy daytime Milo blanket snooze preference!
+      if (this.id === 'milo' && Math.random() < 0.36) {
+        const blanketNap = allSlots.filter(
+          (s) => s.defId === 'milo_blanket' && s.posture === 'nap'
+        );
+        if (blanketNap.length > 0) {
+          if (this.goToSlot(grid, blanketNap[0], peers)) {
+            this.statusLabel = 'Curling up for a cosy blanket nap 🎀';
+            return;
+          }
+        }
+      }
+
+      // Cozy daytime cat snooze preference (cats nap more often & longer instead of pacing non-stop!)
+      if (
+        this.species === 'cat' &&
+        Math.random() < (this.energyLevel === 'chill' ? 0.48 : 0.36)
+      ) {
+        const napSlots = allSlots.filter((s) => s.posture === 'nap');
+        if (napSlots.length > 0) {
+          const pickedNap = napSlots[Math.floor(Math.random() * napSlots.length)];
+          if (this.goToSlot(grid, pickedNap, peers)) return;
+        }
+      }
+
       // Canon Milo 50/50 Hungry Bowl Temptation: when picking a food bowl,
       // 50% own turquoise bowl vs 50% sneaking from the cat bowls (where Billie warns him off!)
       if (this.id === 'milo' && Math.random() < 0.34) {

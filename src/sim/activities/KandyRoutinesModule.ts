@@ -125,6 +125,12 @@ export class KandyRoutinesModule {
     ) {
       this.host.teardownArcadeGame(grid, allAgents);
     }
+    if (this.state.mealPhase !== 'idle') {
+      this.host.pauseMealForInterruption('nearest', callbacks, grid, allAgents);
+    }
+    if (this.state.sinkWashPhase !== 'idle') {
+      this.host.teardownSinkWashUp(callbacks, grid, allAgents);
+    }
     if (kandy.onStairs || kandy.inScriptOverride || kandy.isOutdoors) return false;
 
     const toilet = registry.getAll().find((o) => o.def.defId === 'toilet');

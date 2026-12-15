@@ -6,7 +6,7 @@ import {
   scaledDuration,
 } from '../../config/simConfig';
 import type { TimeOfDay } from '../../dialogue/types';
-import type { KandyRoutineAction } from '../../render/CharacterRig';
+import type { CarriedPropKind, KandyRoutineAction } from '../../render/CharacterRig';
 import { LOCK_PRIORITY } from '../AgentLeaseManager';
 import type { CharacterAgent } from '../CharacterAgent';
 import type { NavGrid } from '../NavGrid';
@@ -443,6 +443,11 @@ const EMPTY_MEAL_VFX = () => ({
  * Designed cleanly so future Lunch & Dinner recipes plug into `MEAL_RECIPES` with zero structural rewrites!
  */
 export class MealAndKitchenModule {
+  private resumeStepRemainingSec = 0;
+  private resumeParkedLocation: 'counter' | 'table' = 'counter';
+  private resumeCarriedItem: CarriedPropKind = 'none';
+  private resumePropVisual: KitchenPropItem | null = null;
+
   constructor(private readonly state: ActivityState) {}
 
   private cacheKitchenStationPoses(registry: WorldRegistry): void {
@@ -784,14 +789,274 @@ export class MealAndKitchenModule {
     return true;
   }
 
-  /** Task 3 expands full interruption parking & resume; safe fallback here releases lease cleanly. */
+  private mapCarriedToVisualProp(item: CarriedPropKind): KitchenPropItem | null {
+    switch (item) {
+      case 'milk_jug':
+        return 'milk_jug';
+      case 'cereal_box':
+        return 'cereal_box';
+      case 'cereal_bowl':
+      case 'milk_and_bowl':
+        return 'cereal_bowl';
+      case 'eggs_and_sausages':
+        return 'eggs_and_sausages';
+      case 'frying_pan':
+        return 'frying_pan_empty';
+      case 'breakfast_plate':
+        return 'breakfast_plate';
+      default:
+        return null;
+    }
+  }
+
+  private parkVisualOnSurface(
+    surface: 'counter' | 'table',
+    carried: CarriedPropKind
+  ): KitchenPropItem | null {
+    const s = this.state;
+    const add = surface === 'counter' ? addCounterProp : addTableProp;
+    if (carried === 'milk_and_bowl') {
+      add(s, 'milk_jug');
+      add(s, 'cereal_bowl');
+      return 'cereal_bowl';
+    }
+    const vis = this.mapCarriedToVisualProp(carried);
+    if (vis) add(s, vis);
+    return vis;
+  }
+
+  private unparkVisualFromSurface(
+    surface: 'counter' | 'table',
+    carried: CarriedPropKind,
+    propVisual: KitchenPropItem | null
+  ): void {
+    const s = this.state;
+    const rem = surface === 'counter' ? removeCounterProp : removeTableProp;
+    if (carried === 'milk_and_bowl') {
+      rem(s, 'milk_jug');
+      rem(s, 'cereal_bowl');
+    } else if (propVisual) {
+      rem(s, propVisual);
+    }
+  }
+
+  /**
+   * Pauses active Breakfast on organic interruptions (Queen Rani Door Service, Ginger Intruder, Toilet, Set Scene):
+   * parks carried breakfast items visibly on the nearest surface (Kitchen Counter or Coffee Table — strictly Counter
+   * during Ginger Kitchen raids, never spawning mid-air props if a surface was removed in Build Mode!) and resumes
+   * automatically once Kandy is free.
+   */
   pauseMealForInterruption(
-    _preferSurface: 'nearest' | 'counter',
+    preferSurface: 'nearest' | 'counter',
     callbacks: ActivityCallbacks,
     grid?: NavGrid,
     allAgents?: readonly CharacterAgent[]
   ): void {
-    this.teardownMeal(callbacks, true, grid, allAgents);
+    const s = this.state;
+    if (s.mealPhase === 'idle' || !s.mealKind) return;
+
+    const kandy = allAgents?.find((a) => a.id === 'kandy');
+    if (!kandy) {
+      this.teardownMeal(callbacks, true, grid, allAgents);
+      return;
+    }
+
+    // Re-interrupted mid-walk back to already-parked items -> preserve exact checkpoint without dropping props!
+    if (s.mealPhase === 'to_parked_resume') {
+      s.pausedMeal = {
+        mealKind: s.mealKind,
+        stepIndex: s.mealStepIndex,
+        stepRemainingSec: this.resumeStepRemainingSec,
+        parkedLocation: this.resumeParkedLocation,
+        parkedCarriedItem: this.resumeCarriedItem,
+        parkedPropVisual: this.resumePropVisual,
+        counterItems: [...s.mealCounterItems],
+        hobPan: s.mealHobPan,
+        tableItems: [...s.mealTableItems],
+        resumeDelaySec: 1.4,
+      };
+      this.teardownMeal(callbacks, false, grid, allAgents);
+      return;
+    }
+
+    let chosenSurface: 'counter' | 'table' | null = null;
+    if (preferSurface === 'counter') {
+      chosenSurface = s.mealCounterPos ? 'counter' : s.mealTablePos ? 'table' : null;
+    } else if (kandy.currentRoom === 'kitchen') {
+      chosenSurface = s.mealCounterPos ? 'counter' : s.mealTablePos ? 'table' : null;
+    } else {
+      // In Living Room -> nearest is Coffee Table if present, else Kitchen Counter
+      chosenSurface = s.mealTablePos ? 'table' : s.mealCounterPos ? 'counter' : null;
+    }
+
+    if (!chosenSurface) {
+      this.teardownMeal(callbacks, true, grid, allAgents);
+      return;
+    }
+
+    const carried = kandy.carriedItem;
+    const parkedVisual = carried !== 'none' ? this.parkVisualOnSurface(chosenSurface, carried) : null;
+    const remainingSec =
+      s.mealPhase === 'performing_step' ? Math.max(1.5, s.mealStepTimer) : 0;
+
+    s.pausedMeal = {
+      mealKind: s.mealKind,
+      stepIndex: s.mealStepIndex,
+      stepRemainingSec: remainingSec,
+      parkedLocation: chosenSurface,
+      parkedCarriedItem: carried,
+      parkedPropVisual: parkedVisual,
+      counterItems: [...s.mealCounterItems],
+      hobPan: s.mealHobPan,
+      tableItems: [...s.mealTableItems],
+      resumeDelaySec: 1.4,
+    };
+
+    if (carried !== 'none') {
+      callbacks.playSound?.('item_drop');
+    }
+    this.emitMealVfx(callbacks);
+    callbacks.showBubble(
+      'kandy',
+      '👓 Kandy',
+      KANDY_COLOR,
+      preferSurface === 'counter'
+        ? 'Ginger!! Putting breakfast down on the counter — run!! 🙀'
+        : chosenSurface === 'table'
+          ? 'Popping my breakfast on the table for a sec — back shortly! 🍳'
+          : 'Setting breakfast down on the counter for a sec — back shortly! 🍳',
+      2.6
+    );
+
+    this.teardownMeal(callbacks, false, grid, allAgents);
+  }
+
+  private tryResumePausedMeal(
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks
+  ): boolean {
+    const s = this.state;
+    const paused = s.pausedMeal;
+    const { kandy } = agents;
+    if (!paused || s.mealPhase !== 'idle') return false;
+    if (
+      s.gingerIntruderPhase !== 'idle' ||
+      kandy.isOutdoors ||
+      kandy.onStairs ||
+      kandy.inScriptOverride ||
+      kandy.inFreeformMotion ||
+      kandy.isJumping ||
+      this.isKandyBusyInCoreRoutine() ||
+      s.leases.hasLease(kandy) ||
+      s.isAgentReservedForManual('kandy')
+    ) {
+      return false;
+    }
+
+    if (
+      !s.leases.tryAcquire(kandy, {
+        ownerId: 'kandy_meal',
+        priority: LOCK_PRIORITY.casual,
+        onPreempt: () => this.pauseMealForInterruption('nearest', callbacks, grid, allAgents),
+      })
+    ) {
+      return false;
+    }
+
+    this.cacheKitchenStationPoses(registry);
+    if (kandy.getActiveSlot()) kandy.vacateActiveSlot(grid, allAgents);
+
+    s.mealKind = paused.mealKind;
+    s.mealStepIndex = paused.stepIndex;
+    s.mealCounterItems = [...paused.counterItems];
+    s.mealHobPan = paused.hobPan;
+    s.mealTableItems = [...paused.tableItems];
+    this.resumeStepRemainingSec = paused.stepRemainingSec;
+    this.resumeParkedLocation = paused.parkedLocation;
+    this.resumeCarriedItem = paused.parkedCarriedItem;
+    this.resumePropVisual = paused.parkedPropVisual;
+    s.pausedMeal = null;
+
+    const cfg = getSimConfig();
+    const speedFactor = Math.max(0.35, Math.min(cfg.characterSpeeds.kandy, cfg.global.actionTempo));
+
+    // If Kandy set something down on the Counter or Coffee Table, walk back there to pick it up first!
+    if (paused.parkedCarriedItem !== 'none') {
+      const slot = this.resolveStationSlot(paused.parkedLocation, registry, kandy, allAgents);
+      if (slot) {
+        const approach =
+          findNearestUnoccupiedWalkableTile(grid, slot.approachTile, allAgents, kandy.id, 2) ??
+          slot.approachTile;
+        const distNow = Math.hypot(kandy.position.x - slot.anchorPos.x, kandy.position.z - slot.anchorPos.z);
+        if (kandy.floor === 0 && !kandy.onStairs && distNow <= 1.45) {
+          return this.finishPickupAndResumeStep(grid, registry, kandy, allAgents, callbacks);
+        }
+        if (kandy.walkToTile(grid, approach, 'Heading back to pick up breakfast 🍳', allAgents)) {
+          s.mealPhase = 'to_parked_resume';
+          s.mealStepId = 'resume_pickup';
+          s.mealRepathRetries = 0;
+          s.mealHardTimeout = Math.ceil(36 / speedFactor);
+          callbacks.showBubble(
+            'kandy',
+            '👓 Kandy',
+            KANDY_COLOR,
+            'Right — back to my breakfast! 🍳',
+            2.4
+          );
+          return true;
+        }
+        // Surface exists but temporarily blocked -> defer retry cleanly without vanishing props!
+        s.mealKind = null;
+        s.mealPhase = 'idle';
+        s.pausedMeal = { ...paused, resumeDelaySec: 1.5 };
+        s.leases.release(kandy, 'kandy_meal');
+        return false;
+      }
+      // Surface was removed in Build Mode while paused -> pick up directly and resume!
+      return this.finishPickupAndResumeStep(grid, registry, kandy, allAgents, callbacks);
+    }
+
+    // Nothing was held in hand (e.g., cooking on hob) -> resume directly at checkpoint step!
+    callbacks.showBubble(
+      'kandy',
+      '👓 Kandy',
+      KANDY_COLOR,
+      'Phew — back to finishing breakfast! 🍳',
+      2.4
+    );
+    if (!this.startCurrentStep(grid, registry, kandy, allAgents, callbacks)) {
+      this.teardownMeal(callbacks, true, grid, allAgents);
+      return false;
+    }
+    return true;
+  }
+
+  private finishPickupAndResumeStep(
+    grid: NavGrid,
+    registry: WorldRegistry,
+    kandy: CharacterAgent,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks
+  ): boolean {
+    this.unparkVisualFromSurface(
+      this.resumeParkedLocation,
+      this.resumeCarriedItem,
+      this.resumePropVisual
+    );
+    kandy.carriedItem = this.resumeCarriedItem;
+    this.resumeCarriedItem = 'none';
+    this.resumePropVisual = null;
+    callbacks.playSound?.('item_pickup');
+    this.emitMealVfx(callbacks);
+
+    if (!this.startCurrentStep(grid, registry, kandy, allAgents, callbacks)) {
+      this.teardownMeal(callbacks, true, grid, allAgents);
+      return false;
+    }
+    return true;
   }
 
   clearPausedMeal(callbacks: ActivityCallbacks): void {
@@ -845,13 +1110,291 @@ export class MealAndKitchenModule {
   }
 
   triggerSinkWashUp(
-    _grid: NavGrid,
-    _registry: WorldRegistry,
-    _agents: ActivityAgents,
-    _allAgents: readonly CharacterAgent[],
-    _callbacks: ActivityCallbacks
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks
   ): boolean {
-    return false;
+    const s = this.state;
+    const { kandy } = agents;
+    if (s.sinkWashPhase !== 'idle' || s.dirtySinkItems.length === 0) return false;
+    if (s.mealPhase !== 'idle' || s.pausedMeal) return false;
+    if (
+      kandy.isOutdoors ||
+      kandy.onStairs ||
+      kandy.inScriptOverride ||
+      kandy.inFreeformMotion ||
+      kandy.isJumping ||
+      this.isKandyBusyInCoreRoutine()
+    ) {
+      return false;
+    }
+
+    this.cacheKitchenStationPoses(registry);
+    const sinkSlot = this.resolveStationSlot('sink', registry, kandy, allAgents);
+    if (!sinkSlot) return false;
+
+    if (
+      !s.leases.tryAcquire(kandy, {
+        ownerId: 'sink_wash',
+        priority: LOCK_PRIORITY.casual,
+        onPreempt: () => this.teardownSinkWashUp(callbacks, grid, allAgents),
+      })
+    ) {
+      return false;
+    }
+
+    if (kandy.getActiveSlot()) kandy.vacateActiveSlot(grid, allAgents);
+
+    const cfg = getSimConfig();
+    const speedFactor = Math.max(0.35, Math.min(cfg.characterSpeeds.kandy, cfg.global.actionTempo));
+    const approach =
+      findNearestUnoccupiedWalkableTile(grid, sinkSlot.approachTile, allAgents, kandy.id, 2) ??
+      sinkSlot.approachTile;
+
+    const distNow = Math.hypot(kandy.position.x - sinkSlot.anchorPos.x, kandy.position.z - sinkSlot.anchorPos.z);
+    if (kandy.floor === 0 && !kandy.onStairs && distNow <= 1.25) {
+      kandy.stopWalking(false);
+      this.beginSinkWashing(sinkSlot, kandy, callbacks);
+      return true;
+    }
+
+    if (!kandy.walkToTile(grid, approach, 'Heading to kitchen sink to wash up 🫧', allAgents)) {
+      s.leases.release(kandy, 'sink_wash');
+      return false;
+    }
+
+    s.sinkWashPhase = 'to_sink';
+    s.sinkWashRepathRetries = 0;
+    s.sinkWashHardTimeout = Math.ceil(32 / speedFactor);
+    s.sinkPutAwayQueue = [];
+    recordSimTrace('routine', `🫧 Kandy Sink Wash-Up started (${s.dirtySinkItems.length} items)`);
+    callbacks.showBubble(
+      'kandy',
+      '👓 Kandy',
+      KANDY_COLOR,
+      'Better wash up these dishes in the sink and put them away! 🫧',
+      2.8
+    );
+    return true;
+  }
+
+  private beginSinkWashing(
+    sinkSlot: ResolvedInteractionSlot,
+    kandy: CharacterAgent,
+    callbacks: ActivityCallbacks
+  ): void {
+    const s = this.state;
+    const washDur = scaledDuration(getSimConfig().durations.sinkWashSec, 2.5);
+    kandy.inScriptOverride = true;
+    kandy.yaw = sinkSlot.facingYaw;
+    kandy.state = 'idle';
+    kandy.carriedItem = 'none';
+    kandy.kandyAction = 'wash_dishes';
+    kandy.statusLabel = 'Washing breakfast dishes in the sink 🫧';
+
+    s.sinkWashPhase = 'washing';
+    s.sinkWashTimer = washDur;
+    s.sinkWashSfxTimer = 1.6;
+    s.sinkWashHardTimeout = Math.max(20, washDur + 14);
+
+    callbacks.setKitchenTapVFX?.(true, s.mealSinkPos ?? undefined, s.mealSinkRot);
+    callbacks.playSound?.('tap_running');
+    callbacks.playSound?.('dish_wash');
+    this.emitSinkVfx(callbacks);
+  }
+
+  private updateSinkWashUp(
+    dt: number,
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    allowAuto: boolean,
+    callbacks: ActivityCallbacks
+  ): void {
+    const s = this.state;
+    const { kandy } = agents;
+
+    if (s.sinkWashPhase === 'idle') {
+      // Automatic cleaning trigger: whenever Kandy is inside the Kitchen and dirty dishes sit in the sink!
+      if (
+        allowAuto &&
+        isRoutineAutoEnabled('sinkWashUp') &&
+        s.dirtySinkItems.length > 0 &&
+        s.sinkWashCooldown <= 0 &&
+        s.mealPhase === 'idle' &&
+        !s.pausedMeal &&
+        kandy.floor === 0 &&
+        kandy.currentRoom === 'kitchen' &&
+        kandy.state !== 'napping' &&
+        !s.isAgentReservedForManual('kandy')
+      ) {
+        if (!this.triggerSinkWashUp(grid, registry, agents, allAgents, callbacks)) {
+          s.sinkWashCooldown = 8;
+        }
+      }
+      return;
+    }
+
+    s.sinkWashHardTimeout -= dt;
+    if (s.sinkWashHardTimeout <= 0) {
+      this.teardownSinkWashUp(callbacks, grid, allAgents);
+      return;
+    }
+
+    const cfg = getSimConfig();
+    const speedFactor = Math.max(0.35, Math.min(cfg.characterSpeeds.kandy, cfg.global.actionTempo));
+
+    if (s.sinkWashPhase === 'to_sink') {
+      if (!kandy.onStairs && kandy.path.length === 0) {
+        const sinkSlot = this.resolveStationSlot('sink', registry, kandy, allAgents);
+        if (!sinkSlot) {
+          this.teardownSinkWashUp(callbacks, grid, allAgents);
+          return;
+        }
+        const dist = Math.hypot(kandy.position.x - sinkSlot.anchorPos.x, kandy.position.z - sinkSlot.anchorPos.z);
+        if (kandy.floor !== 0 || dist > 1.75) {
+          if (s.sinkWashRepathRetries < 3) {
+            s.sinkWashRepathRetries++;
+            const approach =
+              findNearestUnoccupiedWalkableTile(grid, sinkSlot.approachTile, allAgents, kandy.id, 2) ??
+              sinkSlot.approachTile;
+            if (kandy.walkToTile(grid, approach, 'Heading to kitchen sink to wash up 🫧', allAgents)) return;
+          }
+          this.teardownSinkWashUp(callbacks, grid, allAgents);
+          return;
+        }
+        this.beginSinkWashing(sinkSlot, kandy, callbacks);
+      }
+      return;
+    }
+
+    if (s.sinkWashPhase === 'washing') {
+      s.sinkWashTimer -= dt;
+      s.sinkWashSfxTimer -= dt;
+      if (s.sinkWashSfxTimer <= 0) {
+        s.sinkWashSfxTimer = 2.4;
+        callbacks.playSound?.('dish_wash');
+      }
+      if (s.sinkWashTimer <= 0) {
+        callbacks.setKitchenTapVFX?.(false);
+        kandy.kandyAction = 'none';
+        kandy.inScriptOverride = false;
+
+        // Queue cupboard put-aways matching washed items (bowls/plates -> head-height; frying pan -> floor cupboard!)
+        const queue: Array<'high_cupboard' | 'low_cupboard'> = [];
+        if (s.dirtySinkItems.includes('cereal_bowl') || s.dirtySinkItems.includes('breakfast_plate')) {
+          queue.push('high_cupboard');
+        }
+        if (s.dirtySinkItems.includes('frying_pan')) {
+          queue.push('low_cupboard');
+        }
+        s.dirtySinkItems = [];
+        s.sinkPutAwayQueue = queue;
+        this.emitSinkVfx(callbacks);
+
+        if (queue.length === 0) {
+          s.sinkWashCooldown = sampleRoutineCooldown('sinkWashUp', 0.25);
+          this.teardownSinkWashUp(callbacks, grid, allAgents);
+          return;
+        }
+
+        const firstDest = queue[0];
+        const cupSlot = this.resolveStationSlot(firstDest, registry, kandy, allAgents);
+        if (!cupSlot) {
+          s.sinkWashCooldown = sampleRoutineCooldown('sinkWashUp', 0.25);
+          this.teardownSinkWashUp(callbacks, grid, allAgents);
+          return;
+        }
+
+        kandy.carriedItem = firstDest === 'low_cupboard' ? 'frying_pan' : 'clean_dish';
+        const approach =
+          findNearestUnoccupiedWalkableTile(grid, cupSlot.approachTile, allAgents, kandy.id, 2) ??
+          cupSlot.approachTile;
+        if (!kandy.walkToTile(grid, approach, 'Putting washed dishes back in cupboard 🍽️', allAgents)) {
+          s.sinkWashCooldown = sampleRoutineCooldown('sinkWashUp', 0.25);
+          this.teardownSinkWashUp(callbacks, grid, allAgents);
+          return;
+        }
+
+        s.sinkWashPhase = 'putting_away';
+        s.sinkWashTimer = 0; // 0 = still walking to cupboard; >0 = performing put-away pose
+        s.sinkWashRepathRetries = 0;
+        s.sinkWashHardTimeout = Math.ceil(32 / speedFactor);
+      }
+      return;
+    }
+
+    if (s.sinkWashPhase === 'putting_away') {
+      const dest = s.sinkPutAwayQueue[0];
+      if (!dest) {
+        s.sinkWashCooldown = sampleRoutineCooldown('sinkWashUp', 0.25);
+        this.teardownSinkWashUp(callbacks, grid, allAgents);
+        return;
+      }
+
+      if (s.sinkWashTimer > 0) {
+        s.sinkWashTimer -= dt;
+        if (s.sinkWashTimer <= 0) {
+          callbacks.playSound?.('item_drop');
+          s.sinkPutAwayQueue.shift();
+          const nextDest = s.sinkPutAwayQueue[0];
+          if (nextDest) {
+            kandy.carriedItem = nextDest === 'low_cupboard' ? 'frying_pan' : 'clean_dish';
+            kandy.kandyAction =
+              nextDest === 'low_cupboard' ? 'reach_low_cupboard' : 'reach_high_cupboard';
+            kandy.statusLabel =
+              nextDest === 'low_cupboard'
+                ? 'Putting clean frying pan in floor cupboard 🍳'
+                : 'Putting clean dishes in wall cupboard 🍽️';
+            s.sinkWashTimer = scaledDuration(1.15, 0.45);
+            return;
+          }
+          callbacks.showBubble(
+            'kandy',
+            '👓 Kandy',
+            KANDY_COLOR,
+            'Sparkling clean sink and everything put back in the cupboards! ✨🫧',
+            2.8
+          );
+          s.sinkWashCooldown = sampleRoutineCooldown('sinkWashUp', 0.25);
+          this.teardownSinkWashUp(callbacks, grid, allAgents);
+        }
+        return;
+      }
+
+      // Arriving at cupboard to begin put-away animation
+      if (!kandy.onStairs && kandy.path.length === 0) {
+        const cupSlot = this.resolveStationSlot(dest, registry, kandy, allAgents);
+        if (!cupSlot) {
+          this.teardownSinkWashUp(callbacks, grid, allAgents);
+          return;
+        }
+        const dist = Math.hypot(kandy.position.x - cupSlot.anchorPos.x, kandy.position.z - cupSlot.anchorPos.z);
+        if (kandy.floor !== 0 || dist > 1.75) {
+          if (s.sinkWashRepathRetries < 3) {
+            s.sinkWashRepathRetries++;
+            const approach =
+              findNearestUnoccupiedWalkableTile(grid, cupSlot.approachTile, allAgents, kandy.id, 2) ??
+              cupSlot.approachTile;
+            if (kandy.walkToTile(grid, approach, 'Putting washed dishes back in cupboard 🍽️', allAgents)) return;
+          }
+          this.teardownSinkWashUp(callbacks, grid, allAgents);
+          return;
+        }
+        kandy.inScriptOverride = true;
+        kandy.yaw = cupSlot.facingYaw;
+        kandy.state = 'idle';
+        kandy.kandyAction = dest === 'low_cupboard' ? 'reach_low_cupboard' : 'reach_high_cupboard';
+        kandy.statusLabel =
+          dest === 'low_cupboard'
+            ? 'Putting clean frying pan in floor cupboard 🍳'
+            : 'Putting clean dishes in wall cupboard 🍽️';
+        s.sinkWashTimer = scaledDuration(1.15, 0.45);
+      }
+    }
   }
 
   teardownSinkWashUp(
@@ -895,19 +1438,81 @@ export class MealAndKitchenModule {
     const { kandy } = agents;
 
     if (s.mealPhase === 'idle') {
-      if (
+      // 1. Always check if an interrupted Breakfast can resume cleanly (even when autonomy is toggled off!)
+      if (s.pausedMeal) {
+        const canTick =
+          s.gingerIntruderPhase === 'idle' &&
+          !kandy.isOutdoors &&
+          !kandy.onStairs &&
+          !kandy.inScriptOverride &&
+          !this.isKandyBusyInCoreRoutine() &&
+          !s.leases.hasLease(kandy);
+        if (canTick) {
+          s.pausedMeal.resumeDelaySec -= dt;
+          if (s.pausedMeal.resumeDelaySec <= 0) {
+            this.tryResumePausedMeal(grid, registry, agents, allAgents, callbacks);
+          }
+        }
+      } else if (
         allowAuto &&
         isRoutineAutoEnabled('breakfast') &&
         isBreakfastWindow(timeOfDay, ukHour) &&
         s.breakfastCooldown <= 0 &&
         kandy.state !== 'napping' &&
-        !s.isAgentReservedForManual('kandy') &&
-        !s.pausedMeal
+        !s.isAgentReservedForManual('kandy')
       ) {
         const started = this.triggerKandyBreakfast(undefined, grid, registry, agents, allAgents, callbacks);
         if (!started) {
           s.breakfastCooldown = 25;
         }
+      }
+
+      // 2. Update persistent Dirty Kitchen Sink Wash-Up routine whenever no meal is active!
+      if (s.mealPhase === 'idle') {
+        this.updateSinkWashUp(dt, grid, registry, agents, allAgents, allowAuto, callbacks);
+      }
+      return;
+    }
+
+    if (s.mealPhase === 'to_parked_resume') {
+      s.mealHardTimeout -= dt;
+      if (s.mealHardTimeout <= 0) {
+        this.teardownMeal(callbacks, true, grid, allAgents);
+        return;
+      }
+      if (!kandy.onStairs && kandy.path.length === 0) {
+        const slot = this.resolveStationSlot(this.resumeParkedLocation, registry, kandy, allAgents);
+        const nearSurface =
+          !slot ||
+          (kandy.floor === 0 &&
+            Math.hypot(kandy.position.x - slot.anchorPos.x, kandy.position.z - slot.anchorPos.z) <= 1.75);
+        if (!nearSurface && slot) {
+          if (s.mealRepathRetries < 3) {
+            s.mealRepathRetries++;
+            const approach =
+              findNearestUnoccupiedWalkableTile(grid, slot.approachTile, allAgents, kandy.id, 2) ??
+              slot.approachTile;
+            if (kandy.walkToTile(grid, approach, 'Heading back to pick up breakfast 🍳', allAgents)) return;
+          }
+          // Still blocked -> preserve pausedMeal cleanly and retry shortly!
+          if (s.mealKind) {
+            s.pausedMeal = {
+              mealKind: s.mealKind,
+              stepIndex: s.mealStepIndex,
+              stepRemainingSec: this.resumeStepRemainingSec,
+              parkedLocation: this.resumeParkedLocation,
+              parkedCarriedItem: this.resumeCarriedItem,
+              parkedPropVisual: this.resumePropVisual,
+              counterItems: [...s.mealCounterItems],
+              hobPan: s.mealHobPan,
+              tableItems: [...s.mealTableItems],
+              resumeDelaySec: 2.0,
+            };
+          }
+          this.teardownMeal(callbacks, false, grid, allAgents);
+          return;
+        }
+        this.finishPickupAndResumeStep(grid, registry, kandy, allAgents, callbacks);
       }
       return;
     }
@@ -926,9 +1531,11 @@ export class MealAndKitchenModule {
     }
 
     if (s.mealPhase === 'walking_step') {
+      const overrideDur = this.resumeStepRemainingSec > 0 ? this.resumeStepRemainingSec : undefined;
       if (step.target === 'sofa') {
         if (kandy.state === 'sitting' && kandy.getActiveSlot()) {
-          this.enterPerformingStep(step, kandy.getActiveSlot()!, kandy, registry, callbacks);
+          this.resumeStepRemainingSec = 0;
+          this.enterPerformingStep(step, kandy.getActiveSlot()!, kandy, registry, callbacks, overrideDur);
           return;
         }
         if (!kandy.onStairs && kandy.path.length === 0 && !kandy.getActiveSlot()) {
@@ -960,7 +1567,8 @@ export class MealAndKitchenModule {
           this.teardownMeal(callbacks, true, grid, allAgents);
           return;
         }
-        this.enterPerformingStep(step, slot, kandy, registry, callbacks);
+        this.resumeStepRemainingSec = 0;
+        this.enterPerformingStep(step, slot, kandy, registry, callbacks, overrideDur);
       }
       return;
     }

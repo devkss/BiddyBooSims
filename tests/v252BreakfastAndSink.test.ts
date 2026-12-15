@@ -312,4 +312,161 @@ describe('Milestone 3 (V2.52) — Kandy Breakfast & Kitchen Sink Dirty-Dish Wash
     expect(h.agents.kandy.getActiveSlot()).toBeNull();
     expect(h.agents.kandy.position.y).toBeCloseTo(0, 2);
   });
+
+  it('Task 3A: Queen Rani Door Service mid-breakfast parks carried bowl on Coffee Table, lets Rani out/in, then Kandy resumes and finishes to Sink', () => {
+    const h = createMealHarness();
+    expect(
+      h.director.triggerKandyBreakfast('cereal_breakfast', h.grid, h.world, h.agents, h.allAgents, h.callbacks)
+    ).toBe(true);
+
+    // Advance until Kandy is seated on the sofa eating cereal!
+    for (let tick = 0; tick < 1800; tick++) {
+      h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'morning', 'clear', h.callbacks, false, undefined, 9);
+      for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'morning');
+      if (h.director.activeMealStepId === 'sofa_eat_cereal' && h.director.mealPhase === 'performing_step') {
+        break;
+      }
+    }
+    expect(h.director.activeMealStepId).toBe('sofa_eat_cereal');
+    expect(h.agents.kandy.getActiveSlot()).not.toBeNull();
+
+    // Queen Rani demands the Front Door right while Kandy is eating on the sofa!
+    expect(h.director.triggerRaniDoorService(h.grid, h.agents, h.allAgents, h.callbacks, 'front')).toBe(true);
+
+    let sawPausedWithTableBowl = false;
+    let sawDoorOpenedForRani = false;
+    let sawResumedBreakfast = false;
+
+    for (let tick = 0; tick < 3600; tick++) {
+      h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, true, 'morning', 'clear', h.callbacks, true, undefined, 9);
+      for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'morning');
+      if (h.doorState.front) sawDoorOpenedForRani = true;
+      const lastVfx = h.mealVfxHistory[h.mealVfxHistory.length - 1];
+      if (h.director.hasPausedMeal && lastVfx?.tableItems.includes('cereal_bowl')) {
+        sawPausedWithTableBowl = true;
+        // Seated reader/eater MUST have vacated sofa cleanly to floor y=0 when paused!
+        expect(h.agents.kandy.getActiveSlot()).toBeNull();
+        expect(h.agents.kandy.position.y).toBeCloseTo(0, 2);
+      }
+      if (sawPausedWithTableBowl && h.director.isMealActive) {
+        sawResumedBreakfast = true;
+      }
+      if (sawResumedBreakfast && !h.director.isMealActive && !h.director.hasPausedMeal && !h.director.isDoorServiceActive) {
+        break;
+      }
+    }
+
+    expect(sawDoorOpenedForRani).toBe(true);
+    expect(sawPausedWithTableBowl).toBe(true);
+    expect(sawResumedBreakfast).toBe(true);
+    expect(h.director.isMealActive).toBe(false);
+    expect(h.director.hasPausedMeal).toBe(false);
+    expect(h.director.dirtySinkItems).toContain('cereal_bowl');
+    expect(h.leases.hasLease(h.agents.kandy)).toBe(false);
+  });
+
+  it('Task 3B: Ginger Intruder raid while Kandy is in Kitchen parks breakfast on Counter, Kandy hides behind sofa, then resumes Breakfast after Ginger leaves', () => {
+    const h = createMealHarness();
+    // Place Billie in Living Room so Ginger enters Kitchen promptly!
+    h.agents.billie.position = { x: 8.5, y: 0, z: 3.5 };
+    expect(
+      h.director.triggerKandyBreakfast('cooked_breakfast', h.grid, h.world, h.agents, h.allAgents, h.callbacks)
+    ).toBe(true);
+
+    // Advance until Kandy is inside the Kitchen cooking sausages & eggs on the hob!
+    for (let tick = 0; tick < 1400; tick++) {
+      h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'morning', 'clear', h.callbacks, false, undefined, 9);
+      for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'morning');
+      if (h.director.activeMealStepId === 'hob_cook_breakfast' && h.director.mealPhase === 'performing_step') {
+        break;
+      }
+    }
+    expect(h.agents.kandy.currentRoom).toBe('kitchen');
+    expect(h.director.activeMealStepId).toBe('hob_cook_breakfast');
+
+    // Ginger Intruder sneaks through Back Door cat flap into Kitchen!
+    expect(h.director.triggerGingerIntruder(h.grid, h.world, h.agents, h.allAgents, h.callbacks)).toBe(true);
+
+    let sawKandyFleeingWithPausedMeal = false;
+    let sawResumedAfterGinger = false;
+
+    for (let tick = 0; tick < 4200; tick++) {
+      h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'morning', 'clear', h.callbacks, false, undefined, 9);
+      for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'morning');
+      if (h.director.hasPausedMeal && h.director.fleeingKitchenResidentIds.includes('kandy')) {
+        sawKandyFleeingWithPausedMeal = true;
+      }
+      if (sawKandyFleeingWithPausedMeal && !h.director.isGingerIntruderActive && h.director.isMealActive) {
+        sawResumedAfterGinger = true;
+      }
+      if (sawResumedAfterGinger && !h.director.isMealActive && !h.director.hasPausedMeal) {
+        break;
+      }
+    }
+
+    expect(sawKandyFleeingWithPausedMeal).toBe(true);
+    expect(sawResumedAfterGinger).toBe(true);
+    expect(h.director.isGingerIntruderActive).toBe(false);
+    expect(h.director.isMealActive).toBe(false);
+    expect(h.director.hasPausedMeal).toBe(false);
+    expect(h.director.dirtySinkItems).toContain('frying_pan');
+    expect(h.director.dirtySinkItems).toContain('breakfast_plate');
+    expect(h.leases.hasLease(h.agents.kandy)).toBe(false);
+  });
+
+  it('Task 3C: Kandy automatically washes persistent dirty Kitchen Sink dishes on next Kitchen visit, puts them back in cupboards, and preserves unwashed dishes on interruption', () => {
+    const h = createMealHarness();
+    // Run a Cooked Breakfast so dirtySinkItems has ['frying_pan', 'breakfast_plate']
+    expect(
+      h.director.triggerKandyBreakfast('cooked_breakfast', h.grid, h.world, h.agents, h.allAgents, h.callbacks)
+    ).toBe(true);
+    for (let tick = 0; tick < 3000; tick++) {
+      h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'morning', 'clear', h.callbacks, false, undefined, 9);
+      for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'morning');
+      if (!h.director.isMealActive) break;
+    }
+    expect(h.director.dirtySinkItems).toEqual(['frying_pan', 'breakfast_plate']);
+
+    // Interrupting mid-wash turns Kitchen Tap OFF and keeps dirtySinkItems intact in sink!
+    h.director.zeroAllAutoCooldowns();
+    expect(h.director.triggerKandySinkWashUp(h.grid, h.world, h.agents, h.allAgents, h.callbacks)).toBe(true);
+    for (let tick = 0; tick < 300; tick++) {
+      h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'afternoon', 'clear', h.callbacks);
+      for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
+      if (h.director.sinkWashPhase === 'washing') break;
+    }
+    expect(h.director.sinkWashPhase).toBe('washing');
+    expect(h.kitchenTapHistory[h.kitchenTapHistory.length - 1]).toBe(true);
+    h.director.cancelInterruptibleRoutinesForAgent('kandy', h.agents, h.world, h.callbacks, h.grid);
+    expect(h.director.isSinkWashActive).toBe(false);
+    expect(h.kitchenTapHistory[h.kitchenTapHistory.length - 1]).toBe(false);
+    expect(h.director.dirtySinkItems).toEqual(['frying_pan', 'breakfast_plate']); // Still dirty in sink!
+
+    // Now Kandy enters the Kitchen autonomously in the afternoon -> automatically washes up & puts away!
+    h.agents.kandy.position = { x: 2.8, y: 0, z: 2.5 };
+    h.director.zeroAllAutoCooldowns();
+    const seenWashActions = new Set<string>();
+    let sawWashingSuds = false;
+    let sawTapOn = false;
+
+    for (let tick = 0; tick < 2000; tick++) {
+      h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, true, 'afternoon', 'clear', h.callbacks);
+      for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
+      if (h.agents.kandy.kandyAction !== 'none') seenWashActions.add(h.agents.kandy.kandyAction);
+      const lastSink = h.sinkVfxHistory[h.sinkVfxHistory.length - 1];
+      if (lastSink?.washing) sawWashingSuds = true;
+      if (h.kitchenTapHistory[h.kitchenTapHistory.length - 1]) sawTapOn = true;
+      if (sawWashingSuds && !h.director.isSinkWashActive) break;
+    }
+
+    expect(sawWashingSuds).toBe(true);
+    expect(sawTapOn).toBe(true);
+    expect(h.kitchenTapHistory[h.kitchenTapHistory.length - 1]).toBe(false);
+    expect(seenWashActions.has('wash_dishes')).toBe(true);
+    expect(seenWashActions.has('reach_high_cupboard')).toBe(true);
+    expect(seenWashActions.has('reach_low_cupboard')).toBe(true);
+    expect(h.sounds).toContain('dish_wash');
+    expect(h.director.dirtySinkItems).toHaveLength(0);
+    expect(h.leases.hasLease(h.agents.kandy)).toBe(false);
+  });
 });

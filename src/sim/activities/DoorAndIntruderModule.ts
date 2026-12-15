@@ -130,6 +130,14 @@ export class DoorAndIntruderModule {
       this.host.teardownArcadeGame(grid, allAgents);
       recordSimTrace('interrupt', '👑 Rani Door preempted Kandy Arcade');
     }
+    if (this.state.mealPhase !== 'idle') {
+      this.host.pauseMealForInterruption('nearest', callbacks, grid, allAgents);
+      recordSimTrace('interrupt', '👑 Rani Door paused Kandy Breakfast (items parked)');
+    }
+    if (this.state.sinkWashPhase !== 'idle') {
+      this.host.teardownSinkWashUp(callbacks, grid, allAgents);
+      recordSimTrace('interrupt', '👑 Rani Door paused Kandy Sink Wash-Up');
+    }
   }
 
   private dispatchKandyToOpenDoorOut(
@@ -1691,6 +1699,12 @@ export class DoorAndIntruderModule {
       }
       if (id === 'kandy' && this.state.readingPhase !== 'idle') {
         this.host.pauseReadingForInterruption(callbacks, grid, allAgents);
+      }
+      if (id === 'kandy' && this.state.mealPhase !== 'idle') {
+        this.host.pauseMealForInterruption('counter', callbacks, grid, allAgents);
+      }
+      if (id === 'kandy' && this.state.sinkWashPhase !== 'idle') {
+        this.host.teardownSinkWashUp(callbacks, grid, allAgents);
       }
       if (id === 'kandy' && this.state.kandyTidyingPropId) {
         this.state.kandyTidyingPropId = null;

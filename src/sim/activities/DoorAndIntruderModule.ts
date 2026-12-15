@@ -401,6 +401,9 @@ export class DoorAndIntruderModule {
     if (petId === 'billie' && s.gingerIntruderPhase !== 'idle' && !s.billiePoliceDutyFinished) {
       return true;
     }
+    if (petId === 'billie' && s.billieSecurityPhase !== 'idle') {
+      return true;
+    }
     if (petId !== 'billie' && s.kitchenRefugees.has(petId)) return true;
     return false;
   }
@@ -539,6 +542,11 @@ export class DoorAndIntruderModule {
       .getAll()
       .find((o) => o.def.defId === 'pet_bowls' && o.floor === 0);
     if (!catBowls) return false;
+
+    // Preempt any routine Billie Security Walk cleanly so Officer Billie takes immediate emergency priority!
+    if (this.state.billieSecurityPhase !== 'idle') {
+      this.host.teardownBillieSecurityWalk(agents, callbacks, grid);
+    }
 
     ginger.floor = 0;
     ginger.isOutdoors = true;

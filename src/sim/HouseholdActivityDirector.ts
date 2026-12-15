@@ -12,6 +12,7 @@ import {
 import type { TimeOfDay, WeatherKind } from '../dialogue/types';
 import { AgentLeaseManager } from './AgentLeaseManager';
 import { BellyAndTugModule } from './activities/BellyAndTugModule';
+import { BillieSecurityWalkModule } from './activities/BillieSecurityWalkModule';
 import { DoorAndIntruderModule } from './activities/DoorAndIntruderModule';
 import { KandyRoutinesModule } from './activities/KandyRoutinesModule';
 import { MiloAndTidyModule } from './activities/MiloAndTidyModule';
@@ -24,6 +25,7 @@ import {
   type ActivityCallbacks,
   type ActivityHost,
   type BellyRubPhase,
+  type BillieSecurityWalkPhase,
   type CatFlapPetId,
   type DoorServicePhase,
   type ExteriorDoorKind,
@@ -57,6 +59,7 @@ export type {
   ActivityAgents,
   ActivityCallbacks,
   BellyRubPhase,
+  BillieSecurityWalkPhase,
   ExteriorDoorKind,
   GardenFlowerKind,
   GingerIntruderPhase,
@@ -89,6 +92,7 @@ export class HouseholdActivityDirector {
   private readonly miloAndTidy: MiloAndTidyModule;
   private readonly pranks: PetPranksAndMirrorModule;
   private readonly bellyAndTug: BellyAndTugModule;
+  private readonly billieSecurity: BillieSecurityWalkModule;
 
   constructor(leases: AgentLeaseManager = new AgentLeaseManager()) {
     this.state = new ActivityState(leases);
@@ -116,6 +120,8 @@ export class HouseholdActivityDirector {
       teardownBellyRoll: (agents) => this.bellyAndTug.teardownBellyRoll(agents),
       teardownMiloTugRope: (agents, registry, callbacks, grid) =>
         this.bellyAndTug.teardownMiloTugRope(agents, registry, callbacks, grid),
+      teardownBillieSecurityWalk: (agents, callbacks, grid) =>
+        this.billieSecurity.teardownSecurityWalk(agents, callbacks, grid),
     };
 
     this.doors = new DoorAndIntruderModule(this.state, this.outdoor, host);
@@ -123,6 +129,7 @@ export class HouseholdActivityDirector {
     this.miloAndTidy = new MiloAndTidyModule(this.state);
     this.pranks = new PetPranksAndMirrorModule(this.state, this.outdoor, host);
     this.bellyAndTug = new BellyAndTugModule(this.state);
+    this.billieSecurity = new BillieSecurityWalkModule(this.state);
   }
 
   get leases(): AgentLeaseManager {
@@ -330,6 +337,14 @@ export class HouseholdActivityDirector {
     };
   }
 
+  get isBillieSecurityWalkActive(): boolean {
+    return this.state.billieSecurityPhase !== 'idle';
+  }
+
+  get billieSecurityWalkPhase(): BillieSecurityWalkPhase {
+    return this.state.billieSecurityPhase;
+  }
+
   // ==================== HOME POSITIONS, TEARDOWNS & SET SCENE COORDINATION ====================
   syncHomePositions(registry: WorldRegistry): void {
     for (const obj of registry.getAll()) {
@@ -391,6 +406,7 @@ export class HouseholdActivityDirector {
     this.kandy.teardownKandyCoffee(agents, callbacks);
     this.bellyAndTug.teardownBellyRoll(agents);
     this.bellyAndTug.teardownMiloTugRope(agents, registry, callbacks, grid);
+    this.billieSecurity.teardownSecurityWalk(agents, callbacks, grid);
     this.state.pendingRaniDoorOut = null;
     this.state.pendingBilliePraises = [];
     this.state.kandyTidyingPropId = null;
@@ -489,6 +505,9 @@ export class HouseholdActivityDirector {
         this.miloAndTidy.teardownMiloGuard(agents, registry, callbacks, grid);
       }
     } else if (agentId === 'billie') {
+      if (this.state.billieSecurityPhase !== 'idle') {
+        this.billieSecurity.teardownSecurityWalk(agents, callbacks, grid);
+      }
       if (this.state.guardPhase !== 'idle' && this.state.guardThief?.id === 'billie') {
         this.miloAndTidy.teardownMiloGuard(agents, registry, callbacks, grid);
       }
@@ -550,6 +569,9 @@ export class HouseholdActivityDirector {
     }
     if (involved.has('billie') && this.state.catFlapTrips.has('billie')) {
       this.doors.finishCatFlapTrip(agents.billie, callbacks);
+    }
+    if (involved.has('billie') && this.state.billieSecurityPhase !== 'idle') {
+      this.billieSecurity.teardownSecurityWalk(agents, callbacks, grid);
     }
     if (involved.has('milo') && this.state.catFlapTrips.has('milo')) {
       this.doors.finishCatFlapTrip(agents.milo, callbacks);
@@ -874,6 +896,30 @@ export class HouseholdActivityDirector {
     );
   }
 
+  triggerBillieSecurityWalk(
+    grid: NavGrid,
+    registry: WorldRegistry,
+    props: TabletopPropManager,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks,
+    weather: WeatherKind = 'clear',
+    timeOfDay: TimeOfDay = 'afternoon',
+    allowNapping = true
+  ): boolean {
+    return this.billieSecurity.triggerBillieSecurityWalk(
+      grid,
+      registry,
+      props,
+      agents,
+      allAgents,
+      callbacks,
+      weather,
+      timeOfDay,
+      allowNapping
+    );
+  }
+
   // ==================== FIXED-STEP UPDATE ====================
   update(
     dt: number,
@@ -909,6 +955,7 @@ export class HouseholdActivityDirector {
     if (s.raniMirrorCooldown > 0) s.raniMirrorCooldown -= dt;
     if (s.bellyCooldown > 0) s.bellyCooldown -= dt;
     if (s.tugCooldown > 0) s.tugCooldown -= dt;
+    if (s.billieSecurityCooldown > 0) s.billieSecurityCooldown -= dt;
     if (s.catFlapCloseTimer > 0) {
       s.catFlapCloseTimer -= dt;
       if (s.catFlapCloseTimer <= 0) {
@@ -1055,6 +1102,18 @@ export class HouseholdActivityDirector {
       allAgents,
       allowAuto,
       timeOfDay,
+      callbacks
+    );
+    this.billieSecurity.updateBillieSecurityWalk(
+      dt,
+      grid,
+      registry,
+      props,
+      agents,
+      allAgents,
+      allowAuto,
+      timeOfDay,
+      weather,
       callbacks
     );
     } finally {

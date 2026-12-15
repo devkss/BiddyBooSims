@@ -173,4 +173,179 @@ describe('Milestone 1 (V2.50) — Calmer Pace & Billie Security Walk', () => {
     expect(metrics.maxRaniNapSec).toBeGreaterThanOrEqual(16);
     expect(metrics.miloBlanketNapSec).toBeGreaterThanOrEqual(10);
   });
+
+  it('Task 2A: Billie Security Walk patrols indoor rooms + garden perimeter via cat flap in clear daytime and releases lease cleanly', () => {
+    const h = createHarness();
+
+    expect(
+      h.director.triggerBillieSecurityWalk(
+        h.grid,
+        h.world,
+        h.props,
+        h.agents,
+        h.allAgents,
+        h.callbacks,
+        'clear',
+        'afternoon'
+      )
+    ).toBe(true);
+    expect(h.director.isBillieSecurityWalkActive).toBe(true);
+
+    const visitedRooms = new Set<string>();
+    let sawOutdoors = false;
+    let sawWestLawn = false;
+    let sawFrontGarden = false;
+
+    for (let tick = 0; tick < 2400; tick++) {
+      h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'afternoon', 'clear', h.callbacks);
+      for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
+      if (!h.agents.billie.isOutdoors && !h.agents.billie.onStairs) {
+        visitedRooms.add(h.agents.billie.currentRoom);
+      }
+      if (h.agents.billie.isOutdoors) {
+        sawOutdoors = true;
+        if (h.agents.billie.position.x < -3.0) sawWestLawn = true;
+        if (h.agents.billie.position.x > 13.0) sawFrontGarden = true;
+      }
+      if (!h.director.isBillieSecurityWalkActive) break;
+    }
+
+    expect(h.director.isBillieSecurityWalkActive).toBe(false);
+    expect(h.director.billieSecurityWalkPhase).toBe('idle');
+    expect(visitedRooms.has('kitchen')).toBe(true);
+    expect(visitedRooms.has('living_room')).toBe(true);
+    expect(visitedRooms.has('bedroom_1')).toBe(true);
+    expect(visitedRooms.has('bathroom')).toBe(true);
+    expect(sawOutdoors).toBe(true);
+    expect(sawWestLawn).toBe(true);
+    expect(sawFrontGarden).toBe(true);
+    expect(h.flaps).toContain(-1);
+    expect(h.flaps).toContain(1);
+    expect(h.agents.billie.isOutdoors).toBe(false);
+    expect(h.agents.billie.inScriptOverride).toBe(false);
+    expect(h.agents.billie.isSecurityMode).toBe(false);
+    expect(h.leases.hasLease(h.agents.billie)).toBe(false);
+
+    const billieLines = h.bubbles.filter((b) => b.speakerId === 'billie').map((b) => b.text.toLowerCase());
+    expect(billieLines.some((l) => l.includes('clear') || l.includes('secure'))).toBe(true);
+  });
+
+  it('Task 2B: Billie Security Walk specifically remarks on knocked tabletop props AND Raja shredded bathroom toilet paper', () => {
+    const h = createHarness();
+    // Knock a Living Room coffee table mug onto the floor and spawn Bathroom TP mess
+    expect(h.props.knockProp('coffee_table_mug', 'raja')).toBe(true);
+    for (let i = 0; i < 30; i++) h.props.update(0.05, h.world);
+    expect(h.props.getKnocked().some((p) => p.id === 'coffee_table_mug')).toBe(true);
+    h.director.spawnBathroomTpMessNow(h.callbacks);
+
+    expect(
+      h.director.triggerBillieSecurityWalk(
+        h.grid,
+        h.world,
+        h.props,
+        h.agents,
+        h.allAgents,
+        h.callbacks,
+        'rain',
+        'afternoon'
+      )
+    ).toBe(true);
+
+    for (let tick = 0; tick < 1600; tick++) {
+      h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'afternoon', 'rain', h.callbacks);
+      for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
+      if (!h.director.isBillieSecurityWalkActive) break;
+    }
+
+    expect(h.director.isBillieSecurityWalkActive).toBe(false);
+    const billieLines = h.bubbles.filter((b) => b.speakerId === 'billie').map((b) => b.text.toLowerCase());
+    expect(billieLines.some((l) => l.includes('coffee mug') || l.includes('knocked'))).toBe(true);
+    expect(billieLines.some((l) => l.includes('loo roll') || l.includes('toilet paper'))).toBe(true);
+  });
+
+  it('Task 2C: Billie Security Walk skips outdoor garden perimeter cleanly during rain or night', () => {
+    for (const scenario of [
+      { weather: 'rain' as const, timeOfDay: 'afternoon' as const },
+      { weather: 'clear' as const, timeOfDay: 'night' as const },
+    ]) {
+      const h = createHarness();
+      expect(
+        h.director.triggerBillieSecurityWalk(
+          h.grid,
+          h.world,
+          h.props,
+          h.agents,
+          h.allAgents,
+          h.callbacks,
+          scenario.weather,
+          scenario.timeOfDay
+        )
+      ).toBe(true);
+
+      let sawOutdoors = false;
+      for (let tick = 0; tick < 1600; tick++) {
+        h.director.update(
+          0.05,
+          h.grid,
+          h.world,
+          h.props,
+          h.agents,
+          h.allAgents,
+          false,
+          scenario.timeOfDay,
+          scenario.weather,
+          h.callbacks
+        );
+        for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, scenario.timeOfDay);
+        if (h.agents.billie.isOutdoors) sawOutdoors = true;
+        if (!h.director.isBillieSecurityWalkActive) break;
+      }
+
+      expect(h.director.isBillieSecurityWalkActive).toBe(false);
+      expect(sawOutdoors).toBe(false);
+      expect(h.flaps).toHaveLength(0);
+      expect(h.leases.hasLease(h.agents.billie)).toBe(false);
+    }
+  });
+
+  it('Task 2D: preemption mid-patrol by Ginger Intruder (indoors) or Set Scene (outdoors) grounds Billie safely with zero stuck state', () => {
+    // 1. Ginger Intruder preempts Billie indoors mid-patrol
+    const h1 = createHarness();
+    h1.agents.billie.position = { x: 8.25, y: 0, z: 2.75 }; // Living Room
+    expect(
+      h1.director.triggerBillieSecurityWalk(h1.grid, h1.world, h1.props, h1.agents, h1.allAgents, h1.callbacks, 'clear', 'afternoon')
+    ).toBe(true);
+    expect(h1.director.isBillieSecurityWalkActive).toBe(true);
+    expect(
+      h1.director.triggerGingerIntruder(h1.grid, h1.world, h1.agents, h1.allAgents, h1.callbacks)
+    ).toBe(true);
+    expect(h1.director.isBillieSecurityWalkActive).toBe(false);
+    expect(h1.director.isGingerIntruderActive).toBe(true);
+
+    // 2. Set Scene preemption while Billie is OUTDOORS on the garden perimeter!
+    const h2 = createHarness();
+    expect(
+      h2.director.triggerBillieSecurityWalk(h2.grid, h2.world, h2.props, h2.agents, h2.allAgents, h2.callbacks, 'clear', 'afternoon')
+    ).toBe(true);
+
+    let reachedOutdoors = false;
+    for (let tick = 0; tick < 2000; tick++) {
+      h2.director.update(0.05, h2.grid, h2.world, h2.props, h2.agents, h2.allAgents, false, 'afternoon', 'clear', h2.callbacks);
+      for (const a of h2.allAgents) a.update(0.05, h2.grid, h2.world, h2.allAgents, false, 'afternoon');
+      if (h2.agents.billie.isOutdoors && h2.agents.billie.position.x < -2.0) {
+        reachedOutdoors = true;
+        break;
+      }
+    }
+    expect(reachedOutdoors).toBe(true);
+
+    h2.director.tidyForSetScene(['billie'], h2.agents, h2.world, h2.callbacks, h2.grid);
+    expect(h2.director.isBillieSecurityWalkActive).toBe(false);
+    expect(h2.agents.billie.isOutdoors).toBe(false);
+    expect(h2.agents.billie.inScriptOverride).toBe(false);
+    expect(h2.agents.billie.isSecurityMode).toBe(false);
+    expect(h2.agents.billie.floor).toBe(0);
+    expect(h2.agents.billie.position.y).toBe(0);
+    expect(h2.leases.hasLease(h2.agents.billie)).toBe(false);
+  });
 });

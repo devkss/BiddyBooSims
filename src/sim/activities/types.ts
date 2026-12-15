@@ -236,6 +236,17 @@ export type MiloTugPhase =
   | 'returning_rope'
   | 'sulking';
 
+export type BillieSecurityWalkPhase =
+  | 'idle'
+  | 'walking_indoor'
+  | 'scanning_room'
+  | 'to_flap_out'
+  | 'pushing_out'
+  | 'patrolling_garden'
+  | 'scanning_garden'
+  | 'to_flap_in'
+  | 'pushing_in';
+
 export interface MiloTugOptions {
   /** Optional per-cat accept/refuse overrides (for deterministic tests or directed play) */
   forcedDecisions?: Partial<Record<TugCatId, boolean>>;
@@ -686,6 +697,16 @@ export class ActivityState {
   tugForcedDecisions: Partial<Record<TugCatId, boolean>> | null = null;
   tugForcedRoundWinners: ReadonlyArray<'milo' | 'cat'> | null = null;
 
+  // 15. Billie's Regular Room & Garden Security Walk Patrol (V2.50)
+  billieSecurityPhase: BillieSecurityWalkPhase = 'idle';
+  billieSecurityStopIdx = 0;
+  billieSecurityGardenIdx = 0;
+  billieSecurityIncludeGarden = false;
+  billieSecurityTimer = 0;
+  billieSecurityHardTimeout = 0;
+  billieSecurityCooldown = 68;
+  billieSecurityRepathRetries = 0;
+
   /** Per-tick predicate supplied by main.ts/ManualActionQueue so autonomous Tier 4 routines yield to queued Tier 3 player commands. */
   isAgentReservedForManual: (agentId: string) => boolean = () => false;
 
@@ -710,6 +731,7 @@ export class ActivityState {
     this.raniMirrorCooldown = Math.max(this.raniMirrorCooldown, b + 7.0);
     this.bellyCooldown = Math.max(this.bellyCooldown, b + 7.5);
     this.tugCooldown = Math.max(this.tugCooldown, b + 8.1);
+    this.billieSecurityCooldown = Math.max(this.billieSecurityCooldown, b + 8.7);
   }
 
   getAutoCooldownSnapshot(): Record<string, number> {
@@ -728,6 +750,7 @@ export class ActivityState {
       raniMirror: this.raniMirrorCooldown,
       belly: this.bellyCooldown,
       tug: this.tugCooldown,
+      billieSecurityWalk: this.billieSecurityCooldown,
     };
   }
 
@@ -747,6 +770,7 @@ export class ActivityState {
     this.raniMirrorCooldown = 0;
     this.bellyCooldown = 0;
     this.tugCooldown = 0;
+    this.billieSecurityCooldown = 0;
   }
 
   /** Live phase snapshot for every household routine (powers Test Harness live monitor). */
@@ -769,6 +793,7 @@ export class ActivityState {
       raniMirror: this.raniMirrorPhase,
       belly: this.bellyPhase === 'idle' ? 'idle' : `${this.bellyPhase}(${this.bellyPetId ?? '?'})`,
       tug: this.tugPhase === 'idle' ? 'idle' : `${this.tugPhase}(r${this.tugRound})`,
+      billieSecurityWalk: this.billieSecurityPhase,
     };
   }
 }
@@ -821,6 +846,11 @@ export interface ActivityHost {
   teardownMiloTugRope(
     agents: ActivityAgents,
     registry: WorldRegistry,
+    callbacks: ActivityCallbacks,
+    grid?: NavGrid
+  ): void;
+  teardownBillieSecurityWalk(
+    agents: ActivityAgents,
     callbacks: ActivityCallbacks,
     grid?: NavGrid
   ): void;

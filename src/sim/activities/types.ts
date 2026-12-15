@@ -449,8 +449,8 @@ export const LAWN_SQUIRREL_ROUTES: Record<ExteriorDoorKind, Array<{ x: number; z
 };
 
 export const LAWN_SQUIRREL_ESCAPE: Record<ExteriorDoorKind, { x: number; z: number }> = {
-  back: { x: -7.65, z: 5.55 }, // Darts straight into the West flowerbed garden bush by the Summer House!
-  front: { x: 13.95, z: 5.85 }, // Darts straight into the sunny Front-garden corner shrub!
+  back: { x: -7.65, z: 5.04 }, // Darts safely to the West flowerbed hedge edge (strictly north of South timber fence!)
+  front: { x: 13.95, z: 5.75 }, // Darts safely to the sunny Front-garden corner shrub (strictly inside brick walls!)
 };
 
 // Wide spread of open green lawn spots (West Garden Lawn + South Lawn for back door; clear Front yard for front door!)

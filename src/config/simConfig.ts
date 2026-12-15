@@ -33,6 +33,8 @@ export type RoutineKey =
   | 'readingBook'
   | 'breakfast'
   | 'sinkWashUp'
+  | 'gardenSmoke'
+  | 'gardenChase'
   | 'setScenes'
   | 'ambientChat';
 
@@ -84,6 +86,8 @@ export interface RoutineDurationConfig {
   breakfastCookSec: number;
   breakfastEatSec: number;
   sinkWashSec: number;
+  patioSnoozeSec: number;
+  lawnRollSec: number;
 }
 
 export interface RoutineProbabilityConfig {
@@ -203,6 +207,8 @@ export function createDefaultSimConfig(): SimConfig {
       readingBook: { enabled: true, cooldownSec: 72 },
       breakfast: { enabled: true, cooldownSec: 210 },
       sinkWashUp: { enabled: true, cooldownSec: 18 },
+      gardenSmoke: { enabled: true, cooldownSec: 75 },
+      gardenChase: { enabled: true, cooldownSec: 68 },
       setScenes: { enabled: true, cooldownSec: 115 },
       ambientChat: { enabled: true, cooldownSec: 20 },
     },
@@ -232,6 +238,8 @@ export function createDefaultSimConfig(): SimConfig {
       breakfastCookSec: 6.5,
       breakfastEatSec: 12.0,
       sinkWashSec: 7.5,
+      patioSnoozeSec: 10.0,
+      lawnRollSec: 6.5,
     },
     probabilities: {
       toiletPooChance: 0.5,
@@ -447,6 +455,8 @@ export function sanitizeSimConfig(raw: unknown): SimConfig {
     breakfastCookSec: readNum(dur, 'breakfastCookSec', def.durations.breakfastCookSec, 2.5, 20.0),
     breakfastEatSec: readNum(dur, 'breakfastEatSec', def.durations.breakfastEatSec, 4.0, 30.0),
     sinkWashSec: readNum(dur, 'sinkWashSec', def.durations.sinkWashSec, 2.5, 20.0),
+    patioSnoozeSec: readNum(dur, 'patioSnoozeSec', def.durations.patioSnoozeSec, 4.0, 30.0),
+    lawnRollSec: readNum(dur, 'lawnRollSec', def.durations.lawnRollSec, 3.0, 20.0),
   };
 
   cfg.probabilities = {

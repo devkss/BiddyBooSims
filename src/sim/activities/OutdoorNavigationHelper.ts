@@ -11,24 +11,21 @@ import type { NavGrid } from '../NavGrid';
 import { findNearestUnoccupiedWalkableTile } from '../Occupancy';
 import type { WorldRegistry } from '../WorldRegistry';
 import {
-  FRONT_GATE_IN,
-  FRONT_GATE_OUT,
+  clampPointClearOfGroundObstacles,
+  computeNextOutdoorSteerPoint,
+  hasClearOutdoorLineOfSight,
+  segmentCrossesAnyFenceOrWall,
+  segmentIntersectsRect2D,
+  type OutdoorNavMode,
+} from './OutdoorWorldGraph';
+import {
   GRASS_Y,
   LAWN_BIRD_ROUTES,
   LAWN_POO_SPOTS,
   LAWN_SQUIRREL_ESCAPE,
   LAWN_SQUIRREL_ROUTES,
   MIN_OUTDOOR_CHASE_GAP_M,
-  NE_LIVING_CORNER_GATE,
-  OUTDOOR_FRONT_EAST_WALL_OBSTACLE,
-  OUTDOOR_KITCHEN_OBSTACLE,
   OUTDOOR_LIVING_OBSTACLE,
-  OUTDOOR_WEST_PATIO_FURNITURE_OBSTACLE,
-  OUTDOOR_WEST_SOUTH_FENCE_OBSTACLE,
-  SE_LIVING_CORNER_GATE,
-  SW_KITCHEN_CORNER_GATE,
-  SW_LIVING_CORNER_GATE,
-  WEST_LAWN_ENTRY_GATE,
   type ActivityAgents,
   type ActivityCallbacks,
   type ActivityState,
@@ -39,36 +36,7 @@ import {
   type StoredItemHome,
 } from './types';
 
-export function segmentIntersectsRect2D(
-  ax: number,
-  az: number,
-  bx: number,
-  bz: number,
-  rect: { minX: number; maxX: number; minZ: number; maxZ: number }
-): boolean {
-  const dx = bx - ax;
-  const dz = bz - az;
-  let t0 = 0;
-  let t1 = 1;
-  const clip = (p: number, q: number): boolean => {
-    if (Math.abs(p) < 1e-8) return q >= 0;
-    const r = q / p;
-    if (p < 0) {
-      if (r > t1) return false;
-      if (r > t0) t0 = r;
-    } else {
-      if (r < t0) return false;
-      if (r < t1) t1 = r;
-    }
-    return true;
-  };
-  return (
-    clip(-dx, ax - rect.minX) &&
-    clip(dx, rect.maxX - ax) &&
-    clip(-dz, az - rect.minZ) &&
-    clip(dz, rect.maxZ - az)
-  );
-}
+export { segmentIntersectsRect2D };
 
 export function maybeTriggerPetRoutineComment(
     room: string,
@@ -136,8 +104,11 @@ export function pickEvadingRoutePoint(
 export function enforcePreySafeGap(
     preyPos: { x: number; y: number; z: number },
     petPos: { x: number; z: number },
-    minGap: number
+    minGap: number,
+    allowOverFences = false
   ): void {
+    const prevX = preyPos.x;
+    const prevZ = preyPos.z;
     const dx = preyPos.x - petPos.x;
     const dz = preyPos.z - petPos.z;
     const d = Math.hypot(dx, dz);
@@ -161,6 +132,31 @@ export function enforcePreySafeGap(
       }
       preyPos.x = candX;
       preyPos.z = candZ;
+      if (!allowOverFences) {
+        clampPointClearOfGroundObstacles(preyPos, { x: prevX, z: prevZ });
+        if (!hasClearOutdoorLineOfSight(prevX, prevZ, preyPos.x, preyPos.z, 'ground')) {
+          // Try rotating the push vector to preserve minGap without crossing a fence or wall!
+          let rescued = false;
+          for (const ang of [Math.PI / 3, -Math.PI / 3, (Math.PI * 2) / 3, -(Math.PI * 2) / 3, Math.PI / 2, -Math.PI / 2]) {
+            const c = Math.cos(ang);
+            const s = Math.sin(ang);
+            const rx = nx * c - nz * s;
+            const rz = nx * s + nz * c;
+            const tx = petPos.x + rx * minGap;
+            const tz = petPos.z + rz * minGap;
+            if (hasClearOutdoorLineOfSight(prevX, prevZ, tx, tz, 'ground')) {
+              preyPos.x = tx;
+              preyPos.z = tz;
+              rescued = true;
+              break;
+            }
+          }
+          if (!rescued) {
+            preyPos.x = prevX;
+            preyPos.z = prevZ;
+          }
+        }
+      }
     }
   }
 
@@ -188,49 +184,30 @@ export function pursueOutdoorAtSafeGap(
   }
 
   /**
-   * Moves an outdoor pet smoothly toward `target` while automatically steering around the
-   * L-shaped house corners (Living Room wall + Photo Fridge-Freezer & Kitchen walls) so NO
-   * outdoor cat or dog ever cuts through a wall or furniture on the way out or back!
+   * Moves an outdoor pet or human smoothly toward `target` using the unified `OutdoorWorldGraph`
+   * visibility router so NO character ever clips brick walls, timber fences, patio furniture,
+   * Summer House, wheelie bins, feeders, or the parked BMW!
    */
 export function glideOutdoorAroundHouse(
     agent: CharacterAgent,
     target: { x: number; y: number; z: number },
     speed: number,
-    dt: number
+    dt: number,
+    mode: OutdoorNavMode = 'ground',
+    ignoreObstacleId?: string
   ): boolean {
-    const ax = agent.position.x;
-    const az = agent.position.z;
-    const bx = target.x;
-    const bz = target.z;
-
-    let steerTarget = target;
-    if (segmentIntersectsRect2D(ax, az, bx, bz, OUTDOOR_LIVING_OBSTACLE)) {
-      if (ax < OUTDOOR_LIVING_OBSTACLE.minX || bx < OUTDOOR_LIVING_OBSTACLE.minX) {
-        steerTarget = SW_LIVING_CORNER_GATE;
-      } else if (az > 3.5 || bz > 3.5) {
-        steerTarget = SE_LIVING_CORNER_GATE;
-      } else {
-        steerTarget = NE_LIVING_CORNER_GATE;
-      }
-    } else if (segmentIntersectsRect2D(ax, az, bx, bz, OUTDOOR_FRONT_EAST_WALL_OBSTACLE)) {
-      steerTarget = bx > ax ? FRONT_GATE_OUT : FRONT_GATE_IN;
-    } else if (
-      ax < -2.45 &&
-      (segmentIntersectsRect2D(ax, az, bx, bz, OUTDOOR_WEST_PATIO_FURNITURE_OBSTACLE) ||
-        segmentIntersectsRect2D(ax, az, bx, bz, OUTDOOR_WEST_SOUTH_FENCE_OBSTACLE))
-    ) {
-      steerTarget = WEST_LAWN_ENTRY_GATE;
-    } else if (segmentIntersectsRect2D(ax, az, bx, bz, OUTDOOR_KITCHEN_OBSTACLE)) {
-      steerTarget = SW_KITCHEN_CORNER_GATE;
-    } else if (
-      segmentIntersectsRect2D(ax, az, bx, bz, OUTDOOR_WEST_PATIO_FURNITURE_OBSTACLE) ||
-      segmentIntersectsRect2D(ax, az, bx, bz, OUTDOOR_WEST_SOUTH_FENCE_OBSTACLE)
-    ) {
-      steerTarget = WEST_LAWN_ENTRY_GATE;
-    }
-
-    const reachedSteer = glideAgentToward(agent, steerTarget, speed, dt);
-    return steerTarget === target && reachedSteer;
+    const steerTarget = computeNextOutdoorSteerPoint(
+      agent.position.x,
+      agent.position.z,
+      target.x,
+      target.z,
+      target.y,
+      mode,
+      ignoreObstacleId
+    );
+    const isFinalTarget = Math.hypot(steerTarget.x - target.x, steerTarget.z - target.z) <= 0.02;
+    const reachedSteer = glideAgentToward(agent, isFinalTarget ? target : steerTarget, speed, dt);
+    return isFinalTarget && reachedSteer;
   }
 
 export function glideAgentToward(
@@ -603,11 +580,28 @@ export class OutdoorActivityHelper {
           run.birdTarget = { x: evade.x, y: GRASS_Y, z: evade.z };
         }
 
-        // Bird hops briskly in playful parabolic flutter arcs across the green grass (>= 5.5s chase!)
+        // Bird hops briskly on clear lawn OR rises cleanly OVER fences/walls when crossing!
         const hopSpeed = curGap < 2.2 ? 2.25 : 1.75;
-        const dxB = run.birdTarget.x - run.birdPos.x;
-        const dzB = run.birdTarget.z - run.birdPos.z;
-        const distB = Math.hypot(dxB, dzB);
+        const steerB = computeNextOutdoorSteerPoint(
+          run.birdPos.x,
+          run.birdPos.z,
+          run.birdTarget.x,
+          run.birdTarget.z,
+          GRASS_Y,
+          'air'
+        );
+        const crossingFence = segmentCrossesAnyFenceOrWall(
+          run.birdPos.x,
+          run.birdPos.z,
+          steerB.x,
+          steerB.z
+        );
+        const dxGoal = run.birdTarget.x - run.birdPos.x;
+        const dzGoal = run.birdTarget.z - run.birdPos.z;
+        const distB = Math.hypot(dxGoal, dzGoal);
+        const dxB = steerB.x - run.birdPos.x;
+        const dzB = steerB.z - run.birdPos.z;
+        const distSteer = Math.hypot(dxB, dzB);
         run.birdHopProgress = (run.birdHopProgress + dt * 2.8) % 1;
 
         const minChaseSec = scaledDuration(getSimConfig().durations.outdoorChaseMinSec, 1.5);
@@ -649,18 +643,26 @@ export class OutdoorActivityHelper {
           const nextPt = pickEvadingRoutePoint(route, cat.position, run.birdPos, this.state.lawnSpotSeq++);
           run.birdTarget = { x: nextPt.x, y: GRASS_Y, z: nextPt.z };
           callbacks.playSound?.('bird_chirp');
-        } else {
-          const stepB = Math.min(distB, hopSpeed * dt);
-          run.birdPos.x += (dxB / distB) * stepB;
-          run.birdPos.z += (dzB / distB) * stepB;
+        } else if (crossingFence && run.birdPos.y < 1.38) {
+          // Lift cleanly into the air BEFORE flying across a garden wall or fence!
+          run.birdPos.y = Math.min(1.52, run.birdPos.y + dt * 5.2);
+          if (distSteer > 0.01) run.birdYaw = Math.atan2(dxB, dzB);
+        } else if (distSteer > 0.01) {
+          const stepB = Math.min(distSteer, hopSpeed * dt);
+          run.birdPos.x += (dxB / distSteer) * stepB;
+          run.birdPos.z += (dzB / distSteer) * stepB;
           run.birdYaw = Math.atan2(dxB, dzB);
         }
 
         // Cat chases briskly while keeping >= 1.55m trailing distance & routing cleanly around house!
         pursueOutdoorAtSafeGap(cat, run.birdPos, 1.9, MIN_OUTDOOR_CHASE_GAP_M, dt);
         // Enforce strict >= 1.55m separation AFTER both move so reported positions never drop under 1.5m!
-        enforcePreySafeGap(run.birdPos, cat.position, MIN_OUTDOOR_CHASE_GAP_M);
-        run.birdPos.y = GRASS_Y + Math.sin(run.birdHopProgress * Math.PI) * 0.24;
+        enforcePreySafeGap(run.birdPos, cat.position, MIN_OUTDOOR_CHASE_GAP_M, crossingFence && run.birdPos.y >= 1.35);
+        if (crossingFence) {
+          run.birdPos.y = Math.max(run.birdPos.y, 1.46 + Math.sin(run.birdHopProgress * Math.PI) * 0.22);
+        } else {
+          run.birdPos.y = GRASS_Y + Math.sin(run.birdHopProgress * Math.PI) * 0.24;
+        }
         callbacks.setGardenBirdState?.(true, run.birdPos, run.birdYaw, true);
         return false;
       }
@@ -724,10 +726,12 @@ export class OutdoorActivityHelper {
 
       if (run.subPhase === 'bird_fly_away') {
         run.timer -= dt;
-        // Bird flaps straight up and away into the sky!
-        run.birdPos.y += dt * 3.1;
-        run.birdPos.x += Math.sin(run.birdYaw) * dt * 2.0;
-        run.birdPos.z += Math.cos(run.birdYaw) * dt * 2.0;
+        // Bird climbs sharply over fences/walls first, then sails away into the sky!
+        run.birdPos.y += dt * 3.8;
+        if (run.birdPos.y >= 1.32) {
+          run.birdPos.x += Math.sin(run.birdYaw) * dt * 2.0;
+          run.birdPos.z += Math.cos(run.birdYaw) * dt * 2.0;
+        }
         callbacks.setGardenBirdState?.(true, run.birdPos, run.birdYaw, true);
         cat.faceToward({ x: run.birdPos.x, y: GRASS_Y, z: run.birdPos.z });
 
@@ -752,9 +756,18 @@ export class OutdoorActivityHelper {
         }
 
         const boundSpeed = curGap < 2.2 ? 2.55 : 2.15;
-        const dxS = run.birdTarget.x - run.birdPos.x;
-        const dzS = run.birdTarget.z - run.birdPos.z;
-        const distS = Math.hypot(dxS, dzS);
+        const steerS = computeNextOutdoorSteerPoint(
+          run.birdPos.x,
+          run.birdPos.z,
+          run.birdTarget.x,
+          run.birdTarget.z,
+          GRASS_Y,
+          'ground'
+        );
+        const distS = Math.hypot(run.birdTarget.x - run.birdPos.x, run.birdTarget.z - run.birdPos.z);
+        const dxS = steerS.x - run.birdPos.x;
+        const dzS = steerS.z - run.birdPos.z;
+        const distSteerS = Math.hypot(dxS, dzS);
         run.birdHopProgress = (run.birdHopProgress + dt * 4.4) % 1;
 
         const minSqChaseSec = scaledDuration(getSimConfig().durations.outdoorChaseMinSec, 1.5);
@@ -773,7 +786,7 @@ export class OutdoorActivityHelper {
             const esc = LAWN_SQUIRREL_ESCAPE[run.door];
             run.birdTarget = { x: esc.x, y: GRASS_Y, z: esc.z };
             run.subPhase = 'squirrel_escape';
-            run.timer = 1.65;
+            run.timer = 2.2;
             callbacks.playSound?.('squirrel_chatter');
             cat.state = 'idle';
             cat.speed = 0;
@@ -800,17 +813,17 @@ export class OutdoorActivityHelper {
           const nextPt = pickEvadingRoutePoint(route, cat.position, run.birdPos, this.state.lawnSpotSeq++);
           run.birdTarget = { x: nextPt.x, y: GRASS_Y, z: nextPt.z };
           callbacks.playSound?.('squirrel_chatter');
-        } else {
-          const stepS = Math.min(distS, boundSpeed * dt);
-          run.birdPos.x += (dxS / distS) * stepS;
-          run.birdPos.z += (dzS / distS) * stepS;
+        } else if (distSteerS > 0.01) {
+          const stepS = Math.min(distSteerS, boundSpeed * dt);
+          run.birdPos.x += (dxS / distSteerS) * stepS;
+          run.birdPos.z += (dzS / distSteerS) * stepS;
           run.birdYaw = Math.atan2(dxS, dzS);
         }
 
-        // Pet sprints after the squirrel while keeping >= 1.55m trailing gap & staying clear of house/fridge!
+        // Pet sprints after the squirrel while keeping >= 1.55m trailing gap & staying clear of house/fences!
         pursueOutdoorAtSafeGap(cat, run.birdPos, 2.2, MIN_OUTDOOR_CHASE_GAP_M, dt);
-        // Enforce strict >= 1.55m separation AFTER both move so reported positions never drop under 1.5m!
-        enforcePreySafeGap(run.birdPos, cat.position, MIN_OUTDOOR_CHASE_GAP_M);
+        // Enforce strict >= 1.55m separation AFTER both move without EVER pushing into fences or walls!
+        enforcePreySafeGap(run.birdPos, cat.position, MIN_OUTDOOR_CHASE_GAP_M, false);
         run.birdPos.y = GRASS_Y + Math.sin(run.birdHopProgress * Math.PI) * 0.18;
         callbacks.setGardenSquirrelState?.(true, run.birdPos, run.birdYaw, true);
         return false;
@@ -875,14 +888,23 @@ export class OutdoorActivityHelper {
 
       if (run.subPhase === 'squirrel_escape') {
         run.timer -= dt;
-        const dxE = run.birdTarget.x - run.birdPos.x;
-        const dzE = run.birdTarget.z - run.birdPos.z;
-        const distE = Math.hypot(dxE, dzE);
+        const steerE = computeNextOutdoorSteerPoint(
+          run.birdPos.x,
+          run.birdPos.z,
+          run.birdTarget.x,
+          run.birdTarget.z,
+          GRASS_Y,
+          'ground'
+        );
+        const distE = Math.hypot(run.birdTarget.x - run.birdPos.x, run.birdTarget.z - run.birdPos.z);
+        const dxE = steerE.x - run.birdPos.x;
+        const dzE = steerE.z - run.birdPos.z;
+        const distSteerE = Math.hypot(dxE, dzE);
         run.birdHopProgress = (run.birdHopProgress + dt * 5.2) % 1;
-        if (distE > 0.08) {
-          const stepE = Math.min(distE, 3.1 * dt);
-          run.birdPos.x += (dxE / distE) * stepE;
-          run.birdPos.z += (dzE / distE) * stepE;
+        if (distSteerE > 0.04) {
+          const stepE = Math.min(distSteerE, 3.1 * dt);
+          run.birdPos.x += (dxE / distSteerE) * stepE;
+          run.birdPos.z += (dzE / distSteerE) * stepE;
           run.birdYaw = Math.atan2(dxE, dzE);
         }
         run.birdPos.y = GRASS_Y + Math.sin(run.birdHopProgress * Math.PI) * 0.22;

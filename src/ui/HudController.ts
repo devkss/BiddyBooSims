@@ -284,6 +284,8 @@ export class HudController {
       'striped_yellow_chair',
       'marvel_hero_dresser',
       'mjolnir_filing_cabinet',
+      'arcade_machine',
+      'white_oak_bookshelf',
       'photo_fridge_freezer',
       'terracotta_pot',
       'dyson_fan',

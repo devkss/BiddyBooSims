@@ -186,6 +186,16 @@ const DEFAULT_MIGRATIONS: ReadonlyArray<DefaultPlacementMigration> = [
     placement: { instanceId: 'billie_cat_bed_1', defId: 'billie_cat_bed', floor: 1, x: 21, z: 0, rotation: 0 },
     skipIfDefExistsOnFloor: true,
   },
+  {
+    id: 'v2.51_living_arcade_machine',
+    placement: { instanceId: 'arcade_machine_1', defId: 'arcade_machine', floor: 0, x: 24, z: 3, rotation: 90 },
+    skipIfDefExistsOnFloor: true,
+  },
+  {
+    id: 'v2.51_living_white_oak_bookshelf',
+    placement: { instanceId: 'white_oak_bookshelf_1', defId: 'white_oak_bookshelf', floor: 0, x: 24, z: 5, rotation: 90 },
+    skipIfDefExistsOnFloor: true,
+  },
 ];
 
 /**

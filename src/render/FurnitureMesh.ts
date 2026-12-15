@@ -5,6 +5,10 @@ import { TILE_SIZE } from '../config/houseLayout';
 import type { PlacedObject } from '../sim/WorldRegistry';
 import { buildBakersRackMesh } from './models/bakersRack';
 import {
+  buildArcadeMachineMesh,
+  buildWhiteOakBookshelfMesh,
+} from './models/arcadeAndBookshelf';
+import {
   buildBambuP2SPrinterMesh,
   buildBambuSpoolMesh,
 } from './models/bambuPrinter';
@@ -526,6 +530,16 @@ export function buildStylizedFurnitureMesh(
 
     case 'striped_yellow_chair': {
       g.add(buildStripedYellowChairMesh());
+      break;
+    }
+
+    case 'arcade_machine': {
+      g.add(buildArcadeMachineMesh());
+      break;
+    }
+
+    case 'white_oak_bookshelf': {
+      g.add(buildWhiteOakBookshelfMesh());
       break;
     }
 

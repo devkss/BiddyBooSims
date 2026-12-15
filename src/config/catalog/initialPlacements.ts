@@ -22,6 +22,9 @@ export const INITIAL_PLACEMENTS: InitialPlacement[] = [
   { instanceId: 'marvel_hero_dresser_1', defId: 'marvel_hero_dresser', floor: 0, x: 20, z: 0, rotation: 0 },
   { instanceId: 'mjolnir_filing_cabinet_1', defId: 'mjolnir_filing_cabinet', floor: 0, x: 22, z: 0, rotation: 0 },
   { instanceId: 'photo_fridge_freezer_1', defId: 'photo_fridge_freezer', floor: 0, x: 10, z: 12, rotation: 180 },
+  // East wall additions (V2.51): 2-Player Arcade Machine (z=3..4) & White/Oak Bookshelf (z=5) between Front Door & chair!
+  { instanceId: 'arcade_machine_1', defId: 'arcade_machine', floor: 0, x: 24, z: 3, rotation: 90 },
+  { instanceId: 'white_oak_bookshelf_1', defId: 'white_oak_bookshelf', floor: 0, x: 24, z: 5, rotation: 90 },
   { instanceId: 'striped_yellow_chair_1', defId: 'striped_yellow_chair', floor: 0, x: 24, z: 6, rotation: 90 },
   { instanceId: 'striped_yellow_chair_2', defId: 'striped_yellow_chair', floor: 0, x: 24, z: 10, rotation: 90 },
   { instanceId: 'pc_pedestal_desk_1', defId: 'pc_pedestal_desk', floor: 0, x: 22, z: 7, rotation: 90 },

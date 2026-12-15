@@ -15,6 +15,7 @@ import type {
   IntruderWitnessId,
   MirrorGiggleWitnessId,
 } from '../../dialogue/routineComments';
+import type { CarriedPropKind } from '../../render/CharacterRig';
 import { AgentLeaseManager } from '../AgentLeaseManager';
 import type { CharacterAgent } from '../CharacterAgent';
 import type { NavGrid } from '../NavGrid';
@@ -122,6 +123,10 @@ export interface ActivityCallbacks {
     tableCenter?: { x: number; y: number; z: number },
     rotationDeg?: number
   ) => void;
+  /** Optional callback to render Kandy's Kitchen Counter prep items, Hob sizzling pan + steam, and Coffee Table meal plate/bowl */
+  setKitchenMealVFX?: (state: KitchenMealVfxState) => void;
+  /** Optional callback to render persistent dirty breakfast dishes & soapy washing suds in the Kitchen Sink */
+  setDirtySinkVFX?: (state: DirtySinkVfxState) => void;
 }
 
 export type DoorServicePhase =
@@ -275,6 +280,55 @@ export interface PausedReadingState {
   genre: BookGenre;
   remainingSec: number;
   parkedOnTable: boolean;
+  resumeDelaySec: number;
+}
+
+export type MealKind = 'cereal_breakfast' | 'cooked_breakfast';
+
+export type KitchenPropItem =
+  | 'milk_jug'
+  | 'cereal_box'
+  | 'cereal_bowl'
+  | 'eggs_and_sausages'
+  | 'frying_pan_empty'
+  | 'frying_pan_sizzling'
+  | 'breakfast_plate';
+
+export type DirtySinkItem = 'cereal_bowl' | 'frying_pan' | 'breakfast_plate';
+
+export interface KitchenMealVfxState {
+  counterItems: KitchenPropItem[];
+  hobPan: 'none' | 'empty' | 'cooking' | 'cooked';
+  tableItems: KitchenPropItem[];
+  counterPos?: { x: number; y: number; z: number };
+  counterRot?: number;
+  hobPos?: { x: number; y: number; z: number };
+  hobRot?: number;
+  tablePos?: { x: number; y: number; z: number };
+  tableRot?: number;
+}
+
+export interface DirtySinkVfxState {
+  items: DirtySinkItem[];
+  washing: boolean;
+  sinkPos?: { x: number; y: number; z: number };
+  sinkRot?: number;
+}
+
+export type MealPhase = 'idle' | 'walking_step' | 'performing_step' | 'to_parked_resume';
+
+export type SinkWashPhase = 'idle' | 'to_sink' | 'washing' | 'putting_away';
+
+export interface PausedMealState {
+  mealKind: MealKind;
+  stepIndex: number;
+  stepRemainingSec: number;
+  parkedLocation: 'counter' | 'table';
+  parkedCarriedItem: CarriedPropKind;
+  parkedPropVisual: KitchenPropItem | null;
+  counterItems: KitchenPropItem[];
+  hobPan: 'none' | 'empty' | 'cooking' | 'cooked';
+  tableItems: KitchenPropItem[];
   resumeDelaySec: number;
 }
 
@@ -762,6 +816,38 @@ export class ActivityState {
   readingTableRot = 0;
   pausedReading: PausedReadingState | null = null;
 
+  // 18. Reusable Meal & Kitchen Engine + Dirty Kitchen Sink Wash-Up (V2.52 — 50/50 Cereal/Cooked Breakfast + Resumable Parking + Sink Stack!)
+  mealPhase: MealPhase = 'idle';
+  mealKind: MealKind | null = null;
+  mealStepIndex = 0;
+  mealStepId: string | null = null;
+  mealStepTimer = 0;
+  mealSfxTimer = 0;
+  mealHardTimeout = 0;
+  mealRepathRetries = 0;
+  breakfastCooldown = 30;
+  mealCounterItems: KitchenPropItem[] = [];
+  mealHobPan: 'none' | 'empty' | 'cooking' | 'cooked' = 'none';
+  mealTableItems: KitchenPropItem[] = [];
+  mealCounterPos: { x: number; y: number; z: number } | null = null;
+  mealCounterRot = 0;
+  mealHobPos: { x: number; y: number; z: number } | null = null;
+  mealHobRot = 0;
+  mealTablePos: { x: number; y: number; z: number } | null = null;
+  mealTableRot = 0;
+  mealSinkPos: { x: number; y: number; z: number } | null = null;
+  mealSinkRot = 0;
+  pausedMeal: PausedMealState | null = null;
+
+  dirtySinkItems: DirtySinkItem[] = [];
+  sinkWashPhase: SinkWashPhase = 'idle';
+  sinkWashTimer = 0;
+  sinkWashSfxTimer = 0;
+  sinkWashHardTimeout = 0;
+  sinkWashCooldown = 8;
+  sinkWashRepathRetries = 0;
+  sinkPutAwayQueue: Array<'high_cupboard' | 'low_cupboard'> = [];
+
   /** Per-tick predicate supplied by main.ts/ManualActionQueue so autonomous Tier 4 routines yield to queued Tier 3 player commands. */
   isAgentReservedForManual: (agentId: string) => boolean = () => false;
 
@@ -789,6 +875,8 @@ export class ActivityState {
     this.billieSecurityCooldown = Math.max(this.billieSecurityCooldown, b + 8.7);
     this.arcadeCooldown = Math.max(this.arcadeCooldown, b + 9.2);
     this.readingCooldown = Math.max(this.readingCooldown, b + 9.8);
+    this.breakfastCooldown = Math.max(this.breakfastCooldown, b + 10.4);
+    this.sinkWashCooldown = Math.max(this.sinkWashCooldown, b + 4.0);
   }
 
   getAutoCooldownSnapshot(): Record<string, number> {
@@ -810,6 +898,8 @@ export class ActivityState {
       billieSecurityWalk: this.billieSecurityCooldown,
       arcadeGame: this.arcadeCooldown,
       readingBook: this.readingCooldown,
+      breakfast: this.breakfastCooldown,
+      sinkWashUp: this.sinkWashCooldown,
     };
   }
 
@@ -832,6 +922,8 @@ export class ActivityState {
     this.billieSecurityCooldown = 0;
     this.arcadeCooldown = 0;
     this.readingCooldown = 0;
+    this.breakfastCooldown = 0;
+    this.sinkWashCooldown = 0;
   }
 
   /** Live phase snapshot for every household routine (powers Test Harness live monitor). */
@@ -861,6 +953,18 @@ export class ActivityState {
           ? `${this.readingPhase}(${this.readingGenre})`
           : this.pausedReading
             ? `paused(${this.pausedReading.genre})`
+            : 'idle',
+      breakfast:
+        this.mealPhase !== 'idle'
+          ? `${this.mealKind ?? 'meal'}:${this.mealStepId ?? this.mealPhase}`
+          : this.pausedMeal
+            ? `paused(${this.pausedMeal.mealKind})`
+            : 'idle',
+      sinkWashUp:
+        this.sinkWashPhase !== 'idle'
+          ? `${this.sinkWashPhase}(${this.dirtySinkItems.length})`
+          : this.dirtySinkItems.length > 0
+            ? `dirty(${this.dirtySinkItems.length})`
             : 'idle',
     };
   }
@@ -934,6 +1038,23 @@ export interface ActivityHost {
   teardownReading(
     callbacks: ActivityCallbacks,
     clearPaused: boolean,
+    grid?: NavGrid,
+    allAgents?: readonly CharacterAgent[]
+  ): void;
+  pauseMealForInterruption(
+    preferSurface: 'nearest' | 'counter',
+    callbacks: ActivityCallbacks,
+    grid?: NavGrid,
+    allAgents?: readonly CharacterAgent[]
+  ): void;
+  teardownMeal(
+    callbacks: ActivityCallbacks,
+    clearPaused: boolean,
+    grid?: NavGrid,
+    allAgents?: readonly CharacterAgent[]
+  ): void;
+  teardownSinkWashUp(
+    callbacks: ActivityCallbacks,
     grid?: NavGrid,
     allAgents?: readonly CharacterAgent[]
   ): void;

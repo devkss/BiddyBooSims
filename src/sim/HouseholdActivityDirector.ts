@@ -16,6 +16,7 @@ import { BellyAndTugModule } from './activities/BellyAndTugModule';
 import { BillieSecurityWalkModule } from './activities/BillieSecurityWalkModule';
 import { DoorAndIntruderModule } from './activities/DoorAndIntruderModule';
 import { KandyRoutinesModule } from './activities/KandyRoutinesModule';
+import { MealAndKitchenModule } from './activities/MealAndKitchenModule';
 import { MiloAndTidyModule } from './activities/MiloAndTidyModule';
 import { OutdoorActivityHelper } from './activities/OutdoorNavigationHelper';
 import { PetPranksAndMirrorModule } from './activities/PetPranksAndMirrorModule';
@@ -31,6 +32,8 @@ import {
   type BillieSecurityWalkPhase,
   type BookGenre,
   type CatFlapPetId,
+  type DirtySinkItem,
+  type DirtySinkVfxState,
   type DoorServicePhase,
   type ExteriorDoorKind,
   type GardenFlowerKind,
@@ -39,7 +42,11 @@ import {
   type KandyCoffeePhase,
   type KandyToiletMode,
   type KandyToiletPhase,
+  type KitchenMealVfxState,
+  type KitchenPropItem,
   type KitchenRefugeeState,
+  type MealKind,
+  type MealPhase,
   type MiloGuardPhase,
   type MiloTeddyPhase,
   type MiloTugOptions,
@@ -49,6 +56,7 @@ import {
   type RajaTPPhase,
   type RaniMirrorPhase,
   type ReadingBookPhase,
+  type SinkWashPhase,
   type SmokeBreakPhase,
   type StoredItemHome,
 } from './activities/types';
@@ -68,6 +76,8 @@ export type {
   BellyRubPhase,
   BillieSecurityWalkPhase,
   BookGenre,
+  DirtySinkItem,
+  DirtySinkVfxState,
   ExteriorDoorKind,
   GardenFlowerKind,
   GingerIntruderPhase,
@@ -75,7 +85,11 @@ export type {
   KandyCoffeePhase,
   KandyToiletMode,
   KandyToiletPhase,
+  KitchenMealVfxState,
+  KitchenPropItem,
   KitchenRefugeeState,
+  MealKind,
+  MealPhase,
   MiloTeddyPhase,
   MiloTugOptions,
   MiloTugPhase,
@@ -84,6 +98,7 @@ export type {
   RajaTPPhase,
   RaniMirrorPhase,
   ReadingBookPhase,
+  SinkWashPhase,
 };
 
 /**
@@ -103,6 +118,7 @@ export class HouseholdActivityDirector {
   private readonly bellyAndTug: BellyAndTugModule;
   private readonly billieSecurity: BillieSecurityWalkModule;
   private readonly arcadeAndReading: ArcadeAndReadingModule;
+  private readonly mealAndKitchen: MealAndKitchenModule;
 
   constructor(leases: AgentLeaseManager = new AgentLeaseManager()) {
     this.state = new ActivityState(leases);
@@ -138,6 +154,12 @@ export class HouseholdActivityDirector {
         this.arcadeAndReading.pauseReadingForInterruption(callbacks, grid, allAgents),
       teardownReading: (callbacks, clearPaused, grid, allAgents) =>
         this.arcadeAndReading.teardownReading(callbacks, clearPaused, grid, allAgents),
+      pauseMealForInterruption: (preferSurface, callbacks, grid, allAgents) =>
+        this.mealAndKitchen.pauseMealForInterruption(preferSurface, callbacks, grid, allAgents),
+      teardownMeal: (callbacks, clearPaused, grid, allAgents) =>
+        this.mealAndKitchen.teardownMeal(callbacks, clearPaused, grid, allAgents),
+      teardownSinkWashUp: (callbacks, grid, allAgents) =>
+        this.mealAndKitchen.teardownSinkWashUp(callbacks, grid, allAgents),
     };
 
     this.doors = new DoorAndIntruderModule(this.state, this.outdoor, host);
@@ -147,6 +169,7 @@ export class HouseholdActivityDirector {
     this.bellyAndTug = new BellyAndTugModule(this.state);
     this.billieSecurity = new BillieSecurityWalkModule(this.state);
     this.arcadeAndReading = new ArcadeAndReadingModule(this.state);
+    this.mealAndKitchen = new MealAndKitchenModule(this.state);
   }
 
   get leases(): AgentLeaseManager {
@@ -402,9 +425,49 @@ export class HouseholdActivityDirector {
     return false;
   }
 
-  /** Clears a parked paused-reading book for `agentId` when an explicit manual command takes over. */
+  /** Clears a parked paused-reading book or paused breakfast for `agentId` when an explicit manual command takes over. */
   clearPausedReadingForAgent(agentId: string, callbacks: ActivityCallbacks): void {
     this.arcadeAndReading.clearPausedReadingForAgent(agentId, callbacks);
+    if (agentId === 'kandy') {
+      this.mealAndKitchen.clearPausedMeal(callbacks);
+    }
+  }
+
+  get isMealActive(): boolean {
+    return this.state.mealPhase !== 'idle';
+  }
+
+  get activeMealKind(): MealKind | null {
+    return this.state.mealKind ?? this.state.pausedMeal?.mealKind ?? null;
+  }
+
+  get activeMealStepId(): string | null {
+    return this.state.mealStepId;
+  }
+
+  get mealPhase(): MealPhase {
+    return this.state.mealPhase;
+  }
+
+  get hasPausedMeal(): boolean {
+    return this.state.pausedMeal !== null;
+  }
+
+  get dirtySinkItems(): readonly DirtySinkItem[] {
+    return this.state.dirtySinkItems;
+  }
+
+  get isSinkWashActive(): boolean {
+    return this.state.sinkWashPhase !== 'idle';
+  }
+
+  get sinkWashPhase(): SinkWashPhase {
+    return this.state.sinkWashPhase;
+  }
+
+  isAgentInMealOrWash(agentId: string): boolean {
+    if (agentId !== 'kandy') return false;
+    return this.state.mealPhase !== 'idle' || this.state.sinkWashPhase !== 'idle';
   }
 
   // ==================== HOME POSITIONS, TEARDOWNS & SET SCENE COORDINATION ====================
@@ -469,8 +532,11 @@ export class HouseholdActivityDirector {
     this.bellyAndTug.teardownBellyRoll(agents);
     this.bellyAndTug.teardownMiloTugRope(agents, registry, callbacks, grid);
     this.billieSecurity.teardownSecurityWalk(agents, callbacks, grid);
-    this.arcadeAndReading.teardownArcadeGame(grid, Object.values(agents).filter((a): a is CharacterAgent => Boolean(a)));
-    this.arcadeAndReading.teardownReading(callbacks, true, grid, Object.values(agents).filter((a): a is CharacterAgent => Boolean(a)));
+    const allAgents = Object.values(agents).filter((a): a is CharacterAgent => Boolean(a));
+    this.arcadeAndReading.teardownArcadeGame(grid, allAgents);
+    this.arcadeAndReading.teardownReading(callbacks, true, grid, allAgents);
+    this.mealAndKitchen.teardownMeal(callbacks, true, grid, allAgents);
+    this.mealAndKitchen.teardownSinkWashUp(callbacks, grid, allAgents);
     this.state.pendingRaniDoorOut = null;
     this.state.pendingBilliePraises = [];
     this.state.kandyTidyingPropId = null;
@@ -544,6 +610,12 @@ export class HouseholdActivityDirector {
     if (agentId === 'kandy') {
       if (this.state.smokePhase !== 'idle') this.kandy.teardownSmokeBreak(agents);
       if (this.state.coffeePhase !== 'idle') this.kandy.teardownKandyCoffee(agents, callbacks);
+      if (this.state.mealPhase !== 'idle' || this.state.pausedMeal) {
+        this.mealAndKitchen.teardownMeal(callbacks, true, grid, allAgents);
+      }
+      if (this.state.sinkWashPhase !== 'idle') {
+        this.mealAndKitchen.teardownSinkWashUp(callbacks, grid, allAgents);
+      }
       if (this.state.kandyTidyingPropId) {
         this.state.kandyTidyingPropId = null;
         this.state.kandyTidyTimeout = 0;
@@ -632,6 +704,12 @@ export class HouseholdActivityDirector {
       this.kandy.teardownSmokeBreak(agents);
       this.kandy.teardownKandyToilet(agents, callbacks, registry, grid);
       this.kandy.teardownKandyCoffee(agents, callbacks);
+      if (this.state.mealPhase !== 'idle') {
+        this.mealAndKitchen.pauseMealForInterruption('nearest', callbacks, grid, allAgents);
+      }
+      if (this.state.sinkWashPhase !== 'idle') {
+        this.mealAndKitchen.teardownSinkWashUp(callbacks, grid, allAgents);
+      }
       this.state.pendingRaniDoorOut = null;
       this.state.kandyTidyingPropId = null;
       this.state.kandyTidyTimeout = 0;
@@ -1073,6 +1151,34 @@ export class HouseholdActivityDirector {
     );
   }
 
+  triggerKandyBreakfast(
+    kind: MealKind | undefined,
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks
+  ): boolean {
+    return this.mealAndKitchen.triggerKandyBreakfast(
+      kind,
+      grid,
+      registry,
+      agents,
+      allAgents,
+      callbacks
+    );
+  }
+
+  triggerKandySinkWashUp(
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks
+  ): boolean {
+    return this.mealAndKitchen.triggerSinkWashUp(grid, registry, agents, allAgents, callbacks);
+  }
+
   // ==================== FIXED-STEP UPDATE ====================
   update(
     dt: number,
@@ -1086,7 +1192,8 @@ export class HouseholdActivityDirector {
     weather: WeatherKind,
     callbacks: ActivityCallbacks,
     suppressAutoTriggers = false,
-    isAgentReservedForManual?: (agentId: string) => boolean
+    isAgentReservedForManual?: (agentId: string) => boolean,
+    ukHour?: number
   ): void {
     const allowAuto = autonomyEnabled && !suppressAutoTriggers;
     const s = this.state;
@@ -1111,6 +1218,8 @@ export class HouseholdActivityDirector {
     if (s.billieSecurityCooldown > 0) s.billieSecurityCooldown -= dt;
     if (s.arcadeCooldown > 0) s.arcadeCooldown -= dt;
     if (s.readingCooldown > 0) s.readingCooldown -= dt;
+    if (s.breakfastCooldown > 0) s.breakfastCooldown -= dt;
+    if (s.sinkWashCooldown > 0) s.sinkWashCooldown -= dt;
     if (s.catFlapCloseTimer > 0) {
       s.catFlapCloseTimer -= dt;
       if (s.catFlapCloseTimer <= 0) {
@@ -1290,6 +1399,17 @@ export class HouseholdActivityDirector {
       allowAuto,
       timeOfDay,
       callbacks
+    );
+    this.mealAndKitchen.updateMealAndKitchen(
+      dt,
+      grid,
+      registry,
+      agents,
+      allAgents,
+      allowAuto,
+      timeOfDay,
+      callbacks,
+      ukHour
     );
     } finally {
       s.isAgentReservedForManual = prevReserved;

@@ -17,6 +17,8 @@ import {
   buildCerealBowlMesh,
   buildCerealBoxMesh,
   buildCleanDishMesh,
+  buildEatingForkMesh,
+  buildEatingSpoonMesh,
   buildEggsAndSausagesMesh,
   buildFryingPanMesh,
   buildMilkJugMesh,
@@ -102,6 +104,44 @@ export function normalizeHumanoidBoneName(rawName: string): string {
     .replace(/^[^a-zA-Z]+/, '');
   const lower = cleaned.toLowerCase();
   return STANDARD_BONE_LOOKUP.get(lower) ?? BONE_ALIAS_LOOKUP[lower] ?? cleaned;
+}
+
+/**
+ * Sanitizes bone names containing Three.js `PropertyBinding` reserved characters
+ * (notably Mixamo's `mixamorig:Hips` colon namespace in `kandy_thor.glb`) so
+ * `AnimationMixer` tracks bind cleanly onto `modelRoot` without `No target node found`!
+ */
+export function sanitizeHumanoidSkeletonNames(
+  root: THREE.Object3D,
+  embeddedClips?: readonly THREE.AnimationClip[]
+): void {
+  const used = new Set<string>();
+  const renamed = new Map<string, string>();
+  root.traverse((obj) => {
+    if (obj.name) used.add(obj.name);
+  });
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Bone) || !obj.name) return;
+    const safe = THREE.PropertyBinding.sanitizeNodeName(obj.name);
+    if (safe && safe !== obj.name && !used.has(safe)) {
+      renamed.set(obj.name, safe);
+      used.add(safe);
+      obj.name = safe;
+    }
+  });
+  if (embeddedClips && renamed.size > 0) {
+    for (const clip of embeddedClips) {
+      for (const track of clip.tracks) {
+        const dotIdx = track.name.indexOf('.');
+        if (dotIdx <= 0) continue;
+        const nodePart = track.name.slice(0, dotIdx);
+        const mapped = renamed.get(nodePart);
+        if (mapped) {
+          track.name = `${mapped}${track.name.slice(dotIdx)}`;
+        }
+      }
+    }
+  }
 }
 
 /**
@@ -358,6 +398,16 @@ export class HumanoidGlbAdapter {
   private heldBooks: Partial<Record<BookGenre, THREE.Group>> = {};
   private heldKitchenProps: Partial<Record<string, THREE.Group>> = {};
   private heldLeftMilkJug: THREE.Group | null = null;
+  private heldLeftEatBowl: THREE.Group | null = null;
+  private heldLeftEatPlate: THREE.Group | null = null;
+  private heldEatingSpoon: THREE.Group | null = null;
+  private heldEatingFork: THREE.Group | null = null;
+  private readonly cigRestQuat = new THREE.Quaternion().setFromEuler(
+    new THREE.Euler(0.35, -0.22, 0.2, 'XYZ')
+  );
+  private readonly cigDragQuat = new THREE.Quaternion().setFromEuler(
+    new THREE.Euler(1.908, -0.293, 0.411, 'XYZ')
+  );
   private mjolnirGroup: THREE.Group | null = null;
   private mjolnirAuraMat: THREE.MeshBasicMaterial | null = null;
   private thorTorsoGroup: THREE.Group | null = null;
@@ -365,6 +415,7 @@ export class HumanoidGlbAdapter {
   private thorHeadGroup: THREE.Group | null = null;
   private headwearMeshes: THREE.Object3D[] = [];
   private hasBuiltInGlasses = false;
+  private readonly showDefaultGlasses: boolean;
   private glassesGroup: THREE.Group | null = null;
 
   // 3D Avaturn toilet trousers-down support (hides jeans below waist, shows modest boxers + bunched ankle cuffs!)
@@ -387,12 +438,14 @@ export class HumanoidGlbAdapter {
     targetHeight = 1.80,
     extraScale = 1,
     yOffset = 0,
-    isFullCostumeModel = false
+    isFullCostumeModel = false,
+    showDefaultGlasses = true
   ) {
     this.root.name = isFullCostumeModel ? 'HumanoidGlbThorRoot' : 'HumanoidGlbAdapterRoot';
     this.modelRoot = modelRoot;
     this.bones = bones;
     this.isFullCostumeModel = isFullCostumeModel;
+    this.showDefaultGlasses = showDefaultGlasses;
 
     // Normalize ground contact (minY = 0) & height (~1.80m matching classic Kandy!)
     this.modelRoot.updateMatrixWorld(true);
@@ -563,6 +616,7 @@ export class HumanoidGlbAdapter {
     options?: {
       extraAnimLibraries?: string[];
       isFullCostumeModel?: boolean;
+      showDefaultGlasses?: boolean;
       scale?: number;
       yOffset?: number;
       targetHeight?: number;
@@ -589,6 +643,9 @@ export class HumanoidGlbAdapter {
     const modelRoot = charGltf.scene;
     modelRoot.updateMatrixWorld(true);
 
+    // Strip Three.js PropertyBinding reserved chars (e.g. `mixamorig:Hips` -> `mixamorigHips` on kandy_thor.glb)
+    // BEFORE bone lookup & SkeletonUtils.retargetClip so all retargeted tracks resolve cleanly!
+    sanitizeHumanoidSkeletonNames(modelRoot, charGltf.animations);
     const bones = findStandardHumanoidBones(modelRoot);
 
     // Pick a SkinnedMesh whose skeleton contains the full humanoid bone hierarchy
@@ -771,7 +828,8 @@ export class HumanoidGlbAdapter {
       options?.targetHeight ?? 1.80,
       options?.scale ?? 1,
       options?.yOffset ?? 0,
-      options?.isFullCostumeModel ?? false
+      options?.isFullCostumeModel ?? false,
+      options?.showDefaultGlasses ?? true
     );
   }
 
@@ -900,8 +958,8 @@ export class HumanoidGlbAdapter {
       const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.006, 0.008), frameMat);
       bridge.position.set(0, eyeY + 0.005, frontZ);
       glasses.add(bridge);
-      // Skip duplicate overlay glasses automatically if the .glb already has sculpted glasses OR is full Thor costume!
-      glasses.visible = !this.hasBuiltInGlasses && !this.isFullCostumeModel;
+      // Skip duplicate overlay glasses automatically if non-Kandy GLB, built-in sculpted glasses, OR full Thor costume!
+      glasses.visible = this.showDefaultGlasses && !this.hasBuiltInGlasses && !this.isFullCostumeModel;
       headBone.add(glasses);
       this.glassesGroup = glasses;
 
@@ -1029,23 +1087,25 @@ export class HumanoidGlbAdapter {
       }
       rightHand.add(anchor);
 
-      // 1. Lit Cigarette + Ember + Smoke Puffs (angled naturally between fingers so ember points forward/outward!)
+      // 1. Lit Cigarette + Ember + Smoke Puffs (pinched at finger anchor so filter meets center lips on drag
+      //    and ember points cleanly forward-outward at both rest & drag — never backward toward ear!)
       const cig = new THREE.Group();
       cig.name = 'GlbKandy_SmokingVFX';
-      cig.rotation.x = -0.42;
+      cig.position.set(0.003, 0.02, 0.021);
+      cig.quaternion.copy(this.cigRestQuat);
       cig.visible = false;
       const filter = new THREE.Mesh(
         new THREE.CylinderGeometry(0.0045, 0.0045, 0.024, 6),
         stdMat(0xd99b52, 0.8)
       );
       filter.rotation.x = Math.PI / 2;
-      filter.position.set(0, 0.01, 0.022);
+      filter.position.set(0, 0, 0.012);
       const paper = new THREE.Mesh(
         new THREE.CylinderGeometry(0.0042, 0.0042, 0.054, 6),
         stdMat(0xf8fafc, 0.85)
       );
       paper.rotation.x = Math.PI / 2;
-      paper.position.set(0, 0.01, 0.06);
+      paper.position.set(0, 0, 0.051);
       const emberMat = new THREE.MeshStandardMaterial({
         color: 0xff5a1f,
         emissive: 0xff4500,
@@ -1054,7 +1114,7 @@ export class HumanoidGlbAdapter {
       });
       this.cigaretteEmberMat = emberMat;
       const ember = new THREE.Mesh(new THREE.SphereGeometry(0.0062, 8, 8), emberMat);
-      ember.position.set(0, 0.01, 0.088);
+      ember.position.set(0, 0, 0.082);
       cig.add(filter, paper, ember);
       for (let i = 0; i < 3; i++) {
         const puff = new THREE.Mesh(
@@ -1155,18 +1215,22 @@ export class HumanoidGlbAdapter {
       anchor.add(laserPen);
       this.heldLaserPointer = laserPen;
 
-      // 5b. Held Open Books (Comic Book, IT Manual, Sport Book — with animated turning page!)
-      for (const genre of ['comic_book', 'it_manual', 'sport_book'] as const) {
-        const book = buildOpenBookMesh(genre);
-        book.position.set(-0.07, 0.02, 0.055);
-        book.rotation.set(-0.42, 0, 0.12);
-        book.scale.setScalar(0.95);
-        book.visible = false;
-        anchor.add(book);
-        this.heldBooks[genre] = book;
-      }
+      // 5b. Held Silver Eating Spoon & Fork (right hand during `eat_meal` — dips into centered left-hand dish & lifts to lips!)
+      const eatSpoon = buildEatingSpoonMesh();
+      eatSpoon.name = 'GlbKandy_EatingSpoon';
+      eatSpoon.rotation.set(-0.964, 0.542, 0.288);
+      eatSpoon.visible = false;
+      anchor.add(eatSpoon);
+      this.heldEatingSpoon = eatSpoon;
 
-      // 5c. Held Kitchen Breakfast & Dish Props (V2.52 — right hand!)
+      const eatFork = buildEatingForkMesh();
+      eatFork.name = 'GlbKandy_EatingFork';
+      eatFork.rotation.set(-0.964, 0.542, 0.288);
+      eatFork.visible = false;
+      anchor.add(eatFork);
+      this.heldEatingFork = eatFork;
+
+      // 5c. Held Kitchen Breakfast & Dish Props (V2.52 — right hand walking/carrying!)
       const kitchenBuilders: Array<[string, () => THREE.Group, [number, number, number], [number, number, number]]> = [
         ['milk_jug', buildMilkJugMesh, [0, -0.02, 0.04], [0, 0, 0]],
         ['cereal_box', buildCerealBoxMesh, [-0.02, -0.04, 0.05], [0, 0.2, 0]],
@@ -1241,6 +1305,34 @@ export class HumanoidGlbAdapter {
       leftMilk.visible = false;
       leftAnchor.add(leftMilk);
       this.heldLeftMilkJug = leftMilk;
+
+      // Left-hand Open Books (Comic / IT Manual / Sport Book) — held ROCK-STEADY in left hand while right hand flips pages!
+      for (const genre of ['comic_book', 'it_manual', 'sport_book'] as const) {
+        const book = buildOpenBookMesh(genre);
+        book.position.set(-0.082, 0.036, 0.072);
+        book.rotation.set(2.525, -0.281, 2.948);
+        book.scale.setScalar(0.95);
+        book.visible = false;
+        leftAnchor.add(book);
+        this.heldBooks[genre] = book;
+      }
+
+      // Left-hand Centered Eating Dishes (`eat_meal`): held DEAD-CENTER & strictly level in front of Kandy's lap/chest!
+      const leftEatBowl = buildCerealBowlMesh(true, false);
+      leftEatBowl.name = 'GlbLeftEat_cereal_bowl';
+      leftEatBowl.position.set(0.004, 0.017, 0.038);
+      leftEatBowl.rotation.set(-0.061, 0.579, 0.033);
+      leftEatBowl.visible = false;
+      leftAnchor.add(leftEatBowl);
+      this.heldLeftEatBowl = leftEatBowl;
+
+      const leftEatPlate = buildBreakfastPlateMesh(true, false);
+      leftEatPlate.name = 'GlbLeftEat_breakfast_plate';
+      leftEatPlate.position.set(0.004, 0.017, 0.038);
+      leftEatPlate.rotation.set(-0.061, 0.579, 0.033);
+      leftEatPlate.visible = false;
+      leftAnchor.add(leftEatPlate);
+      this.heldLeftEatPlate = leftEatPlate;
     }
 
     // ---- SKIN-MATCHED UNDERWEAR, BARE 3D LEGS & BUNCHED ANKLE TROUSER CUFFS (Toilet Trousers-Down on 3D Avaturn Kandy!) ----
@@ -1782,58 +1874,73 @@ export class HumanoidGlbAdapter {
       this.addBoneCharDelta('Spine1', 0.12 * stepLift, 0, 0);
     }
 
-    // 5. Smoking cigarette VFX & smooth right-arm raise-to-mouth pose!
-    // Solved in character-space hanging ref (rx in (-PI, 0) stays strictly forward; +rz brings hand inward to mouth!)
-    // so Kandy's hand & cigarette glide cleanly right to his lips — never bent back past his shoulder!
+    // 5. Smoking cigarette VFX & exact-FK Sims-4 raise-to-center-lips pose!
+    // CRITICAL ORDER: Pose Spine/Neck/Head/Shoulders FIRST so child arms are NEVER yanked back toward the ear!
     if (this.smokingGroup) {
       this.smokingGroup.visible = p.isSmoking;
       if (p.isSmoking) {
         const lift = p.smokeLiftAmt;
-        const restUpperX = p.state === 'sitting' ? -0.34 : -0.18;
-        const restForeX = p.state === 'sitting' ? -1.15 : -0.78;
+        const exT =
+          p.smokePhase >= 0.44 && p.smokePhase <= 0.84
+            ? Math.sin(((p.smokePhase - 0.44) / 0.4) * Math.PI)
+            : 0;
+        const exGlance = exT * Math.sin(p.elapsed * 0.7) * 0.14;
+
+        // 1) Relaxed upright torso & subtle exhale chin lift FIRST (eliminates sit-mocap slump before arm FK!)
+        const sitRecline = p.state === 'sitting' ? -0.02 : -0.01;
+        this.setBoneCharPose('Spine', sitRecline, 0, 0, 0.92);
+        this.setBoneCharPose('Spine1', sitRecline - exT * 0.04, 0, 0, 0.92);
+        this.setBoneCharPose('Spine2', -exT * 0.03, 0, 0, 0.92);
+        this.setBoneCharPose('Neck', -0.02 - exT * 0.08, exGlance * 0.35, 0, 0.92);
+        this.setBoneCharPose('Head', -0.03 - exT * 0.16, exGlance, 0, 0.95);
+        this.setBoneCharPose('LeftShoulder', 0, 0, 0, 0.85);
+        this.setBoneCharPose('RightShoulder', 0, 0, 0, 0.85);
+
+        // 2) Left arm rests casually down across lap/thigh (matching Sims 4 smoking reference)
+        if (p.state === 'sitting') {
+          this.setBoneCharPose('LeftArm', -0.36, 0, 0.08, 0.9, true);
+          this.setBoneCharPose('LeftForeArm', -1.08, 0, -0.22, 0.9, true);
+          this.straightenLeftWrist();
+        }
+
+        // 3) Right arm: elbow stays tucked forward-down by ribcage, forearm pivots smoothly INWARD to center lips!
+        const restUpperX = p.state === 'sitting' ? -0.34 : -0.22;
+        const restUpperZ = -0.1;
+        const restForeX = p.state === 'sitting' ? -2.05 : -1.55;
+        const restForeZ = 0.14;
         this.setBoneCharPose(
           'RightArm',
-          THREE.MathUtils.lerp(restUpperX, -0.54, lift),
-          THREE.MathUtils.lerp(0, 0.06, lift),
-          THREE.MathUtils.lerp(-0.08, 0.19, lift),
+          THREE.MathUtils.lerp(restUpperX, -1.1, lift),
+          0,
+          THREE.MathUtils.lerp(restUpperZ, 0.05, lift),
           1,
           true
         );
         this.setBoneCharPose(
           'RightForeArm',
-          THREE.MathUtils.lerp(restForeX, -2.96, lift),
-          THREE.MathUtils.lerp(0, 0.04, lift),
-          THREE.MathUtils.lerp(0.08, 0.45, lift),
+          THREE.MathUtils.lerp(restForeX, -3.35, lift),
+          0,
+          THREE.MathUtils.lerp(restForeZ, 0.5, lift),
           1,
           true
         );
         this.straightenRightWrist();
+        this.smokingGroup.quaternion.slerpQuaternions(this.cigRestQuat, this.cigDragQuat, lift);
+
         if (this.cigaretteEmberMat) {
           this.cigaretteEmberMat.emissiveIntensity = p.smokeInhaling
             ? 4.4 + Math.sin(p.elapsed * 18) * 0.45
             : 1.85;
         }
-        // Keep upper torso relaxed & upright (eliminates any forward slump from the sit mocap clip!),
-        // and tilt head smoothly BACK looking slightly upward while exhaling smoke rings!
-        const exT =
-          p.smokePhase >= 0.44 && p.smokePhase <= 0.84
-            ? Math.sin(((p.smokePhase - 0.44) / 0.4) * Math.PI)
-            : 0;
-        const smokeSitRecline = p.state === 'sitting' ? -0.06 : -0.02;
-        this.setBoneCharPose('Spine', smokeSitRecline, 0, 0, 0.85);
-        this.setBoneCharPose('Spine1', smokeSitRecline - exT * 0.07, 0, 0, 0.85);
-        this.setBoneCharPose('Spine2', -0.03 - exT * 0.05, 0, 0, 0.85);
-        this.setBoneCharPose('Neck', -0.04 - exT * 0.14, 0, 0, 0.9);
-        this.setBoneCharPose('Head', -0.05 - exT * 0.28, 0, 0, 0.92);
         for (let i = 0; i < this.smokePuffs.length; i++) {
           const puff = this.smokePuffs[i];
           const pPhase = (p.elapsed * 0.62 + i / this.smokePuffs.length) % 1;
           puff.position.set(
-            Math.sin(p.elapsed * 2.4 + i * 2) * 0.022 * pPhase,
-            0.02 + pPhase * 0.22,
-            0.088 + Math.cos(p.elapsed * 1.8 + i) * 0.018 * pPhase
+            Math.sin(p.elapsed * 2.4 + i * 2) * 0.02 * pPhase,
+            0.01 + pPhase * 0.14,
+            0.082 + pPhase * 0.08 + Math.cos(p.elapsed * 1.8 + i) * 0.015 * pPhase
           );
-          puff.scale.setScalar(0.55 + pPhase * 1.4);
+          puff.scale.setScalar(0.55 + pPhase * 1.35);
           (puff.material as THREE.MeshBasicMaterial).opacity = Math.sin(pPhase * Math.PI) * 0.35;
         }
       }
@@ -1870,23 +1977,49 @@ export class HumanoidGlbAdapter {
       const book = this.heldBooks[genre];
       if (!book) continue;
       book.visible = p.carriedItem === genre;
-      if (book.visible && p.kandyAction === 'read_book') {
-        const pagePivot = book.getObjectByName('Book_TurningPage');
-        if (pagePivot) {
-          const cycle = p.kandyActionElapsed % 3.8;
-          const flipT = cycle < 0.65 ? cycle / 0.65 : 0;
-          const ease = flipT * flipT * (3 - 2 * flipT);
-          pagePivot.rotation.z = 0.18 + ease * (Math.PI - 0.36);
+      if (book.visible) {
+        if (p.kandyAction === 'read_book') {
+          book.position.set(-0.082, 0.036, 0.072);
+          book.rotation.set(2.525, -0.281, 2.948);
+          const pagePivot = book.getObjectByName('Book_TurningPage');
+          if (pagePivot) {
+            const cycle = p.kandyActionElapsed % 3.8;
+            const flipT = cycle < 0.65 ? cycle / 0.65 : 0;
+            const ease = flipT * flipT * (3 - 2 * flipT);
+            pagePivot.rotation.z = 0.18 + ease * (Math.PI - 0.36);
+          }
+        } else {
+          // Compact walking carry orientation in left hand & reset any mid-flip turning page flat
+          book.position.set(-0.02, 0.015, 0.055);
+          book.rotation.set(0.35, Math.PI, 0);
+          const pagePivot = book.getObjectByName('Book_TurningPage');
+          if (pagePivot) pagePivot.rotation.z = 0.18;
         }
       }
     }
-    for (const [key, mesh] of Object.entries(this.heldKitchenProps)) {
+    const isEatingMeal = p.kandyAction === 'eat_meal';
+    for (const key in this.heldKitchenProps) {
+      const mesh = this.heldKitchenProps[key];
       if (!mesh) continue;
+      const hideForEating = isEatingMeal && (key === 'cereal_bowl' || key === 'breakfast_plate');
       mesh.visible =
-        p.carriedItem === key || (p.carriedItem === 'milk_and_bowl' && key === 'cereal_bowl');
+        !hideForEating &&
+        (p.carriedItem === key || (p.carriedItem === 'milk_and_bowl' && key === 'cereal_bowl'));
     }
     if (this.heldLeftMilkJug) {
       this.heldLeftMilkJug.visible = p.carriedItem === 'milk_and_bowl';
+    }
+    if (this.heldLeftEatBowl) {
+      this.heldLeftEatBowl.visible = isEatingMeal && p.carriedItem === 'cereal_bowl';
+    }
+    if (this.heldLeftEatPlate) {
+      this.heldLeftEatPlate.visible = isEatingMeal && p.carriedItem === 'breakfast_plate';
+    }
+    if (this.heldEatingSpoon) {
+      this.heldEatingSpoon.visible = isEatingMeal && p.carriedItem === 'cereal_bowl';
+    }
+    if (this.heldEatingFork) {
+      this.heldEatingFork.visible = isEatingMeal && p.carriedItem === 'breakfast_plate';
     }
 
     if (p.scenePose === 'none' && p.mjolnirMode === 'none' && !p.isSmoking) {
@@ -1900,29 +2033,62 @@ export class HumanoidGlbAdapter {
         this.setBoneCharPose('LeftForeArm', -0.58 - w * 0.3, 0, -0.12, 1, true);
         this.setBoneCharPose('RightForeArm', -0.58 - w * 0.3, 0, 0.12, 1, true);
       } else if (p.kandyAction === 'toilet_sit') {
-        this.addBoneCharDelta('Spine1', 0.12 + Math.sin(t * 1.6) * 0.03, 0, 0);
-        this.addBoneCharDelta('Head', 0.08 + Math.sin(t * 1.2) * 0.04, Math.sin(t * 0.9) * 0.16, 0);
+        // Upright relaxed seated toilet pose (~3-5 deg, completely overriding sit-mocap forward slump!)
+        // with both hands resting calmly forward over upper thighs/lap (matching Sims 1-3 reference!)
+        this.setBoneCharPose('Spine', 0.02, 0, 0, 0.96);
+        this.setBoneCharPose('Spine1', 0.03 + Math.sin(t * 1.5) * 0.015, 0, 0, 0.96);
+        this.setBoneCharPose('Spine2', 0.02, 0, 0, 0.96);
+        this.setBoneCharPose('Neck', 0.03, 0, 0, 0.94);
+        this.setBoneCharPose(
+          'Head',
+          0.08 + Math.sin(t * 1.1) * 0.03,
+          Math.sin(t * 0.85) * 0.14,
+          0,
+          0.95
+        );
+        this.setBoneCharPose('LeftShoulder', 0, 0, 0, 0.85);
+        this.setBoneCharPose('RightShoulder', 0, 0, 0, 0.85);
+        this.setBoneCharPose('LeftArm', -0.26, 0, 0.06, 0.95, true);
+        this.setBoneCharPose('LeftForeArm', -0.95, 0, -0.18, 0.95, true);
+        this.setBoneCharPose('RightArm', -0.26, 0, -0.06, 0.95, true);
+        this.setBoneCharPose('RightForeArm', -0.95, 0, 0.18, 0.95, true);
+        this.straightenLeftWrist();
+        this.straightenRightWrist();
       } else if (p.kandyAction === 'toilet_wipe') {
         const prog = Math.min(1, t / 1.55);
         if (prog < 0.42) {
-          // Phase 1: gentle turn & reach at waist level to pull toilet paper from the wall holder
+          // Phase 1: gentle upright reach to side for toilet paper while right hand rests calmly on thigh!
           const r = Math.sin((prog / 0.42) * Math.PI * 0.5);
-          this.setBoneCharPose('Spine', 0.05, 0.08 * r, 0, 0.85);
-          this.setBoneCharPose('Spine1', 0.08, 0.18 * r, 0.04 * r, 0.85);
-          this.setBoneCharPose('Head', 0.08, 0.24 * r, 0, 0.85);
-          this.setBoneCharPose('LeftArm', -0.46 * r, 0, 0.64 * r, 1, true);
-          this.setBoneCharPose('LeftForeArm', -0.96 * r, 0, 0.44 * r, 1, true);
+          this.setBoneCharPose('Spine', 0.03, 0.06 * r, 0, 0.95);
+          this.setBoneCharPose('Spine1', 0.04, 0.12 * r, 0.02 * r, 0.95);
+          this.setBoneCharPose('Spine2', 0.03, 0.08 * r, 0, 0.95);
+          this.setBoneCharPose('Neck', 0.03, 0.08 * r, 0, 0.94);
+          this.setBoneCharPose('Head', 0.07, 0.18 * r, 0, 0.94);
+          this.setBoneCharPose('LeftShoulder', 0, 0, 0, 0.85);
+          this.setBoneCharPose('RightShoulder', 0, 0, 0, 0.85);
+          this.setBoneCharPose('LeftArm', -0.22 * r, 0, 0.42 * r, 1, true);
+          this.setBoneCharPose('LeftForeArm', -0.78 * r, 0, 0.18 * r, 1, true);
+          this.setBoneCharPose('RightArm', -0.26, 0, -0.06, 0.95, true);
+          this.setBoneCharPose('RightForeArm', -0.95, 0, 0.18, 0.95, true);
+          this.straightenLeftWrist();
+          this.straightenRightWrist();
         } else {
-          // Phase 2: gentle slight forward bend (never hunched down to feet!) with wiping hand strictly at seated knee/lap level!
+          // Phase 2: tidy discreet seated hip/lap wipe (TP hand stays tucked near hip z<=0.20m clear of radiator,
+          // while right hand stays calmly resting on right thigh — NEVER raised toward mouth/chin!)
           const sweep = Math.sin(((prog - 0.42) / 0.58) * Math.PI * 2);
-          this.setBoneCharPose('Spine', 0.08, -0.04, 0, 0.88);
-          this.setBoneCharPose('Spine1', 0.14, -0.08, -0.03, 0.88);
-          this.setBoneCharPose('Spine2', 0.14, -0.08, -0.03, 0.88);
-          this.setBoneCharPose('Head', 0.16, 0.06, 0, 0.88);
-          this.setBoneCharPose('LeftArm', -0.82 + sweep * 0.1, -0.1, 0.16, 1, true);
-          this.setBoneCharPose('LeftForeArm', -1.24 + sweep * 0.14, -0.22, -0.18, 1, true);
-          this.setBoneCharPose('RightArm', -0.62, 0.06, -0.12, 1, true);
-          this.setBoneCharPose('RightForeArm', -1.32, 0.18, 0.14, 1, true);
+          this.setBoneCharPose('Spine', 0.05, -0.04, 0, 0.95);
+          this.setBoneCharPose('Spine1', 0.07, -0.05, -0.02, 0.95);
+          this.setBoneCharPose('Spine2', 0.05, -0.04, -0.02, 0.95);
+          this.setBoneCharPose('Neck', 0.04, 0, 0, 0.94);
+          this.setBoneCharPose('Head', 0.1, 0.05, 0, 0.94);
+          this.setBoneCharPose('LeftShoulder', 0, 0, 0, 0.85);
+          this.setBoneCharPose('RightShoulder', 0, 0, 0, 0.85);
+          this.setBoneCharPose('LeftArm', -0.2 + sweep * 0.06, 0, -0.04, 1, true);
+          this.setBoneCharPose('LeftForeArm', -0.55 + sweep * 0.1, 0, -0.45, 1, true);
+          this.setBoneCharPose('RightArm', -0.26, 0, -0.06, 0.95, true);
+          this.setBoneCharPose('RightForeArm', -0.95, 0, 0.18, 0.95, true);
+          this.straightenLeftWrist();
+          this.straightenRightWrist();
         }
       } else if (p.kandyAction === 'toilet_flush') {
         const press = Math.sin(Math.min(1, t / 0.9) * Math.PI);
@@ -2064,15 +2230,46 @@ export class HumanoidGlbAdapter {
         this.setBoneCharPose('RightArm', -1.32, -0.16, 0.22, 1, true);
         this.setBoneCharPose('RightForeArm', -2.12, 0.18, 0.16, 1, true);
       } else if (p.kandyAction === 'read_book') {
-        // Seated cozy two-handed reading posture with periodic right-hand page-flip sweep every 3.8s!
+        // Seated cozy Sims-4 reading posture: upright torso FIRST, Left hand holds open book rock-steady centered
+        // in front of chest (pages angled up toward eyes!), while Right hand cradles bottom-right & sweeps smoothly
+        // right-to-left every 3.8s in exact lockstep with the turning page!
         const cycle = t % 3.8;
         const flip = cycle < 0.65 ? Math.sin((cycle / 0.65) * Math.PI) : 0;
-        this.addBoneCharDelta('Spine1', 0.1, 0, 0);
-        this.addBoneCharDelta('Head', 0.28 + Math.sin(t * 1.1) * 0.03, Math.sin(t * 0.85) * 0.06, 0);
-        this.setBoneCharPose('LeftArm', -0.58, 0.14, -0.2, 1, true);
-        this.setBoneCharPose('LeftForeArm', -1.32, -0.22, -0.22, 1, true);
-        this.setBoneCharPose('RightArm', -0.62 - flip * 0.16, -0.14 + flip * 0.28, 0.2 - flip * 0.12, 1, true);
-        this.setBoneCharPose('RightForeArm', -1.34 - flip * 0.22, 0.22 - flip * 0.32, 0.2, 1, true);
+        this.setBoneCharPose('Spine', 0.03, 0, 0, 0.95);
+        this.setBoneCharPose('Spine1', 0.05, 0, 0, 0.95);
+        this.setBoneCharPose('Spine2', 0.04, 0, 0, 0.95);
+        this.setBoneCharPose('Neck', 0.12, 0, 0, 0.94);
+        this.setBoneCharPose(
+          'Head',
+          0.28 + Math.sin(t * 1.1) * 0.03,
+          Math.sin(t * 0.85) * 0.06,
+          0,
+          0.95
+        );
+        this.setBoneCharPose('LeftShoulder', 0, 0, 0, 0.9);
+        this.setBoneCharPose('RightShoulder', 0, 0, 0, 0.9);
+        // Steady left hand cradling centered open book
+        this.setBoneCharPose('LeftArm', -0.42, 0, 0.06, 1, true);
+        this.setBoneCharPose('LeftForeArm', -1.68, 0, -0.34, 1, true);
+        // Right hand cradles bottom-right edge & sweeps cleanly across the V-trough to turn page
+        this.setBoneCharPose(
+          'RightArm',
+          THREE.MathUtils.lerp(-0.42, -0.52, flip),
+          0,
+          THREE.MathUtils.lerp(-0.06, 0.08, flip),
+          1,
+          true
+        );
+        this.setBoneCharPose(
+          'RightForeArm',
+          THREE.MathUtils.lerp(-1.68, -1.86, flip),
+          0,
+          THREE.MathUtils.lerp(0.34, 0.62, flip),
+          1,
+          true
+        );
+        this.straightenLeftWrist();
+        this.straightenRightWrist();
       } else if (p.kandyAction === 'reach_high_cupboard') {
         // Reaching gracefully up to head-height oak wall cupboard for cereal box, bowl, or plate!
         const lift = Math.sin(Math.min(1, t / 0.65) * Math.PI * 0.5);
@@ -2098,14 +2295,65 @@ export class HumanoidGlbAdapter {
         this.setBoneCharPose('LeftArm', -0.52, 0.14, -0.14, 1, true);
         this.setBoneCharPose('LeftForeArm', -1.08, -0.12, -0.1, 1, true);
       } else if (p.kandyAction === 'eat_meal') {
-        // Seated eating cereal or cooked breakfast: rhythmic fork/spoon lift toward mouth (never over shoulder!)
-        const bite = Math.max(0, Math.sin(t * 2.35));
-        this.addBoneCharDelta('Spine1', 0.1 + bite * 0.05, 0, 0);
-        this.addBoneCharDelta('Head', 0.16 - bite * 0.06, Math.sin(t * 0.9) * 0.05, 0);
-        this.setBoneCharPose('LeftArm', -0.52, 0.14, -0.18, 1, true);
-        this.setBoneCharPose('LeftForeArm', -1.22, -0.2, -0.18, 1, true);
-        this.setBoneCharPose('RightArm', -0.58 - bite * 0.34, -0.14, 0.18, 1, true);
-        this.setBoneCharPose('RightForeArm', -1.24 - bite * 0.42, 0.2, 0.14, 1, true);
+        // Sims-4 seated eating cycle (3.2s): Left hand holds Cereal Bowl or Breakfast Plate DEAD-CENTER
+        // & strictly level right in front of Kandy; Right hand dips Silver Spoon/Fork into the center of
+        // the dish, tucks elbow cleanly, lifts straight to center lips, then lowers to chew!
+        const EAT_CYCLE = 3.2;
+        const phase = (t % EAT_CYCLE) / EAT_CYCLE;
+        const smooth = (x: number) => x * x * (3 - 2 * x);
+        let lift = 0;
+        let scoopDip = 0;
+        let chewNod = 0;
+        if (phase < 0.28) {
+          scoopDip = Math.sin((phase / 0.28) * Math.PI);
+        } else if (phase < 0.44) {
+          lift = smooth((phase - 0.28) / 0.16);
+        } else if (phase < 0.58) {
+          lift = 1;
+        } else if (phase < 0.76) {
+          lift = 1 - smooth((phase - 0.58) / 0.18);
+        } else {
+          chewNod = Math.sin(((phase - 0.76) / 0.24) * Math.PI * 4) * 0.035;
+        }
+
+        // 1) Upright relaxed seated spine FIRST + gentle downward gaze on scoop, upright on bite!
+        this.setBoneCharPose('Spine', 0.03, 0, 0, 0.95);
+        this.setBoneCharPose('Spine1', 0.04 + (1 - lift) * 0.03, 0, 0, 0.95);
+        this.setBoneCharPose('Spine2', 0.03, 0, 0, 0.95);
+        this.setBoneCharPose('Neck', 0.04 + (1 - lift) * 0.04, 0, 0, 0.94);
+        this.setBoneCharPose(
+          'Head',
+          0.08 + (1 - lift) * 0.14 + chewNod,
+          Math.sin(t * 0.85) * 0.04,
+          0,
+          0.95
+        );
+        this.setBoneCharPose('LeftShoulder', 0, 0, 0, 0.9);
+        this.setBoneCharPose('RightShoulder', 0, 0, 0, 0.9);
+
+        // 2) Left arm holds bowl/plate rock-steady dead-center & level in front of chest/lap
+        this.setBoneCharPose('LeftArm', -0.34, 0, 0.04, 1, true);
+        this.setBoneCharPose('LeftForeArm', -1.52, 0, -0.58, 1, true);
+        this.straightenLeftWrist();
+
+        // 3) Right arm scoops from center of dish and lifts silver spoon/fork straight to center lips
+        this.setBoneCharPose(
+          'RightArm',
+          THREE.MathUtils.lerp(-0.45, -0.85, lift),
+          0,
+          THREE.MathUtils.lerp(-0.2, 0.0, lift),
+          1,
+          true
+        );
+        this.setBoneCharPose(
+          'RightForeArm',
+          THREE.MathUtils.lerp(-1.6 + scoopDip * 0.08, -3.05, lift),
+          0,
+          THREE.MathUtils.lerp(0.55, 0.4, lift),
+          1,
+          true
+        );
+        this.straightenRightWrist();
       } else if (p.kandyAction === 'wash_dishes') {
         // Standing over kitchen sink scrubbing dishes briskly under running tap!
         const scrub = Math.sin(t * 10.5);
@@ -2116,13 +2364,19 @@ export class HumanoidGlbAdapter {
         this.setBoneCharPose('RightArm', -0.68 - scrub * 0.08, -0.16, 0.16, 1, true);
         this.setBoneCharPose('RightForeArm', -1.16 + scrub * 0.14, 0.18, 0.14, 1, true);
       } else if (
+        p.carriedItem === 'comic_book' ||
+        p.carriedItem === 'it_manual' ||
+        p.carriedItem === 'sport_book'
+      ) {
+        // Carried open/closed book rides cleanly in Left hand while walking
+        this.setBoneCharPose('LeftArm', -0.34, -0.06, 0.1, 1, true);
+        this.setBoneCharPose('LeftForeArm', -1.26, -0.08, 0, 1, true);
+        this.straightenLeftWrist();
+      } else if (
         p.carriedItem === 'kettle' ||
         p.carriedItem === 'coffee_mug' ||
         p.carriedItem === 'spray_bottle' ||
         p.carriedItem === 'laser_pointer' ||
-        p.carriedItem === 'comic_book' ||
-        p.carriedItem === 'it_manual' ||
-        p.carriedItem === 'sport_book' ||
         p.carriedItem === 'milk_jug' ||
         p.carriedItem === 'cereal_box' ||
         p.carriedItem === 'cereal_bowl' ||

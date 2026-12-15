@@ -79,7 +79,7 @@ export function buildCerealBoxMesh(): THREE.Group {
 }
 
 /** White ceramic cereal bowl with optional golden flakes, milk pool & silver spoon. */
-export function buildCerealBowlMesh(filled = true): THREE.Group {
+export function buildCerealBowlMesh(filled = true, includeSpoon = true): THREE.Group {
   const g = new THREE.Group();
   g.name = filled ? 'Prop_CerealBowl_Filled' : 'Prop_CerealBowl_Dirty';
 
@@ -113,9 +113,11 @@ export function buildCerealBowlMesh(filled = true): THREE.Group {
     g.add(makePart(new THREE.CylinderGeometry(0.062, 0.05, 0.006, 12), smearMat, 0, 0.022, 0));
   }
 
-  // Resting silver spoon leaning against rim
-  g.add(makePart(new THREE.BoxGeometry(0.011, 0.004, 0.125), spoonMat, 0.042, 0.078, -0.012, -0.45, 0.35, 0));
-  g.add(makePart(new THREE.SphereGeometry(0.014, 8, 8), spoonMat, 0.024, 0.052, 0.035));
+  // Resting silver spoon leaning against rim (omitted when Kandy holds an active right-hand spoon!)
+  if (includeSpoon) {
+    g.add(makePart(new THREE.BoxGeometry(0.011, 0.004, 0.125), spoonMat, 0.042, 0.078, -0.012, -0.45, 0.35, 0));
+    g.add(makePart(new THREE.SphereGeometry(0.014, 8, 8), spoonMat, 0.024, 0.052, 0.035));
+  }
 
   return g;
 }
@@ -204,8 +206,8 @@ export function buildFryingPanMesh(mode: 'empty' | 'sizzling' | 'dirty' = 'empty
   return g;
 }
 
-/** Crisp white ceramic dinner plate with cooked sausages & eggs + silver knife & fork (or dirty). */
-export function buildBreakfastPlateMesh(plated = true): THREE.Group {
+/** Crisp white ceramic dinner plate with cooked sausages & eggs + optional flanking silver knife & fork (or dirty). */
+export function buildBreakfastPlateMesh(plated = true, includeCutlery = true): THREE.Group {
   const g = new THREE.Group();
   g.name = plated ? 'Prop_BreakfastPlate_Plated' : 'Prop_BreakfastPlate_Dirty';
 
@@ -218,9 +220,11 @@ export function buildBreakfastPlateMesh(plated = true): THREE.Group {
 
   if (plated) {
     addCookedFoodCluster(g, 0.016);
-    // Flanking silver fork (left) and knife (right)
-    g.add(makePart(new THREE.BoxGeometry(0.01, 0.004, 0.14), silverMat, -0.145, 0.012, 0.005));
-    g.add(makePart(new THREE.BoxGeometry(0.012, 0.004, 0.15), silverMat, 0.145, 0.012, 0.005));
+    if (includeCutlery) {
+      // Flanking silver fork (left) and knife (right) when carried or placed on table
+      g.add(makePart(new THREE.BoxGeometry(0.01, 0.004, 0.14), silverMat, -0.145, 0.012, 0.005));
+      g.add(makePart(new THREE.BoxGeometry(0.012, 0.004, 0.15), silverMat, 0.145, 0.012, 0.005));
+    }
   } else {
     // Used plate with crossed knife & fork resting inside for sink stack
     const crumbMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.7, transparent: true, opacity: 0.55 });
@@ -242,6 +246,51 @@ export function buildCleanDishMesh(): THREE.Group {
 
   g.add(makePart(new THREE.CylinderGeometry(0.115, 0.088, 0.018, 16), brightCeramic, 0, 0.009, 0));
   g.add(makePart(new THREE.TorusGeometry(0.112, 0.005, 8, 18), rimAccent, 0, 0.017, 0, Math.PI / 2));
+
+  return g;
+}
+
+/** Silver handheld eating spoon aligned along +Z (grip at z=0, spoon bowl tip at z=+0.088m). */
+export function buildEatingSpoonMesh(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'Prop_EatingSpoon';
+
+  const silverMat = new THREE.MeshStandardMaterial({
+    color: 0xe2e8f0,
+    roughness: 0.18,
+    metalness: 0.88,
+  });
+
+  // Slim metallic handle extending from palm back (-0.045) to neck (+0.068)
+  g.add(makePart(new THREE.BoxGeometry(0.009, 0.004, 0.118), silverMat, 0, 0, 0.012));
+  // Rounded spoon bowl at tip (z = +0.088)
+  const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.015, 10, 8), silverMat);
+  bowl.scale.set(0.82, 0.34, 1.35);
+  bowl.position.set(0, -0.002, 0.088);
+  bowl.castShadow = true;
+  g.add(bowl);
+
+  return g;
+}
+
+/** Silver handheld 3-prong eating fork aligned along +Z (grip at z=0, tines tip at z=+0.088m). */
+export function buildEatingForkMesh(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'Prop_EatingFork';
+
+  const silverMat = new THREE.MeshStandardMaterial({
+    color: 0xe2e8f0,
+    roughness: 0.18,
+    metalness: 0.88,
+  });
+
+  // Handle + shoulder bar
+  g.add(makePart(new THREE.BoxGeometry(0.009, 0.004, 0.114), silverMat, 0, 0, 0.01));
+  g.add(makePart(new THREE.BoxGeometry(0.022, 0.004, 0.01), silverMat, 0, 0, 0.068));
+  // 3 slim silver tines reaching z = +0.092
+  for (const tx of [-0.0085, 0, 0.0085]) {
+    g.add(makePart(new THREE.BoxGeometry(0.0032, 0.0032, 0.028), silverMat, tx, 0, 0.084));
+  }
 
   return g;
 }

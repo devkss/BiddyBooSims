@@ -24,6 +24,8 @@ import {
   buildCerealBowlMesh,
   buildCerealBoxMesh,
   buildCleanDishMesh,
+  buildEatingForkMesh,
+  buildEatingSpoonMesh,
   buildEggsAndSausagesMesh,
   buildFryingPanMesh,
   buildMilkJugMesh,
@@ -245,6 +247,16 @@ export class CharacterRig {
   private kandyHeldBooks: Partial<Record<BookGenre, THREE.Group>> = {};
   private kandyHeldKitchenProps: Partial<Record<string, THREE.Group>> = {};
   private kandyHeldLeftMilkJug: THREE.Group | null = null;
+  private kandyHeldLeftEatBowl: THREE.Group | null = null;
+  private kandyHeldLeftEatPlate: THREE.Group | null = null;
+  private kandyHeldEatingSpoon: THREE.Group | null = null;
+  private kandyHeldEatingFork: THREE.Group | null = null;
+  private readonly classicCigRestQuat = new THREE.Quaternion().setFromEuler(
+    new THREE.Euler(1.374, 0.321, -0.019, 'XYZ')
+  );
+  private readonly classicCigDragQuat = new THREE.Quaternion().setFromEuler(
+    new THREE.Euler(-2.919, 0.804, -0.696, 'XYZ')
+  );
   private kandyLaserTipSocket: THREE.Object3D | null = null;
   private kandyMugSteamPuffs: THREE.Mesh[] = [];
   private kandyTrousersDown = false;
@@ -394,7 +406,8 @@ export class CharacterRig {
       this.kandyLegRThigh = (built.mesh.getObjectByName('k_legR_thigh') as THREE.Group) ?? null;
       this.kandyLegRShin = (built.mesh.getObjectByName('k_legR_shin') as THREE.Group) ?? null;
       if (this.smokingGroup && this.kandyRightHand) {
-        this.smokingGroup.position.set(-0.015, -0.02, 0.035);
+        this.smokingGroup.position.set(-0.042, -0.028, 0.037);
+        this.smokingGroup.quaternion.copy(this.classicCigRestQuat);
         this.kandyRightHand.add(this.smokingGroup);
       }
     } else {
@@ -446,23 +459,6 @@ export class CharacterRig {
       if (this.kandyMjolnirGroup) {
         this.kandyMjolnirGroup.visible = this.mjolnirMode !== 'none';
       }
-      if (this.kandyToiletPaperMesh) {
-        this.kandyToiletPaperMesh.visible = this.kandyAction === 'toilet_wipe';
-      }
-      if (this.kandyHeldKettle) {
-        this.kandyHeldKettle.visible = this.carriedItem === 'kettle';
-      }
-      if (this.kandyHeldMug) {
-        this.kandyHeldMug.visible = this.carriedItem === 'coffee_mug';
-      }
-      if (this.kandyHeldSprayBottle) {
-        this.kandyHeldSprayBottle.visible =
-          this.kandyAction === 'spray_bottle' || this.carriedItem === 'spray_bottle';
-      }
-      if (this.kandyHeldLaserPointer) {
-        this.kandyHeldLaserPointer.visible =
-          this.kandyAction === 'laser_pointer' || this.carriedItem === 'laser_pointer';
-      }
     } else if (this.characterId === 'rani') {
       for (const part of this.goddessCostumeParts) {
         part.visible = this.isGreekGoddess;
@@ -491,7 +487,180 @@ export class CharacterRig {
         this.miloLaserEyeGlow.visible = this.isLaserEyes;
       }
     }
+    if (this.descriptor.species === 'human') {
+      this.syncClassicHumanProps(false);
+    }
     this.syncGlbPilotVisibility();
+  }
+
+  /**
+   * Unconditionally lazily mounts and syncs all Classic human held props (books, breakfast dishes,
+   * eating utensils, kettle, mug, toilet paper, spray bottle, laser pointer) so visibility never
+   * leaks across `setKandyAction`, `scenePose`, `mjolnirMode`, or `setGlbPilotEnabled(false)`.
+   */
+  private syncClassicHumanProps(animateDynamicProps: boolean): void {
+    if (this.descriptor.species !== 'human') return;
+    if (this.kandyToiletPaperMesh) {
+      this.kandyToiletPaperMesh.visible = this.kandyAction === 'toilet_wipe';
+    }
+    if (this.kandyHeldKettle) {
+      this.kandyHeldKettle.visible = this.carriedItem === 'kettle';
+    }
+    if (this.kandyHeldSprayBottle) {
+      this.kandyHeldSprayBottle.visible =
+        this.carriedItem === 'spray_bottle' || this.kandyAction === 'spray_bottle';
+    }
+    if (this.kandyHeldLaserPointer) {
+      this.kandyHeldLaserPointer.visible =
+        this.carriedItem === 'laser_pointer' || this.kandyAction === 'laser_pointer';
+    }
+    // Lazily attach Classic held open books on the LEFT forearm so book stays rock-steady while right hand flips pages!
+    if (
+      this.kandyArmLFore &&
+      (this.carriedItem === 'comic_book' ||
+        this.carriedItem === 'it_manual' ||
+        this.carriedItem === 'sport_book') &&
+      !this.kandyHeldBooks[this.carriedItem]
+    ) {
+      const book = buildOpenBookMesh(this.carriedItem);
+      book.position.set(0.106, -0.324, 0.0);
+      book.rotation.set(0.93, -0.224, -0.415);
+      this.kandyArmLFore.add(book);
+      this.kandyHeldBooks[this.carriedItem] = book;
+    }
+    for (const genre of ['comic_book', 'it_manual', 'sport_book'] as const) {
+      const book = this.kandyHeldBooks[genre];
+      if (!book) continue;
+      book.visible = this.carriedItem === genre;
+      if (book.visible) {
+        const pivot = book.getObjectByName('Book_TurningPage');
+        if (this.kandyAction === 'read_book') {
+          book.position.set(0.106, -0.324, 0.0);
+          book.rotation.set(0.93, -0.224, -0.415);
+          if (pivot && animateDynamicProps) {
+            const cycle = this.kandyActionElapsed % 3.8;
+            const flipT = cycle < 0.65 ? cycle / 0.65 : 0;
+            const ease = flipT * flipT * (3 - 2 * flipT);
+            pivot.rotation.z = 0.18 + ease * (Math.PI - 0.36);
+          }
+        } else {
+          book.position.set(0.04, -0.24, 0.12);
+          book.rotation.set(0.35, 0, 0);
+          if (pivot) pivot.rotation.z = 0.18;
+        }
+      }
+    }
+    // Lazily attach Classic held kitchen breakfast & dish props on right (+ left for milk_and_bowl) forearm!
+    const kitchenRightKey =
+      this.carriedItem === 'milk_and_bowl'
+        ? 'cereal_bowl'
+        : this.carriedItem === 'milk_jug' ||
+            this.carriedItem === 'cereal_box' ||
+            this.carriedItem === 'cereal_bowl' ||
+            this.carriedItem === 'eggs_and_sausages' ||
+            this.carriedItem === 'frying_pan' ||
+            this.carriedItem === 'breakfast_plate' ||
+            this.carriedItem === 'clean_dish'
+          ? this.carriedItem
+          : null;
+    if (this.kandyArmRFore && kitchenRightKey && !this.kandyHeldKitchenProps[kitchenRightKey]) {
+      const mesh =
+        kitchenRightKey === 'milk_jug'
+          ? buildMilkJugMesh()
+          : kitchenRightKey === 'cereal_box'
+            ? buildCerealBoxMesh()
+            : kitchenRightKey === 'cereal_bowl'
+              ? buildCerealBowlMesh(true)
+              : kitchenRightKey === 'eggs_and_sausages'
+                ? buildEggsAndSausagesMesh()
+                : kitchenRightKey === 'frying_pan'
+                  ? buildFryingPanMesh('empty')
+                  : kitchenRightKey === 'breakfast_plate'
+                    ? buildBreakfastPlateMesh(true)
+                    : buildCleanDishMesh();
+      mesh.name = `ClassicKitchenProp_${kitchenRightKey}`;
+      mesh.position.set(-0.04, -0.24, 0.14);
+      this.kandyArmRFore.add(mesh);
+      this.kandyHeldKitchenProps[kitchenRightKey] = mesh;
+    }
+    if (this.kandyArmLFore && this.carriedItem === 'milk_and_bowl' && !this.kandyHeldLeftMilkJug) {
+      const leftMilk = buildMilkJugMesh();
+      leftMilk.name = 'ClassicKitchenPropLeft_milk_jug';
+      leftMilk.position.set(0.04, -0.24, 0.12);
+      this.kandyArmLFore.add(leftMilk);
+      this.kandyHeldLeftMilkJug = leftMilk;
+    }
+    const classicEating = this.kandyAction === 'eat_meal';
+    if (this.kandyArmLFore && classicEating) {
+      if (this.carriedItem === 'cereal_bowl' && !this.kandyHeldLeftEatBowl) {
+        const bowl = buildCerealBowlMesh(true, false);
+        bowl.name = 'ClassicLeftEat_cereal_bowl';
+        bowl.position.set(0.065, -0.304, 0.0);
+        bowl.rotation.set(1.451, -0.535, -0.314);
+        this.kandyArmLFore.add(bowl);
+        this.kandyHeldLeftEatBowl = bowl;
+      }
+      if (this.carriedItem === 'breakfast_plate' && !this.kandyHeldLeftEatPlate) {
+        const plate = buildBreakfastPlateMesh(true, false);
+        plate.name = 'ClassicLeftEat_breakfast_plate';
+        plate.position.set(0.065, -0.304, 0.0);
+        plate.rotation.set(1.451, -0.535, -0.314);
+        this.kandyArmLFore.add(plate);
+        this.kandyHeldLeftEatPlate = plate;
+      }
+    }
+    if (this.kandyArmRFore && classicEating) {
+      if (this.carriedItem === 'cereal_bowl' && !this.kandyHeldEatingSpoon) {
+        const sp = buildEatingSpoonMesh();
+        sp.name = 'ClassicKandy_EatingSpoon';
+        sp.position.set(-0.0146, -0.2433, 0.002);
+        sp.rotation.set(1.419, -0.826, -1.496);
+        this.kandyArmRFore.add(sp);
+        this.kandyHeldEatingSpoon = sp;
+      }
+      if (this.carriedItem === 'breakfast_plate' && !this.kandyHeldEatingFork) {
+        const fk = buildEatingForkMesh();
+        fk.name = 'ClassicKandy_EatingFork';
+        fk.position.set(-0.0146, -0.2433, 0.002);
+        fk.rotation.set(1.419, -0.826, -1.496);
+        this.kandyArmRFore.add(fk);
+        this.kandyHeldEatingFork = fk;
+      }
+    }
+    for (const key in this.kandyHeldKitchenProps) {
+      const mesh = this.kandyHeldKitchenProps[key];
+      if (mesh) {
+        const hideForEat = classicEating && (key === 'cereal_bowl' || key === 'breakfast_plate');
+        mesh.visible = !hideForEat && key === kitchenRightKey;
+      }
+    }
+    if (this.kandyHeldLeftMilkJug) {
+      this.kandyHeldLeftMilkJug.visible = this.carriedItem === 'milk_and_bowl';
+    }
+    if (this.kandyHeldLeftEatBowl) {
+      this.kandyHeldLeftEatBowl.visible = classicEating && this.carriedItem === 'cereal_bowl';
+    }
+    if (this.kandyHeldLeftEatPlate) {
+      this.kandyHeldLeftEatPlate.visible = classicEating && this.carriedItem === 'breakfast_plate';
+    }
+    if (this.kandyHeldEatingSpoon) {
+      this.kandyHeldEatingSpoon.visible = classicEating && this.carriedItem === 'cereal_bowl';
+    }
+    if (this.kandyHeldEatingFork) {
+      this.kandyHeldEatingFork.visible = classicEating && this.carriedItem === 'breakfast_plate';
+    }
+    if (this.kandyHeldMug) {
+      this.kandyHeldMug.visible = this.carriedItem === 'coffee_mug';
+      if (this.kandyHeldMug.visible && animateDynamicProps) {
+        for (let i = 0; i < this.kandyMugSteamPuffs.length; i++) {
+          const p = this.kandyMugSteamPuffs[i];
+          const phase = (this.elapsed * 0.72 + i * 0.5) % 1;
+          p.position.set(Math.sin(this.elapsed * 2.5 + i) * 0.015, 0.1 + phase * 0.15, 0);
+          p.scale.setScalar(0.5 + phase * 1.1);
+          (p.material as THREE.MeshBasicMaterial).opacity = Math.sin(phase * Math.PI) * 0.34;
+        }
+      }
+    }
   }
 
   private syncSmokingVisibility(): void {
@@ -579,6 +748,7 @@ export class CharacterRig {
     if (this.isHumanoid || entry.animLibraryUrl) {
       void HumanoidGlbAdapter.load(loader, entry.glbUrl, entry.animLibraryUrl, {
         extraAnimLibraries: entry.extraAnimLibraries,
+        showDefaultGlasses: this.descriptor.capabilities.hasBespokeKandyRoutines,
         scale: entry.scale ?? 1,
         yOffset: entry.yOffset ?? 0,
         targetHeight: this.descriptor.targetHeight,
@@ -687,6 +857,9 @@ export class CharacterRig {
     this.glbPilotEnabled = enabled;
     if (!enabled) {
       void this.ensureClassicRigLoaded();
+      if (this.classicVisualMesh && this.descriptor.species === 'human') {
+        this.syncClassicHumanProps(false);
+      }
     }
     this.syncGlbPilotVisibility();
   }
@@ -869,14 +1042,17 @@ export class CharacterRig {
       ring.mat.opacity = Math.sin(Math.min(1, t) * Math.PI) * 0.56 * (1 - t * 0.35);
     }
 
-    // Shared action elapsed timers & Mjölnir raise blend (read by BOTH Classic & GLB adapters!)
-    if (this.descriptor.capabilities.hasBespokeKandyRoutines) {
+    // Shared action elapsed timers & Mjölnir raise blend (read by BOTH Classic & GLB adapters —
+    // runs for ALL human cast members so Classic visitors animate read_book & play_arcade!)
+    if (this.descriptor.species === 'human') {
       if (this.scenePose === 'none' && this.mjolnirMode === 'none' && this.kandyAction !== 'none') {
         this.kandyActionElapsed += dt;
       }
-      const targetRaise = this.mjolnirMode === 'raise' ? 1 : 0;
-      const raiseK = instantSnap ? 1 : 1 - Math.exp(-9 * dt);
-      this.mjolnirRaiseBlend += (targetRaise - this.mjolnirRaiseBlend) * raiseK;
+      if (this.descriptor.capabilities.hasBespokeKandyRoutines) {
+        const targetRaise = this.mjolnirMode === 'raise' ? 1 : 0;
+        const raiseK = instantSnap ? 1 : 1 - Math.exp(-9 * dt);
+        this.mjolnirRaiseBlend += (targetRaise - this.mjolnirRaiseBlend) * raiseK;
+      }
     } else if (this.characterId === 'milo') {
       if (this.scenePose === 'none' && this.miloAction !== 'none') {
         this.miloActionElapsed += dt;
@@ -1094,16 +1270,36 @@ export class CharacterRig {
         const liftAmt = smokeLiftAmt;
         const inhaling = smokeInhaling;
 
-        // Interpolate right shoulder & elbow cleanly from relaxed rest to mouth!
-        const restUpperX = state === 'sitting' ? -0.35 : -0.18;
-        const restUpperZ = -0.12;
-        const restForeX = state === 'sitting' ? -0.55 : -0.32;
+        // Relaxed upright seated back + gentle upward head tilt while exhaling smoke rings!
+        const exT =
+          phase >= 0.44 && phase <= 0.82
+            ? Math.sin(((phase - 0.44) / 0.38) * Math.PI)
+            : 0;
+        if (this.kandyTorso) {
+          this.kandyTorso.rotation.x = -0.02 - exT * 0.04;
+        }
+        if (this.kandyHead) {
+          this.kandyHead.rotation.set(-0.02 - exT * 0.16, exT * Math.sin(this.elapsed * 0.7) * 0.12, 0);
+        }
 
-        const mouthUpperX = -1.24;
-        const mouthUpperY = 0.22;
-        const mouthUpperZ = 0.24;
-        const mouthForeX = -1.02;
-        const mouthForeZ = 0.28;
+        // Left arm rests casually across lap while seated
+        if (state === 'sitting' && this.kandyArmLUpper && this.kandyArmLFore) {
+          this.kandyArmLUpper.rotation.set(-0.34, 0, -0.08);
+          this.kandyArmLFore.rotation.set(-0.72, 0, 0.18);
+        }
+
+        // Interpolate right shoulder & elbow cleanly from relaxed chest-side rest INWARD to center lips!
+        // Note: Classic Kandy right arm sits at +X, so NEGATIVE rz swings inward toward center mouth (x=0)!
+        const restUpperX = state === 'sitting' ? -0.36 : -0.22;
+        const restUpperZ = 0.08;
+        const restForeX = state === 'sitting' ? -1.15 : -0.78;
+        const restForeZ = -0.14;
+
+        const mouthUpperX = -1.71;
+        const mouthUpperY = 0;
+        const mouthUpperZ = -0.55;
+        const mouthForeX = -1.22;
+        const mouthForeZ = -0.47;
 
         this.kandyArmRUpper.rotation.set(
           THREE.MathUtils.lerp(restUpperX, mouthUpperX, liftAmt),
@@ -1113,7 +1309,12 @@ export class CharacterRig {
         this.kandyArmRFore.rotation.set(
           THREE.MathUtils.lerp(restForeX, mouthForeX, liftAmt),
           0,
-          THREE.MathUtils.lerp(0, mouthForeZ, liftAmt)
+          THREE.MathUtils.lerp(restForeZ, mouthForeZ, liftAmt)
+        );
+        this.smokingGroup.quaternion.slerpQuaternions(
+          this.classicCigRestQuat,
+          this.classicCigDragQuat,
+          liftAmt
         );
 
         // Ember flares bright orange while taking a drag!
@@ -1121,18 +1322,6 @@ export class CharacterRig {
           this.cigaretteEmberMat.emissiveIntensity = inhaling
             ? 4.4 + Math.sin(this.elapsed * 18) * 0.45
             : 1.85;
-        }
-
-        // Relaxed upright/reclined back + gentle upward head tilt back while blowing smoke rings!
-        const exT =
-          phase >= 0.44 && phase <= 0.82
-            ? Math.sin(((phase - 0.44) / 0.38) * Math.PI)
-            : 0;
-        if (this.kandyTorso) {
-          this.kandyTorso.rotation.x = -0.06 - exT * 0.06;
-        }
-        if (this.kandyHead) {
-          this.kandyHead.rotation.x = -exT * 0.2;
         }
 
         // Continuous wispy ember smoke puffs rising from the lit cigarette tip
@@ -1150,109 +1339,13 @@ export class CharacterRig {
       }
     }
 
-    // 3b. Classic Human Routine Animations (Kandy routines + shared Arcade & Reading poses for ALL humans!)
-    if (this.descriptor.species === 'human' && this.scenePose === 'none' && this.mjolnirMode === 'none') {
-      if (this.kandyToiletPaperMesh) {
-        this.kandyToiletPaperMesh.visible = this.kandyAction === 'toilet_wipe';
-      }
-      if (this.kandyHeldKettle) {
-        this.kandyHeldKettle.visible = this.carriedItem === 'kettle';
-      }
-      if (this.kandyHeldSprayBottle) {
-        this.kandyHeldSprayBottle.visible =
-          this.carriedItem === 'spray_bottle' || this.kandyAction === 'spray_bottle';
-      }
-      if (this.kandyHeldLaserPointer) {
-        this.kandyHeldLaserPointer.visible =
-          this.carriedItem === 'laser_pointer' || this.kandyAction === 'laser_pointer';
-      }
-      // Lazily attach Classic held open books on the right forearm for Kandy & parametric humanoid visitors!
-      if (
-        this.kandyArmRFore &&
-        (this.carriedItem === 'comic_book' ||
-          this.carriedItem === 'it_manual' ||
-          this.carriedItem === 'sport_book') &&
-        !this.kandyHeldBooks[this.carriedItem]
-      ) {
-        const book = buildOpenBookMesh(this.carriedItem);
-        book.position.set(-0.08, -0.22, 0.14);
-        book.rotation.set(0.35, 0, 0);
-        this.kandyArmRFore.add(book);
-        this.kandyHeldBooks[this.carriedItem] = book;
-      }
-      for (const genre of ['comic_book', 'it_manual', 'sport_book'] as const) {
-        const book = this.kandyHeldBooks[genre];
-        if (!book) continue;
-        book.visible = this.carriedItem === genre;
-        if (book.visible && this.kandyAction === 'read_book') {
-          const pivot = book.getObjectByName('Book_TurningPage');
-          if (pivot) {
-            const cycle = this.kandyActionElapsed % 3.8;
-            const flipT = cycle < 0.65 ? cycle / 0.65 : 0;
-            const ease = flipT * flipT * (3 - 2 * flipT);
-            pivot.rotation.z = 0.18 + ease * (Math.PI - 0.36);
-          }
-        }
-      }
-      // Lazily attach Classic held kitchen breakfast & dish props on right (+ left for milk_and_bowl) forearm!
-      const kitchenRightKey =
-        this.carriedItem === 'milk_and_bowl'
-          ? 'cereal_bowl'
-          : this.carriedItem === 'milk_jug' ||
-              this.carriedItem === 'cereal_box' ||
-              this.carriedItem === 'cereal_bowl' ||
-              this.carriedItem === 'eggs_and_sausages' ||
-              this.carriedItem === 'frying_pan' ||
-              this.carriedItem === 'breakfast_plate' ||
-              this.carriedItem === 'clean_dish'
-            ? this.carriedItem
-            : null;
-      if (this.kandyArmRFore && kitchenRightKey && !this.kandyHeldKitchenProps[kitchenRightKey]) {
-        const mesh =
-          kitchenRightKey === 'milk_jug'
-            ? buildMilkJugMesh()
-            : kitchenRightKey === 'cereal_box'
-              ? buildCerealBoxMesh()
-              : kitchenRightKey === 'cereal_bowl'
-                ? buildCerealBowlMesh(true)
-                : kitchenRightKey === 'eggs_and_sausages'
-                  ? buildEggsAndSausagesMesh()
-                  : kitchenRightKey === 'frying_pan'
-                    ? buildFryingPanMesh('empty')
-                    : kitchenRightKey === 'breakfast_plate'
-                      ? buildBreakfastPlateMesh(true)
-                      : buildCleanDishMesh();
-        mesh.name = `ClassicKitchenProp_${kitchenRightKey}`;
-        mesh.position.set(-0.04, -0.24, 0.14);
-        this.kandyArmRFore.add(mesh);
-        this.kandyHeldKitchenProps[kitchenRightKey] = mesh;
-      }
-      if (this.kandyArmLFore && this.carriedItem === 'milk_and_bowl' && !this.kandyHeldLeftMilkJug) {
-        const leftMilk = buildMilkJugMesh();
-        leftMilk.name = 'ClassicKitchenPropLeft_milk_jug';
-        leftMilk.position.set(0.04, -0.24, 0.12);
-        this.kandyArmLFore.add(leftMilk);
-        this.kandyHeldLeftMilkJug = leftMilk;
-      }
-      for (const [key, mesh] of Object.entries(this.kandyHeldKitchenProps)) {
-        if (mesh) mesh.visible = key === kitchenRightKey;
-      }
-      if (this.kandyHeldLeftMilkJug) {
-        this.kandyHeldLeftMilkJug.visible = this.carriedItem === 'milk_and_bowl';
-      }
-      if (this.kandyHeldMug) {
-        this.kandyHeldMug.visible = this.carriedItem === 'coffee_mug';
-        if (this.kandyHeldMug.visible) {
-          for (let i = 0; i < this.kandyMugSteamPuffs.length; i++) {
-            const p = this.kandyMugSteamPuffs[i];
-            const phase = (this.elapsed * 0.72 + i * 0.5) % 1;
-            p.position.set(Math.sin(this.elapsed * 2.5 + i) * 0.015, 0.1 + phase * 0.15, 0);
-            p.scale.setScalar(0.5 + phase * 1.1);
-            (p.material as THREE.MeshBasicMaterial).opacity = Math.sin(phase * Math.PI) * 0.34;
-          }
-        }
-      }
+    // 3b. Classic Human Held Prop Visibility (unconditional so Set Scene / Replay transitions never leak props!)
+    if (this.descriptor.species === 'human') {
+      this.syncClassicHumanProps(true);
+    }
 
+    // 3c. Classic Human Routine Poses (Kandy routines + shared Arcade & Reading poses for ALL humans!)
+    if (this.descriptor.species === 'human' && this.scenePose === 'none' && this.mjolnirMode === 'none') {
       if (
         this.kandyArmLUpper &&
         this.kandyArmLFore &&
@@ -1270,37 +1363,36 @@ export class CharacterRig {
           this.kandyArmLFore.rotation.set(-0.25 - dirWave * 0.22, 0, 0);
           this.kandyArmRFore.rotation.set(-0.25 - dirWave * 0.22, 0, 0);
         } else if (this.kandyAction === 'toilet_sit') {
-          // Relaxed seated toilet pose with slight forward thinking lean & gentle head glance
-          if (this.kandyTorso) this.kandyTorso.rotation.x = 0.14 + Math.sin(t * 1.6) * 0.03;
+          // Upright relaxed seated toilet pose (~2-4 deg, matching Sims 1-3!) with hands calmly over upper thighs
+          if (this.kandyTorso) this.kandyTorso.rotation.x = 0.04 + Math.sin(t * 1.5) * 0.015;
           if (this.kandyHead) {
-            this.kandyHead.rotation.set(0.08 + Math.sin(t * 1.2) * 0.04, Math.sin(t * 0.9) * 0.18, 0);
+            this.kandyHead.rotation.set(0.07 + Math.sin(t * 1.1) * 0.03, Math.sin(t * 0.85) * 0.14, 0);
           }
-          this.kandyArmLUpper.rotation.set(-0.52, 0, 0.12);
-          this.kandyArmRUpper.rotation.set(-0.52, 0, -0.12);
-          this.kandyArmLFore.rotation.set(-0.62, 0, -0.18);
-          this.kandyArmRFore.rotation.set(-0.62, 0, 0.18);
+          this.kandyArmLUpper.rotation.set(-0.34, 0, -0.06);
+          this.kandyArmRUpper.rotation.set(-0.34, 0, 0.06);
+          this.kandyArmLFore.rotation.set(-0.56, 0, 0.16);
+          this.kandyArmRFore.rotation.set(-0.56, 0, -0.16);
         } else if (this.kandyAction === 'toilet_wipe') {
-          // Phase 1 (0..0.44): reach South-side arm over to wall toilet roll holder to grab tissue!
-          // Phase 2 (0.44..1.0): tasteful forward lean & tidy wipe sweep!
+          // Phase 1 (0..0.44): gentle upright reach to side for tissue while right arm rests calmly on thigh!
+          // Phase 2 (0.44..1.0): modest upright torso & discreet hip-level wipe!
           const p = Math.min(1, t / 1.55);
           if (p < 0.44) {
             const r = Math.sin((p / 0.44) * Math.PI * 0.5);
-            if (this.kandyTorso) this.kandyTorso.rotation.set(0.12, -0.25 * r, 0.12 * r);
-            if (this.kandyHead) this.kandyHead.rotation.set(0.1, -0.35 * r, 0);
-            this.kandyArmLUpper.rotation.set(-0.55 * r, 0, -0.88 * r);
-            this.kandyArmLFore.rotation.set(-0.35 * r, 0, 0);
-            this.kandyArmRUpper.rotation.set(-0.48, 0, -0.1);
-            this.kandyArmRFore.rotation.set(-0.55, 0, 0.12);
+            if (this.kandyTorso) this.kandyTorso.rotation.set(0.05, -0.14 * r, 0.05 * r);
+            if (this.kandyHead) this.kandyHead.rotation.set(0.08, -0.22 * r, 0);
+            this.kandyArmLUpper.rotation.set(-0.28 * r, 0, -0.48 * r);
+            this.kandyArmLFore.rotation.set(-0.32 * r, 0, 0);
+            this.kandyArmRUpper.rotation.set(-0.34, 0, 0.06);
+            this.kandyArmRFore.rotation.set(-0.56, 0, -0.16);
           } else {
             const w = (p - 0.44) / 0.56;
             const sweep = Math.sin(w * Math.PI * 2);
-            // Gentle slight forward lean with wiping hand kept cleanly at seated knee/lap level (never down at feet!)
-            if (this.kandyTorso) this.kandyTorso.rotation.set(0.16, 0.08, -0.06);
-            if (this.kandyHead) this.kandyHead.rotation.set(0.14, 0.06, 0);
-            this.kandyArmLUpper.rotation.set(-0.76 + sweep * 0.14, 0.12, 0.14);
-            this.kandyArmLFore.rotation.set(-0.68 + sweep * 0.14, 0, -0.16);
-            this.kandyArmRUpper.rotation.set(-0.56, 0, -0.1);
-            this.kandyArmRFore.rotation.set(-0.56, 0, 0.1);
+            if (this.kandyTorso) this.kandyTorso.rotation.set(0.08, 0.05, -0.03);
+            if (this.kandyHead) this.kandyHead.rotation.set(0.1, 0.04, 0);
+            this.kandyArmLUpper.rotation.set(-0.28 + sweep * 0.08, 0, 0.08);
+            this.kandyArmLFore.rotation.set(-0.52 + sweep * 0.1, 0, 0.32);
+            this.kandyArmRUpper.rotation.set(-0.34, 0, 0.06);
+            this.kandyArmRFore.rotation.set(-0.56, 0, -0.16);
           }
         } else if (this.kandyAction === 'toilet_flush') {
           const press = Math.sin(Math.min(1, t / 0.9) * Math.PI);
@@ -1441,12 +1533,13 @@ export class CharacterRig {
         } else if (this.kandyAction === 'read_book') {
           const cycle = t % 3.8;
           const flip = cycle < 0.65 ? Math.sin((cycle / 0.65) * Math.PI) : 0;
-          if (this.kandyTorso) this.kandyTorso.rotation.x = 0.1;
-          if (this.kandyHead) this.kandyHead.rotation.set(0.26, Math.sin(t * 0.9) * 0.06, 0);
-          this.kandyArmLUpper.rotation.set(-0.62, 0.14, 0.18);
-          this.kandyArmLFore.rotation.set(-0.66, 0, -0.18);
-          this.kandyArmRUpper.rotation.set(-0.66 - flip * 0.18, -0.14 + flip * 0.25, -0.18);
-          this.kandyArmRFore.rotation.set(-0.68 - flip * 0.18, 0, 0.18);
+          if (this.kandyTorso) this.kandyTorso.rotation.x = 0.06;
+          if (this.kandyHead) this.kandyHead.rotation.set(0.24, Math.sin(t * 0.9) * 0.06, 0);
+          // Left arm holds open book steady centered in front of chest; Right arm cradles edge & sweeps to turn page!
+          this.kandyArmLUpper.rotation.set(-0.46, 0, 0.22);
+          this.kandyArmLFore.rotation.set(-1.18, 0, 0.34);
+          this.kandyArmRUpper.rotation.set(-0.46 - flip * 0.12, 0, -0.22 - flip * 0.12);
+          this.kandyArmRFore.rotation.set(-1.18 - flip * 0.18, 0, -0.34 - flip * 0.28);
         } else if (this.kandyAction === 'reach_high_cupboard') {
           const lift = Math.sin(Math.min(1, t / 0.65) * Math.PI * 0.5);
           if (this.kandyTorso) this.kandyTorso.rotation.x = -0.05 * lift;
@@ -1468,13 +1561,34 @@ export class CharacterRig {
           this.kandyArmLUpper.rotation.set(-0.5, 0.1, 0.14);
           this.kandyArmLFore.rotation.set(-0.52, 0, -0.1);
         } else if (this.kandyAction === 'eat_meal') {
-          const bite = Math.max(0, Math.sin(t * 2.35));
-          if (this.kandyTorso) this.kandyTorso.rotation.x = 0.1 + bite * 0.05;
-          if (this.kandyHead) this.kandyHead.rotation.set(0.16 - bite * 0.06, 0, 0);
-          this.kandyArmLUpper.rotation.set(-0.54, 0.12, 0.16);
-          this.kandyArmLFore.rotation.set(-0.64, 0, -0.16);
-          this.kandyArmRUpper.rotation.set(-0.58 - bite * 0.34, -0.12, -0.16);
-          this.kandyArmRFore.rotation.set(-0.64 - bite * 0.38, 0, 0.14);
+          // Sims-4 seated eating cycle (3.2s): Left arm holds centered bowl/plate level in front;
+          // Right arm scoops from center of dish & lifts spoon/fork cleanly inward to center lips!
+          const EAT_CYCLE = 3.2;
+          const phase = (t % EAT_CYCLE) / EAT_CYCLE;
+          const smooth = (x: number) => x * x * (3 - 2 * x);
+          let lift = 0;
+          let scoopDip = 0;
+          let chewNod = 0;
+          if (phase >= 0.06 && phase < 0.28) scoopDip = Math.sin(((phase - 0.06) / 0.22) * Math.PI);
+          else if (phase >= 0.28 && phase < 0.44) lift = smooth((phase - 0.28) / 0.16);
+          else if (phase >= 0.44 && phase < 0.58) lift = 1;
+          else if (phase >= 0.58 && phase < 0.76) lift = 1 - smooth((phase - 0.58) / 0.18);
+          else if (phase >= 0.76) chewNod = Math.sin(((phase - 0.76) / 0.24) * Math.PI * 4) * 0.035;
+
+          if (this.kandyTorso) this.kandyTorso.rotation.x = 0.04 + (1 - lift) * 0.04;
+          if (this.kandyHead) this.kandyHead.rotation.set(0.08 + (1 - lift) * 0.14 + chewNod, 0, 0);
+          this.kandyArmLUpper.rotation.set(-0.36, 0, 0.28);
+          this.kandyArmLFore.rotation.set(-1.12, 0, 0.44);
+          this.kandyArmRUpper.rotation.set(
+            THREE.MathUtils.lerp(-0.86, -1.42, lift) + scoopDip * 0.06,
+            0,
+            THREE.MathUtils.lerp(0, -0.55, lift)
+          );
+          this.kandyArmRFore.rotation.set(
+            THREE.MathUtils.lerp(-0.64, -1.52, lift) - scoopDip * 0.05,
+            0,
+            THREE.MathUtils.lerp(-0.95, -0.39, lift)
+          );
         } else if (this.kandyAction === 'wash_dishes') {
           const scrub = Math.sin(t * 10.5);
           if (this.kandyTorso) this.kandyTorso.rotation.x = 0.18;
@@ -1484,13 +1598,17 @@ export class CharacterRig {
           this.kandyArmRUpper.rotation.set(-0.68 - scrub * 0.08, -0.12, -0.14);
           this.kandyArmRFore.rotation.set(-0.58 + scrub * 0.14, 0, 0.12);
         } else if (
+          this.carriedItem === 'comic_book' ||
+          this.carriedItem === 'it_manual' ||
+          this.carriedItem === 'sport_book'
+        ) {
+          this.kandyArmLUpper.rotation.set(-0.36, -0.06, 0.1);
+          this.kandyArmLFore.rotation.set(-0.56, 0, -0.08);
+        } else if (
           this.carriedItem === 'kettle' ||
           this.carriedItem === 'coffee_mug' ||
           this.carriedItem === 'spray_bottle' ||
           this.carriedItem === 'laser_pointer' ||
-          this.carriedItem === 'comic_book' ||
-          this.carriedItem === 'it_manual' ||
-          this.carriedItem === 'sport_book' ||
           this.carriedItem === 'milk_jug' ||
           this.carriedItem === 'cereal_box' ||
           this.carriedItem === 'cereal_bowl' ||
@@ -2143,7 +2261,8 @@ export class CharacterRig {
 
     this.smokingGroup = g;
     if (this.kandyRightHand) {
-      g.position.set(-0.015, -0.02, 0.035);
+      g.position.set(-0.042, -0.028, 0.037);
+      g.quaternion.copy(this.classicCigRestQuat);
       this.kandyRightHand.add(g);
     } else {
       this.root.add(g);
@@ -2244,33 +2363,12 @@ export class CharacterRig {
   setCarriedItem(item: CarriedPropKind): void {
     if (this.carriedItem === item) return;
     this.carriedItem = item;
-    for (const [key, mesh] of Object.entries(this.carriedMeshes)) {
+    for (const key in this.carriedMeshes) {
+      const mesh = this.carriedMeshes[key as Exclude<CarriedPropKind, 'none'>];
       if (mesh) mesh.visible = key === item;
     }
-    if (this.kandyHeldKettle) {
-      this.kandyHeldKettle.visible = item === 'kettle';
-    }
-    if (this.kandyHeldMug) {
-      this.kandyHeldMug.visible = item === 'coffee_mug';
-    }
-    if (this.kandyHeldSprayBottle) {
-      this.kandyHeldSprayBottle.visible =
-        item === 'spray_bottle' || this.kandyAction === 'spray_bottle';
-    }
-    if (this.kandyHeldLaserPointer) {
-      this.kandyHeldLaserPointer.visible =
-        item === 'laser_pointer' || this.kandyAction === 'laser_pointer';
-    }
-    for (const genre of ['comic_book', 'it_manual', 'sport_book'] as const) {
-      const book = this.kandyHeldBooks[genre];
-      if (book) book.visible = item === genre;
-    }
-    const rightKitchenKey = item === 'milk_and_bowl' ? 'cereal_bowl' : item;
-    for (const [key, mesh] of Object.entries(this.kandyHeldKitchenProps)) {
-      if (mesh) mesh.visible = key === rightKitchenKey;
-    }
-    if (this.kandyHeldLeftMilkJug) {
-      this.kandyHeldLeftMilkJug.visible = item === 'milk_and_bowl';
+    if (this.descriptor.species === 'human') {
+      this.syncClassicHumanProps(false);
     }
     // Kandy & humanoid visitors hold bespoke props & open books directly on their articulated right forearm!
     if (
@@ -2352,16 +2450,8 @@ export class CharacterRig {
     }
     this.kandyAction = action;
     this.kandyActionElapsed = 0;
-    if (this.kandyToiletPaperMesh) {
-      this.kandyToiletPaperMesh.visible = action === 'toilet_wipe';
-    }
-    if (this.kandyHeldSprayBottle) {
-      this.kandyHeldSprayBottle.visible =
-        action === 'spray_bottle' || this.carriedItem === 'spray_bottle';
-    }
-    if (this.kandyHeldLaserPointer) {
-      this.kandyHeldLaserPointer.visible =
-        action === 'laser_pointer' || this.carriedItem === 'laser_pointer';
+    if (this.descriptor.species === 'human') {
+      this.syncClassicHumanProps(false);
     }
   }
 

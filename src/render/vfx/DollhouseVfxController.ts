@@ -448,10 +448,10 @@ export class DollhouseVfxController {
 
     this.tableBreakfastVfxGroup.name = 'CoffeeTable_BreakfastVFX';
     this.tableBreakfastVfxGroup.visible = false;
-    // Front-left quadrant strictly clear of ashtray (0.06, 0.14), cigarettes (0.30, 0.08), mug (-0.36, -0.14), & parked book (-0.02, -0.18)!
+    // Sofa-side centered zone strictly clear of ashtray (0.06, 0.14), cigarettes (0.30, 0.08), mug (-0.36, -0.14), & parked book (-0.02, -0.18)!
     const tableSpecs: Array<[KitchenPropItem, () => THREE.Group, [number, number, number], number]> = [
-      ['breakfast_plate', () => buildBreakfastPlateMesh(true), [-0.22, 0.458, 0.12], 0],
-      ['cereal_bowl', () => buildCerealBowlMesh(true), [-0.22, 0.458, 0.12], 0],
+      ['breakfast_plate', () => buildBreakfastPlateMesh(true), [-0.14, 0.458, 0.22], 0],
+      ['cereal_bowl', () => buildCerealBowlMesh(true), [-0.14, 0.458, 0.22], 0],
       ['milk_jug', buildMilkJugMesh, [-0.38, 0.458, 0.16], 0],
       ['eggs_and_sausages', buildEggsAndSausagesMesh, [-0.22, 0.458, 0.14], 0],
       ['frying_pan_empty', () => buildFryingPanMesh('empty'), [-0.22, 0.458, 0.14], Math.PI],

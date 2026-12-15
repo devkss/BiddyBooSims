@@ -387,8 +387,12 @@ const COOKED_BREAKFAST_STEPS: readonly MealStepDef[] = [
     loopSfx: 'cutlery_clink',
     loopSfxIntervalSec: 3.1,
     getDurationSec: () => scaledDuration(getSimConfig().durations.breakfastEatSec, 4.0),
-    onArrive: ({ kandy, state, callbacks }) => {
-      kandy.carriedItem = state.mealTableItems.includes('breakfast_plate') ? 'none' : 'breakfast_plate';
+    onArrive: ({ kandy, state, callbacks, emitVfx }) => {
+      // Pull the breakfast plate cleanly off the coffee table onto Kandy's centered lap/left hand
+      // so the plate sits directly in front of him while his right hand eats with his fork!
+      removeTableProp(state, 'breakfast_plate');
+      kandy.carriedItem = 'breakfast_plate';
+      emitVfx();
       callbacks.showBubble(
         'kandy',
         '👓 Kandy',
@@ -561,7 +565,8 @@ export class MealAndKitchenModule {
         registry.getAll().find((o) => o.def.defId === 'coffee_table');
       return obj ? registry.resolveSlots(obj, 'human')[0] ?? null : null;
     }
-    // 'sofa' -> prefer Navy Sofa, fall back to Armchair or Striped Chair!
+    // 'sofa' -> prefer Navy Sofa center seat (front-and-center facing Coffee Table & TV!),
+    // falling back cleanly to any free seat on Navy Sofa, Armchair, or Striped Chair!
     for (const defId of ['navy_sofa', 'navy_armchair', 'striped_yellow_chair']) {
       const objs = registry.getAll().filter((o) => o.def.defId === defId && o.floor === 0);
       for (const obj of objs) {
@@ -569,7 +574,8 @@ export class MealAndKitchenModule {
           .resolveSlots(obj, 'human')
           .filter((sl) => sl.posture === 'sit' && !getSlotOccupant(sl, allAgents, kandy.id, true));
         if (slots.length > 0) {
-          return slots[Math.floor(simRandom() * slots.length)];
+          const centerSlot = slots.find((sl) => sl.slotId === 'sit_center');
+          return centerSlot ?? slots[Math.floor(simRandom() * slots.length)];
         }
       }
     }

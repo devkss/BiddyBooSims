@@ -850,6 +850,7 @@ miloAgent.onBlocked = () => {
 };
 
 // ---------- 5. Build / Move Mode + HUD Controller ----------
+let worldInteraction: WorldInteractionController | null = null;
 const hud = new HudController({
   onFloorMode: (mode: FloorViewMode) => {
     dollhouse.setFloorMode(mode);
@@ -899,6 +900,9 @@ const hud = new HudController({
     cameraRig.focusPoint(agent.position.x, agent.position.y, agent.position.z);
     const verb = mobileViewport?.isTouchLayout ? 'Tap' : 'Click';
     hud.showToast(`Selected ${agent.displayName} — ${verb} any floor tile or furniture!`);
+  },
+  onCharacterPillContextMenu: (agentId, screenX, screenY) => {
+    worldInteraction?.openCharacterPillMenu(agentId, screenX, screenY);
   },
   onToggleAutonomy: () => {
     autonomyEnabled = !autonomyEnabled;
@@ -1261,7 +1265,7 @@ replaySession = new ReplaySessionController({
   liveVfxState,
 });
 
-new WorldInteractionController({
+worldInteraction = new WorldInteractionController({
   host,
   renderer,
   dollhouse,
@@ -1292,6 +1296,16 @@ new WorldInteractionController({
   closeSimStudio: () => simStudio?.close(),
   onCanvasPointerDown: () => {
     mobileViewport?.dismissFloatingDrawers();
+  },
+  getWeather: () => weather,
+  getTimeOfDay: () => getUkTimeOfDay(),
+  onSparkChat: () => {
+    if (replaySession?.isReplayMode) {
+      hud.showToast('⏪ Return to Live to spark a new household chat!');
+      return;
+    }
+    triggerHouseholdChat(undefined, true);
+    ambientChatCooldown = 16;
   },
 });
 

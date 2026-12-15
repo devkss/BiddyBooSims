@@ -1,0 +1,760 @@
+import type { AffectionPetId } from '../dialogue/petAffectionAndTug';
+import type { TimeOfDay, WeatherKind } from '../dialogue/types';
+import type { HouseholdCharacterId } from '../render/CharacterRig';
+import type { CharacterAgent } from '../sim/CharacterAgent';
+import type {
+  ActivityAgents,
+  ActivityCallbacks,
+  HouseholdActivityDirector,
+} from '../sim/HouseholdActivityDirector';
+import type { NavGrid } from '../sim/NavGrid';
+import type { PetBehaviorDirector } from '../sim/PetBehaviorDirector';
+import type { TabletopPropManager } from '../sim/TabletopPropManager';
+import type { WorldRegistry } from '../sim/WorldRegistry';
+import type { QueuedManualAction } from './ManualActionQueue';
+
+export interface CharacterPillActionItem {
+  id: string;
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+}
+
+export type PillManualActionSubmission = Omit<QueuedManualAction, 'onStarted' | 'onDropped'> & {
+  ownerLabel: string;
+  immediateToast?: string;
+  queuedStartToast?: string;
+  droppedToast?: string;
+};
+
+export interface CharacterPillActionDeps {
+  navGrid: NavGrid;
+  worldRegistry: WorldRegistry;
+  propManager: TabletopPropManager;
+  agentById: Record<HouseholdCharacterId, CharacterAgent>;
+  agents: CharacterAgent[];
+  activityAgents: ActivityAgents;
+  activityDirector: HouseholdActivityDirector;
+  activityCallbacks: ActivityCallbacks;
+  petDirector: PetBehaviorDirector;
+  getWeather: () => WeatherKind;
+  getTimeOfDay: () => TimeOfDay;
+  onSparkChat?: () => void;
+  isAgentFree: (agent: CharacterAgent) => boolean;
+  submitManualAction: (opts: PillManualActionSubmission) => void;
+  commandAgentToFurniture: (
+    agent: CharacterAgent,
+    defIds: readonly string[],
+    preferredSlotIds: readonly string[],
+    label: string,
+    dedupeKey: string
+  ) => void;
+}
+
+const PILL_TITLES: Record<HouseholdCharacterId, string> = {
+  kandy: '👓 Kandy — Behaviours',
+  rani: '👑 Queen Rani — Behaviours',
+  raja: '👼 Raja — Behaviours',
+  billie: '👼 Billie — Behaviours',
+  milo: '🎀 Milo — Behaviours',
+};
+
+function pickNearestIndoorPetForBellyRub(
+  kandy: CharacterAgent,
+  agentById: Record<HouseholdCharacterId, CharacterAgent>
+): AffectionPetId {
+  const candidates: AffectionPetId[] = ['milo', 'raja', 'billie', 'rani'];
+  let bestId: AffectionPetId = 'milo';
+  let bestScore = Infinity;
+  for (const id of candidates) {
+    const pet = agentById[id];
+    if (pet.isOutdoors || pet.onStairs) continue;
+    const dist =
+      Math.hypot(pet.position.x - kandy.position.x, pet.position.z - kandy.position.z) +
+      Math.abs(pet.floor - kandy.floor) * 10;
+    // Slightly favour affectionate pets (Milo/Raja/Billie) over aloof Queen Rani when close
+    const score = id === 'rani' ? dist + 4 : dist;
+    if (score < bestScore) {
+      bestScore = score;
+      bestId = id;
+    }
+  }
+  return bestId;
+}
+
+/**
+ * Builds the right-click / long-press behaviour menu for a bottom character pill.
+ * Every selectable behaviour queues cleanly through `ManualActionQueue` so nothing is ever
+ * silently dropped when a character is mid-stairs, outdoors, or busy in another routine.
+ */
+export function buildCharacterPillActions(
+  agentId: HouseholdCharacterId,
+  deps: CharacterPillActionDeps
+): { title: string; actions: CharacterPillActionItem[] } {
+  const {
+    navGrid,
+    worldRegistry,
+    propManager,
+    agentById,
+    agents,
+    activityAgents,
+    activityDirector,
+    activityCallbacks,
+    petDirector,
+    getWeather,
+    getTimeOfDay,
+    onSparkChat,
+    isAgentFree,
+    submitManualAction,
+    commandAgentToFurniture,
+  } = deps;
+
+  const title = PILL_TITLES[agentId];
+
+  if (agentId === 'kandy') {
+    const kandy = agentById.kandy;
+    return {
+      title,
+      actions: [
+        {
+          id: 'kandy:coffee',
+          label: '☕ Make Coffee',
+          onClick: () =>
+            submitManualAction({
+              channel: 'kandy',
+              ownerLabel: kandy.displayName,
+              label: '☕ Make Coffee',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:coffee:random',
+              canRunNow: () => isAgentFree(kandy) && !activityDirector.isKandyMakingCoffee,
+              execute: () =>
+                activityDirector.triggerKandyBrew(
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks
+                ),
+              immediateToast: '☕ Kandy is heading to the Kitchen to brew a proper mug!',
+            }),
+        },
+        {
+          id: 'kandy:smoke',
+          label: '🚬 Smoke Break',
+          onClick: () =>
+            submitManualAction({
+              channel: 'kandy',
+              ownerLabel: kandy.displayName,
+              label: '🚬 Smoke Break',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:smoke',
+              canRunNow: () =>
+                isAgentFree(kandy) &&
+                activityDirector.smokeBreakPhase === 'idle' &&
+                propManager.hasIntactOnSurface('rustic_iron_coffee_table', 'cigarettes'),
+              execute: () =>
+                activityDirector.triggerKandySmokeBreak(
+                  navGrid,
+                  worldRegistry,
+                  propManager,
+                  activityAgents,
+                  agents,
+                  activityCallbacks
+                ),
+              immediateToast: '🚬 Kandy is taking a relaxed smoke break!',
+            }),
+        },
+        {
+          id: 'kandy:toilet',
+          label: '🚽 Use Bathroom (50/50)',
+          onClick: () =>
+            submitManualAction({
+              channel: 'kandy',
+              ownerLabel: kandy.displayName,
+              label: '🚽 Use Bathroom',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:toilet:random',
+              canRunNow: () => isAgentFree(kandy) && !activityDirector.isKandyOnToilet,
+              execute: () =>
+                activityDirector.triggerKandyToilet(
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks,
+                  'random'
+                ),
+              immediateToast: '🚽 Kandy is heading upstairs to the Bathroom.',
+            }),
+        },
+        {
+          id: 'kandy:belly_rubs',
+          label: '🐾 Give Pet Belly Rubs',
+          onClick: () => {
+            const targetPetId = pickNearestIndoorPetForBellyRub(kandy, agentById);
+            const targetPet = agentById[targetPetId];
+            submitManualAction({
+              channel: 'kandy',
+              ownerLabel: kandy.displayName,
+              label: `🐾 Belly Rubs for ${targetPet.displayName}`,
+              agentIds: ['kandy', targetPetId],
+              dedupeKey: `kandy:belly:${targetPetId}`,
+              canRunNow: () =>
+                isAgentFree(kandy) &&
+                isAgentFree(targetPet) &&
+                !activityDirector.isBellyRollActive,
+              execute: () =>
+                activityDirector.triggerPetBellyRoll(
+                  targetPetId,
+                  navGrid,
+                  activityAgents,
+                  agents,
+                  activityCallbacks,
+                  'kandy',
+                  true
+                ),
+              immediateToast: `🐾 Kandy is heading over for belly rubs with ${targetPet.displayName}!`,
+            });
+          },
+        },
+        {
+          id: 'kandy:chat',
+          label: '💬 Spark Household Chat',
+          onClick: () => onSparkChat?.(),
+        },
+        {
+          id: 'kandy:sofa',
+          label: '🛋️ Relax on Sofa',
+          onClick: () =>
+            commandAgentToFurniture(
+              kandy,
+              ['navy_sofa', 'navy_armchair'],
+              ['sit_left', 'sit_right', 'sit', 'relax'],
+              '🛋️ Relax on Sofa',
+              'kandy:relax_sofa'
+            ),
+        },
+      ],
+    };
+  }
+
+  if (agentId === 'rani') {
+    const rani = agentById.rani;
+    const kandy = agentById.kandy;
+    return {
+      title,
+      actions: [
+        {
+          id: 'rani:front_door',
+          label: '🚪 Front Door Service',
+          onClick: () =>
+            submitManualAction({
+              channel: 'rani',
+              ownerLabel: rani.displayName,
+              label: '🚪 Front Door Service',
+              agentIds: ['rani', 'kandy'],
+              dedupeKey: 'rani:door:front',
+              canRunNow: () =>
+                isAgentFree(rani) &&
+                !activityDirector.isDoorServiceActive &&
+                !activityDirector.isKandyOnToilet &&
+                isAgentFree(kandy),
+              execute: () =>
+                activityDirector.triggerRaniDoorService(
+                  navGrid,
+                  activityAgents,
+                  agents,
+                  activityCallbacks,
+                  'front'
+                ),
+              immediateToast: '👑 Queen Rani is summoning Kandy to the Front Door!',
+            }),
+        },
+        {
+          id: 'rani:back_door',
+          label: '🚪 Back Door Service',
+          onClick: () =>
+            submitManualAction({
+              channel: 'rani',
+              ownerLabel: rani.displayName,
+              label: '🚪 Back Door Service',
+              agentIds: ['rani', 'kandy'],
+              dedupeKey: 'rani:door:back',
+              canRunNow: () =>
+                isAgentFree(rani) &&
+                !activityDirector.isDoorServiceActive &&
+                !activityDirector.isKandyOnToilet &&
+                isAgentFree(kandy),
+              execute: () =>
+                activityDirector.triggerRaniDoorService(
+                  navGrid,
+                  activityAgents,
+                  agents,
+                  activityCallbacks,
+                  'back'
+                ),
+              immediateToast: '👑 Queen Rani is demanding Royal Back Door service!',
+            }),
+        },
+        {
+          id: 'rani:magic_mirror',
+          label: '🪞 Consult Magic Mirror',
+          onClick: () =>
+            submitManualAction({
+              channel: 'rani',
+              ownerLabel: rani.displayName,
+              label: '🪞 Consult Magic Mirror',
+              agentIds: ['rani'],
+              dedupeKey: 'rani:magic_mirror',
+              canRunNow: () => isAgentFree(rani) && !activityDirector.isRaniMagicMirrorActive,
+              execute: () =>
+                activityDirector.triggerRaniMagicMirror(
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks
+                ),
+              immediateToast: '🪞 Queen Rani is heading upstairs to consult the Magic Mirror!',
+            }),
+        },
+        {
+          id: 'rani:belly_roll',
+          label: '🐾 Belly-Up Floor Roll',
+          onClick: () =>
+            submitManualAction({
+              channel: 'rani',
+              ownerLabel: rani.displayName,
+              label: '🐾 Belly-Up Floor Roll',
+              agentIds: ['rani'],
+              dedupeKey: 'rani:belly_roll',
+              canRunNow: () => isAgentFree(rani) && !activityDirector.isBellyRollActive,
+              execute: () =>
+                activityDirector.triggerPetBellyRoll(
+                  'rani',
+                  navGrid,
+                  activityAgents,
+                  agents,
+                  activityCallbacks,
+                  undefined,
+                  true
+                ),
+              immediateToast: '👑 Queen Rani flopped regally onto her back for royal belly rubs!',
+            }),
+        },
+        {
+          id: 'rani:double_bed',
+          label: '🛏️ Snooze on Double Bed',
+          onClick: () =>
+            commandAgentToFurniture(
+              rani,
+              ['double_bed', 'navy_sofa'],
+              ['nap', 'cat_nap', 'sleep'],
+              '🛏️ Snooze on Double Bed',
+              'rani:snooze_bed'
+            ),
+        },
+      ],
+    };
+  }
+
+  if (agentId === 'raja') {
+    const raja = agentById.raja;
+    const kandy = agentById.kandy;
+    const milo = agentById.milo;
+    return {
+      title,
+      actions: [
+        {
+          id: 'raja:laser',
+          label: '🔴 Red Laser Pointer Frenzy',
+          onClick: () =>
+            submitManualAction({
+              channel: 'raja',
+              ownerLabel: raja.displayName,
+              label: '🔴 Red Laser Pointer Frenzy',
+              agentIds: ['raja', 'kandy'],
+              dedupeKey: 'raja:laser',
+              canRunNow: () =>
+                !activityDirector.getRajaLaserBlockReason(activityAgents) &&
+                !activityDirector.isRajaLaserFrenzyActive &&
+                !kandy.onStairs &&
+                !raja.onStairs,
+              execute: () =>
+                activityDirector.triggerRajaLaserFrenzy(
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks,
+                  true
+                ),
+              immediateToast: '🔴 Kandy flicked on the Red Laser Pointer for Raja!',
+            }),
+        },
+        {
+          id: 'raja:tp_prank',
+          label: '🧻 Bathroom Toilet-Paper Prank',
+          onClick: () =>
+            submitManualAction({
+              channel: 'raja',
+              ownerLabel: raja.displayName,
+              label: '🧻 Bathroom Toilet-Paper Prank',
+              agentIds: ['raja'],
+              dedupeKey: 'raja:tp_prank',
+              canRunNow: () =>
+                isAgentFree(raja) &&
+                !activityDirector.isRajaTpPrankActive &&
+                !activityDirector.isKandyOnToilet,
+              execute: () =>
+                activityDirector.triggerRajaToiletPaper(
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks
+                ),
+              immediateToast: '🧻 Mischievous Raja is sneaking upstairs toward the loo roll!',
+            }),
+        },
+        {
+          id: 'raja:cat_flap',
+          label: '🚪 Cat Flap Garden Trip',
+          onClick: () =>
+            submitManualAction({
+              channel: 'raja',
+              ownerLabel: raja.displayName,
+              label: '🚪 Cat Flap Garden Trip',
+              agentIds: ['raja'],
+              dedupeKey: 'raja:cat_flap',
+              canRunNow: () => isAgentFree(raja) && !activityDirector.isCatUsingCatFlap('raja'),
+              execute: () =>
+                activityDirector.triggerCatFlapTrip(
+                  raja,
+                  navGrid,
+                  activityAgents,
+                  agents,
+                  activityCallbacks
+                ),
+              immediateToast: '🚪 Raja is zooming out through the Kitchen cat flap!',
+            }),
+        },
+        {
+          id: 'raja:belly_roll',
+          label: '🐾 Belly-Up Floor Roll',
+          onClick: () =>
+            submitManualAction({
+              channel: 'raja',
+              ownerLabel: raja.displayName,
+              label: '🐾 Belly-Up Floor Roll',
+              agentIds: ['raja'],
+              dedupeKey: 'raja:belly_roll',
+              canRunNow: () => isAgentFree(raja) && !activityDirector.isBellyRollActive,
+              execute: () =>
+                activityDirector.triggerPetBellyRoll(
+                  'raja',
+                  navGrid,
+                  activityAgents,
+                  agents,
+                  activityCallbacks,
+                  undefined,
+                  true
+                ),
+              immediateToast: '🐾 Raja rolled belly-up asking for bongo belly rubs!',
+            }),
+        },
+        {
+          id: 'raja:zoomies',
+          label: '⚡ Best-Pals Zoomies with Milo',
+          onClick: () =>
+            submitManualAction({
+              channel: 'raja',
+              ownerLabel: raja.displayName,
+              label: '⚡ Best-Pals Zoomies',
+              agentIds: ['raja', 'milo'],
+              dedupeKey: 'pair:zoomies',
+              canRunNow: () =>
+                isAgentFree(raja) && isAgentFree(milo) && !petDirector.isPlayChaseActive,
+              execute: () =>
+                petDirector.triggerPlayChase(
+                  navGrid,
+                  raja,
+                  milo,
+                  activityCallbacks.showBubble,
+                  agents,
+                  activityCallbacks.playSound,
+                  true
+                ),
+              immediateToast: '⚡ Raja & Milo kicked off indoor best-pals zoomies!',
+            }),
+        },
+      ],
+    };
+  }
+
+  if (agentId === 'billie') {
+    const billie = agentById.billie;
+    return {
+      title,
+      actions: [
+        {
+          id: 'billie:security_walk',
+          label: '🛡️ Security Walk (Rooms & Garden)',
+          onClick: () =>
+            submitManualAction({
+              channel: 'billie',
+              ownerLabel: billie.displayName,
+              label: '🛡️ Security Walk',
+              agentIds: ['billie'],
+              dedupeKey: 'billie:security_walk',
+              canRunNow: () =>
+                isAgentFree(billie) &&
+                !activityDirector.isBillieSecurityWalkActive &&
+                !activityDirector.isGingerIntruderActive,
+              execute: () =>
+                activityDirector.triggerBillieSecurityWalk(
+                  navGrid,
+                  worldRegistry,
+                  propManager,
+                  activityAgents,
+                  agents,
+                  activityCallbacks,
+                  getWeather(),
+                  getTimeOfDay(),
+                  true
+                ),
+              immediateToast: '🛡️ Billie is starting a full room & garden Security Walk!',
+            }),
+        },
+        {
+          id: 'billie:cat_flap',
+          label: '🚪 Cat Flap Garden Trip',
+          onClick: () =>
+            submitManualAction({
+              channel: 'billie',
+              ownerLabel: billie.displayName,
+              label: '🚪 Cat Flap Garden Trip',
+              agentIds: ['billie'],
+              dedupeKey: 'billie:cat_flap',
+              canRunNow: () => isAgentFree(billie) && !activityDirector.isCatUsingCatFlap('billie'),
+              execute: () =>
+                activityDirector.triggerCatFlapTrip(
+                  billie,
+                  navGrid,
+                  activityAgents,
+                  agents,
+                  activityCallbacks
+                ),
+              immediateToast: '🚪 Billie is heading out through the Kitchen cat flap!',
+            }),
+        },
+        {
+          id: 'billie:ginger_patrol',
+          label: '🚨 Ginger Intruder Patrol',
+          onClick: () =>
+            submitManualAction({
+              channel: 'billie',
+              ownerLabel: billie.displayName,
+              label: '🚨 Ginger Intruder Patrol',
+              agentIds: ['billie'],
+              dedupeKey: 'billie:ginger_raid',
+              canRunNow: () =>
+                !billie.isOutdoors &&
+                !billie.onStairs &&
+                !activityDirector.isGingerIntruderActive,
+              execute: () =>
+                activityDirector.triggerGingerIntruder(
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks
+                ),
+              immediateToast: '🚨 Ginger Intruder spotted near the cat flap — Officer Billie on alert!',
+            }),
+        },
+        {
+          id: 'billie:belly_roll',
+          label: '🐾 Belly-Up Floor Roll',
+          onClick: () =>
+            submitManualAction({
+              channel: 'billie',
+              ownerLabel: billie.displayName,
+              label: '🐾 Belly-Up Floor Roll',
+              agentIds: ['billie'],
+              dedupeKey: 'billie:belly_roll',
+              canRunNow: () => isAgentFree(billie) && !activityDirector.isBellyRollActive,
+              execute: () =>
+                activityDirector.triggerPetBellyRoll(
+                  'billie',
+                  navGrid,
+                  activityAgents,
+                  agents,
+                  activityCallbacks,
+                  undefined,
+                  true
+                ),
+              immediateToast: '🐾 Billie rolled onto his back for soothing belly scratches!',
+            }),
+        },
+        {
+          id: 'billie:cat_bed',
+          label: '🛏️ Snooze in Cat Bed',
+          onClick: () =>
+            commandAgentToFurniture(
+              billie,
+              ['billie_cat_bed', 'cat_tree', 'double_bed'],
+              ['nap', 'cat_nap', 'sleep'],
+              '🛏️ Snooze in Cat Bed',
+              'billie:snooze_bed'
+            ),
+        },
+      ],
+    };
+  }
+
+  // Milo
+  const milo = agentById.milo;
+  const raja = agentById.raja;
+  return {
+    title,
+    actions: [
+      {
+        id: 'milo:tug',
+        label: '🌈 Rainbow Tug-of-War',
+        onClick: () =>
+          submitManualAction({
+            channel: 'milo',
+            ownerLabel: milo.displayName,
+            label: '🌈 Rainbow Tug-of-War',
+            agentIds: ['milo'],
+            dedupeKey: 'milo:tug',
+            canRunNow: () =>
+              isAgentFree(milo) &&
+              !activityDirector.isMiloTugActive &&
+              activityDirector.hasToyInWorldOrActiveRoutine('milo_tug_rope', worldRegistry),
+            execute: () =>
+              activityDirector.triggerMiloTugRope(
+                navGrid,
+                worldRegistry,
+                activityAgents,
+                agents,
+                activityCallbacks,
+                { allowNapping: true }
+              ),
+            immediateToast: '🌈 Milo is grabbing his Rainbow Tug Rope to challenge the cats!',
+          }),
+      },
+      {
+        id: 'milo:teddy',
+        label: '😈 Mr. Teddy Living Room Routine',
+        onClick: () =>
+          submitManualAction({
+            channel: 'milo',
+            ownerLabel: milo.displayName,
+            label: '😈 Mr. Teddy Routine',
+            agentIds: ['milo'],
+            dedupeKey: 'milo:teddy',
+            canRunNow: () =>
+              isAgentFree(milo) &&
+              !activityDirector.isMiloTeddyRoutineActive &&
+              agentById.kandy.currentRoom !== 'living_room' &&
+              activityDirector.hasToyInWorldOrActiveRoutine('milo_teddy', worldRegistry),
+            execute: () =>
+              activityDirector.triggerMiloTeddyRoutine(
+                navGrid,
+                worldRegistry,
+                activityAgents,
+                agents,
+                activityCallbacks,
+                true
+              ),
+            immediateToast: '🧸 Milo is sneaking Mr. Teddy out while Kandy is away!',
+          }),
+      },
+      {
+        id: 'milo:blanket',
+        label: '🎀 Nap Under Plaid Blanket',
+        onClick: () =>
+          commandAgentToFurniture(
+            milo,
+            ['milo_blanket', 'milo_corner'],
+            ['nap', 'sleep'],
+            '🎀 Nap Under Plaid Blanket',
+            'milo:nap_blanket'
+          ),
+      },
+      {
+        id: 'milo:cat_flap',
+        label: '🚪 Cat Flap Garden Trip',
+        onClick: () =>
+          submitManualAction({
+            channel: 'milo',
+            ownerLabel: milo.displayName,
+            label: '🚪 Cat Flap Garden Trip',
+            agentIds: ['milo'],
+            dedupeKey: 'milo:cat_flap',
+            canRunNow: () => isAgentFree(milo) && !activityDirector.isCatUsingCatFlap('milo'),
+            execute: () =>
+              activityDirector.triggerCatFlapTrip(
+                milo,
+                navGrid,
+                activityAgents,
+                agents,
+                activityCallbacks
+              ),
+            immediateToast: '🚪 Milo is scampering out through the cat flap!',
+          }),
+      },
+      {
+        id: 'milo:belly_roll',
+        label: '🐾 Belly-Up Floor Roll',
+        onClick: () =>
+          submitManualAction({
+            channel: 'milo',
+            ownerLabel: milo.displayName,
+            label: '🐾 Belly-Up Floor Roll',
+            agentIds: ['milo'],
+            dedupeKey: 'milo:belly_roll',
+            canRunNow: () => isAgentFree(milo) && !activityDirector.isBellyRollActive,
+            execute: () =>
+              activityDirector.triggerPetBellyRoll(
+                'milo',
+                navGrid,
+                activityAgents,
+                agents,
+                activityCallbacks,
+                undefined,
+                true
+              ),
+            immediateToast: '🐾 Milo flopped belly-up wiggling for baby-talk belly rubs!',
+          }),
+      },
+      {
+        id: 'milo:zoomies',
+        label: '⚡ Best-Pals Zoomies with Raja',
+        onClick: () =>
+          submitManualAction({
+            channel: 'milo',
+            ownerLabel: milo.displayName,
+            label: '⚡ Best-Pals Zoomies',
+            agentIds: ['raja', 'milo'],
+            dedupeKey: 'pair:zoomies',
+            canRunNow: () =>
+              isAgentFree(raja) && isAgentFree(milo) && !petDirector.isPlayChaseActive,
+            execute: () =>
+              petDirector.triggerPlayChase(
+                navGrid,
+                raja,
+                milo,
+                activityCallbacks.showBubble,
+                agents,
+                activityCallbacks.playSound,
+                true
+              ),
+            immediateToast: '⚡ Milo & Raja kicked off indoor best-pals zoomies!',
+          }),
+      },
+    ],
+  };
+}

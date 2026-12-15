@@ -6,6 +6,7 @@ import {
   type FloorIndex,
 } from '../config/houseLayout';
 import type { AffectionPetId } from '../dialogue/petAffectionAndTug';
+import type { TimeOfDay, WeatherKind } from '../dialogue/types';
 import type { CameraRig } from '../render/CameraRig';
 import type { CharacterRig, HouseholdCharacterId } from '../render/CharacterRig';
 import type { DollhouseScene } from '../render/DollhouseScene';
@@ -24,6 +25,7 @@ import type { SetSceneCallbacks, SetSceneDirector } from '../sim/SetSceneDirecto
 import type { TabletopPropManager } from '../sim/TabletopPropManager';
 import type { PlacedObject, WorldRegistry } from '../sim/WorldRegistry';
 import type { HudController } from '../ui/HudController';
+import { buildCharacterPillActions } from './CharacterPillActions';
 import type { ManualActionQueue, QueuedManualAction } from './ManualActionQueue';
 import type { ReplaySessionController } from './ReplaySessionController';
 
@@ -57,6 +59,9 @@ export interface WorldInteractionDeps {
   isSimStudioOpen?: () => boolean;
   closeSimStudio?: () => void;
   onCanvasPointerDown?: () => void;
+  getWeather?: () => WeatherKind;
+  getTimeOfDay?: () => TimeOfDay;
+  onSparkChat?: () => void;
 }
 
 export interface RankedRaycastHit<T = unknown> {
@@ -189,6 +194,103 @@ export class WorldInteractionController {
   dispose(): void {
     this.abortController.abort();
     this.gestureTracker.resetAll();
+  }
+
+  /**
+   * Opens the right-click / long-press behaviour menu for a bottom character pill.
+   * Respects Replay Mode & Build Mode guards and routes every selection through `ManualActionQueue`.
+   */
+  openCharacterPillMenu(agentId: HouseholdCharacterId, screenX: number, screenY: number): void {
+    const {
+      hud,
+      replaySession,
+      buildTool,
+      navGrid,
+      worldRegistry,
+      propManager,
+      agentById,
+      agents,
+      activityAgents,
+      activityDirector,
+      activityCallbacks,
+      petDirector,
+      dollhouse,
+      getWeather,
+      getTimeOfDay,
+      onSparkChat,
+    } = this.deps;
+
+    if (replaySession.isReplayMode) {
+      hud.showToast('⏪ Replay Mode active — click ● Live (or press Esc) to queue character behaviours!');
+      return;
+    }
+    if (buildTool.active) {
+      hud.showToast('🛠️ Exit Build Mode before queuing character behaviours!');
+      return;
+    }
+
+    const findBestFurnitureSlot = (
+      agent: CharacterAgent,
+      defIds: readonly string[],
+      preferredSlotIds: readonly string[]
+    ) => {
+      for (const defId of defIds) {
+        const objs = worldRegistry.getAll().filter((o) => o.def.defId === defId);
+        for (const obj of objs) {
+          const slots = worldRegistry.resolveSlots(obj, agent.species);
+          const ordered = [
+            ...slots.filter((s) => preferredSlotIds.some((p) => s.slotId.includes(p) || s.posture === p)),
+            ...slots.filter((s) => !preferredSlotIds.some((p) => s.slotId.includes(p) || s.posture === p)),
+          ];
+          const free = ordered.find((s) => !getSlotOccupant(s, agents, agent.id, true));
+          if (free) return free;
+        }
+      }
+      return null;
+    };
+
+    const menu = buildCharacterPillActions(agentId, {
+      navGrid,
+      worldRegistry,
+      propManager,
+      agentById,
+      agents,
+      activityAgents,
+      activityDirector,
+      activityCallbacks,
+      petDirector,
+      getWeather: getWeather ?? (() => 'clear'),
+      getTimeOfDay: getTimeOfDay ?? (() => 'afternoon'),
+      onSparkChat,
+      isAgentFree: (agent) => this.isAgentFreeForManualCommand(agent),
+      submitManualAction: (opts) => this.submitManualAction(opts),
+      commandAgentToFurniture: (agent, defIds, preferredSlotIds, label, dedupeKey) => {
+        this.submitManualAction({
+          channel: agent.id as HouseholdCharacterId,
+          ownerLabel: agent.displayName,
+          label,
+          agentIds: [agent.id as HouseholdCharacterId],
+          dedupeKey,
+          canRunNow: () =>
+            this.isAgentFreeForManualCommand(agent) &&
+            findBestFurnitureSlot(agent, defIds, preferredSlotIds) !== null,
+          execute: () => {
+            const slot = findBestFurnitureSlot(agent, defIds, preferredSlotIds);
+            if (!slot) return false;
+            if (agent.goToSlot(navGrid, slot, agents)) {
+              dollhouse.showMoveMarker(
+                tileToWorld(slot.approachTile.x, slot.approachTile.z, slot.approachTile.floor)
+              );
+              return true;
+            }
+            return false;
+          },
+          immediateToast: `${label} — ${agent.displayName} is on the way!`,
+        });
+      },
+    });
+
+    hud.showActionMenu(screenX, screenY, menu.title, menu.actions);
   }
 
   private updatePointerNDC(e: PointerEvent | MouseEvent): void {

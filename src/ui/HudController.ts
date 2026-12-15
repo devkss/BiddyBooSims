@@ -27,6 +27,7 @@ export interface HudHandlers {
   onResetLayout: () => void;
   onSelectCatalogItem: (defId: string) => void;
   onSelectAgent: (agentId: HouseholdCharacterId) => void;
+  onCharacterPillContextMenu?: (agentId: HouseholdCharacterId, screenX: number, screenY: number) => void;
   onToggleAutonomy: () => void;
   onSparkChat: () => void;
   onCycleWeather: () => void;
@@ -91,14 +92,16 @@ export class HudController {
   private selectedAgentId: HouseholdCharacterId = 'kandy';
 
   private toastTimer = 0;
+  private readonly abortController = new AbortController();
 
   constructor(handlers: HudHandlers) {
+    const { signal } = this.abortController;
     document.querySelectorAll<HTMLButtonElement>('[data-floor-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const mode = btn.dataset.floorMode as FloorViewMode;
         this.setFloorModeActive(mode);
         handlers.onFloorMode(mode);
-      });
+      }, { signal });
     });
 
     document.querySelectorAll<HTMLButtonElement>('[data-wall-mode]').forEach((btn) => {
@@ -106,16 +109,94 @@ export class HudController {
         const mode = btn.dataset.wallMode as WallCutawayMode;
         this.setWallModeActive(mode);
         handlers.onWallMode(mode);
-      });
+      }, { signal });
     });
 
     document.querySelectorAll<HTMLButtonElement>('[data-select-agent]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const id = btn.dataset.selectAgent as HouseholdCharacterId;
-        this.setSelectedAgent(id);
-        handlers.onSelectAgent(id);
-      });
+      const id = btn.dataset.selectAgent as HouseholdCharacterId;
+      let longPressTimer: number | null = null;
+      let longPressX = 0;
+      let longPressY = 0;
+      let suppressNextClick = false;
+
+      const clearLongPress = () => {
+        if (longPressTimer !== null) {
+          window.clearTimeout(longPressTimer);
+          longPressTimer = null;
+        }
+      };
+
+      btn.addEventListener(
+        'contextmenu',
+        (e) => {
+          if (!handlers.onCharacterPillContextMenu) return;
+          e.preventDefault();
+          e.stopPropagation();
+          clearLongPress();
+          handlers.onCharacterPillContextMenu(id, e.clientX, e.clientY);
+        },
+        { signal }
+      );
+
+      btn.addEventListener(
+        'pointerdown',
+        (e) => {
+          if (e.pointerType !== 'touch' || !handlers.onCharacterPillContextMenu) return;
+          clearLongPress();
+          longPressX = e.clientX;
+          longPressY = e.clientY;
+          suppressNextClick = false;
+          longPressTimer = window.setTimeout(() => {
+            longPressTimer = null;
+            suppressNextClick = true;
+            handlers.onCharacterPillContextMenu?.(id, longPressX, longPressY);
+          }, 450);
+        },
+        { signal }
+      );
+
+      btn.addEventListener(
+        'pointermove',
+        (e) => {
+          if (longPressTimer === null) return;
+          if (Math.hypot(e.clientX - longPressX, e.clientY - longPressY) > 10) {
+            clearLongPress();
+          }
+        },
+        { signal }
+      );
+
+      btn.addEventListener('pointerup', clearLongPress, { signal });
+      btn.addEventListener('pointercancel', clearLongPress, { signal });
+
+      btn.addEventListener(
+        'click',
+        (e) => {
+          if (suppressNextClick) {
+            suppressNextClick = false;
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+          }
+          this.hideObjectMenu();
+          this.setSelectedAgent(id);
+          handlers.onSelectAgent(id);
+        },
+        { signal }
+      );
     });
+
+    // Click-off dismissal: any pointerdown outside #object-menu closes the floating behaviour menu!
+    document.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (this.objectMenu.classList.contains('hidden')) return;
+        const target = e.target as Node | null;
+        if (target && this.objectMenu.contains(target)) return;
+        this.hideObjectMenu();
+      },
+      { signal }
+    );
 
     this.onSelectCatalogItem = handlers.onSelectCatalogItem;
     this.buildBtn?.addEventListener('click', () => handlers.onToggleBuildMode());
@@ -511,6 +592,12 @@ export class HudController {
 
   hideObjectMenu(): void {
     this.objectMenu.classList.add('hidden');
+  }
+
+  /** Detaches document and pill event listeners cleanly (used in tests/teardown). */
+  dispose(): void {
+    this.abortController.abort();
+    window.clearTimeout(this.toastTimer);
   }
 
   showToast(message: string, durationMs = 2600): void {

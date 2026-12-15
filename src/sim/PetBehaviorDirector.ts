@@ -371,7 +371,8 @@ export class PetBehaviorDirector {
     milo: CharacterAgent,
     showBubble: PetBubbleCallback,
     allAgents: readonly CharacterAgent[] = [raja, milo],
-    playSound?: (id: SoundEffectId) => void
+    playSound?: (id: SoundEffectId) => void,
+    allowNapping = false
   ): boolean {
     if (
       this.playActive ||
@@ -384,8 +385,7 @@ export class PetBehaviorDirector {
       milo.inFreeformMotion ||
       raja.isJumping ||
       milo.isJumping ||
-      raja.state === 'napping' ||
-      milo.state === 'napping' ||
+      (!allowNapping && (raja.state === 'napping' || milo.state === 'napping')) ||
       raja.inScriptOverride ||
       milo.inScriptOverride ||
       raja.floor !== milo.floor

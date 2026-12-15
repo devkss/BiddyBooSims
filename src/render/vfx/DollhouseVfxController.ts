@@ -8,6 +8,20 @@ import {
 } from '../models/gardenLife';
 import { buildMiloTugRopeMesh } from '../models/householdProps';
 import { buildOpenBookMesh, type BookGenre } from '../models/arcadeAndBookshelf';
+import {
+  buildBreakfastPlateMesh,
+  buildCerealBowlMesh,
+  buildCerealBoxMesh,
+  buildEggsAndSausagesMesh,
+  buildFryingPanMesh,
+  buildMilkJugMesh,
+} from '../models/breakfastAndSinkProps';
+import type {
+  DirtySinkItem,
+  DirtySinkVfxState,
+  KitchenMealVfxState,
+  KitchenPropItem,
+} from '../../sim/activities/types';
 
 export type GardenFlowerKind = 'yellow_flower' | 'red_rose' | 'candy_stick';
 export type VfxFloorViewMode = 'downstairs' | 'upstairs' | 'both';
@@ -269,6 +283,30 @@ export class DollhouseVfxController {
   private parkedBookMeshes: Record<BookGenre, THREE.Group>;
   private parkedBookGenre: BookGenre | null = null;
 
+  // V2.52 Kitchen Breakfast Prep, Hob Sizzling Pan + Steam, Coffee Table Meal & Dirty Sink Dish Stack + Suds (0 PointLights!)
+  private kitchenCounterVfxGroup = new THREE.Group();
+  private kitchenCounterMeshes: Partial<Record<KitchenPropItem, THREE.Group>> = {};
+  private kitchenCounterActive = false;
+
+  private kitchenHobPanVfxGroup = new THREE.Group();
+  private hobPanEmptyMesh: THREE.Group;
+  private hobPanSizzlingMesh: THREE.Group;
+  private hobSteamPuffs: THREE.Mesh[] = [];
+  private kitchenHobState: 'none' | 'empty' | 'cooking' | 'cooked' = 'none';
+  private kitchenHobElapsed = 0;
+
+  private tableBreakfastVfxGroup = new THREE.Group();
+  private tableBreakfastMeshes: Partial<Record<KitchenPropItem, THREE.Group>> = {};
+  private tableBreakfastActive = false;
+
+  private dirtySinkVfxGroup = new THREE.Group();
+  private dirtySinkMeshes: Record<DirtySinkItem, THREE.Group>;
+  private sinkSudsGroup = new THREE.Group();
+  private sinkSudsBubbles: THREE.Mesh[] = [];
+  private dirtySinkActive = false;
+  private dirtySinkWashing = false;
+  private dirtySinkElapsed = 0;
+
   constructor(
     scene: THREE.Scene,
     vfxLightPrimary: THREE.PointLight,
@@ -360,6 +398,118 @@ export class DollhouseVfxController {
       this.parkedBookVfxGroup.add(m);
     }
     this.scene.add(this.parkedBookVfxGroup);
+
+    // Pre-allocate V2.52 Kitchen Counter Prep, Hob Sizzling Pan + Steam, Coffee Table Breakfast & Dirty Sink VFX (0 PointLights!)
+    this.kitchenCounterVfxGroup.name = 'KitchenMeal_CounterVFX';
+    this.kitchenCounterVfxGroup.visible = false;
+    const counterSpecs: Array<[KitchenPropItem, () => THREE.Group, [number, number, number]]> = [
+      ['milk_jug', buildMilkJugMesh, [-0.14, 0.908, -0.22]],
+      ['cereal_box', buildCerealBoxMesh, [-0.12, 0.908, 0.24]],
+      ['cereal_bowl', () => buildCerealBowlMesh(true), [0.06, 0.908, -0.02]],
+      ['eggs_and_sausages', buildEggsAndSausagesMesh, [0.04, 0.908, 0.14]],
+      ['frying_pan_empty', () => buildFryingPanMesh('empty'), [0.02, 0.908, -0.18]],
+      ['breakfast_plate', () => buildBreakfastPlateMesh(true), [0.05, 0.908, -0.04]],
+    ];
+    for (const [key, build, pos] of counterSpecs) {
+      const m = build();
+      m.name = `CounterProp_${key}`;
+      m.position.set(pos[0], pos[1], pos[2]);
+      m.visible = false;
+      this.kitchenCounterVfxGroup.add(m);
+      this.kitchenCounterMeshes[key] = m;
+    }
+    this.scene.add(this.kitchenCounterVfxGroup);
+
+    this.kitchenHobPanVfxGroup.name = 'KitchenMeal_HobPanVFX';
+    this.kitchenHobPanVfxGroup.visible = false;
+    this.hobPanEmptyMesh = buildFryingPanMesh('empty');
+    this.hobPanSizzlingMesh = buildFryingPanMesh('sizzling');
+    this.hobPanEmptyMesh.visible = false;
+    this.hobPanSizzlingMesh.visible = false;
+    this.kitchenHobPanVfxGroup.add(this.hobPanEmptyMesh, this.hobPanSizzlingMesh);
+    const hobSteamGeo = new THREE.SphereGeometry(0.036, 8, 8);
+    for (let i = 0; i < 4; i++) {
+      const puff = new THREE.Mesh(
+        hobSteamGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+        })
+      );
+      puff.visible = false;
+      this.kitchenHobPanVfxGroup.add(puff);
+      this.hobSteamPuffs.push(puff);
+    }
+    this.scene.add(this.kitchenHobPanVfxGroup);
+
+    this.tableBreakfastVfxGroup.name = 'CoffeeTable_BreakfastVFX';
+    this.tableBreakfastVfxGroup.visible = false;
+    const tableSpecs: Array<[KitchenPropItem, () => THREE.Group, [number, number, number]]> = [
+      ['breakfast_plate', () => buildBreakfastPlateMesh(true), [0.16, 0.458, 0.08]],
+      ['cereal_bowl', () => buildCerealBowlMesh(true), [0.14, 0.458, 0.1]],
+      ['milk_jug', buildMilkJugMesh, [-0.14, 0.458, 0.14]],
+      ['eggs_and_sausages', buildEggsAndSausagesMesh, [0.12, 0.458, 0.12]],
+      ['frying_pan_empty', () => buildFryingPanMesh('empty'), [0.14, 0.458, 0.1]],
+      ['cereal_box', buildCerealBoxMesh, [-0.16, 0.458, 0.12]],
+    ];
+    for (const [key, build, pos] of tableSpecs) {
+      const m = build();
+      m.name = `TableBreakfast_${key}`;
+      m.position.set(pos[0], pos[1], pos[2]);
+      m.visible = false;
+      this.tableBreakfastVfxGroup.add(m);
+      this.tableBreakfastMeshes[key] = m;
+    }
+    this.scene.add(this.tableBreakfastVfxGroup);
+
+    this.dirtySinkVfxGroup.name = 'KitchenSink_DirtyDishesVFX';
+    this.dirtySinkVfxGroup.visible = false;
+    const dirtyBowl = buildCerealBowlMesh(false);
+    dirtyBowl.name = 'SinkDirty_cereal_bowl';
+    dirtyBowl.position.set(-0.02, 0.922, -0.02);
+    dirtyBowl.visible = false;
+    const dirtyPan = buildFryingPanMesh('dirty');
+    dirtyPan.name = 'SinkDirty_frying_pan';
+    dirtyPan.position.set(0.02, 0.928, 0.08);
+    dirtyPan.rotation.set(0.18, 0.5, 0.14);
+    dirtyPan.visible = false;
+    const dirtyPlate = buildBreakfastPlateMesh(false);
+    dirtyPlate.name = 'SinkDirty_breakfast_plate';
+    dirtyPlate.position.set(0.0, 0.935, -0.08);
+    dirtyPlate.rotation.set(0.12, -0.35, -0.1);
+    dirtyPlate.visible = false;
+    this.dirtySinkMeshes = {
+      cereal_bowl: dirtyBowl,
+      frying_pan: dirtyPan,
+      breakfast_plate: dirtyPlate,
+    };
+    this.dirtySinkVfxGroup.add(dirtyBowl, dirtyPan, dirtyPlate);
+
+    this.sinkSudsGroup.name = 'SinkWashingSuds';
+    this.sinkSudsGroup.visible = false;
+    const sudGeo = new THREE.SphereGeometry(0.026, 8, 8);
+    for (let i = 0; i < 8; i++) {
+      const bub = new THREE.Mesh(
+        sudGeo,
+        new THREE.MeshBasicMaterial({
+          color: i % 2 === 0 ? 0xe0f2fe : 0xffffff,
+          transparent: true,
+          opacity: 0.72,
+          depthWrite: false,
+        })
+      );
+      bub.position.set(
+        ((i % 3) - 1) * 0.075,
+        0.95 + (i % 4) * 0.025,
+        (Math.floor(i / 3) - 1) * 0.075
+      );
+      this.sinkSudsGroup.add(bub);
+      this.sinkSudsBubbles.push(bub);
+    }
+    this.dirtySinkVfxGroup.add(this.sinkSudsGroup);
+    this.scene.add(this.dirtySinkVfxGroup);
 
     // Outdoor garden flowers (4 instanced pools for up to 64 yellow flowers, red roses & Milo candy sticks!)
     this.gardenFlowersGroup.name = 'Outdoor_GardenFlowers';
@@ -1275,8 +1425,21 @@ export class DollhouseVfxController {
 
   setFloorMode(mode: VfxFloorViewMode): void {
     this.floorMode = mode;
+    const showDownstairs = mode !== 'upstairs';
     if (this.parkedBookGenre) {
-      this.parkedBookVfxGroup.visible = mode !== 'upstairs';
+      this.parkedBookVfxGroup.visible = showDownstairs;
+    }
+    if (this.kitchenCounterActive) {
+      this.kitchenCounterVfxGroup.visible = showDownstairs;
+    }
+    if (this.kitchenHobState !== 'none') {
+      this.kitchenHobPanVfxGroup.visible = showDownstairs;
+    }
+    if (this.tableBreakfastActive) {
+      this.tableBreakfastVfxGroup.visible = showDownstairs;
+    }
+    if (this.dirtySinkActive) {
+      this.dirtySinkVfxGroup.visible = showDownstairs;
     }
   }
 
@@ -2529,6 +2692,40 @@ export class DollhouseVfxController {
       this.tugRopeVfxMesh.rotation.x = Math.sin(this.tugRopeElapsed * 24) * 0.12;
     }
 
+    // V2.52 Cooking steam wisps above sizzling frying pan on Hob!
+    if (this.kitchenHobState === 'cooking' && this.kitchenHobPanVfxGroup.visible) {
+      this.kitchenHobElapsed += dt;
+      for (let i = 0; i < this.hobSteamPuffs.length; i++) {
+        const puff = this.hobSteamPuffs[i];
+        const phase = (this.kitchenHobElapsed * 0.65 + i * 0.25) % 1;
+        puff.visible = true;
+        puff.position.set(
+          Math.sin(this.kitchenHobElapsed * 2.2 + i * 1.4) * 0.045,
+          0.06 + phase * 0.34,
+          Math.cos(this.kitchenHobElapsed * 1.9 + i) * 0.035
+        );
+        puff.scale.setScalar(0.55 + phase * 1.25);
+        (puff.material as THREE.MeshBasicMaterial).opacity = Math.sin(phase * Math.PI) * 0.36;
+      }
+    } else {
+      for (const puff of this.hobSteamPuffs) puff.visible = false;
+    }
+
+    // V2.52 Rising soapy bubbles while Kandy washes dirty breakfast dishes in the Kitchen Sink!
+    if (this.dirtySinkWashing && this.dirtySinkVfxGroup.visible) {
+      this.dirtySinkElapsed += dt;
+      for (let i = 0; i < this.sinkSudsBubbles.length; i++) {
+        const b = this.sinkSudsBubbles[i];
+        const phase = (this.dirtySinkElapsed * 0.9 + i * 0.14) % 1;
+        b.position.set(
+          ((i % 3) - 1) * 0.075 + Math.sin(this.dirtySinkElapsed * 3.1 + i) * 0.018,
+          0.94 + phase * 0.2,
+          (Math.floor(i / 3) - 1) * 0.075 + Math.cos(this.dirtySinkElapsed * 2.7 + i) * 0.018
+        );
+        b.scale.setScalar(0.55 + Math.sin(phase * Math.PI) * 0.7);
+      }
+    }
+
     // Silence unused pooled lights cleanly without toggling `.visible` (prevents shader recompiles!)
     if (!primaryUsed) this.vfxLightPrimary.intensity = 0;
     if (!secondaryUsed) this.vfxLightSecondary.intensity = 0;
@@ -2592,5 +2789,94 @@ export class DollhouseVfxController {
     );
     this.parkedBookVfxGroup.rotation.set(0, rad + 0.14, 0);
     this.parkedBookVfxGroup.visible = this.floorMode !== 'upstairs';
+  }
+
+  /**
+   * Renders Kandy's active Kitchen Counter prep props, sizzling Hob frying pan + steam,
+   * and Coffee Table breakfast plate / parked bowl (strictly 0 added PointLights).
+   */
+  setKitchenMealVFX(state: KitchenMealVfxState): void {
+    const showDown = this.floorMode !== 'upstairs';
+
+    // 1. Kitchen Counter prep / parked items
+    this.kitchenCounterActive = state.counterItems.length > 0 && Boolean(state.counterPos);
+    for (const [key, mesh] of Object.entries(this.kitchenCounterMeshes)) {
+      if (mesh) mesh.visible = state.counterItems.includes(key as KitchenPropItem);
+    }
+    if (this.kitchenCounterActive && state.counterPos) {
+      const rad = (-(state.counterRot ?? 0) * Math.PI) / 180;
+      this.kitchenCounterVfxGroup.position.set(state.counterPos.x, state.counterPos.y, state.counterPos.z);
+      this.kitchenCounterVfxGroup.rotation.set(0, rad, 0);
+      this.kitchenCounterVfxGroup.visible = showDown;
+    } else {
+      this.kitchenCounterVfxGroup.visible = false;
+    }
+
+    // 2. Hob frying pan (empty / cooking with rising steam / cooked)
+    this.kitchenHobState = state.hobPos ? state.hobPan : 'none';
+    this.hobPanEmptyMesh.visible = this.kitchenHobState === 'empty';
+    this.hobPanSizzlingMesh.visible =
+      this.kitchenHobState === 'cooking' || this.kitchenHobState === 'cooked';
+    if (this.kitchenHobState !== 'none' && state.hobPos) {
+      const rad = (-(state.hobRot ?? 0) * Math.PI) / 180;
+      // Front-left hob ring on fitted kitchen_cooker_run (`ovenX = -0.15`, `rx = -0.16`, `rz = +0.02`)
+      const lx = -0.31;
+      const lz = 0.02;
+      this.kitchenHobPanVfxGroup.position.set(
+        state.hobPos.x + lx * Math.cos(rad) + lz * Math.sin(rad),
+        state.hobPos.y + 0.928,
+        state.hobPos.z - lx * Math.sin(rad) + lz * Math.cos(rad)
+      );
+      this.kitchenHobPanVfxGroup.rotation.set(0, rad, 0);
+      this.kitchenHobPanVfxGroup.visible = showDown;
+    } else {
+      this.kitchenHobPanVfxGroup.visible = false;
+      for (const puff of this.hobSteamPuffs) puff.visible = false;
+    }
+
+    // 3. Coffee Table breakfast plate / parked bowl
+    this.tableBreakfastActive = state.tableItems.length > 0 && Boolean(state.tablePos);
+    for (const [key, mesh] of Object.entries(this.tableBreakfastMeshes)) {
+      if (mesh) mesh.visible = state.tableItems.includes(key as KitchenPropItem);
+    }
+    if (this.tableBreakfastActive && state.tablePos) {
+      const rad = (-(state.tableRot ?? 0) * Math.PI) / 180;
+      this.tableBreakfastVfxGroup.position.set(state.tablePos.x, state.tablePos.y, state.tablePos.z);
+      this.tableBreakfastVfxGroup.rotation.set(0, rad, 0);
+      this.tableBreakfastVfxGroup.visible = showDown;
+    } else {
+      this.tableBreakfastVfxGroup.visible = false;
+    }
+  }
+
+  /**
+   * Renders persistent dirty breakfast dishes stacked inside the stainless Kitchen Sink basin
+   * plus animated soap suds bubbles while Kandy washes up (strictly 0 added PointLights).
+   */
+  setDirtySinkVFX(state: DirtySinkVfxState): void {
+    const showDown = this.floorMode !== 'upstairs';
+    this.dirtySinkActive = state.items.length > 0 && Boolean(state.sinkPos);
+    this.dirtySinkWashing = this.dirtySinkActive && state.washing;
+
+    for (const key of ['cereal_bowl', 'frying_pan', 'breakfast_plate'] as const) {
+      this.dirtySinkMeshes[key].visible = state.items.includes(key);
+    }
+    this.sinkSudsGroup.visible = this.dirtySinkWashing;
+
+    if (this.dirtySinkActive && state.sinkPos) {
+      const rad = (-(state.sinkRot ?? 0) * Math.PI) / 180;
+      // Main stainless steel sink basin inside kitchen_sink_washer_run (`local x = 0.0, z = +0.10`)
+      const lx = 0.0;
+      const lz = 0.1;
+      this.dirtySinkVfxGroup.position.set(
+        state.sinkPos.x + lx * Math.cos(rad) + lz * Math.sin(rad),
+        state.sinkPos.y,
+        state.sinkPos.z - lx * Math.sin(rad) + lz * Math.cos(rad)
+      );
+      this.dirtySinkVfxGroup.rotation.set(0, rad, 0);
+      this.dirtySinkVfxGroup.visible = showDown;
+    } else {
+      this.dirtySinkVfxGroup.visible = false;
+    }
   }
 }

@@ -949,6 +949,25 @@ export class TestHarnessRunner {
           d.activityCallbacks
         );
         break;
+      case 'breakfast':
+        ok = d.activityDirector.triggerKandyBreakfast(
+          undefined,
+          d.navGrid,
+          d.worldRegistry,
+          d.activityAgents,
+          d.agents,
+          d.activityCallbacks
+        );
+        break;
+      case 'sinkWashUp':
+        ok = d.activityDirector.triggerKandySinkWashUp(
+          d.navGrid,
+          d.worldRegistry,
+          d.activityAgents,
+          d.agents,
+          d.activityCallbacks
+        );
+        break;
       case 'setScenes':
         ok = d.triggerSetScene('kandy_thor');
         break;

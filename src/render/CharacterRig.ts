@@ -19,6 +19,15 @@ import {
   buildMiloTugRopeMesh,
 } from './models/householdProps';
 import { buildOpenBookMesh, type BookGenre } from './models/arcadeAndBookshelf';
+import {
+  buildBreakfastPlateMesh,
+  buildCerealBowlMesh,
+  buildCerealBoxMesh,
+  buildCleanDishMesh,
+  buildEggsAndSausagesMesh,
+  buildFryingPanMesh,
+  buildMilkJugMesh,
+} from './models/breakfastAndSinkProps';
 import { HumanoidGlbAdapter } from './HumanoidGlbAdapter';
 import { QuadrupedGlbAdapter } from './QuadrupedGlbAdapter';
 
@@ -234,6 +243,8 @@ export class CharacterRig {
   private kandyHeldSprayBottle: THREE.Group | null = null;
   private kandyHeldLaserPointer: THREE.Group | null = null;
   private kandyHeldBooks: Partial<Record<BookGenre, THREE.Group>> = {};
+  private kandyHeldKitchenProps: Partial<Record<string, THREE.Group>> = {};
+  private kandyHeldLeftMilkJug: THREE.Group | null = null;
   private kandyLaserTipSocket: THREE.Object3D | null = null;
   private kandyMugSteamPuffs: THREE.Mesh[] = [];
   private kandyTrousersDown = false;
@@ -1183,6 +1194,52 @@ export class CharacterRig {
           }
         }
       }
+      // Lazily attach Classic held kitchen breakfast & dish props on right (+ left for milk_and_bowl) forearm!
+      const kitchenRightKey =
+        this.carriedItem === 'milk_and_bowl'
+          ? 'cereal_bowl'
+          : this.carriedItem === 'milk_jug' ||
+              this.carriedItem === 'cereal_box' ||
+              this.carriedItem === 'cereal_bowl' ||
+              this.carriedItem === 'eggs_and_sausages' ||
+              this.carriedItem === 'frying_pan' ||
+              this.carriedItem === 'breakfast_plate' ||
+              this.carriedItem === 'clean_dish'
+            ? this.carriedItem
+            : null;
+      if (this.kandyArmRFore && kitchenRightKey && !this.kandyHeldKitchenProps[kitchenRightKey]) {
+        const mesh =
+          kitchenRightKey === 'milk_jug'
+            ? buildMilkJugMesh()
+            : kitchenRightKey === 'cereal_box'
+              ? buildCerealBoxMesh()
+              : kitchenRightKey === 'cereal_bowl'
+                ? buildCerealBowlMesh(true)
+                : kitchenRightKey === 'eggs_and_sausages'
+                  ? buildEggsAndSausagesMesh()
+                  : kitchenRightKey === 'frying_pan'
+                    ? buildFryingPanMesh('empty')
+                    : kitchenRightKey === 'breakfast_plate'
+                      ? buildBreakfastPlateMesh(true)
+                      : buildCleanDishMesh();
+        mesh.name = `ClassicKitchenProp_${kitchenRightKey}`;
+        mesh.position.set(-0.04, -0.24, 0.14);
+        this.kandyArmRFore.add(mesh);
+        this.kandyHeldKitchenProps[kitchenRightKey] = mesh;
+      }
+      if (this.kandyArmLFore && this.carriedItem === 'milk_and_bowl' && !this.kandyHeldLeftMilkJug) {
+        const leftMilk = buildMilkJugMesh();
+        leftMilk.name = 'ClassicKitchenPropLeft_milk_jug';
+        leftMilk.position.set(0.04, -0.24, 0.12);
+        this.kandyArmLFore.add(leftMilk);
+        this.kandyHeldLeftMilkJug = leftMilk;
+      }
+      for (const [key, mesh] of Object.entries(this.kandyHeldKitchenProps)) {
+        if (mesh) mesh.visible = key === kitchenRightKey;
+      }
+      if (this.kandyHeldLeftMilkJug) {
+        this.kandyHeldLeftMilkJug.visible = this.carriedItem === 'milk_and_bowl';
+      }
       if (this.kandyHeldMug) {
         this.kandyHeldMug.visible = this.carriedItem === 'coffee_mug';
         if (this.kandyHeldMug.visible) {
@@ -1390,6 +1447,42 @@ export class CharacterRig {
           this.kandyArmLFore.rotation.set(-0.66, 0, -0.18);
           this.kandyArmRUpper.rotation.set(-0.66 - flip * 0.18, -0.14 + flip * 0.25, -0.18);
           this.kandyArmRFore.rotation.set(-0.68 - flip * 0.18, 0, 0.18);
+        } else if (this.kandyAction === 'reach_high_cupboard') {
+          const lift = Math.sin(Math.min(1, t / 0.65) * Math.PI * 0.5);
+          if (this.kandyTorso) this.kandyTorso.rotation.x = -0.05 * lift;
+          if (this.kandyHead) this.kandyHead.rotation.set(-0.22 * lift, 0, 0);
+          this.kandyArmRUpper.rotation.set(-0.4 - lift * 1.9, 0, -0.14);
+          this.kandyArmRFore.rotation.set(-0.35 - lift * 0.25, 0, 0);
+        } else if (this.kandyAction === 'reach_low_cupboard') {
+          const bend = Math.sin(Math.min(1, t / 0.6) * Math.PI * 0.5);
+          if (this.kandyTorso) this.kandyTorso.rotation.x = 0.44 * bend;
+          if (this.kandyHead) this.kandyHead.rotation.set(0.24 * bend, 0, 0);
+          this.kandyArmRUpper.rotation.set(-0.78 * bend, 0, -0.08);
+          this.kandyArmRFore.rotation.set(-0.36 * bend, 0, 0);
+        } else if (this.kandyAction === 'cook_hob') {
+          const stir = Math.sin(t * 6.4);
+          if (this.kandyTorso) this.kandyTorso.rotation.x = 0.12;
+          if (this.kandyHead) this.kandyHead.rotation.set(0.22, Math.sin(t * 1.4) * 0.06, 0);
+          this.kandyArmRUpper.rotation.set(-0.64 + stir * 0.08, -0.1, -0.12);
+          this.kandyArmRFore.rotation.set(-0.62 + stir * 0.14, 0, 0.1);
+          this.kandyArmLUpper.rotation.set(-0.5, 0.1, 0.14);
+          this.kandyArmLFore.rotation.set(-0.52, 0, -0.1);
+        } else if (this.kandyAction === 'eat_meal') {
+          const bite = Math.max(0, Math.sin(t * 2.35));
+          if (this.kandyTorso) this.kandyTorso.rotation.x = 0.1 + bite * 0.05;
+          if (this.kandyHead) this.kandyHead.rotation.set(0.16 - bite * 0.06, 0, 0);
+          this.kandyArmLUpper.rotation.set(-0.54, 0.12, 0.16);
+          this.kandyArmLFore.rotation.set(-0.64, 0, -0.16);
+          this.kandyArmRUpper.rotation.set(-0.58 - bite * 0.34, -0.12, -0.16);
+          this.kandyArmRFore.rotation.set(-0.64 - bite * 0.38, 0, 0.14);
+        } else if (this.kandyAction === 'wash_dishes') {
+          const scrub = Math.sin(t * 10.5);
+          if (this.kandyTorso) this.kandyTorso.rotation.x = 0.18;
+          if (this.kandyHead) this.kandyHead.rotation.set(0.26, scrub * 0.05, 0);
+          this.kandyArmLUpper.rotation.set(-0.68 + scrub * 0.08, 0.12, 0.14);
+          this.kandyArmLFore.rotation.set(-0.58 - scrub * 0.14, 0, -0.12);
+          this.kandyArmRUpper.rotation.set(-0.68 - scrub * 0.08, -0.12, -0.14);
+          this.kandyArmRFore.rotation.set(-0.58 + scrub * 0.14, 0, 0.12);
         } else if (
           this.carriedItem === 'kettle' ||
           this.carriedItem === 'coffee_mug' ||
@@ -1397,11 +1490,23 @@ export class CharacterRig {
           this.carriedItem === 'laser_pointer' ||
           this.carriedItem === 'comic_book' ||
           this.carriedItem === 'it_manual' ||
-          this.carriedItem === 'sport_book'
+          this.carriedItem === 'sport_book' ||
+          this.carriedItem === 'milk_jug' ||
+          this.carriedItem === 'cereal_box' ||
+          this.carriedItem === 'cereal_bowl' ||
+          this.carriedItem === 'milk_and_bowl' ||
+          this.carriedItem === 'eggs_and_sausages' ||
+          this.carriedItem === 'frying_pan' ||
+          this.carriedItem === 'breakfast_plate' ||
+          this.carriedItem === 'clean_dish'
         ) {
-          // Hold carried kettle, mug, spray bottle, or laser pointer level & upright while walking!
+          // Hold carried kettle, mug, book, or breakfast prop level & upright while walking!
           this.kandyArmRUpper.rotation.set(-0.36, 0.06, -0.1);
           this.kandyArmRFore.rotation.set(-0.56, 0, 0.08);
+          if (this.carriedItem === 'milk_and_bowl') {
+            this.kandyArmLUpper.rotation.set(-0.36, -0.06, 0.1);
+            this.kandyArmLFore.rotation.set(-0.56, 0, -0.08);
+          }
         }
       }
 
@@ -2159,6 +2264,13 @@ export class CharacterRig {
     for (const genre of ['comic_book', 'it_manual', 'sport_book'] as const) {
       const book = this.kandyHeldBooks[genre];
       if (book) book.visible = item === genre;
+    }
+    const rightKitchenKey = item === 'milk_and_bowl' ? 'cereal_bowl' : item;
+    for (const [key, mesh] of Object.entries(this.kandyHeldKitchenProps)) {
+      if (mesh) mesh.visible = key === rightKitchenKey;
+    }
+    if (this.kandyHeldLeftMilkJug) {
+      this.kandyHeldLeftMilkJug.visible = item === 'milk_and_bowl';
     }
     // Kandy & humanoid visitors hold bespoke props & open books directly on their articulated right forearm!
     if (

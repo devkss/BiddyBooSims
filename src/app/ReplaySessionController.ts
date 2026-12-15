@@ -382,6 +382,10 @@ export class ReplaySessionController {
     dollhouse.setCatFlapOpen(vfx.catFlapDir);
     dollhouse.setTugRopeVFX(vfx.tugRopeActive, vfx.tugRopePosA, vfx.tugRopePosB);
     dollhouse.setParkedBookVFX(vfx.parkedBookGenre ?? null, vfx.parkedBookPos, vfx.parkedBookRot);
+    dollhouse.setKitchenMealVFX(
+      vfx.kitchenMealVfx ?? { counterItems: [], hobPan: 'none', tableItems: [] }
+    );
+    dollhouse.setDirtySinkVFX(vfx.dirtySinkVfx ?? { items: [], washing: false });
     dollhouse.setPoliceLightState(vfx.policeLightActive, vfx.policeLightPos);
     if (!isLiveRestore) {
       dollhouse.setBmwRoofReplayPose(vfx.bmwRoofProgress);
@@ -562,6 +566,31 @@ export class ReplaySessionController {
         parkedBookGenre: liveVfxState.parkedBookGenre ?? null,
         parkedBookPos: liveVfxState.parkedBookPos ? { ...liveVfxState.parkedBookPos } : undefined,
         parkedBookRot: liveVfxState.parkedBookRot,
+        kitchenMealVfx: liveVfxState.kitchenMealVfx
+          ? {
+              ...liveVfxState.kitchenMealVfx,
+              counterItems: [...liveVfxState.kitchenMealVfx.counterItems],
+              tableItems: [...liveVfxState.kitchenMealVfx.tableItems],
+              counterPos: liveVfxState.kitchenMealVfx.counterPos
+                ? { ...liveVfxState.kitchenMealVfx.counterPos }
+                : undefined,
+              hobPos: liveVfxState.kitchenMealVfx.hobPos
+                ? { ...liveVfxState.kitchenMealVfx.hobPos }
+                : undefined,
+              tablePos: liveVfxState.kitchenMealVfx.tablePos
+                ? { ...liveVfxState.kitchenMealVfx.tablePos }
+                : undefined,
+            }
+          : undefined,
+        dirtySinkVfx: liveVfxState.dirtySinkVfx
+          ? {
+              ...liveVfxState.dirtySinkVfx,
+              items: [...liveVfxState.dirtySinkVfx.items],
+              sinkPos: liveVfxState.dirtySinkVfx.sinkPos
+                ? { ...liveVfxState.dirtySinkVfx.sinkPos }
+                : undefined,
+            }
+          : undefined,
         bmwRoofProgress: this.deps.dollhouse.getBmwRoofProgress(),
       },
     };

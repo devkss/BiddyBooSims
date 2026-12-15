@@ -317,6 +317,8 @@ const liveVfxState: ReplayVfxSnapshot = {
   policeLightActive: false,
   bmwRoofProgress: 0,
   parkedBookGenre: null,
+  kitchenMealVfx: { counterItems: [], hobPan: 'none', tableItems: [] },
+  dirtySinkVfx: { items: [], washing: false },
 };
 for (const sceneDef of HAMMER_SCENES) {
   setSceneDirector.registerScene(sceneDef);
@@ -487,6 +489,25 @@ const activityCallbacks: ActivityCallbacks = {
     liveVfxState.parkedBookRot = genre ? rot : undefined;
     dollhouse.setParkedBookVFX(genre, tableCenter, rot);
   },
+  setKitchenMealVFX: (state) => {
+    liveVfxState.kitchenMealVfx = {
+      ...state,
+      counterItems: [...state.counterItems],
+      tableItems: [...state.tableItems],
+      counterPos: state.counterPos ? { ...state.counterPos } : undefined,
+      hobPos: state.hobPos ? { ...state.hobPos } : undefined,
+      tablePos: state.tablePos ? { ...state.tablePos } : undefined,
+    };
+    dollhouse.setKitchenMealVFX(state);
+  },
+  setDirtySinkVFX: (state) => {
+    liveVfxState.dirtySinkVfx = {
+      ...state,
+      items: [...state.items],
+      sinkPos: state.sinkPos ? { ...state.sinkPos } : undefined,
+    };
+    dollhouse.setDirtySinkVFX(state);
+  },
 };
 
 let preSceneFloorMode: FloorViewMode | null = null;
@@ -615,9 +636,25 @@ function getResolvedSeason(): SeasonKind {
   return resolveSeason(seasonMode);
 }
 
+function getUkHourForAuto(): number | undefined {
+  if (timeMode !== 'auto') return undefined;
+  try {
+    const raw = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Europe/London',
+      hour: '2-digit',
+      hour12: false,
+    }).format(new Date());
+    const parsed = Number.parseInt(raw, 10);
+    if (Number.isFinite(parsed)) return parsed % 24;
+  } catch {
+    // Fallback to local clock if Intl timeZone is unavailable
+  }
+  return new Date().getHours();
+}
+
 function getUkTimeOfDay(): TimeOfDay {
   if (timeMode !== 'auto') return timeMode;
-  const hr = new Date().getHours();
+  const hr = getUkHourForAuto() ?? new Date().getHours();
   if (hr < 12) return 'morning';
   if (hr < 17) return 'afternoon';
   if (hr < 21) return 'evening';
@@ -1453,7 +1490,8 @@ function stepLiveSimulation(dt: number, syncVisuals: boolean, snapLive = false):
       weather,
       activityCallbacks,
       silenceOtherDirectors,
-      (id) => manualActionQueue.hasPendingFor(id as HouseholdCharacterId)
+      (id) => manualActionQueue.hasPendingFor(id as HouseholdCharacterId),
+      getUkHourForAuto()
     );
   }
 

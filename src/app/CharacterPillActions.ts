@@ -223,6 +223,105 @@ export function buildCharacterPillActions(
             }),
         },
         {
+          id: 'kandy:breakfast:random',
+          label: '🍳 Make Breakfast (50/50)',
+          onClick: () =>
+            submitManualAction({
+              channel: 'kandy',
+              ownerLabel: kandy.displayName,
+              label: '🍳 Make Breakfast (50/50)',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:breakfast:random',
+              canRunNow: () => isAgentFree(kandy) && !activityDirector.isMealActive,
+              execute: () =>
+                activityDirector.triggerKandyBreakfast(
+                  undefined,
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks
+                ),
+              immediateToast: '🍳 Kandy is heading to the Fridge to whip up breakfast!',
+              droppedToast: '🍳 Kitchen was busy — breakfast command cleared.',
+            }),
+        },
+        {
+          id: 'kandy:breakfast:cereal',
+          label: '🥣 Make Cereal Breakfast',
+          onClick: () =>
+            submitManualAction({
+              channel: 'kandy',
+              ownerLabel: kandy.displayName,
+              label: '🥣 Make Cereal Breakfast',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:breakfast:cereal',
+              canRunNow: () => isAgentFree(kandy) && !activityDirector.isMealActive,
+              execute: () =>
+                activityDirector.triggerKandyBreakfast(
+                  'cereal_breakfast',
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks
+                ),
+              immediateToast: '🥣 Kandy is getting the milk & cereal for breakfast!',
+            }),
+        },
+        {
+          id: 'kandy:breakfast:cooked',
+          label: '🍳 Make Cooked Breakfast',
+          onClick: () =>
+            submitManualAction({
+              channel: 'kandy',
+              ownerLabel: kandy.displayName,
+              label: '🍳 Make Cooked Breakfast',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:breakfast:cooked',
+              canRunNow: () => isAgentFree(kandy) && !activityDirector.isMealActive,
+              execute: () =>
+                activityDirector.triggerKandyBreakfast(
+                  'cooked_breakfast',
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks
+                ),
+              immediateToast: '🍳 Kandy is grabbing eggs & sausages for a cooked breakfast!',
+            }),
+        },
+        {
+          id: 'kandy:sink_wash',
+          label:
+            activityDirector.dirtySinkItems.length > 0
+              ? `🫧 Wash Sink Dishes (${activityDirector.dirtySinkItems.length} dirty)`
+              : '🫧 Wash Sink Dishes (Sink Clean)',
+          disabled: activityDirector.dirtySinkItems.length === 0,
+          onClick: () =>
+            submitManualAction({
+              channel: 'kandy',
+              ownerLabel: kandy.displayName,
+              label: '🫧 Wash Sink Dishes',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:sink_wash',
+              evaluate: () => {
+                if (activityDirector.dirtySinkItems.length === 0) return 'drop';
+                return isAgentFree(kandy) && !activityDirector.isSinkWashActive ? 'ready' : 'wait';
+              },
+              execute: () =>
+                activityDirector.triggerKandySinkWashUp(
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks
+                ),
+              immediateToast: '🫧 Kandy is washing up the breakfast dishes in the Kitchen Sink!',
+            }),
+        },
+        {
           id: 'kandy:toilet',
           label: '🚽 Use Bathroom (50/50)',
           onClick: () =>

@@ -62,6 +62,8 @@ const ROUTINE_CONTROL_LIST: readonly RoutineControlMeta[] = [
   { key: 'billieSecurityWalk', emoji: '🛡️', label: 'Billie Security Walk', who: 'Billie', cooldownKey: 'billieSecurityWalk' },
   { key: 'arcadeGame', emoji: '🕹️', label: 'Arcade Machine Play', who: 'Kandy / Humans', cooldownKey: 'arcadeGame' },
   { key: 'readingBook', emoji: '📚', label: 'Bookshelf Resumable Read', who: 'Kandy / Humans', cooldownKey: 'readingBook' },
+  { key: 'breakfast', emoji: '🍳', label: 'Kandy Breakfast (8–11 AM)', who: 'Kandy', cooldownKey: 'breakfast' },
+  { key: 'sinkWashUp', emoji: '🫧', label: 'Kitchen Sink Wash-Up', who: 'Kandy', cooldownKey: 'sinkWashUp' },
   { key: 'setScenes', emoji: '🔨', label: 'Auto Hammer Set Scenes', who: 'All 5 Cast', cooldownKey: 'setScenes' },
   { key: 'ambientChat', emoji: '💬', label: 'Ambient Bio Banter', who: 'Co-Located Cast', cooldownKey: 'ambientChat' },
 ];
@@ -161,6 +163,9 @@ const DURATION_SLIDERS: ReadonlyArray<{
   { key: 'playChaseSec', label: '⚡ Raja + Milo Zoomies', min: 4, max: 25, step: 0.5 },
   { key: 'arcadePlaySec', label: '🕹️ Arcade Session Length', min: 4, max: 35, step: 0.5 },
   { key: 'readingSec', label: '📚 Book Reading Length', min: 6, max: 45, step: 1.0 },
+  { key: 'breakfastCookSec', label: '🍳 Hob Sizzle Cook Length', min: 2.5, max: 20, step: 0.5 },
+  { key: 'breakfastEatSec', label: '🥣 Breakfast Eat Length', min: 4, max: 30, step: 0.5 },
+  { key: 'sinkWashSec', label: '🫧 Kitchen Sink Wash Length', min: 2.5, max: 20, step: 0.5 },
 ];
 
 const PROBABILITY_SLIDERS: ReadonlyArray<{

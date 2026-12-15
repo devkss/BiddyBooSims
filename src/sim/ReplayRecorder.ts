@@ -1,3 +1,4 @@
+import type { DirtySinkVfxState, KitchenMealVfxState } from './activities/types';
 import type { FloorIndex, Vec3 } from '../config/houseLayout';
 import type {
   CarriedPropKind,
@@ -120,6 +121,8 @@ export interface ReplayVfxSnapshot {
   parkedBookGenre?: 'comic_book' | 'it_manual' | 'sport_book' | null;
   parkedBookPos?: Vec3;
   parkedBookRot?: number;
+  kitchenMealVfx?: KitchenMealVfxState;
+  dirtySinkVfx?: DirtySinkVfxState;
 }
 
 export interface ReplayFrame {

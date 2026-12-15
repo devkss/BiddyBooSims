@@ -15,6 +15,7 @@ import { getUkSeasonFromDate, type SeasonKind } from '../config/season';
 import type { TimeOfDay, WeatherKind } from '../dialogue/types';
 import { GardenEnvironment } from './GardenEnvironment';
 import type { BookGenre } from './models/arcadeAndBookshelf';
+import type { DirtySinkVfxState, KitchenMealVfxState } from '../sim/activities/types';
 import { WallCutawaySystem, type WallCutawayMode } from './WallCutaway';
 import { disposeObject3D } from './resourceManager';
 import {
@@ -731,6 +732,14 @@ export class DollhouseScene {
     rotationDeg = 0
   ): void {
     this.vfx.setParkedBookVFX(genre, tableCenter, rotationDeg);
+  }
+
+  setKitchenMealVFX(state: KitchenMealVfxState): void {
+    this.vfx.setKitchenMealVFX(state);
+  }
+
+  setDirtySinkVFX(state: DirtySinkVfxState): void {
+    this.vfx.setDirtySinkVFX(state);
   }
 
   getBmwRoofProgress(): number {

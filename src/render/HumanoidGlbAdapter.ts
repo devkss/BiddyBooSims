@@ -12,6 +12,15 @@ import type {
 import { loadGltfShared } from './gltfAssetPool';
 import { buildCoffeeMugMesh, buildKettleMesh } from './models/householdProps';
 import { buildOpenBookMesh, type BookGenre } from './models/arcadeAndBookshelf';
+import {
+  buildBreakfastPlateMesh,
+  buildCerealBowlMesh,
+  buildCerealBoxMesh,
+  buildCleanDishMesh,
+  buildEggsAndSausagesMesh,
+  buildFryingPanMesh,
+  buildMilkJugMesh,
+} from './models/breakfastAndSinkProps';
 import { buildMjolnirHandheldMesh } from './models/marvelCollectorFurniture';
 
 export type StandardHumanoidBoneName =
@@ -347,6 +356,8 @@ export class HumanoidGlbAdapter {
   private heldLaserPointer: THREE.Group | null = null;
   private heldToiletPaper: THREE.Group | null = null;
   private heldBooks: Partial<Record<BookGenre, THREE.Group>> = {};
+  private heldKitchenProps: Partial<Record<string, THREE.Group>> = {};
+  private heldLeftMilkJug: THREE.Group | null = null;
   private mjolnirGroup: THREE.Group | null = null;
   private mjolnirAuraMat: THREE.MeshBasicMaterial | null = null;
   private thorTorsoGroup: THREE.Group | null = null;
@@ -1155,6 +1166,26 @@ export class HumanoidGlbAdapter {
         this.heldBooks[genre] = book;
       }
 
+      // 5c. Held Kitchen Breakfast & Dish Props (V2.52 — right hand!)
+      const kitchenBuilders: Array<[string, () => THREE.Group, [number, number, number], [number, number, number]]> = [
+        ['milk_jug', buildMilkJugMesh, [0, -0.02, 0.04], [0, 0, 0]],
+        ['cereal_box', buildCerealBoxMesh, [-0.02, -0.04, 0.05], [0, 0.2, 0]],
+        ['cereal_bowl', () => buildCerealBowlMesh(true), [-0.03, 0.02, 0.07], [0, 0, 0]],
+        ['eggs_and_sausages', buildEggsAndSausagesMesh, [-0.02, 0.01, 0.06], [0, 0, 0]],
+        ['frying_pan', () => buildFryingPanMesh('empty'), [0, 0.01, 0.16], [0, Math.PI, 0]],
+        ['breakfast_plate', () => buildBreakfastPlateMesh(true), [-0.02, 0.02, 0.09], [0, 0, 0]],
+        ['clean_dish', buildCleanDishMesh, [-0.02, 0.02, 0.08], [0, 0, 0]],
+      ];
+      for (const [key, build, pos, rot] of kitchenBuilders) {
+        const mesh = build();
+        mesh.name = `GlbKitchenProp_${key}`;
+        mesh.position.set(pos[0], pos[1], pos[2]);
+        mesh.rotation.set(rot[0], rot[1], rot[2]);
+        mesh.visible = false;
+        anchor.add(mesh);
+        this.heldKitchenProps[key] = mesh;
+      }
+
       // 6. Handheld Mjölnir (Thor's Hammer + live head lightning socket!)
       const mjolnir = buildMjolnirHandheldMesh();
       mjolnir.name = 'GlbKandy_Mjolnir';
@@ -1179,6 +1210,14 @@ export class HumanoidGlbAdapter {
       tp.visible = false;
       leftHand.add(tp);
       this.heldToiletPaper = tp;
+
+      // Left-hand UK milk jug for dual-hand carry (`milk_and_bowl` -> cereal bowl in right hand, milk in left!)
+      const leftMilk = buildMilkJugMesh();
+      leftMilk.name = 'GlbKitchenPropLeft_milk_jug';
+      leftMilk.position.set(0.02, 0.06, 0.04);
+      leftMilk.visible = false;
+      leftHand.add(leftMilk);
+      this.heldLeftMilkJug = leftMilk;
     }
 
     // ---- SKIN-MATCHED UNDERWEAR, BARE 3D LEGS & BUNCHED ANKLE TROUSER CUFFS (Toilet Trousers-Down on 3D Avaturn Kandy!) ----
@@ -1809,6 +1848,14 @@ export class HumanoidGlbAdapter {
         }
       }
     }
+    for (const [key, mesh] of Object.entries(this.heldKitchenProps)) {
+      if (!mesh) continue;
+      mesh.visible =
+        p.carriedItem === key || (p.carriedItem === 'milk_and_bowl' && key === 'cereal_bowl');
+    }
+    if (this.heldLeftMilkJug) {
+      this.heldLeftMilkJug.visible = p.carriedItem === 'milk_and_bowl';
+    }
 
     if (p.scenePose === 'none' && p.mjolnirMode === 'none' && !p.isSmoking) {
       const t = p.kandyActionElapsed;
@@ -1994,6 +2041,48 @@ export class HumanoidGlbAdapter {
         this.setBoneCharPose('LeftForeArm', -1.32, -0.22, -0.22, 1, true);
         this.setBoneCharPose('RightArm', -0.62 - flip * 0.16, -0.14 + flip * 0.28, 0.2 - flip * 0.12, 1, true);
         this.setBoneCharPose('RightForeArm', -1.34 - flip * 0.22, 0.22 - flip * 0.32, 0.2, 1, true);
+      } else if (p.kandyAction === 'reach_high_cupboard') {
+        // Reaching gracefully up to head-height oak wall cupboard for cereal box, bowl, or plate!
+        const lift = Math.sin(Math.min(1, t / 0.65) * Math.PI * 0.5);
+        this.addBoneCharDelta('Spine1', -0.06 * lift, 0, 0);
+        this.addBoneCharDelta('Head', -0.24 * lift, 0, 0);
+        this.setBoneCharPose('RightArm', -0.4 - lift * 1.85, -0.06, 0.14, 1, true);
+        this.setBoneCharPose('RightForeArm', -0.65 - lift * 0.25, 0.06, 0.08, 1, true);
+      } else if (p.kandyAction === 'reach_low_cupboard') {
+        // Bending neatly toward floor-level oak base cupboard for frying pan!
+        const bend = Math.sin(Math.min(1, t / 0.6) * Math.PI * 0.5);
+        this.addBoneCharDelta('Spine1', 0.44 * bend, 0, 0);
+        this.addBoneCharDelta('Head', 0.26 * bend, 0, 0);
+        this.setBoneCharPose('RightArm', -0.78 * bend, 0, 0.08, 1, true);
+        this.setBoneCharPose('RightForeArm', -0.42 * bend, 0, 0, 1, true);
+        this.setBoneCharPose('LeftArm', -0.32 * bend, 0, -0.14, 1, true);
+      } else if (p.kandyAction === 'cook_hob') {
+        // Standing at stove gently stirring/shaking sausages & eggs in frying pan!
+        const stir = Math.sin(t * 6.4);
+        this.addBoneCharDelta('Spine1', 0.12, 0, 0);
+        this.addBoneCharDelta('Head', 0.24, Math.sin(t * 1.4) * 0.06, 0);
+        this.setBoneCharPose('RightArm', -0.64 + stir * 0.07, -0.12, 0.12, 1, true);
+        this.setBoneCharPose('RightForeArm', -1.2 + stir * 0.14, 0.14, 0.1, 1, true);
+        this.setBoneCharPose('LeftArm', -0.52, 0.14, -0.14, 1, true);
+        this.setBoneCharPose('LeftForeArm', -1.08, -0.12, -0.1, 1, true);
+      } else if (p.kandyAction === 'eat_meal') {
+        // Seated eating cereal or cooked breakfast: rhythmic fork/spoon lift toward mouth (never over shoulder!)
+        const bite = Math.max(0, Math.sin(t * 2.35));
+        this.addBoneCharDelta('Spine1', 0.1 + bite * 0.05, 0, 0);
+        this.addBoneCharDelta('Head', 0.16 - bite * 0.06, Math.sin(t * 0.9) * 0.05, 0);
+        this.setBoneCharPose('LeftArm', -0.52, 0.14, -0.18, 1, true);
+        this.setBoneCharPose('LeftForeArm', -1.22, -0.2, -0.18, 1, true);
+        this.setBoneCharPose('RightArm', -0.58 - bite * 0.34, -0.14, 0.18, 1, true);
+        this.setBoneCharPose('RightForeArm', -1.24 - bite * 0.42, 0.2, 0.14, 1, true);
+      } else if (p.kandyAction === 'wash_dishes') {
+        // Standing over kitchen sink scrubbing dishes briskly under running tap!
+        const scrub = Math.sin(t * 10.5);
+        this.addBoneCharDelta('Spine1', 0.18, 0, 0);
+        this.addBoneCharDelta('Head', 0.28, scrub * 0.04, 0);
+        this.setBoneCharPose('LeftArm', -0.68 + scrub * 0.08, 0.16, -0.16, 1, true);
+        this.setBoneCharPose('LeftForeArm', -1.16 - scrub * 0.14, -0.18, -0.14, 1, true);
+        this.setBoneCharPose('RightArm', -0.68 - scrub * 0.08, -0.16, 0.16, 1, true);
+        this.setBoneCharPose('RightForeArm', -1.16 + scrub * 0.14, 0.18, 0.14, 1, true);
       } else if (
         p.carriedItem === 'kettle' ||
         p.carriedItem === 'coffee_mug' ||
@@ -2001,10 +2090,22 @@ export class HumanoidGlbAdapter {
         p.carriedItem === 'laser_pointer' ||
         p.carriedItem === 'comic_book' ||
         p.carriedItem === 'it_manual' ||
-        p.carriedItem === 'sport_book'
+        p.carriedItem === 'sport_book' ||
+        p.carriedItem === 'milk_jug' ||
+        p.carriedItem === 'cereal_box' ||
+        p.carriedItem === 'cereal_bowl' ||
+        p.carriedItem === 'milk_and_bowl' ||
+        p.carriedItem === 'eggs_and_sausages' ||
+        p.carriedItem === 'frying_pan' ||
+        p.carriedItem === 'breakfast_plate' ||
+        p.carriedItem === 'clean_dish'
       ) {
-        this.setBoneCharPose('RightArm', -0.32, 0.06, -0.1, 1, true);
+        this.setBoneCharPose('RightArm', -0.34, 0.06, -0.1, 1, true);
         this.setBoneCharPose('RightForeArm', -1.32, 0.08, 0, 1, true);
+        if (p.carriedItem === 'milk_and_bowl') {
+          this.setBoneCharPose('LeftArm', -0.34, -0.06, 0.1, 1, true);
+          this.setBoneCharPose('LeftForeArm', -1.26, -0.08, 0, 1, true);
+        }
         this.straightenRightWrist();
       }
     }

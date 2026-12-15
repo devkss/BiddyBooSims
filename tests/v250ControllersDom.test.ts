@@ -460,4 +460,36 @@ describe('Milestone 1 (V2.50) Task 3 — Right-Click Character Pill Behaviour Me
     expect(h.activityDirector.isArcadeGameActive).toBe(false);
     expect(h.activityDirector.isReadingBookActive).toBe(true);
   });
+
+  it('Milestone 3 (V2.52) Task 4B: Kandy right-click pill menu offers Breakfast (50/50, Cereal, Cooked) & Sink Wash-Up and yields cleanly to manual overrides', () => {
+    const h = createInteractionHarness();
+    activeHud = h.hud;
+    activeController = h.controller;
+
+    const kandyPill = document.querySelector<HTMLButtonElement>('[data-select-agent="kandy"]')!;
+    kandyPill.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 600 }));
+    const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('#object-menu-actions button'));
+    const cerealBtn = buttons.find((b) => b.textContent?.includes('Cereal Breakfast'));
+    const cookedBtn = buttons.find((b) => b.textContent?.includes('Cooked Breakfast'));
+    const randomBtn = buttons.find((b) => b.textContent?.includes('Make Breakfast (50/50)'));
+    const washBtn = buttons.find((b) => b.textContent?.includes('Wash'));
+
+    expect(cerealBtn).toBeDefined();
+    expect(cookedBtn).toBeDefined();
+    expect(randomBtn).toBeDefined();
+    expect(washBtn).toBeDefined();
+
+    cerealBtn!.click();
+    expect(h.activityDirector.isMealActive).toBe(true);
+    expect(h.activityDirector.activeMealKind).toBe('cereal_breakfast');
+
+    // Clicking another explicit Kandy command immediately cancels active Breakfast!
+    kandyPill.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 600 }));
+    const arcadeBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('#object-menu-actions button')).find(
+      (b) => b.textContent?.includes('Arcade')
+    )!;
+    arcadeBtn.click();
+    expect(h.activityDirector.isMealActive).toBe(false);
+    expect(h.activityDirector.isArcadeGameActive).toBe(true);
+  });
 });

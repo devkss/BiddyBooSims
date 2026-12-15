@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SoundEngine, type SoundEffectId } from '../src/audio/SoundEngine';
 import { CAST_REGISTRY } from '../src/config/castRegistry';
-import { createDefaultSimConfig, resetSimConfig } from '../src/config/simConfig';
+import { createDefaultSimConfig, resetSimConfig, updateSimConfig } from '../src/config/simConfig';
+import { CharacterRig, type CarriedPropKind, type KandyRoutineAction } from '../src/render/CharacterRig';
 import {
   buildBreakfastPlateMesh,
   buildCerealBowlMesh,
@@ -12,6 +13,7 @@ import {
   buildFryingPanMesh,
   buildMilkJugMesh,
 } from '../src/render/models/breakfastAndSinkProps';
+import { DollhouseVfxController } from '../src/render/vfx/DollhouseVfxController';
 import { AgentLeaseManager } from '../src/sim/AgentLeaseManager';
 import { CharacterAgent } from '../src/sim/CharacterAgent';
 import {
@@ -22,6 +24,7 @@ import {
 import { isBreakfastWindow } from '../src/sim/activities/MealAndKitchenModule';
 import type { DirtySinkVfxState, KitchenMealVfxState } from '../src/sim/activities/types';
 import { NavGrid } from '../src/sim/NavGrid';
+import { ReplayRecorder, type ReplayVfxSnapshot } from '../src/sim/ReplayRecorder';
 import { TabletopPropManager } from '../src/sim/TabletopPropManager';
 import { WorldRegistry } from '../src/sim/WorldRegistry';
 import { createSeededRng, setSimRng } from '../src/sim/rng';
@@ -443,6 +446,13 @@ describe('Milestone 3 (V2.52) — Kandy Breakfast & Kitchen Sink Dirty-Dish Wash
     expect(h.director.dirtySinkItems).toEqual(['frying_pan', 'breakfast_plate']); // Still dirty in sink!
 
     // Now Kandy enters the Kitchen autonomously in the afternoon -> automatically washes up & puts away!
+    // Silence unrelated Tier-1 auto triggers so this test deterministically exercises Kitchen-entry Wash-Up!
+    updateSimConfig((d) => {
+      d.routines.toilet.enabled = false;
+      d.routines.raniDoor.enabled = false;
+      d.routines.gingerRaid.enabled = false;
+      d.routines.catFlap.enabled = false;
+    });
     h.agents.kandy.position = { x: 2.8, y: 0, z: 2.5 };
     h.director.zeroAllAutoCooldowns();
     const seenWashActions = new Set<string>();
@@ -468,5 +478,144 @@ describe('Milestone 3 (V2.52) — Kandy Breakfast & Kitchen Sink Dirty-Dish Wash
     expect(h.sounds).toContain('dish_wash');
     expect(h.director.dirtySinkItems).toHaveLength(0);
     expect(h.leases.hasLease(h.agents.kandy)).toBe(false);
+  });
+
+  it('Task 4A: DollhouseVfxController kitchen meal & dirty sink VFX (0 added PointLights), dual-rig kitchen props/poses (0 phantom mugs), and 60s DVR Replay roundtrip', () => {
+    const scene = new THREE.Scene();
+    const l1 = new THREE.PointLight(0xffffff, 0, 5);
+    const l2 = new THREE.PointLight(0xffffff, 0, 5);
+    scene.add(l1, l2);
+    const vfx = new DollhouseVfxController(scene, l1, l2);
+    expect(countPointLights(scene)).toBe(2);
+
+    // 1. Kitchen Counter prep, Hob sizzling pan + steam, and Coffee Table breakfast plate VFX
+    vfx.setKitchenMealVFX({
+      counterItems: ['milk_jug', 'cereal_bowl'],
+      hobPan: 'cooking',
+      tableItems: ['breakfast_plate'],
+      counterPos: { x: 4.5, y: 0, z: 1.75 },
+      counterRot: 0,
+      hobPos: { x: 3.0, y: 0, z: 0.5 },
+      hobRot: 0,
+      tablePos: { x: 8.25, y: 0, z: 5.0 },
+      tableRot: 0,
+    });
+    vfx.update(0.1);
+
+    const counterGrp = scene.getObjectByName('KitchenMeal_CounterVFX');
+    const hobGrp = scene.getObjectByName('KitchenMeal_HobPanVFX');
+    const tableGrp = scene.getObjectByName('CoffeeTable_BreakfastVFX');
+    expect(counterGrp?.visible).toBe(true);
+    expect(hobGrp?.visible).toBe(true);
+    expect(tableGrp?.visible).toBe(true);
+
+    // 2. Persistent Dirty Kitchen Sink dish stack + soapy washing suds
+    vfx.setDirtySinkVFX({
+      items: ['cereal_bowl', 'frying_pan', 'breakfast_plate'],
+      washing: true,
+      sinkPos: { x: 0.5, y: 0, z: 2.5 },
+      sinkRot: 0,
+    });
+    vfx.update(0.1);
+    const sinkGrp = scene.getObjectByName('KitchenSink_DirtyDishesVFX');
+    expect(sinkGrp?.visible).toBe(true);
+    expect(sinkGrp?.getObjectByName('SinkDirty_cereal_bowl')?.visible).toBe(true);
+    expect(sinkGrp?.getObjectByName('SinkDirty_frying_pan')?.visible).toBe(true);
+    expect(sinkGrp?.getObjectByName('SinkDirty_breakfast_plate')?.visible).toBe(true);
+    expect(sinkGrp?.getObjectByName('SinkWashingSuds')?.visible).toBe(true);
+    expect(countPointLights(scene)).toBe(2); // Strictly 0 added PointLights!
+
+    vfx.setDirtySinkVFX({ items: [], washing: false });
+    expect(sinkGrp?.visible).toBe(false);
+
+    // 3. Classic CharacterRig carries all 8 kitchen props cleanly with ZERO phantom Coffee Mugs in carrySocket!
+    const rig = new CharacterRig('kandy', { deferGlbLoad: true });
+    const carrySocket = (rig as unknown as { carrySocket: THREE.Group }).carrySocket;
+    const kitchenProps: CarriedPropKind[] = [
+      'milk_jug',
+      'cereal_box',
+      'cereal_bowl',
+      'milk_and_bowl',
+      'eggs_and_sausages',
+      'frying_pan',
+      'breakfast_plate',
+      'clean_dish',
+    ];
+    const kitchenActions: KandyRoutineAction[] = [
+      'reach_high_cupboard',
+      'reach_low_cupboard',
+      'cook_hob',
+      'eat_meal',
+      'wash_dishes',
+    ];
+    for (const prop of kitchenProps) {
+      rig.setCarriedItem(prop);
+      expect(carrySocket.children.length).toBe(0);
+      for (const act of kitchenActions) {
+        rig.setKandyAction(act);
+        rig.syncAndUpdate(0.08, { x: 3.5, y: 0, z: 2.0 }, 0, act === 'eat_meal' ? 'sitting' : 'idle', 0);
+      }
+      // Verify at least one kitchen prop group is visibly mounted on Kandy's Classic arms!
+      const visibleKitchenProp =
+        prop === 'milk_and_bowl'
+          ? Boolean(rig.root.getObjectByName('ClassicKitchenProp_cereal_bowl')?.visible) &&
+            Boolean(rig.root.getObjectByName('ClassicKitchenPropLeft_milk_jug')?.visible)
+          : Boolean(rig.root.getObjectByName(`ClassicKitchenProp_${prop}`)?.visible);
+      expect(visibleKitchenProp).toBe(true);
+
+      rig.setCarriedItem('none');
+      if (prop === 'milk_and_bowl') {
+        expect(rig.root.getObjectByName('ClassicKitchenProp_cereal_bowl')?.visible).toBe(false);
+        expect(rig.root.getObjectByName('ClassicKitchenPropLeft_milk_jug')?.visible).toBe(false);
+      } else {
+        expect(rig.root.getObjectByName(`ClassicKitchenProp_${prop}`)?.visible).toBe(false);
+      }
+    }
+
+    // 4. 60s DVR Replay snapshots kitchenMealVfx & dirtySinkVfx cleanly
+    const rec = new ReplayRecorder();
+    const baseVfx: ReplayVfxSnapshot = {
+      frontDoorOpen: false,
+      backDoorOpen: false,
+      catFlapDir: 0,
+      cabinetMjolnirVisible: true,
+      counterKettleVisible: true,
+      miloUnderBlanketMound: false,
+      bathTapActive: false,
+      kitchenTapActive: false,
+      toiletPeeActive: false,
+      tpMessAmount: 0,
+      tpMessFluttering: false,
+      redLaserActive: false,
+      magicMirrorGlow: 0,
+      magicMirrorLacyOpacity: 0,
+      magicMirrorPeeActive: false,
+      birdActive: false,
+      squirrelActive: false,
+      thorLightningActive: false,
+      olympusActive: false,
+      rajaSpeedActive: false,
+      rajaFlamesLevel: 0,
+      billieShieldActive: false,
+      billieRedAlert: false,
+      miloFlightActive: false,
+      miloLaserActive: false,
+      sceneTranslucent: false,
+      tugRopeActive: false,
+      policeLightActive: false,
+      bmwRoofProgress: 0,
+      kitchenMealVfx: {
+        counterItems: ['milk_jug'],
+        hobPan: 'cooking',
+        tableItems: [],
+      },
+      dirtySinkVfx: {
+        items: ['frying_pan'],
+        washing: true,
+      },
+    };
+    rec.record(0.1, (timeSec) => ({ timeSec, agents: {}, bubbles: [], sleepBubbles: [], props: [], vfx: { ...baseVfx } }));
+    expect(rec.sampleAt(0.1)?.vfx.kitchenMealVfx?.hobPan).toBe('cooking');
+    expect(rec.sampleAt(0.1)?.vfx.dirtySinkVfx?.items).toEqual(['frying_pan']);
   });
 });

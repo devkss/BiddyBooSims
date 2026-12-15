@@ -504,11 +504,12 @@ export class WorldInteractionController {
       setSceneDirector,
     } = this.deps;
 
-    // Explicit non-scene manual commands immediately yield Tier-4 interruptible Arcade/Reading routines!
+    // Explicit non-scene manual commands immediately yield Tier-4 interruptible Arcade/Reading/Meal/Wash routines!
     if (opts.channel !== 'scene') {
       for (const id of opts.agentIds) {
         if (
-          activityDirector.isAgentInArcadeOrReading(id) &&
+          (activityDirector.isAgentInArcadeOrReading(id) ||
+            activityDirector.isAgentInMealOrWash(id)) &&
           !setSceneDirector.isFullCastScene &&
           !setSceneDirector.isParticipant(id) &&
           !activityDirector.getUninterruptibleRoutineReason(id)
@@ -1501,7 +1502,118 @@ export class WorldInteractionController {
           label: '🛋️ Make Coffee & Drink on Sofa / Armchair (12s)',
           onClick: () => queueCoffee('living_room', '🛋️ Coffee in Living Room'),
         },
+        {
+          label: '🍳 Make Breakfast (50/50 Cereal or Cooked)',
+          onClick: () =>
+            this.submitManualAction({
+              channel: 'kandy',
+              ownerLabel: 'Kandy',
+              label: '🍳 Make Breakfast (50/50)',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:breakfast:random',
+              canRunNow: () =>
+                this.isAgentFreeForManualCommand(agentById.kandy) && !activityDirector.isMealActive,
+              execute: () =>
+                activityDirector.triggerKandyBreakfast(
+                  undefined,
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks
+                ),
+              immediateToast: '🍳 Kandy is heading to the Fridge to make breakfast!',
+            }),
+        },
       ]);
+      return true;
+    }
+
+    // 6a. Kitchen Cooker / Hob & Cupboards or Kitchen Sink as Kandy -> Breakfast & Dirty Dish Wash-Up!
+    if (
+      (clickedObj.def.defId === 'kitchen_cooker_run' ||
+        clickedObj.def.defId === 'kitchen_sink_washer_run') &&
+      activeAgent.id === 'kandy'
+    ) {
+      const queueMeal = (kind: 'cereal_breakfast' | 'cooked_breakfast' | undefined, label: string) => {
+        this.submitManualAction({
+          channel: 'kandy',
+          ownerLabel: 'Kandy',
+          label,
+          agentIds: ['kandy'],
+          dedupeKey: `kandy:breakfast:${kind ?? 'random'}`,
+          canRunNow: () =>
+            this.isAgentFreeForManualCommand(agentById.kandy) && !activityDirector.isMealActive,
+          execute: () =>
+            activityDirector.triggerKandyBreakfast(
+              kind,
+              navGrid,
+              worldRegistry,
+              activityAgents,
+              agents,
+              activityCallbacks
+            ),
+          immediateToast: `${label} — Kandy is starting breakfast!`,
+        });
+      };
+      const actions: Array<{ label: string; onClick: () => void; disabled?: boolean }> = [];
+      if (clickedObj.def.defId === 'kitchen_sink_washer_run') {
+        const dirtyCount = activityDirector.dirtySinkItems.length;
+        actions.push({
+          label:
+            dirtyCount > 0
+              ? `🫧 Wash Dirty Breakfast Dishes (${dirtyCount} in sink)`
+              : '🫧 Kitchen Sink is Sparkling Clean',
+          disabled: dirtyCount === 0,
+          onClick: () =>
+            this.submitManualAction({
+              channel: 'kandy',
+              ownerLabel: 'Kandy',
+              label: '🫧 Wash Sink Dishes',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:sink_wash',
+              evaluate: () => {
+                if (activityDirector.dirtySinkItems.length === 0) return 'drop';
+                return this.isAgentFreeForManualCommand(agentById.kandy) &&
+                  !activityDirector.isSinkWashActive
+                  ? 'ready'
+                  : 'wait';
+              },
+              execute: () =>
+                activityDirector.triggerKandySinkWashUp(
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks
+                ),
+              immediateToast: '🫧 Kandy is washing up the dishes in the Kitchen Sink!',
+            }),
+        });
+      }
+      actions.push(
+        { label: '🍳 Make Breakfast (50/50)', onClick: () => queueMeal(undefined, '🍳 Make Breakfast (50/50)') },
+        { label: '🥣 Make Cereal Breakfast', onClick: () => queueMeal('cereal_breakfast', '🥣 Cereal Breakfast') },
+        { label: '🍳 Make Cooked Breakfast', onClick: () => queueMeal('cooked_breakfast', '🍳 Cooked Breakfast') }
+      );
+      const slots = worldRegistry.resolveSlots(clickedObj, activeAgent.species);
+      for (const slot of slots) {
+        const occupant = getSlotOccupant(slot, agents, activeAgent.id, true);
+        actions.push({
+          label: occupant ? `${slot.label} (Occupied by ${occupant.displayName})` : slot.label,
+          disabled: Boolean(occupant),
+          onClick: () =>
+            this.queueDirectSlotAction(activeAgent, slot.objectId, slot.slotId, slot.label),
+        });
+      }
+      hud.showActionMenu(
+        e.clientX,
+        e.clientY,
+        clickedObj.def.defId === 'kitchen_sink_washer_run'
+          ? '🫧 Kitchen Sink & Washing Up'
+          : '🔥 Fitted Kitchen Hob & Cupboards',
+        actions
+      );
       return true;
     }
 

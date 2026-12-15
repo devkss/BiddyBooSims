@@ -1296,6 +1296,19 @@ export class HouseholdActivityDirector {
       callbacks
     );
 
+    this.kandy.updateKandyToilet(dt, grid, registry, agents, allAgents, allowAuto, callbacks);
+    this.mealAndKitchen.updateMealAndKitchen(
+      dt,
+      grid,
+      registry,
+      agents,
+      allAgents,
+      allowAuto,
+      timeOfDay,
+      callbacks,
+      ukHour
+    );
+    this.kandy.updateKandyCoffee(dt, grid, registry, agents, allAgents, allowAuto, callbacks);
     this.kandy.updateKandySmokeBreak(
       dt,
       grid,
@@ -1306,8 +1319,6 @@ export class HouseholdActivityDirector {
       allowAuto,
       callbacks
     );
-    this.kandy.updateKandyToilet(dt, grid, registry, agents, allAgents, allowAuto, callbacks);
-    this.kandy.updateKandyCoffee(dt, grid, registry, agents, allAgents, allowAuto, callbacks);
 
     this.pranks.updateMiloTeddyRoutine(
       dt,
@@ -1399,17 +1410,6 @@ export class HouseholdActivityDirector {
       allowAuto,
       timeOfDay,
       callbacks
-    );
-    this.mealAndKitchen.updateMealAndKitchen(
-      dt,
-      grid,
-      registry,
-      agents,
-      allAgents,
-      allowAuto,
-      timeOfDay,
-      callbacks,
-      ukHour
     );
     } finally {
       s.isAgentReservedForManual = prevReserved;

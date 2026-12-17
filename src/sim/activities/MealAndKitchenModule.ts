@@ -1086,6 +1086,7 @@ export class MealAndKitchenModule {
       s.sinkWashPhase !== 'idle' ||
       s.phoneScrollPhase !== 'idle' ||
       s.vrPhase !== 'idle' ||
+      s.raniSwatKandyActive ||
       (s.bellyPhase !== 'idle' && s.bellyHelperId === 'kandy') ||
       s.teddyPhase === 'caught_spray' ||
       Boolean(s.kandyTidyingPropId)

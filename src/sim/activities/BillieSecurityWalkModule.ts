@@ -123,6 +123,7 @@ export class BillieSecurityWalkModule {
     }
     if (s.tugPhase !== 'idle' && s.tugPartnerId === 'billie') return true;
     if (s.guardPhase !== 'idle' && s.guardThief?.id === 'billie') return true;
+    if (s.raniSwatBillieActive) return true;
     return false;
   }
 

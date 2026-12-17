@@ -725,6 +725,34 @@ export function buildCharacterPillActions(
             }),
         },
         {
+          id: 'rani:swat_milo',
+          label: '👑🐾 Tell Off & Swat Milo (Daytime)',
+          onClick: () =>
+            submitManualAction({
+              channel: 'rani',
+              ownerLabel: rani.displayName,
+              label: '👑🐾 Tell Off & Swat Milo',
+              agentIds: ['rani', 'milo'],
+              dedupeKey: 'pair:rani_swat_milo',
+              canRunNow: () =>
+                isAgentFree(rani) &&
+                isAgentFree(agentById.milo) &&
+                !activityDirector.isRaniSwatMiloActive &&
+                activityDirector.hasToyInWorldOrActiveRoutine('milo_blanket', worldRegistry),
+              execute: () =>
+                activityDirector.triggerRaniSwatMilo(
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks,
+                  { forceManual: true }
+                ),
+              immediateToast: '👑 Queen Rani is marching over to tell noisy Milo off!',
+              droppedToast: '👑 Rani, Milo, or Milo’s blanket stayed busy — swat command cleared.',
+            }),
+        },
+        {
           id: 'rani:belly_roll',
           label: '🐾 Belly-Up Floor Roll',
           onClick: () =>
@@ -1266,6 +1294,34 @@ export function buildCharacterPillActions(
                 true
               ),
             immediateToast: '🧸 Milo is sneaking Mr. Teddy out while Kandy is away!',
+          }),
+      },
+      {
+        id: 'milo:rani_swat_cower',
+        label: '🛏️👀 Hide Under Blanket (Rani Swat)',
+        onClick: () =>
+          submitManualAction({
+            channel: 'milo',
+            ownerLabel: milo.displayName,
+            label: '🛏️👀 Hide Under Blanket (Rani Swat)',
+            agentIds: ['rani', 'milo'],
+            dedupeKey: 'pair:rani_swat_milo',
+            canRunNow: () =>
+              isAgentFree(milo) &&
+              isAgentFree(agentById.rani) &&
+              !activityDirector.isRaniSwatMiloActive &&
+              activityDirector.hasToyInWorldOrActiveRoutine('milo_blanket', worldRegistry),
+            execute: () =>
+              activityDirector.triggerRaniSwatMilo(
+                navGrid,
+                worldRegistry,
+                activityAgents,
+                agents,
+                activityCallbacks,
+                { forceManual: true }
+              ),
+            immediateToast: '👑 Queen Rani is telling off Milo — watch him bolt under his plaid blanket!',
+            droppedToast: '🛏️ Rani, Milo, or Milo’s blanket stayed busy — cower command cleared.',
           }),
       },
       {

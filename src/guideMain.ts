@@ -679,6 +679,18 @@ const BEHAVIORS_DATA: readonly BehaviorCardData[] = [
     specialRule:
       'Unified OutdoorWorldGraph keeps ground squirrels & pets strictly clear of all fences, walls, furniture & the BMW while birds fly high over fences; Queen Rani still demands Kandy open the Back Door!',
   },
+  {
+    id: 'rani_swat_milo',
+    icon: '👑',
+    title: 'Queen Rani Swats Milo, Under-Blanket Cowering & Household Rescue',
+    category: 'Pet Play & Affection',
+    actors: ['rani', 'milo', 'raja', 'billie', 'kandy'],
+    description:
+      'Between 8:00 AM and 10:00 PM when lively Milo gets too rowdy, Queen Rani stalks over, tells him off, and fires a coiled double-swat! Startled Milo recoils, bolts to his sky-blue plaid blanket, and hides beneath its creased draped folds with popping darting eyes, twitching Chihuahua bat-ears & trembling paws (“I was only playing!! Has she gone?!”). Nearby Raja rushes to stand sentinel & reassure him, nearby Billie marches up to warn Rani to leave little Milo alone, and nearby Kandy kneels with gentle comforting pats whenever Raja isn’t already there!',
+    manualTrigger: 'Autonomous 8:00 AM–10:00 PM UK time (or HUD daytime/evening), or anytime via right-click Queen Rani or Milo pill / SIM Studio Test Harness.',
+    specialRule:
+      'Strictly blocked at night (10 PM–8 AM) for autonomous triggers; Kandy only steps in to pat Milo when Raja isn’t already guarding him, and every rescuer releases independently if summoned away!',
+  },
 ];
 
 const VISITORS_DATA: readonly VisitorPreviewData[] = [

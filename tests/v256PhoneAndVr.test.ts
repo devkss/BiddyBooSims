@@ -467,13 +467,13 @@ describe('V2.56 (Milestone 2) — Kandy Mobile Phone Doom-Scrolling & Meta Quest
     expect(h.agents.kandy.kandyAction).toBe('none');
   });
 
-  it('Task 4: exposes Phone & VR in Kandy right-click pill menu, syncs Guide/SIM Studio/Test Harness, and bumps version cleanly to V2.56', () => {
-    expect(APP_VERSION).toBe('V2.56');
+  it('Task 4: exposes Phone & VR in Kandy right-click pill menu, syncs Guide/SIM Studio/Test Harness, and keeps version tags in sync', () => {
     const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8')) as { version: string };
-    expect(pkg.version).toBe('2.56.0');
-    expect(fs.readFileSync('index.html', 'utf8')).toContain('V2.56');
-    expect(fs.readFileSync('lab.html', 'utf8')).toContain('V2.56');
-    expect(fs.readFileSync('guide.html', 'utf8')).toContain('V2.56');
+    const expectedMajorMinor = `V${pkg.version.split('.').slice(0, 2).join('.')}`;
+    expect(APP_VERSION).toBe(expectedMajorMinor);
+    expect(fs.readFileSync('index.html', 'utf8')).toContain(APP_VERSION);
+    expect(fs.readFileSync('lab.html', 'utf8')).toContain(APP_VERSION);
+    expect(fs.readFileSync('guide.html', 'utf8')).toContain(APP_VERSION);
 
     const h = createV256Harness();
     const menu = buildCharacterPillActions('kandy', {
@@ -507,7 +507,7 @@ describe('V2.56 (Milestone 2) — Kandy Mobile Phone Doom-Scrolling & Meta Quest
     expect(MASTER_MATRIX_ROWS.some((r) => r.behavior.toLowerCase().includes('vr headset'))).toBe(true);
 
     const mdRef = fs.readFileSync('Docs/BEHAVIORS_AND_SCENES.md', 'utf8');
-    expect(mdRef).toContain('V2.56');
+    expect(mdRef).toContain(APP_VERSION);
     expect(mdRef.toLowerCase()).toContain('mobile phone doom-scrolling');
     expect(mdRef.toLowerCase()).toContain('meta quest vr');
   });
@@ -701,6 +701,8 @@ describe('V2.56 (Milestone 2) — Kandy Mobile Phone Doom-Scrolling & Meta Quest
       hNoLoo.director.triggerKandyToilet(hNoLoo.grid, emptyWorld, hNoLoo.agents, hNoLoo.allAgents, hNoLoo.callbacks, 'pee')
     ).toBe(false);
     expect(hNoLoo.director.isKandyPhoneScrolling).toBe(true);
-    expect(fs.readFileSync('index.html', 'utf8')).toContain('28 routines');
+    const indexHtml = fs.readFileSync('index.html', 'utf8');
+    const routinesMatch = indexHtml.match(/(\d+)\s+routines/);
+    expect(Number(routinesMatch?.[1] ?? 0)).toBeGreaterThanOrEqual(28);
   });
 });

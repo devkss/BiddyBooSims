@@ -105,6 +105,7 @@ export type KandyRoutineAction =
   | 'laser_pointer'
   | 'clean_tp'
   | 'belly_rub'
+  | 'comfort_milo'
   | 'play_arcade'
   | 'arcade_cheer'
   | 'arcade_moan'
@@ -130,13 +131,18 @@ export type MiloRoutineAction =
   | 'affection_nuzzle'
   | 'tug_pull'
   | 'tug_dragged_upside_down'
-  | 'sulk';
+  | 'sulk'
+  | 'swat_recoil'
+  | 'blanket_cower';
 export type CatRoutineAction =
   | 'none'
   | 'tp_bat'
   | 'tp_pounce'
   | 'laser_crouch'
   | 'paw_swipe'
+  | 'scold_swat'
+  | 'protect_milo'
+  | 'warn_rani'
   | 'mirror_admire'
   | 'mirror_pee'
   | 'belly_roll'
@@ -1300,14 +1306,18 @@ export class CharacterRig {
       }
     } else if (this.characterId === 'milo') {
       if (this.scenePose === 'none' && this.miloAction !== 'none') {
-        this.miloActionElapsed += dt;
+        const tempoScale =
+          this.miloAction === 'swat_recoil' ? Math.max(0.4, getSimConfig().global.actionTempo) : 1.0;
+        this.miloActionElapsed += dt * tempoScale;
       }
     } else if (
       (this.characterId === 'raja' || this.characterId === 'rani' || this.characterId === 'billie') &&
       this.scenePose === 'none' &&
       this.catAction !== 'none'
     ) {
-      this.catActionElapsed += dt;
+      const tempoScale =
+        this.catAction === 'scold_swat' ? Math.max(0.4, getSimConfig().global.actionTempo) : 1.0;
+      this.catActionElapsed += dt * tempoScale;
     }
 
     // Smooth Set Scene Scale Interpolation (e.g. Goddess Rani doubling cleanly to 2.0x!)
@@ -1750,6 +1760,40 @@ export class CharacterRig {
           this.kandyArmRUpper.rotation.set(-0.56 - rub * 0.12, 0, -0.16);
           this.kandyArmLFore.rotation.set(-0.34 - rub * 0.14, 0, -0.14);
           this.kandyArmRFore.rotation.set(-0.34 + rub * 0.14, 0, 0.14);
+        } else if (this.kandyAction === 'comfort_milo') {
+          // V2.57 Grounded single-knee kneel beside Milo's blanket with slow soothing right-hand blanket pats!
+          // (Note: Classic anatomical right arm is `kandyArmLUpper/LFore` at -X, left arm is `kandyArmR` at +X;
+          // Classic legs: `kandyLegRThigh` (+X, anatomical left front foot flat on y=0), `kandyLegLThigh` (-X, anatomical right knee on floor!))
+          const patCycle = (t % 1.6) / 1.6;
+          const ease = (u: number) => (u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2);
+          const patPress =
+            patCycle < 0.45
+              ? ease(patCycle / 0.45)
+              : patCycle < 0.58
+                ? 1.0
+                : 1.0 - ease((patCycle - 0.58) / 0.42);
+          if (this.kandyHips) this.kandyHips.position.set(0, 0.5, 0);
+          if (this.kandyTorso) this.kandyTorso.rotation.set(0.84 + patPress * 0.06, 0, 0);
+          if (this.kandyHead) this.kandyHead.rotation.set(0.32 + patPress * 0.05, Math.sin(t * 2.1) * 0.08, 0);
+          // Front left foot planted flat on floor (`kandyLegR` at +X, angled cleanly outward +0.22 clear of blanket mat!)
+          if (this.kandyLegRThigh) this.kandyLegRThigh.rotation.set(-1.54, 0, 0.22);
+          if (this.kandyLegRShin) this.kandyLegRShin.rotation.set(1.54, 0, 0);
+          if (this.kandyLegLThigh) this.kandyLegLThigh.rotation.set(0.08, 0, -0.1);
+          if (this.kandyLegLShin) this.kandyLegLShin.rotation.set(1.52, 0, 0);
+          // Anatomical right arm (`kandyArmL`) reaches forward & down onto Milo's blanket dome (hover -> gentle pat!)
+          this.kandyArmLUpper.rotation.set(
+            THREE.MathUtils.lerp(-0.82, -0.96, patPress),
+            0,
+            0.22
+          );
+          this.kandyArmLFore.rotation.set(
+            THREE.MathUtils.lerp(-0.62, -0.1, patPress),
+            0,
+            -0.08
+          );
+          // Anatomical left arm (`kandyArmR`) rests steadily braced down on raised left knee
+          this.kandyArmRUpper.rotation.set(-0.34, 0, 0.06);
+          this.kandyArmRFore.rotation.set(-0.56, 0, 0.04);
         } else if (this.kandyAction === 'play_arcade') {
           const stick = Math.sin(t * 11.5);
           const mash = Math.sin(t * 22.0);
@@ -2197,6 +2241,31 @@ export class CharacterRig {
         this.quadBody.position.y -= 0.07;
         this.quadBody.rotation.set(0.14, 0, 0);
         this.quadHead.rotation.set(0.38, Math.sin(mt * 1.4) * 0.08, 0.12);
+      } else if (this.miloAction === 'swat_recoil') {
+        const rCycle = mt % 1.4;
+        const tremor = Math.sin(mt * 42.0) * 0.05;
+        if (rCycle < 0.18) {
+          const pop = Math.sin((rCycle / 0.18) * Math.PI);
+          this.quadBody.position.y += pop * 0.095;
+          this.quadBody.rotation.set(-0.26 * pop, 0, tremor);
+          this.quadHead.rotation.set(-0.26 * pop, Math.sin(mt * 28) * 0.24, tremor * 1.5);
+          if (this.quadLegFL) this.quadLegFL.rotation.set(-0.65 * pop, 0, 0.18 * pop);
+          if (this.quadLegFR) this.quadLegFR.rotation.set(-0.65 * pop, 0, -0.18 * pop);
+        } else if (rCycle < 0.76) {
+          const flinch = Math.sin(((rCycle - 0.18) / 0.58) * Math.PI);
+          this.quadBody.position.y -= 0.065 + flinch * 0.025;
+          this.quadBody.rotation.set(0.16 + flinch * 0.12, 0, tremor * 1.5);
+          this.quadHead.rotation.set(0.24, Math.sin(mt * 19) * 0.32, tremor * 1.6);
+          if (this.quadLegFL) this.quadLegFL.rotation.set(0.32 * flinch, 0, 0.12);
+          if (this.quadLegFR) this.quadLegFR.rotation.set(0.32 * flinch, 0, -0.12);
+        } else {
+          const pad = Math.sin(mt * 28.0);
+          this.quadBody.position.y -= 0.082;
+          this.quadBody.rotation.set(0.18, 0, tremor);
+          this.quadHead.rotation.set(0.18, Math.sin(mt * 12) * 0.22, 0);
+          if (this.quadLegFL) this.quadLegFL.rotation.set(-0.38 + pad * 0.28, 0, 0.1);
+          if (this.quadLegFR) this.quadLegFR.rotation.set(-0.38 - pad * 0.28, 0, -0.1);
+        }
       }
     }
 
@@ -2242,6 +2311,58 @@ export class CharacterRig {
         this.quadBody.rotation.set(0.14 * swipe, 0, 0);
         this.quadHead.rotation.set(0.28 * swipe, 0, 0);
         if (this.quadLegFL) this.quadLegFL.rotation.set(-0.98 * swipe, 0, -0.18 * swipe);
+      } else if (this.catAction === 'scold_swat') {
+        // Queen Rani telling off & double-swatting Milo with her creamy front-left paw!
+        const sCycle = ct % 2.0;
+        if (sCycle < 0.65) {
+          const coil = Math.min(1, sCycle / 0.48);
+          this.quadBody.position.y -= 0.025 * coil;
+          this.quadBody.rotation.set(-0.18 * coil, 0, 0);
+          this.quadHead.rotation.set(0.26 * coil, Math.sin(ct * 9) * 0.16, 0.08 * coil);
+          if (this.quadLegFL) this.quadLegFL.rotation.set(-0.85 * coil, 0, 0.22 * coil);
+        } else if (sCycle < 1.28) {
+          const inSwat1 = sCycle < 0.94;
+          const u = inSwat1 ? (sCycle - 0.65) / 0.29 : (sCycle - 0.94) / 0.34;
+          const strike =
+            u < 0.35
+              ? Math.sin((u / 0.35) * (Math.PI * 0.5))
+              : Math.cos(((u - 0.35) / 0.65) * (Math.PI * 0.5));
+          this.quadBody.position.y -= 0.028 - strike * 0.015;
+          this.quadBody.rotation.set(-0.18 + strike * 0.3, -strike * 0.16, -strike * 0.14);
+          this.quadHead.rotation.set(0.28, -strike * 0.18, 0.06);
+          if (this.quadLegFL) {
+            this.quadLegFL.rotation.set(-0.82 - strike * 0.72, strike * 0.24, -strike * 0.48);
+          }
+        } else {
+          const settle = Math.min(1, (sCycle - 1.28) / 0.32);
+          this.quadBody.position.y -= 0.02 * (1 - settle * 0.4);
+          this.quadBody.rotation.set(-0.14 * (1 - settle * 0.3), 0, 0);
+          this.quadHead.rotation.set(0.18, Math.sin(ct * 3.5) * 0.14, 0.06);
+          if (this.quadLegFL) this.quadLegFL.rotation.set(-0.45 * (1 - settle), 0, 0);
+        }
+      } else if (this.catAction === 'protect_milo') {
+        const pCycle = ct % 2.8;
+        if (pCycle < 1.65) {
+          const scan = Math.sin(pCycle * 3.2);
+          this.quadBody.rotation.set(-0.08, scan * 0.08, 0);
+          this.quadHead.rotation.set(-0.08, scan * 0.28, 0);
+        } else {
+          const dip = Math.sin(((pCycle - 1.65) / 1.15) * Math.PI);
+          this.quadBody.position.y -= 0.036 * dip;
+          this.quadBody.rotation.set(0.2 * dip, 0, 0);
+          this.quadHead.rotation.set(0.32 * dip, Math.sin(ct * 6.5) * 0.2 * dip, 0.08 * dip);
+        }
+      } else if (this.catAction === 'warn_rani') {
+        const wCycle = ct % 2.2;
+        this.quadBody.position.y -= 0.018;
+        this.quadBody.rotation.set(-0.06, 0, 0);
+        if (wCycle > 0.55 && wCycle < 1.1) {
+          const tap = Math.sin(((wCycle - 0.55) / 0.55) * Math.PI);
+          if (this.quadLegFR) this.quadLegFR.rotation.set(-0.68 * tap, 0, 0.12 * tap);
+          this.quadHead.rotation.set(0.2, Math.sin(ct * 8.0) * 0.16, 0);
+        } else {
+          this.quadHead.rotation.set(0.18, Math.sin(ct * 4.8) * 0.26, 0);
+        }
       } else if (this.catAction === 'mirror_admire') {
         // Queen Rani perched regally on the Bathroom sink vainly tilting her head side-to-side admiring her tiara!
         this.quadBody.position.y -= 0.03;
@@ -3006,6 +3127,14 @@ export class CharacterRig {
     this.miloActionElapsed = 0;
   }
 
+  getMiloActionElapsed(): number {
+    return this.miloActionElapsed;
+  }
+
+  setMiloActionElapsed(sec: number): void {
+    this.miloActionElapsed = Math.max(0, sec);
+  }
+
   setCatAction(action: CatRoutineAction): void {
     if (this.catAction === action) return;
     if (this.catAction !== 'none' && action === 'none' && this.quadBody && this.quadHead) {
@@ -3014,6 +3143,14 @@ export class CharacterRig {
     }
     this.catAction = action;
     this.catActionElapsed = 0;
+  }
+
+  getCatActionElapsed(): number {
+    return this.catActionElapsed;
+  }
+
+  setCatActionElapsed(sec: number): void {
+    this.catActionElapsed = Math.max(0, sec);
   }
 
   setSmoking(active: boolean): void {

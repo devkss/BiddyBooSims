@@ -277,6 +277,285 @@ export function buildCatBedMesh(style: 'raja' | 'billie'): THREE.Group {
  * Includes a hidden `'MiloUnderBlanketMound'` sub-group that toggles visible whenever
  * Milo curls up & snoozes underneath it (daytime OR upstairs in Bedroom 1 at night)!
  */
+/**
+ * Procedurally sculpts a single continuous, creased, asymmetrical draped plaid fleece blanket
+ * pulled up over a shivering Chihuahua — complete with non-harmonic radial drapery pleats,
+ * diagonal cloth sag wrinkles, irregular scalloped floor hem folds, subtle vertex-AO fold shading,
+ * and a slightly crooked organic front cowl opening (strictly within 1x1 tile & skirting bounds!).
+ */
+function createCreasedCowerBlanketGeometry(): THREE.BufferGeometry {
+  const segU = 68; // Circumferential smoothness around the draped throw
+  const segV = 24; // Profile rings from crown (v=0) down to gathered floor hem (v=1)
+  const cols = segU + 1;
+  const rows = segV + 1;
+
+  const positions = new Float32Array(rows * cols * 3);
+  const colors = new Float32Array(rows * cols * 3);
+  const uvs = new Float32Array(rows * cols * 2);
+  const indices: number[] = [];
+
+  const smoothstep = (e0: number, e1: number, x: number): number => {
+    const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+    return t * t * (3 - 2 * t);
+  };
+
+  // Asymmetric center slightly offset back-left where Milo's hunched shoulders tent the fleece
+  const cx = -0.012;
+  const cz = -0.016;
+
+  for (let iv = 0; iv <= segV; iv++) {
+    const v = iv / segV;
+    // Start slightly past r=0 to avoid degenerate pole triangles while closing the crown cleanly
+    const vEff = Math.max(0.012, v);
+
+    for (let iu = 0; iu <= segU; iu++) {
+      const uFrac = iu / segU;
+      // theta = 0 faces +Z (front), +PI/2 = +X, PI = -Z, 3PI/2 = -X
+      const theta = uFrac * Math.PI * 2;
+      const sinT = Math.sin(theta);
+      const cosT = Math.cos(theta);
+
+      // Asymmetric front cowl arch centered slightly off-axis (+0.06 rad) with generous room on +X so
+      // BOTH Chihuahua bat-ears stay 100% inside the opening while left & right drapes pool flush onto y = 0!
+      const signedFront = Math.atan2(sinT, cosT) - 0.06;
+      const sideScale = signedFront >= 0 ? 1.04 : 0.92;
+      const frontNorm = Math.abs(signedFront) / sideScale;
+      const frontArch = 1 - smoothstep(0.26, 0.88, frontNorm);
+
+      // 5 non-harmonic angular drapery folds (zero left/right mirror symmetry!)
+      const pleat1 = Math.sin(theta * 5 + 0.65);
+      const pleat2 = Math.sin(theta * 8 - 1.42);
+      const pleat3 = Math.sin(theta * 3 + 2.15);
+      const pleat4 = Math.sin(theta * 11 + 0.35);
+      const pleat5 = Math.sin(theta * 2 - 0.88);
+
+      // Combine into rich draped pleats (deepest along flanks & pooled skirt; softer over front brow)
+      const sideQuiet = 1 - frontArch * 0.58;
+      const pleatWave =
+        (pleat1 * 0.015 +
+          pleat2 * 0.009 +
+          pleat3 * 0.016 +
+          pleat4 * 0.0045 +
+          pleat5 * 0.0115) *
+        sideQuiet;
+
+      // Irregular organic blanket corners: casually bunched back-right tail & pooled front-left corner on the floor!
+      const backRightLobe =
+        Math.exp(-Math.pow(Math.atan2(Math.sin(theta - 2.35), Math.cos(theta - 2.35)) / 0.58, 2)) * 0.032;
+      const frontLeftLobe =
+        Math.exp(-Math.pow(Math.atan2(Math.sin(theta + 1.12), Math.cos(theta + 1.12)) / 0.48, 2)) * 0.028;
+      const frontRightLobe =
+        Math.exp(-Math.pow(Math.atan2(Math.sin(theta - 1.05), Math.cos(theta - 1.05)) / 0.46, 2)) * 0.022;
+      const backLeftTuck =
+        -Math.exp(-Math.pow(Math.atan2(Math.sin(theta + 2.55), Math.cos(theta + 2.55)) / 0.65, 2)) * 0.016;
+
+      // Base body footprint: flares cleanly outward near the floor into a soft pooled fleece hem!
+      const ellipseR = 0.162 + 0.014 * Math.cos(theta * 2 + 0.45) - 0.01 * Math.max(0, -cosT);
+      const poolFlare =
+        smoothstep(0.66, 1.0, vEff) *
+        (0.048 + backRightLobe + frontLeftLobe + frontRightLobe + backLeftTuck) *
+        (1 - frontArch * 0.92);
+      const drapeRadius =
+        ellipseR * Math.sin(vEff * Math.PI * 0.52) +
+        poolFlare +
+        pleatWave * Math.pow(vEff, 1.2);
+
+      // Subtle diagonal cloth compression creases across the flanks
+      const crossWrinkle =
+        Math.sin(vEff * 13.5 + theta * 2.0 + 0.7) * 0.0044 * Math.sin(vEff * Math.PI) * sideQuiet;
+      const r = Math.max(0.002, drapeRadius + crossWrinkle);
+
+      // Natural slumped dog-under-blanket height profile (higher hunched shoulders back-left, gently sloping forward!)
+      const hunchBoost =
+        Math.exp(-Math.pow((sinT + 0.25) / 0.9, 2)) *
+        Math.exp(-Math.pow((cosT + 0.35) / 0.85, 2)) *
+        0.018 *
+        (1 - vEff * 0.75);
+      const baseHeight = 0.184 + hunchBoost + Math.sin(theta + 1.1) * 0.006 * (1 - vEff);
+      // Grounded S-curve drape: settles softly down to y=0.003 at v=1 everywhere outside the front cowl arch!
+      const drapeProfile = Math.pow(Math.max(0, Math.cos(vEff * Math.PI * 0.5)), 0.82);
+
+      // Soft floor-hugging ruffled hem waves (max +10mm ripple along pooled hem, resting flush at y=0.002..0.012!)
+      const hemRipple =
+        Math.max(0, pleat1 * 0.45 + pleat2 * 0.35 + 0.28) *
+        0.01 *
+        Math.sin(vEff * Math.PI) *
+        (1 - frontArch);
+
+      // Front cowl lift: raises ONLY the central front arch over Milo's brow/ears (~0.124m), slightly crooked!
+      const crookedBias = 0.011 * Math.sin(signedFront * 2.1 + 0.35);
+      const cowlRimY = 0.124 + crookedBias + pleat2 * 0.0045;
+      const cowlLift = frontArch * Math.pow(vEff, 1.28) * cowlRimY;
+      // Soft rolled hood edge curl at the very brow rim
+      const lipCurlR = frontArch * smoothstep(0.76, 1.0, vEff) * 0.016;
+      const lipCurlY = frontArch * smoothstep(0.84, 1.0, vEff) * 0.007;
+
+      let x = cx + (r + lipCurlR) * sinT;
+      let z = cz + (r + lipCurlR) * cosT;
+      let y = Math.max(
+        0.002,
+        baseHeight * drapeProfile + hemRipple + cowlLift + lipCurlY + crossWrinkle * 0.55 * (1 - smoothstep(0.85, 1.0, vEff))
+      );
+
+      // Pull front hood edge slightly forward over Milo's brow so his face sits snug inside the cave!
+      if (frontArch > 0.01) {
+        z += frontArch * Math.pow(vEff, 1.2) * 0.015;
+      }
+
+      // Strictly clamp every vertex inside 1x1 tile & wall skirting envelope (cowerGroup z=+0.025)!
+      x = Math.max(-0.215, Math.min(0.215, x));
+      z = Math.max(-0.175, Math.min(0.195, z));
+      y = Math.max(0.002, Math.min(0.215, y));
+
+      const idx3 = (iv * cols + iu) * 3;
+      positions[idx3] = x;
+      positions[idx3 + 1] = y;
+      positions[idx3 + 2] = z;
+
+      // Soft vertex-color Ambient Occlusion tucked inside deep drapery fold valleys!
+      const foldValley = Math.max(0, Math.min(1, 0.5 - pleatWave * 22.0));
+      const wrinkleShade = Math.max(0, -crossWrinkle * 26.0);
+      const ao = Math.max(0.74, 1.0 - foldValley * 0.2 * Math.pow(vEff, 0.9) - wrinkleShade * 0.08);
+      colors[idx3] = ao * 0.98;
+      colors[idx3 + 1] = ao * 0.99;
+      colors[idx3 + 2] = Math.min(1.0, ao * 1.02);
+
+      // Continuous fabric-drape UVs so the sky-blue plaid weave follows every crease without pole pinching!
+      const idx2 = (iv * cols + iu) * 2;
+      const uvScale = 2.05;
+      uvs[idx2] = 0.5 + (x * Math.cos(0.18) - z * Math.sin(0.18)) * uvScale;
+      uvs[idx2 + 1] = 0.5 + (x * Math.sin(0.18) + z * Math.cos(0.18)) * uvScale;
+    }
+  }
+
+  for (let iv = 0; iv < segV; iv++) {
+    for (let iu = 0; iu < segU; iu++) {
+      const a = iv * cols + iu;
+      const b = a + 1;
+      const c = (iv + 1) * cols + iu;
+      const d = c + 1;
+      // Verified outward-pointing winding (T_v x T_theta points outward!)
+      indices.push(a, c, b);
+      indices.push(b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Builds a continuous, organically scalloped, softly creased bottom fleece fold lying flat on
+ * the oak floor directly underneath huddled Milo & connecting seamlessly beneath the draped side
+ * skirts — zero detached tubes, zero boxy slab, and a plush ruffled front edge for Milo's paws!
+ */
+function createOrganicBlanketFloorFoldGeometry(): THREE.BufferGeometry {
+  const segU = 56;
+  const segR = 10;
+  const cols = segU + 1;
+  const rows = segR + 1;
+
+  const positions = new Float32Array(rows * cols * 3);
+  const colors = new Float32Array(rows * cols * 3);
+  const uvs = new Float32Array(rows * cols * 2);
+  const indices: number[] = [];
+
+  for (let ir = 0; ir <= segR; ir++) {
+    const rFrac = Math.max(0.015, ir / segR); // 0..1 center -> irregular organic perimeter
+    for (let iu = 0; iu <= segU; iu++) {
+      const theta = (iu / segU) * Math.PI * 2;
+      const sinT = Math.sin(theta);
+      const cosT = Math.cos(theta);
+
+      // Irregular scalloped perimeter that tucks cleanly under the side drapes & juts slightly forward under paws!
+      const scallop =
+        Math.sin(theta * 3 + 1.2) * 0.014 +
+        Math.sin(theta * 5 - 0.8) * 0.009 +
+        Math.sin(theta * 7 + 2.4) * 0.005;
+      const frontExtend = Math.max(0, cosT) * 0.028;
+      const maxR = 0.168 + frontExtend + scallop;
+      const r = maxR * rFrac;
+
+      const x = Math.max(-0.208, Math.min(0.208, -0.006 + r * sinT));
+      const z = Math.max(-0.165, Math.min(0.195, 0.008 + r * cosT));
+
+      // Gentle soft fleece thickness (~11mm inner cushion tapering smoothly to 2mm floor-hugging hem + subtle wrinkles!)
+      const edgeTaper = Math.cos(rFrac * Math.PI * 0.5);
+      const softCrease =
+        Math.sin(x * 34.0 + z * 22.0) * 0.0028 * Math.sin(rFrac * Math.PI) +
+        Math.cos(theta * 6 - 0.5) * 0.0022 * rFrac * (1 - rFrac * 0.65);
+      // Slight soft rolled plush lip right along the front edge under Milo's tiny paws!
+      const frontLipBump =
+        Math.max(0, cosT) * Math.exp(-Math.pow((rFrac - 0.78) / 0.18, 2)) * 0.0065;
+      const y = Math.max(0.002, 0.0025 + edgeTaper * 0.0095 + frontLipBump + softCrease);
+
+      const idx3 = (ir * cols + iu) * 3;
+      positions[idx3] = x;
+      positions[idx3 + 1] = y;
+      positions[idx3 + 2] = z;
+
+      // Subtle cozy interior shadow under Milo's body brightening naturally toward the sunlit front rim!
+      const interiorShade = 0.72 + 0.28 * Math.pow(rFrac, 0.75) * (0.75 + 0.25 * Math.max(0, cosT));
+      colors[idx3] = interiorShade * 0.97;
+      colors[idx3 + 1] = interiorShade * 0.99;
+      colors[idx3 + 2] = Math.min(1, interiorShade * 1.02);
+
+      const idx2 = (ir * cols + iu) * 2;
+      uvs[idx2] = 0.5 + (x * Math.cos(-0.14) - z * Math.sin(-0.14)) * 2.08;
+      uvs[idx2 + 1] = 0.5 + (x * Math.sin(-0.14) + z * Math.cos(-0.14)) * 2.08;
+    }
+  }
+
+  for (let ir = 0; ir < segR; ir++) {
+    for (let iu = 0; iu < segU; iu++) {
+      const a = ir * cols + iu;
+      const b = a + 1;
+      const c = (ir + 1) * cols + iu;
+      const d = c + 1;
+      indices.push(a, c, b);
+      indices.push(b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+export type MiloBlanketVisualMode = 'flat' | 'nap_mound' | 'cower';
+
+/**
+ * Cleanly switches Milo's blanket between its folded flat floor pad (`'flat'`),
+ * its cozy sleeping mound (`'nap_mound'`), and its crumpled organic cowering tent (`'cower'`,
+ * which hides the rigid flat slab so the draped wavy plaid hem rests straight on the oak floor!).
+ */
+export function setMiloBlanketMode(
+  blanketRoot: THREE.Object3D | null | undefined,
+  mode: MiloBlanketVisualMode
+): void {
+  if (!blanketRoot) return;
+  const flatBase = blanketRoot.getObjectByName('MiloBlanketFlatBase');
+  const sleepMound = blanketRoot.getObjectByName('MiloUnderBlanketMound');
+  const cowerGroup = blanketRoot.getObjectByName('MiloCowerBlanketGroup');
+  if (flatBase) flatBase.visible = mode !== 'cower';
+  if (sleepMound) sleepMound.visible = mode === 'nap_mound';
+  if (cowerGroup) cowerGroup.visible = mode === 'cower';
+}
+
+/**
+ * Milo's Standalone Movable & Pickupable Plaid Blanket (`milo_blanket`, `1 x 1` tile).
+ * Includes a hidden `'MiloUnderBlanketMound'` sub-group for cozy snoozing AND a hidden
+ * `'MiloCowerBlanketGroup'` organic creased cloth tent with Chihuahua Milo peeking out!
+ */
 export function buildMiloBlanketMesh(): THREE.Group {
   const g = new THREE.Group();
   g.name = 'MiloBlanket_Standalone';
@@ -289,19 +568,21 @@ export function buildMiloBlanketMesh(): THREE.Group {
     metalness: 0.01,
   });
 
-  // Flat cosy draped fleece blanket resting on the floor (clears -0.1675m wall skirting cleanly!)
+  // Flat cosy folded fleece pad (hidden automatically during 'cower' mode so the blanket drapes organically onto the floor!)
+  const flatBase = new THREE.Group();
+  flatBase.name = 'MiloBlanketFlatBase';
   const flatLayer = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.026, 0.36), plaidMat);
   flatLayer.position.set(0, 0.013, 0.032);
   flatLayer.castShadow = true;
   flatLayer.receiveShadow = true;
-  g.add(flatLayer);
+  flatBase.add(flatLayer);
 
-  // Softly folded corner flap for tactile realism
   const foldFlap = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.018, 0.15), plaidMat);
   foldFlap.position.set(-0.08, 0.03, -0.045);
   foldFlap.rotation.y = 0.24;
   foldFlap.castShadow = true;
-  g.add(foldFlap);
+  flatBase.add(foldFlap);
+  g.add(flatBase);
 
   // Cozy blanket tent/mound toggled visible when Milo burrows underneath to snooze!
   const mound = new THREE.Mesh(
@@ -316,7 +597,342 @@ export function buildMiloBlanketMesh(): THREE.Group {
   mound.visible = false;
   g.add(mound);
 
+  // V2.57 Cowering-Under-Blanket Assembly: one continuous creased & asymmetric draped sky-blue plaid
+  // fleece throw pooled organically on the oak floor + unmistakably Chihuahua Milo (apple head,
+  // merle charcoal patch, big splayed blush-pink Chihuahua bat-ears, worried tan eyebrow pips,
+  // popping darting eyes, plush dog muzzle & tiny tan paws gripping the crumpled front rim)!
+  const cowerGroup = new THREE.Group();
+  cowerGroup.name = 'MiloCowerBlanketGroup';
+  cowerGroup.position.set(0, 0, 0.025);
+  cowerGroup.visible = false;
+
+  const tentPivot = new THREE.Group();
+  tentPivot.name = 'MiloCowerTentPivot';
+  cowerGroup.add(tentPivot);
+
+  const plaidCreasedMat = new THREE.MeshStandardMaterial({
+    color: plaidTex ? 0xffffff : 0x7dd3fc,
+    ...texMapProps(plaidTex),
+    vertexColors: true,
+    roughness: 0.96,
+    metalness: 0.0,
+    side: THREE.DoubleSide,
+  });
+
+  // Main continuous creased & rumpled plaid fleece blanket draped asymmetrically over huddled Milo!
+  const blanketShell = new THREE.Mesh(createCreasedCowerBlanketGeometry(), plaidCreasedMat);
+  blanketShell.name = 'MiloCowerCreasedShell';
+  blanketShell.castShadow = true;
+  blanketShell.receiveShadow = true;
+  tentPivot.add(blanketShell);
+
+  // Continuous softly creased bottom fleece fold resting flush on the oak floor under huddled Milo
+  // (merges seamlessly beneath the draped side skirts — zero detached tubes & zero bare-floor gap!)
+  const floorFold = new THREE.Mesh(createOrganicBlanketFloorFoldGeometry(), plaidCreasedMat);
+  floorFold.name = 'MiloCowerFloorFold';
+  floorFold.receiveShadow = true;
+  tentPivot.add(floorFold);
+
+  // ---- UNMISTAKABLY CHIHUAHUA MILO HUDDLED INSIDE ----
+  const merleCoatMat = stdMat(0x8893a2, 0.88, 0.02);
+  const charcoalMerleMat = stdMat(0x363d49, 0.9, 0.02);
+  const tanMarkMat = stdMat(0xd5a474, 0.86, 0.02);
+  const muzzleCreamMat = stdMat(0xe2c39e, 0.85, 0.02);
+  const innerEarPinkMat = stdMat(0xe8a4a8, 0.82, 0.02);
+  const wetNoseMat = stdMat(0x111318, 0.14, 0.18);
+  const mouthLineMat = stdMat(0x232026, 0.78, 0.04);
+
+  // Milo's actual cozy hunched blue-merle shoulders & warm tan chest resting right on the bottom fleece fold
+  // (replaces the old floating black sphere so looking inside the cave shows real cozy dog shoulders!)
+  const huddledBody = new THREE.Mesh(new THREE.SphereGeometry(0.068, 14, 10), charcoalMerleMat);
+  huddledBody.scale.set(1.12, 0.72, 1.18);
+  huddledBody.position.set(-0.004, 0.052, 0.042);
+  const chestBib = new THREE.Mesh(new THREE.SphereGeometry(0.042, 12, 10), tanMarkMat);
+  chestBib.scale.set(1.06, 0.76, 0.92);
+  chestBib.position.set(0, 0.042, 0.088);
+  tentPivot.add(huddledBody, chestBib);
+
+  const peekFace = new THREE.Group();
+  peekFace.name = 'MiloCowerPeekFace';
+  peekFace.position.set(0, 0.066, 0.106);
+  tentPivot.add(peekFace);
+  const scleraMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    emissive: 0xf8fafc,
+    emissiveIntensity: 0.34,
+    roughness: 0.14,
+    metalness: 0.02,
+  });
+  const irisMat = stdMat(0x140f0c, 0.12, 0.22);
+  const glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+
+  // Classic rounded Chihuahua apple-dome head (tucked cleanly beneath the crooked draped fleece brow!)
+  const headDome = new THREE.Mesh(new THREE.SphereGeometry(0.043, 16, 12), merleCoatMat);
+  headDome.scale.set(1.06, 0.96, 1.02);
+  headDome.position.set(0, 0.002, 0);
+  headDome.castShadow = true;
+  peekFace.add(headDome);
+
+  // Signature asymmetric dark charcoal blue-merle patch across Milo's left brow/temple + smaller right speckle
+  const merlePatchL = new THREE.Mesh(new THREE.SphereGeometry(0.026, 12, 10), charcoalMerleMat);
+  merlePatchL.scale.set(1.05, 0.88, 0.72);
+  merlePatchL.position.set(-0.022, 0.014, 0.018);
+  const merlePatchR = new THREE.Mesh(new THREE.SphereGeometry(0.014, 10, 8), charcoalMerleMat);
+  merlePatchR.scale.set(1.1, 0.85, 0.65);
+  merlePatchR.position.set(0.028, 0.002, 0.016);
+  peekFace.add(merlePatchL, merlePatchR);
+
+  // Soft warm tan Chihuahua cheek markings + worried slanted eyebrow pips!
+  for (const sx of [-1, 1] as const) {
+    const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.02, 12, 8), tanMarkMat);
+    cheek.scale.set(1.02, 0.85, 0.82);
+    cheek.position.set(sx * 0.027, -0.011, 0.024);
+    peekFace.add(cheek);
+
+    const browPip = new THREE.Mesh(new THREE.SphereGeometry(0.0082, 10, 8), tanMarkMat);
+    browPip.scale.set(1.35, 0.62, 0.68);
+    browPip.position.set(sx * 0.018, 0.024, 0.036);
+    // Worried inner-high Chihuahua brow slant!
+    browPip.rotation.set(0, 0, -sx * 0.34);
+    peekFace.add(browPip);
+  }
+
+  // Real short rounded Chihuahua dog muzzle (broad plush puppy jowls + chin + broad black dog nose — ZERO hedgehog point!)
+  const muzzleBridge = new THREE.Mesh(new THREE.SphereGeometry(0.022, 14, 10), muzzleCreamMat);
+  muzzleBridge.scale.set(1.18, 0.78, 0.94);
+  muzzleBridge.position.set(0, -0.015, 0.033);
+  peekFace.add(muzzleBridge);
+
+  for (const sx of [-1, 1] as const) {
+    const jowl = new THREE.Mesh(new THREE.SphereGeometry(0.0135, 10, 8), muzzleCreamMat);
+    jowl.scale.set(1.12, 0.88, 0.95);
+    jowl.position.set(sx * 0.012, -0.021, 0.042);
+    peekFace.add(jowl);
+  }
+
+  const dogChin = new THREE.Mesh(new THREE.SphereGeometry(0.0105, 10, 8), tanMarkMat);
+  dogChin.scale.set(1.15, 0.72, 0.88);
+  dogChin.position.set(0, -0.031, 0.037);
+  const mouthShadow = new THREE.Mesh(new THREE.SphereGeometry(0.0075, 8, 6), mouthLineMat);
+  mouthShadow.scale.set(1.4, 0.42, 0.6);
+  mouthShadow.position.set(0, -0.026, 0.045);
+  peekFace.add(dogChin, mouthShadow);
+
+  const dogNose = new THREE.Mesh(new THREE.SphereGeometry(0.0105, 12, 8), wetNoseMat);
+  dogNose.scale.set(1.28, 0.82, 0.84);
+  dogNose.position.set(0, -0.011, 0.053);
+  peekFace.add(dogNose);
+
+  // ICONIC BIG SPLAYED CHIHUAHUA BAT-EARS (blush-pink inner ear leather!) angled slightly forward into
+  // the open front arch so neither ear tip ever clips or pokes through the draped plaid side walls!
+  for (const [earName, sx, asym] of [
+    ['MiloCowerEarL', -1, 0.04],
+    ['MiloCowerEarR', 1, -0.04],
+  ] as const) {
+    const earPivot = new THREE.Group();
+    earPivot.name = earName;
+    earPivot.position.set(sx * 0.029, 0.016, 0.015);
+    earPivot.rotation.set(-0.08, -sx * 0.3, -sx * (0.82 + asym));
+
+    const outerEar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0054, 0.023, 0.056, 10),
+      sx < 0 ? charcoalMerleMat : merleCoatMat
+    );
+    outerEar.scale.set(1.06, 1.0, 0.26);
+    outerEar.position.set(0, 0.028, 0);
+    outerEar.castShadow = true;
+
+    const earTipRound = new THREE.Mesh(
+      new THREE.SphereGeometry(0.0062, 8, 6),
+      sx < 0 ? charcoalMerleMat : merleCoatMat
+    );
+    earTipRound.scale.set(1.0, 1.0, 0.32);
+    earTipRound.position.set(0, 0.055, 0);
+
+    const innerEar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0036, 0.0165, 0.044, 10),
+      innerEarPinkMat
+    );
+    innerEar.scale.set(1.0, 1.0, 0.16);
+    innerEar.position.set(0, 0.025, 0.0044);
+
+    earPivot.add(outerEar, earTipRound, innerEar);
+    peekFace.add(earPivot);
+  }
+
+  // Twin oversized popping Chihuahua eyes with glossy dark irises, darting gaze & bright catchlights!
+  for (const [name, sx] of [
+    ['MiloCowerEyeL', -1],
+    ['MiloCowerEyeR', 1],
+  ] as const) {
+    const eyePivot = new THREE.Group();
+    eyePivot.name = name;
+    eyePivot.position.set(sx * 0.023, 0.005, 0.034);
+
+    const eyeball = new THREE.Mesh(new THREE.SphereGeometry(0.0178, 14, 10), scleraMat);
+    eyeball.scale.set(1.04, 1.12, 0.92);
+    eyePivot.add(eyeball);
+
+    const pupilGroup = new THREE.Group();
+    pupilGroup.name = `${name}_Pupil`;
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.0098, 10, 8), irisMat);
+    pupil.scale.set(1, 1.04, 0.65);
+    pupil.position.set(0, 0, 0.0135);
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.0036, 6, 6), glintMat);
+    glint.position.set(0.0038, 0.0048, 0.0185);
+    pupilGroup.add(pupil, glint);
+    eyePivot.add(pupilGroup);
+
+    peekFace.add(eyePivot);
+  }
+
+  // TWO TINY TAN CHIHUAHUA FRONT PAWS resting cleanly ON TOP of the soft plaid bottom fold (zero clipping!)
+  for (const [pawName, px, pz, pyaw] of [
+    ['MiloCowerPawL', -0.044, 0.144, 0.18],
+    ['MiloCowerPawR', 0.048, 0.138, -0.22],
+  ] as const) {
+    const pawGroup = new THREE.Group();
+    pawGroup.name = pawName;
+    pawGroup.position.set(px, 0.024, pz);
+    pawGroup.rotation.set(0.14, pyaw, 0);
+
+    const wrist = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.011, 0.054, 8), tanMarkMat);
+    wrist.rotation.x = Math.PI / 2;
+    wrist.position.set(0, 0.003, -0.026);
+    const shoulderBlend = new THREE.Mesh(new THREE.SphereGeometry(0.0135, 8, 6), tanMarkMat);
+    shoulderBlend.position.set(0, 0.004, -0.052);
+    const pad = new THREE.Mesh(new THREE.SphereGeometry(0.0125, 10, 8), muzzleCreamMat);
+    pad.scale.set(1.12, 0.72, 1.18);
+    pad.castShadow = true;
+    pawGroup.add(wrist, shoulderBlend, pad);
+
+    // 3 tiny sculpted Chihuahua toes resting squarely on the soft front fleece fold
+    for (const tx of [-0.008, 0, 0.008]) {
+      const toe = new THREE.Mesh(new THREE.SphereGeometry(0.0052, 8, 6), muzzleCreamMat);
+      toe.scale.set(0.95, 0.78, 1.25);
+      toe.position.set(tx, -0.001, 0.012 - Math.abs(tx) * 0.25);
+      pawGroup.add(toe);
+    }
+
+    tentPivot.add(pawGroup);
+  }
+
+  g.add(cowerGroup);
+
   return g;
+}
+
+/**
+ * Animates Milo's cowering-under-blanket tent (`MiloCowerBlanketGroup`) with authentic
+ * Chihuahua high-frequency trembling, rapid shallow breathing, nervous splayed ear twitches,
+ * hesitant peeking over his clutching front paws, and wide popping eyes darting left & right!
+ * When `comforted` is true (Raja protecting or Kandy patting), trembling calms & ears perk gently!
+ */
+export function animateMiloCowerBlanket(
+  blanketRoot: THREE.Object3D | null | undefined,
+  elapsed: number,
+  comforted = false
+): void {
+  if (!blanketRoot) return;
+  const cowerGroup = blanketRoot.getObjectByName('MiloCowerBlanketGroup');
+  if (!cowerGroup || !cowerGroup.visible) return;
+
+  const tentPivot = cowerGroup.getObjectByName('MiloCowerTentPivot');
+  const peekFace = cowerGroup.getObjectByName('MiloCowerPeekFace');
+  const earL = cowerGroup.getObjectByName('MiloCowerEarL');
+  const earR = cowerGroup.getObjectByName('MiloCowerEarR');
+  const pawL = cowerGroup.getObjectByName('MiloCowerPawL');
+  const pawR = cowerGroup.getObjectByName('MiloCowerPawR');
+  const eyeL = cowerGroup.getObjectByName('MiloCowerEyeL');
+  const eyeR = cowerGroup.getObjectByName('MiloCowerEyeR');
+  const pupilL = cowerGroup.getObjectByName('MiloCowerEyeL_Pupil');
+  const pupilR = cowerGroup.getObjectByName('MiloCowerEyeR_Pupil');
+
+  const calm = comforted ? 0.32 : 1.0;
+
+  // 1. High-frequency low-amplitude Chihuahua shiver + rapid shallow breathing flutter!
+  const shiverX = (Math.sin(elapsed * 37.0) * 0.0068 + Math.sin(elapsed * 53.0) * 0.0026) * calm;
+  const shiverZ = Math.cos(elapsed * 43.0) * 0.0034 * calm;
+  const shiverRoll = Math.sin(elapsed * 31.0) * 0.038 * calm;
+  const breath = Math.sin(elapsed * (comforted ? 4.0 : 11.5));
+
+  if (tentPivot) {
+    tentPivot.position.set(shiverX, 0, shiverZ);
+    tentPivot.rotation.set(Math.sin(elapsed * 23.0) * 0.015 * calm, 0, shiverRoll);
+    tentPivot.scale.set(
+      1.0 + breath * 0.025 * (comforted ? 0.6 : 1.0),
+      1.0 + Math.abs(breath) * 0.04 * (comforted ? 0.52 : 1.0),
+      1.0 + breath * 0.022 * (comforted ? 0.6 : 1.0)
+    );
+  }
+
+  // 2. Hesitant stop-and-go peeking from beneath the crooked draped fleece cowl!
+  const peekCycle = elapsed % 3.6;
+  let peekAmt = 1.0;
+  if (peekCycle < 0.45) {
+    peekAmt = 0.35 + (peekCycle / 0.45) * 0.65;
+  } else if (peekCycle < 2.65) {
+    peekAmt = 1.0;
+  } else if (peekCycle < 3.05) {
+    peekAmt = 1.0 - ((peekCycle - 2.65) / 0.4) * 0.65;
+  } else {
+    peekAmt = 0.35;
+  }
+  if (comforted) {
+    peekAmt = 0.9 + Math.sin(elapsed * 2.2) * 0.08;
+  }
+
+  if (peekFace) {
+    peekFace.position.set(
+      -0.006,
+      0.056 + peekAmt * 0.014,
+      0.092 + peekAmt * 0.026
+    );
+    peekFace.rotation.set(
+      -0.06 * peekAmt,
+      Math.sin(elapsed * (comforted ? 1.8 : 4.2)) * (comforted ? 0.13 : 0.19),
+      shiverRoll * 0.32
+    );
+  }
+
+  // Nervous splayed Chihuahua ear twitches (angled gently forward inside front arch; perk up when comforted!)
+  const earPerk = comforted ? 0.2 : 0.0;
+  const twitchL = Math.sin(elapsed * 19.0) * 0.055 * calm;
+  const twitchR = Math.cos(elapsed * 22.5) * 0.055 * calm;
+  if (earL) {
+    earL.rotation.set(-0.08, 0.3, 0.86 - earPerk + twitchL);
+  }
+  if (earR) {
+    earR.rotation.set(-0.08, -0.3, -0.78 + earPerk + twitchR);
+  }
+
+  // Tiny paws clutch gently on the soft front fleece fold as he ducks & shivers
+  if (pawL) {
+    pawL.rotation.x = 0.12 + (1 - peekAmt) * 0.14 + Math.sin(elapsed * 28) * 0.035 * calm;
+  }
+  if (pawR) {
+    pawR.rotation.x = 0.12 + (1 - peekAmt) * 0.14 + Math.cos(elapsed * 28) * 0.035 * calm;
+  }
+
+  // 3. Oversized popping eyes: dart rapidly left <-> right ("Has she gone?!") + nervous quick blink!
+  const blinkCycle = elapsed % (comforted ? 2.6 : 1.75);
+  const blinkScaleY =
+    blinkCycle < 0.09 ? 0.14 + Math.abs((blinkCycle - 0.045) / 0.045) * 0.86 : 1.0;
+  const popScale = comforted ? 1.02 : 1.13 + Math.abs(Math.sin(elapsed * 8.5)) * 0.07;
+  const rawScan = Math.sin(elapsed * (comforted ? 1.6 : 3.4));
+  const dartX = Math.tanh(rawScan * 2.6) * (comforted ? 0.004 : 0.0072);
+  const dartY = Math.sin(elapsed * 2.1) * 0.002 + (comforted ? 0.0018 : 0);
+
+  for (const eye of [eyeL, eyeR]) {
+    if (eye) {
+      eye.scale.set(popScale, popScale * blinkScaleY, popScale);
+    }
+  }
+  for (const pupil of [pupilL, pupilR]) {
+    if (pupil) {
+      pupil.position.set(dartX, dartY, 0);
+    }
+  }
 }
 
 /**

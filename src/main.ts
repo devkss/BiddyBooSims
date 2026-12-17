@@ -35,6 +35,7 @@ import { DollhouseScene, type FloorViewMode } from './render/DollhouseScene';
 import { CharacterRig, type HouseholdCharacterId } from './render/CharacterRig';
 import { FurnitureCutawayController } from './render/FurnitureCutaway';
 import { createFurnitureMeshGroup } from './render/FurnitureMesh';
+import { animateMiloCowerBlanket, setMiloBlanketMode } from './render/models/householdProps';
 import { disposeObject3D } from './render/resourceManager';
 import { ActorRegistry } from './sim/ActorRegistry';
 import { AgentLeaseManager } from './sim/AgentLeaseManager';
@@ -293,6 +294,9 @@ const liveVfxState: ReplayVfxSnapshot = {
   cabinetMjolnirVisible: true,
   counterKettleVisible: true,
   miloUnderBlanketMound: false,
+  miloCoweringUnderBlanket: false,
+  miloCowerComforted: false,
+  miloCowerElapsed: 0,
   bathTapActive: false,
   kitchenTapActive: false,
   toiletPeeActive: false,
@@ -1525,8 +1529,8 @@ function stepLiveSimulation(dt: number, syncVisuals: boolean, snapLive = false):
         agent.speedMultiplier > 1.3;
       const isMiloUnderBlanket =
         agent.id === 'milo' &&
-        agent.state === 'napping' &&
-        agent.getActiveSlot()?.defId === 'milo_blanket';
+        ((agent.state === 'napping' && agent.getActiveSlot()?.defId === 'milo_blanket') ||
+          agent.miloAction === 'blanket_cower');
       rig.setCarriedItem(agent.carriedItem);
       rig.setSmoking(agent.isSmoking);
       rig.setKandyTrousersDown(agent.kandyTrousersDown);
@@ -1556,9 +1560,14 @@ function stepLiveSimulation(dt: number, syncVisuals: boolean, snapLive = false):
         snapLive
       );
 
-      // Hide upstairs characters cleanly when viewing Downstairs-only
+      // Hide upstairs characters cleanly when viewing Downstairs-only, AND hide Milo's full rig
+      // while he is tucked inside his V2.57 organic creased cower blanket (`MiloCowerBlanketGroup`)!
       const floorMode = dollhouse.getFloorMode();
-      rig.root.visible = floorMode !== 'downstairs' || agent.floor === 0 || agent.position.y < 1.8;
+      const hidingUnderCowerBlanket =
+        agent.id === 'milo' && agent.miloAction === 'blanket_cower';
+      rig.root.visible =
+        !hidingUnderCowerBlanket &&
+        (floorMode !== 'downstairs' || agent.floor === 0 || agent.position.y < 1.8);
     }
   }
 
@@ -1733,13 +1742,20 @@ function animate(): void {
     for (let i = 0; i < subSteps; i++) {
       stepLiveSimulation(subDt, i === subSteps - 1, snapLive && i === 0);
     }
+  } else if (snapLive) {
+    // Exiting Replay while SIM Studio Paused: snap all live rig transforms, actions & visibility immediately!
+    stepLiveSimulation(0, true, true);
   } else {
-    // Even when soft-paused via SIM Studio, keep floor-mode visibility synced!
+    // Even when soft-paused via SIM Studio, keep floor-mode & under-blanket visibility synced!
     const floorMode = dollhouse.getFloorMode();
     for (const agent of agents) {
       const rig = rigs.get(agent.id as HouseholdCharacterId);
       if (rig) {
-        rig.root.visible = floorMode !== 'downstairs' || agent.floor === 0 || agent.position.y < 1.8;
+        const hidingUnderCowerBlanket =
+          agent.id === 'milo' && agent.miloAction === 'blanket_cower';
+        rig.root.visible =
+          !hidingUnderCowerBlanket &&
+          (floorMode !== 'downstairs' || agent.floor === 0 || agent.position.y < 1.8);
       }
     }
   }
@@ -1811,16 +1827,30 @@ function animate(): void {
     dollhouse.setMiloLaserVFX(false);
   }
 
-  // Toggle Milo's raised cozy plaid blanket mound whenever Milo burrows underneath to snooze!
+  // Toggle Milo's cozy blanket between folded flat pad, sleeping mound, and V2.57 organic creased cower tent!
+  const miloCowerNow =
+    activityDirector.isMiloCoweringUnderBlanket && miloAgent.miloAction === 'blanket_cower';
+  const miloCowerComforted = activityDirector.isMiloCowerComforted;
+  const miloCowerElapsed = activityDirector.miloCowerElapsedSec;
   const miloMoundNow =
-    miloAgent.state === 'napping' && miloAgent.getActiveSlot()?.defId === 'milo_blanket';
+    !miloCowerNow &&
+    miloAgent.state === 'napping' &&
+    miloAgent.getActiveSlot()?.defId === 'milo_blanket';
   liveVfxState.miloUnderBlanketMound = miloMoundNow;
+  liveVfxState.miloCoweringUnderBlanket = miloCowerNow;
+  liveVfxState.miloCowerComforted = miloCowerComforted;
+  liveVfxState.miloCowerElapsed = miloCowerElapsed;
   const miloBlanketObj = worldRegistry.getAll().find((o) => o.def.defId === 'milo_blanket');
   if (miloBlanketObj) {
     const blanketMesh = furnitureMeshes.get(miloBlanketObj.instanceId);
-    const mound = blanketMesh?.getObjectByName('MiloUnderBlanketMound');
-    if (mound) {
-      mound.visible = miloMoundNow;
+    if (blanketMesh) {
+      setMiloBlanketMode(
+        blanketMesh,
+        miloCowerNow ? 'cower' : miloMoundNow ? 'nap_mound' : 'flat'
+      );
+      if (miloCowerNow) {
+        animateMiloCowerBlanket(blanketMesh, miloCowerElapsed, miloCowerComforted);
+      }
     }
   }
 
@@ -1867,8 +1897,8 @@ function animate(): void {
       }
       if (
         speakerId === 'milo' &&
-        miloAgent.state === 'napping' &&
-        miloAgent.getActiveSlot()?.defId === 'milo_blanket'
+        ((miloAgent.state === 'napping' && miloAgent.getActiveSlot()?.defId === 'milo_blanket') ||
+          miloAgent.miloAction === 'blanket_cower')
       ) {
         const mode = dollhouse.getFloorMode();
         const visible =

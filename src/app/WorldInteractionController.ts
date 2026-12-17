@@ -752,6 +752,7 @@ export class WorldInteractionController {
           activityDirector.miloGuardPhase === 'idle' &&
           !activityDirector.isMiloBlanketRoutineActive &&
           !activityDirector.isMiloTeddyRoutineActive &&
+          !activityDirector.isRaniSwatMiloActive &&
           Boolean(worldRegistry.get(objectId)),
         execute: () =>
           activityDirector.triggerItemPickup(

@@ -295,6 +295,19 @@ export type VrGameplayPhase =
   | 'to_rack_return'
   | 'return_gear';
 
+export type RaniSwatMiloPhase =
+  | 'idle'
+  | 'rani_approaching'
+  | 'rani_swatting'
+  | 'milo_bolting'
+  | 'cowering_rescue'
+  | 'recovering';
+
+export interface RaniSwatMiloOptions {
+  /** Bypasses the 8am-10pm daytime window & awake-only auto checks for explicit manual/harness triggers. */
+  forceManual?: boolean;
+}
+
 export type BillieSecurityWalkPhase =
   | 'idle'
   | 'walking_indoor'
@@ -989,6 +1002,25 @@ export class ActivityState {
   vrWitnessSpoken = false;
   vrPlayTile: TileCoord = { floor: 0, x: 16, z: 6 };
 
+  // 21. Queen Rani Swats Milo, Under-Blanket Cowering & Nearby Household Rescue (V2.57, 8am-10pm!)
+  raniSwatPhase: RaniSwatMiloPhase = 'idle';
+  raniSwatTimer = 0;
+  raniSwatHardTimeout = 0;
+  raniSwatCooldown = 78;
+  raniSwatRepathRetries = 0;
+  raniSwatMiloUnderBlanket = false;
+  raniSwatCowerElapsed = 0;
+  raniSwatMiloChatterTimer = 0;
+  raniSwatRajaActive = false;
+  raniSwatRajaArrived = false;
+  raniSwatBillieActive = false;
+  raniSwatBillieArrived = false;
+  raniSwatKandyActive = false;
+  raniSwatKandyArrived = false;
+  raniSwatRaniRepliedToBillie = false;
+  raniSwatRaniReplyTimer = 0;
+  raniSwatBlanketInstanceId: string | null = null;
+
   /**
    * Returns true if another cat/dog/intruder is currently pushing through the shared Kitchen Back Door
    * microchip cat flap so callers wait politely one at a time without overlapping through the flap!
@@ -1055,6 +1087,7 @@ export class ActivityState {
     this.gardenChaseCooldown = Math.max(this.gardenChaseCooldown, b + 11.5);
     this.phoneScrollCooldown = Math.max(this.phoneScrollCooldown, b + 12.0);
     this.vrCooldown = Math.max(this.vrCooldown, b + 12.6);
+    this.raniSwatCooldown = Math.max(this.raniSwatCooldown, b + 13.0);
   }
 
   getAutoCooldownSnapshot(): Record<string, number> {
@@ -1084,6 +1117,7 @@ export class ActivityState {
       gardenChase: this.gardenChaseCooldown,
       phoneDoomScroll: this.phoneScrollCooldown,
       vrGameplay: this.vrCooldown,
+      raniSwatMilo: this.raniSwatCooldown,
     };
   }
 
@@ -1114,6 +1148,7 @@ export class ActivityState {
     this.gardenChaseCooldown = 0;
     this.phoneScrollCooldown = 0;
     this.vrCooldown = 0;
+    this.raniSwatCooldown = 0;
   }
 
   /** Live phase snapshot for every household routine (powers Test Harness live monitor). */
@@ -1169,6 +1204,18 @@ export class ActivityState {
           ? `${this.phoneScrollPhase}(${this.phoneScrollMode}:${this.phoneScrollTopic})`
           : 'idle',
       vrGameplay: this.vrPhase,
+      raniSwatMilo:
+        this.raniSwatPhase !== 'idle'
+          ? `${this.raniSwatPhase}(${
+              [
+                this.raniSwatRajaActive ? 'raja' : '',
+                this.raniSwatBillieActive ? 'billie' : '',
+                this.raniSwatKandyActive ? 'kandy' : '',
+              ]
+                .filter(Boolean)
+                .join('+') || 'solo'
+            })`
+          : 'idle',
     };
   }
 }
@@ -1273,4 +1320,6 @@ export interface ActivityHost {
   ): void;
   teardownPhoneScroll(agents: ActivityAgents): void;
   teardownVrGameplay(agents: ActivityAgents): void;
+  teardownRaniSwatMilo(agents: ActivityAgents, grid?: NavGrid): void;
+  releaseRaniSwatRescuer(rescuer: 'raja' | 'billie' | 'kandy', agents: ActivityAgents): void;
 }

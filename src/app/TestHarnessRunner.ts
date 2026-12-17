@@ -51,7 +51,8 @@ export type HarnessScenarioId =
   | 'lunch_routine'
   | 'dinner_routine'
   | 'phone_scroll_routine'
-  | 'vr_gameplay_routine';
+  | 'vr_gameplay_routine'
+  | 'rani_swat_milo_rescue';
 
 export interface HarnessScenarioMeta {
   id: HarnessScenarioId;
@@ -196,6 +197,14 @@ export const HARNESS_SCENARIOS: readonly HarnessScenarioMeta[] = [
     tag: 'Leisure',
     description:
       'Stages Kandy & pets in Living Room, resets Baker’s Rack VR gear, and launches full VR pickup -> center-room Beat-Slash/Scan/Duck play -> rack return!',
+  },
+  {
+    id: 'rani_swat_milo_rescue',
+    emoji: '👑',
+    title: 'Rani Swats Milo & Household Rescue',
+    tag: 'Pet Drama',
+    description:
+      'Stages Rani, Milo, Raja, Billie & Kandy in Living Room (Afternoon) and launches Rani’s double-swat, Milo’s organic blanket cowering & nearby rescues!',
   },
 ];
 
@@ -820,6 +829,28 @@ export class TestHarnessRunner {
         d.showToast('🥽 Kandy is grabbing the Meta Quest VR kit from Shelf 2 to play in the Living Room!');
         return ok;
       }
+
+      case 'rani_swat_milo_rescue': {
+        d.setFloorMode('downstairs');
+        d.setTimeMode('afternoon');
+        place(rani, { floor: 0, x: 14, z: 5 });
+        place(milo, { floor: 0, x: 16, z: 5 });
+        place(raja, { floor: 0, x: 17, z: 5 });
+        place(billie, { floor: 0, x: 13, z: 6 });
+        place(kandy, { floor: 0, x: 18, z: 7 });
+        const ok = d.activityDirector.triggerRaniSwatMilo(
+          d.navGrid,
+          d.worldRegistry,
+          d.activityAgents,
+          d.agents,
+          d.activityCallbacks,
+          { forceManual: true }
+        );
+        d.focusCharacter('milo');
+        recordSimTrace('harness', '👑 Scenario: Rani Swats Milo & Household Rescue');
+        d.showToast('👑 Queen Rani is swatting noisy Milo — watch him bolt under his plaid blanket!');
+        return ok;
+      }
     }
   }
 
@@ -1148,6 +1179,16 @@ export class TestHarnessRunner {
           d.activityAgents,
           d.agents,
           d.activityCallbacks
+        );
+        break;
+      case 'raniSwatMilo':
+        ok = d.activityDirector.triggerRaniSwatMilo(
+          d.navGrid,
+          d.worldRegistry,
+          d.activityAgents,
+          d.agents,
+          d.activityCallbacks,
+          { forceManual: true }
         );
         break;
       case 'ambientChat':

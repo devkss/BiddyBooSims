@@ -5,6 +5,10 @@ import type { CameraRig } from '../render/CameraRig';
 import type { CharacterRig, HouseholdCharacterId } from '../render/CharacterRig';
 import type { DollhouseScene, FloorViewMode } from '../render/DollhouseScene';
 import type { FurnitureCutawayController } from '../render/FurnitureCutaway';
+import {
+  animateMiloCowerBlanket,
+  setMiloBlanketMode,
+} from '../render/models/householdProps';
 import type { BuildModeTool } from '../render/BuildModeTool';
 import type { ActorRegistry } from '../sim/ActorRegistry';
 import type { CharacterAgent } from '../sim/CharacterAgent';
@@ -354,7 +358,13 @@ export class ReplaySessionController {
       rig.setKandyActionElapsed?.(snap.kandyActionElapsed);
     }
     rig.setMiloAction(snap.miloAction);
+    if (snap.miloActionElapsed !== undefined) {
+      rig.setMiloActionElapsed?.(snap.miloActionElapsed);
+    }
     rig.setCatAction(snap.catAction);
+    if (snap.catActionElapsed !== undefined) {
+      rig.setCatActionElapsed?.(snap.catActionElapsed);
+    }
     rig.setCostume(snap.costume);
     rig.setScenePose(snap.scenePose);
     rig.setSceneAttitude(snap.scenePitch, snap.sceneRoll);
@@ -378,8 +388,11 @@ export class ReplaySessionController {
       snap.stepOverProgress,
       instantSnap
     );
+    const hidingUnderCowerBlanket = snap.id === 'milo' && snap.miloAction === 'blanket_cower';
     rig.root.visible =
-      snap.visible && (floorMode !== 'downstairs' || snap.floor === 0 || snap.position.y < 1.8);
+      !hidingUnderCowerBlanket &&
+      snap.visible &&
+      (floorMode !== 'downstairs' || snap.floor === 0 || snap.position.y < 1.8);
   }
 
   private applyVisualVfxSnapshot(vfx: ReplayVfxSnapshot, isLiveRestore = false): void {
@@ -475,8 +488,19 @@ export class ReplaySessionController {
         const k = mesh.getObjectByName('Prop_ElectricKettle');
         if (k) k.visible = vfx.counterKettleVisible;
       } else if (placed.def.defId === 'milo_blanket') {
-        const m = mesh.getObjectByName('MiloUnderBlanketMound');
-        if (m) m.visible = vfx.miloUnderBlanketMound;
+        const mode = vfx.miloCoweringUnderBlanket
+          ? 'cower'
+          : vfx.miloUnderBlanketMound
+            ? 'nap_mound'
+            : 'flat';
+        setMiloBlanketMode(mesh, mode);
+        if (vfx.miloCoweringUnderBlanket) {
+          animateMiloCowerBlanket(
+            mesh,
+            vfx.miloCowerElapsed ?? 0,
+            Boolean(vfx.miloCowerComforted)
+          );
+        }
       }
     }
   }
@@ -501,8 +525,8 @@ export class ReplaySessionController {
         agent.speedMultiplier > 1.3;
       const isTuckedUnderBlanket =
         agent.id === 'milo' &&
-        agent.state === 'napping' &&
-        agent.getActiveSlot()?.defId === 'milo_blanket';
+        ((agent.state === 'napping' && agent.getActiveSlot()?.defId === 'milo_blanket') ||
+          agent.miloAction === 'blanket_cower');
       const rigForSnap =
         this.deps.actorRegistry?.get(agent.id)?.rig ??
         this.deps.rigs.get(agent.id as HouseholdCharacterId);
@@ -526,7 +550,13 @@ export class ReplaySessionController {
           ? { kandyActionElapsed: rigForSnap.getKandyActionElapsed() }
           : {}),
         miloAction: agent.miloAction,
+        ...(agent.id === 'milo' && rigForSnap?.getMiloActionElapsed
+          ? { miloActionElapsed: rigForSnap.getMiloActionElapsed() }
+          : {}),
         catAction: agent.catAction,
+        ...(agent.species === 'cat' && rigForSnap?.getCatActionElapsed
+          ? { catActionElapsed: rigForSnap.getCatActionElapsed() }
+          : {}),
         costume: agent.costume !== 'normal' ? agent.costume : agent.isThor ? 'thor' : 'normal',
         scenePose: agent.scenePose,
         scenePitch: agent.scenePitch,

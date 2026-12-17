@@ -34,7 +34,9 @@ export interface ReplayAgentSnapshot {
   kandyAction: KandyRoutineAction;
   kandyActionElapsed?: number;
   miloAction: MiloRoutineAction;
+  miloActionElapsed?: number;
   catAction: CatRoutineAction;
+  catActionElapsed?: number;
   costume: CostumeKind;
   scenePose: ScenePose;
   scenePitch: number;
@@ -77,6 +79,9 @@ export interface ReplayVfxSnapshot {
   cabinetMjolnirVisible: boolean;
   counterKettleVisible: boolean;
   miloUnderBlanketMound: boolean;
+  miloCoweringUnderBlanket?: boolean;
+  miloCowerComforted?: boolean;
+  miloCowerElapsed?: number;
   bathTapActive: boolean;
   bathTapPos?: Vec3;
   bathTapRot?: number;
@@ -386,6 +391,18 @@ export class ReplayRecorder {
           ab.kandyActionElapsed !== undefined
             ? lerp(aa.kandyActionElapsed, ab.kandyActionElapsed, t)
             : base.kandyActionElapsed,
+        miloActionElapsed:
+          aa.miloAction === ab.miloAction &&
+          aa.miloActionElapsed !== undefined &&
+          ab.miloActionElapsed !== undefined
+            ? lerp(aa.miloActionElapsed, ab.miloActionElapsed, t)
+            : base.miloActionElapsed,
+        catActionElapsed:
+          aa.catAction === ab.catAction &&
+          aa.catActionElapsed !== undefined &&
+          ab.catActionElapsed !== undefined
+            ? lerp(aa.catActionElapsed, ab.catActionElapsed, t)
+            : base.catActionElapsed,
       };
     }
 
@@ -430,6 +447,13 @@ export class ReplayRecorder {
       tugRopePosB: lerpOptVec3(va.tugRopePosB, vb.tugRopePosB, t),
       policeLightPos: lerpOptVec3(va.policeLightPos, vb.policeLightPos, t),
       bmwRoofProgress: lerp(va.bmwRoofProgress, vb.bmwRoofProgress, t),
+      miloCowerElapsed:
+        va.miloCoweringUnderBlanket &&
+        vb.miloCoweringUnderBlanket &&
+        va.miloCowerElapsed !== undefined &&
+        vb.miloCowerElapsed !== undefined
+          ? lerp(va.miloCowerElapsed, vb.miloCowerElapsed, t)
+          : vs.miloCowerElapsed,
     };
 
     return {

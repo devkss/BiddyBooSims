@@ -159,6 +159,7 @@ export class PhoneAndVrModule {
     if (s.kandyTidyingPropId !== null) return true;
     if (s.kitchenRefugees.has('kandy')) return true;
     if (s.phoneScrollPhase !== 'idle' || s.vrPhase !== 'idle') return true;
+    if (s.raniSwatKandyActive) return true;
     return false;
   }
 
@@ -614,6 +615,8 @@ export class PhoneAndVrModule {
         pet.floor === 0 &&
         !pet.isOutdoors &&
         !pet.onStairs &&
+        !pet.inScriptOverride &&
+        pet.miloAction !== 'blanket_cower' &&
         pet.state !== 'napping' &&
         pet.currentRoom === 'living_room'
       ) {

@@ -146,6 +146,9 @@ export class KandyRoutinesModule {
     if (this.state.vrPhase !== 'idle') {
       this.host.teardownVrGameplay(agents);
     }
+    if (this.state.raniSwatKandyActive) {
+      this.host.releaseRaniSwatRescuer('kandy', agents);
+    }
     if (kandy.inScriptOverride) return false;
 
     if (kandy.getActiveSlot()) kandy.vacateActiveSlot(grid, allAgents);

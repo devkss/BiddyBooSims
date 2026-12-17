@@ -184,7 +184,12 @@ export class MiloAndTidyModule {
     allAgents: readonly CharacterAgent[],
     callbacks: ActivityCallbacks
   ): boolean {
-    if (this.state.guardPhase !== 'idle' || this.state.blanketPhase !== 'idle' || this.state.teddyPhase !== 'idle') {
+    if (
+      this.state.guardPhase !== 'idle' ||
+      this.state.blanketPhase !== 'idle' ||
+      this.state.teddyPhase !== 'idle' ||
+      this.state.raniSwatPhase !== 'idle'
+    ) {
       return false;
     }
     if (thief.id === 'milo' || thief.onStairs || thief.inScriptOverride || thief.isOutdoors) {
@@ -289,7 +294,13 @@ export class MiloAndTidyModule {
       }
 
       if (timeOfDay === 'night' && blanket.floor === 0) {
-        if (!isRoutineAutoEnabled('miloBlanket') || this.state.isAgentReservedForManual('milo')) return;
+        if (
+          !isRoutineAutoEnabled('miloBlanket') ||
+          this.state.isAgentReservedForManual('milo') ||
+          this.state.raniSwatPhase !== 'idle'
+        ) {
+          return;
+        }
         const approach =
           registry.resolveSlots(blanket, 'dog')[0]?.approachTile ??
           findNearestUnoccupiedWalkableTile(
@@ -331,7 +342,13 @@ export class MiloAndTidyModule {
           }
         }
       } else if (timeOfDay !== 'night' && blanket.floor === 1) {
-        if (!isRoutineAutoEnabled('miloBlanket') || this.state.isAgentReservedForManual('milo')) return;
+        if (
+          !isRoutineAutoEnabled('miloBlanket') ||
+          this.state.isAgentReservedForManual('milo') ||
+          this.state.raniSwatPhase !== 'idle'
+        ) {
+          return;
+        }
         // Morning / daytime: bring blanket back downstairs to original Living Room starting spot!
         if (milo.getActiveSlot()) milo.vacateActiveSlot(grid, allAgents);
         const approach =
@@ -664,6 +681,7 @@ export class MiloAndTidyModule {
         this.state.blanketPhase !== 'idle' ||
         this.state.teddyPhase !== 'idle' ||
         this.state.tugPhase !== 'idle' ||
+        this.state.raniSwatPhase !== 'idle' ||
         this.state.catFlapTrips.has('milo') ||
         this.state.kitchenRefugees.has('milo');
       if (

@@ -39,6 +39,7 @@ export type RoutineKey =
   | 'gardenChase'
   | 'phoneDoomScroll'
   | 'vrGameplay'
+  | 'raniSwatMilo'
   | 'setScenes'
   | 'ambientChat';
 
@@ -97,6 +98,7 @@ export interface RoutineDurationConfig {
   lawnRollSec: number;
   phoneScrollSec: number;
   vrPlaySec: number;
+  miloCowerSec: number;
 }
 
 export interface RoutineProbabilityConfig {
@@ -222,6 +224,7 @@ export function createDefaultSimConfig(): SimConfig {
       gardenChase: { enabled: true, cooldownSec: 68 },
       phoneDoomScroll: { enabled: true, cooldownSec: 95 },
       vrGameplay: { enabled: true, cooldownSec: 145 },
+      raniSwatMilo: { enabled: true, cooldownSec: 84 },
       setScenes: { enabled: true, cooldownSec: 115 },
       ambientChat: { enabled: true, cooldownSec: 20 },
     },
@@ -258,6 +261,7 @@ export function createDefaultSimConfig(): SimConfig {
       lawnRollSec: 6.5,
       phoneScrollSec: 14.0,
       vrPlaySec: 16.0,
+      miloCowerSec: 11.5,
     },
     probabilities: {
       toiletPooChance: 0.5,
@@ -480,6 +484,7 @@ export function sanitizeSimConfig(raw: unknown): SimConfig {
     lawnRollSec: readNum(dur, 'lawnRollSec', def.durations.lawnRollSec, 3.0, 20.0),
     phoneScrollSec: readNum(dur, 'phoneScrollSec', def.durations.phoneScrollSec, 6.0, 40.0),
     vrPlaySec: readNum(dur, 'vrPlaySec', def.durations.vrPlaySec, 6.0, 40.0),
+    miloCowerSec: readNum(dur, 'miloCowerSec', def.durations.miloCowerSec, 4.0, 30.0),
   };
 
   cfg.probabilities = {

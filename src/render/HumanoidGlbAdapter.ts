@@ -2387,6 +2387,60 @@ export class HumanoidGlbAdapter {
         this.setBoneCharPose('RightArm', -0.24 - rub * 0.1, -0.14, 0.14, 1, true);
         this.setBoneCharPose('LeftForeArm', -0.34 - rub * 0.14, -0.18, -0.12, 1, true);
         this.setBoneCharPose('RightForeArm', -0.34 + rub * 0.14, 0.18, 0.12, 1, true);
+      } else if (p.kandyAction === 'comfort_milo') {
+        // V2.57 Grounded single-knee kneel beside Milo's trembling plaid blanket:
+        // Character-space FK (matching belly_rub/superhero_knee): Left thigh horizontal (-1.40),
+        // Left shin VERTICAL DOWN (0.04) with flat sneaker on y = 0, Right knee grounded on floor
+        // (RightUpLeg 0.34, RightLeg 1.62), warm forward lean so Right palm reaches straight down
+        // onto the top of Milo's plaid dome (~0.21m height) for slow soothing 1.6s ease-in-out pats!
+        const patCycle = (t % 1.6) / 1.6;
+        const ease = (u: number) => (u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2);
+        const patPress =
+          patCycle < 0.45
+            ? ease(patCycle / 0.45)
+            : patCycle < 0.58
+              ? 1.0
+              : 1.0 - ease((patCycle - 0.58) / 0.42);
+        const warmSway = Math.sin(t * 2.1);
+
+        // Grounded kneeling pelvis (y = 0.50m -> right knee rests flush on oak floor;
+        // LeftUpLeg = -1.64 lifts left knee ~9cm so full Adidas sneaker & white sole sit flat ON y = 0!)
+        this.setHipsCharPosition(0, 0.5, 0, 1);
+        this.setBoneCharPose('Spine', 0.94 + patPress * 0.06, warmSway * 0.025, 0, 1);
+        this.setBoneCharPose('Spine1', 1.02 + patPress * 0.06, warmSway * 0.035, 0, 1);
+        this.setBoneCharPose('Spine2', 0.96 + patPress * 0.05, warmSway * 0.025, 0, 1);
+        this.setBoneCharPose('Neck', 0.42 + patPress * 0.03, warmSway * 0.03, 0, 1);
+        this.setBoneCharPose('Head', 0.52 + patPress * 0.04, warmSway * 0.05, warmSway * 0.03, 1);
+        // Grounded single-knee kneel: Left thigh pitched slightly above horizontal (-1.64) + Left shin vertical (0.04) -> sneaker sole flush on y = 0!
+        this.setBoneCharPose('LeftUpLeg', -1.64, 0, 0.22, 1);
+        this.setBoneCharPose('LeftLeg', 0.04, 0, 0, 1);
+        this.setBoneCharPose('LeftFoot', 0.0, 0, 0, 1);
+        this.setBoneCharPose('RightUpLeg', 0.32, 0, -0.14, 1);
+        this.setBoneCharPose('RightLeg', 1.62, 0, 0, 1);
+        // Left arm rests calmly braced down on Kandy's raised left knee for natural kneeling balance
+        this.setBoneCharPose('LeftShoulder', 0, 0, 0, 0.85);
+        this.setBoneCharPose('RightShoulder', 0, 0, 0, 0.85);
+        this.setBoneCharPose('LeftArm', -0.22, 0.06, 0.06, 1, true);
+        this.setBoneCharPose('LeftForeArm', -0.52, -0.06, -0.04, 1, true);
+        // Right arm reaches warmly forward & down right onto the crown of Milo's plaid dome (hover -> gentle pat contact!)
+        this.setBoneCharPose(
+          'RightArm',
+          THREE.MathUtils.lerp(-0.42, -0.54, patPress),
+          -0.06,
+          0.22,
+          1,
+          true
+        );
+        this.setBoneCharPose(
+          'RightForeArm',
+          THREE.MathUtils.lerp(-0.84, -0.26, patPress),
+          0.08,
+          0.12,
+          1,
+          true
+        );
+        this.straightenLeftWrist();
+        this.straightenRightWrist();
       } else if (p.kandyAction === 'play_arcade') {
         // Focused 2-hand joystick & button-mashing stance facing the arcade control deck!
         const stick = Math.sin(t * 11.5);
@@ -3229,8 +3283,8 @@ export class HumanoidGlbAdapter {
     } else if (p.isSmoking && p.smokePhase >= 0.44 && p.smokePhase <= 0.72) {
       targetMouthOpen = 0.22;
       targetMouthSmile = 0.08;
-    } else if (p.kandyAction === 'belly_rub') {
-      targetMouthSmile = 0.68;
+    } else if (p.kandyAction === 'belly_rub' || p.kandyAction === 'comfort_milo') {
+      targetMouthSmile = 0.7;
     } else if (p.isThorCostume || p.isInAwe || p.playBoost) {
       targetMouthSmile = 0.45;
     }

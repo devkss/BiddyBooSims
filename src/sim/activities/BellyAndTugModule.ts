@@ -121,7 +121,20 @@ function isAgentFreeForBelly(
   if (state.guardPhase !== 'idle' && (agent.id === 'milo' || state.guardThief?.id === agent.id)) {
     return false;
   }
-  if (agent.id === 'milo' && (state.blanketPhase !== 'idle' || state.teddyPhase !== 'idle')) {
+  if (
+    agent.id === 'milo' &&
+    (state.blanketPhase !== 'idle' ||
+      state.teddyPhase !== 'idle' ||
+      state.raniSwatPhase !== 'idle')
+  ) {
+    return false;
+  }
+  if (
+    (agent.id === 'rani' && state.raniSwatPhase !== 'idle') ||
+    (agent.id === 'raja' && state.raniSwatRajaActive) ||
+    (agent.id === 'billie' && state.raniSwatBillieActive) ||
+    (agent.id === 'kandy' && state.raniSwatKandyActive)
+  ) {
     return false;
   }
   return true;
@@ -367,7 +380,10 @@ export class BellyAndTugModule {
         if (!isAgentFreeForBelly(s, helper, isPreferred)) continue;
         if (
           hId === 'milo' &&
-          (s.tugPhase !== 'idle' || s.teddyPhase !== 'idle' || s.blanketPhase !== 'idle')
+          (s.tugPhase !== 'idle' ||
+            s.teddyPhase !== 'idle' ||
+            s.blanketPhase !== 'idle' ||
+            s.raniSwatPhase !== 'idle')
         ) {
           continue;
         }
@@ -377,7 +393,14 @@ export class BellyAndTugModule {
             s.smokePhase !== 'idle' ||
             s.coffeePhase !== 'idle' ||
             s.phoneScrollPhase !== 'idle' ||
-            s.vrPhase !== 'idle')
+            s.vrPhase !== 'idle' ||
+            s.raniSwatKandyActive)
+        ) {
+          continue;
+        }
+        if (
+          (hId === 'raja' && s.raniSwatRajaActive) ||
+          (hId === 'billie' && s.raniSwatBillieActive)
         ) {
           continue;
         }
@@ -603,7 +626,8 @@ export class BellyAndTugModule {
       s.tugPhase !== 'idle' ||
       s.blanketPhase !== 'idle' ||
       s.guardPhase !== 'idle' ||
-      s.teddyPhase !== 'idle'
+      s.teddyPhase !== 'idle' ||
+      s.raniSwatPhase !== 'idle'
     ) {
       return false;
     }

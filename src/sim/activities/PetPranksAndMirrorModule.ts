@@ -79,7 +79,12 @@ export class PetPranksAndMirrorModule {
     callbacks: ActivityCallbacks,
     allowNapping = false
   ): boolean {
-    if (this.state.teddyPhase !== 'idle' || this.state.blanketPhase !== 'idle' || this.state.guardPhase !== 'idle') {
+    if (
+      this.state.teddyPhase !== 'idle' ||
+      this.state.blanketPhase !== 'idle' ||
+      this.state.guardPhase !== 'idle' ||
+      this.state.raniSwatPhase !== 'idle'
+    ) {
       return false;
     }
     const { milo, kandy } = agents;
@@ -169,7 +174,13 @@ export class PetPranksAndMirrorModule {
     callbacks: ActivityCallbacks,
     allowNapping = false
   ): boolean {
-    if (this.state.rajaTpPhase !== 'idle' || this.state.toiletPhase !== 'idle') return false;
+    if (
+      this.state.rajaTpPhase !== 'idle' ||
+      this.state.toiletPhase !== 'idle' ||
+      this.state.raniSwatRajaActive
+    ) {
+      return false;
+    }
     const { raja, kandy } = agents;
     if (kandy.floor === 1 && kandy.currentRoom === 'bathroom') return false;
     if (
@@ -297,6 +308,12 @@ export class PetPranksAndMirrorModule {
       }
       if (this.state.vrPhase !== 'idle') {
         this.host.teardownVrGameplay(agents);
+      }
+      if (this.state.raniSwatKandyActive) {
+        this.host.releaseRaniSwatRescuer('kandy', agents);
+      }
+      if (this.state.raniSwatRajaActive) {
+        this.host.releaseRaniSwatRescuer('raja', agents);
       }
       if (
         this.state.gardenSmokePhase === 'to_cigs' ||

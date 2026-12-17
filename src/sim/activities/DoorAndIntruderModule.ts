@@ -151,6 +151,10 @@ export class DoorAndIntruderModule {
       this.host.teardownVrGameplay(agents);
       recordSimTrace('interrupt', '👑 Rani Door preempted Kandy Meta Quest VR');
     }
+    if (this.state.raniSwatKandyActive) {
+      this.host.releaseRaniSwatRescuer('kandy', agents);
+      recordSimTrace('interrupt', '👑 Rani Door preempted Kandy comforting Milo');
+    }
   }
 
   private dispatchKandyToOpenDoorOut(
@@ -471,6 +475,13 @@ export class DoorAndIntruderModule {
       return true;
     }
     if (petId === 'billie' && s.billieSecurityPhase !== 'idle') {
+      return true;
+    }
+    if (
+      (petId === 'milo' && s.raniSwatPhase !== 'idle') ||
+      (petId === 'raja' && s.raniSwatRajaActive) ||
+      (petId === 'billie' && s.raniSwatBillieActive)
+    ) {
       return true;
     }
     if (s.gardenChasePhase !== 'idle' && (petId === 'raja' || petId === 'milo')) return true;
@@ -1830,6 +1841,15 @@ export class DoorAndIntruderModule {
       }
       if (id === 'kandy' && this.state.vrPhase !== 'idle') {
         this.host.teardownVrGameplay(agents);
+      }
+      if (this.state.raniSwatPhase !== 'idle') {
+        if (id === 'rani' || id === 'milo') {
+          this.host.teardownRaniSwatMilo(agents, grid);
+        } else if (id === 'kandy' && this.state.raniSwatKandyActive) {
+          this.host.releaseRaniSwatRescuer('kandy', agents);
+        } else if (id === 'raja' && this.state.raniSwatRajaActive) {
+          this.host.releaseRaniSwatRescuer('raja', agents);
+        }
       }
       if (id === 'kandy' && this.state.kandyTidyingPropId) {
         this.state.kandyTidyingPropId = null;

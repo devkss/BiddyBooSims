@@ -1602,6 +1602,9 @@ export class QuadrupedGlbAdapter {
       p.miloAction === 'happy_prance'
     ) {
       targetClip = this.clipActions.has('play') ? 'play' : 'idle';
+    } else if (p.catAction !== 'none' || p.miloAction !== 'none' || p.state === 'standing_use') {
+      // Pin neutral standing idle during bespoke procedural actions so idle1/idle2 variants never fight our bones.
+      targetClip = 'idle';
     } else {
       // Gently vary between idle variants when relaxing so every pet feels genuinely alive!
       this.idleVariantTimer += p.dt;
@@ -1719,6 +1722,122 @@ export class QuadrupedGlbAdapter {
         extraPitch = 0.12;
         this.addBoneCharDelta('neck', 0.28, 0, 0);
         this.addBoneCharDelta('head', 0.34, Math.sin(mt * 1.4) * 0.08, 0.1);
+      } else if (p.miloAction === 'swat_recoil') {
+        // V2.57 Instant startle pop (0..0.18s) -> hunched defensive flinch & Chihuahua tremor (0.18..0.76s) -> nervous scramble crouch!
+        const rCycle = mt % 1.4;
+        const tremor = Math.sin(mt * 44.0) * 0.036;
+        if (rCycle < 0.18) {
+          // Sharp zero-anticipation airborne startle hop + head jerk back!
+          const pop = Math.sin((rCycle / 0.18) * Math.PI);
+          extraY = pop * 0.082;
+          extraPitch = -0.14 * pop;
+          extraRoll = tremor;
+          this.addBoneCharDelta('neck', -0.24 * pop, 0, 0);
+          this.addBoneCharDelta('head', -0.28 * pop, Math.sin(mt * 28) * 0.2, tremor * 1.4);
+          this.addBoneCharDelta('frontLegL', -0.58 * pop, 0, 0.14 * pop);
+          this.addBoneCharDelta('frontLegR', -0.58 * pop, 0, -0.14 * pop);
+        } else if (rCycle < 0.76) {
+          // Hunched recoil flinch grounded cleanly on y = 0 with rapid darting Chihuahua glance & tucked tail!
+          const flinch = Math.sin(((rCycle - 0.18) / 0.58) * Math.PI);
+          extraY = -0.012 * flinch;
+          extraPitch = 0.04 * flinch;
+          extraRoll = tremor * 1.25;
+          this.addBoneCharDelta('spine', 0.22 * flinch, 0, 0);
+          this.addBoneCharDelta('neck', 0.28, Math.sin(mt * 15) * 0.22, 0);
+          this.addBoneCharDelta('head', 0.2, Math.sin(mt * 19) * 0.3, tremor * 1.6);
+          this.addBoneCharDelta('frontLegL', -0.16 * flinch, 0, 0.08);
+          this.addBoneCharDelta('frontLegR', -0.16 * flinch, 0, -0.08);
+          this.addBoneCharDelta('tailBase', 0.68, 0, 0);
+        } else {
+          // Nervous low fidget ready to bolt to his blanket — paws lift cleanly rather than clipping floor!
+          const pad = Math.sin(mt * 26.0);
+          extraY = -0.014;
+          extraPitch = 0.05;
+          extraRoll = tremor;
+          this.addBoneCharDelta('spine', 0.16, 0, 0);
+          this.addBoneCharDelta('neck', 0.26, 0, 0);
+          this.addBoneCharDelta('head', 0.14, Math.sin(mt * 12) * 0.22, 0);
+          this.addBoneCharDelta('frontLegL', -0.24 - Math.max(0, pad) * 0.24, 0, 0.06);
+          this.addBoneCharDelta('frontLegR', -0.24 - Math.max(0, -pad) * 0.24, 0, -0.06);
+          this.addBoneCharDelta('tailBase', 0.72, 0, 0);
+        }
+      } else if (p.catAction === 'scold_swat') {
+        // V2.57 Queen Rani telling off & swatting Milo (feline slow-motion swat biomechanics):
+        // Keep planted paws firmly grounded (small root pitch <= 0.07) and drive coil/whip through spine, head & creamy left paw!
+        const sCycle = ct % 2.0;
+        const tailWhip = Math.sin(ct * 16.0) * 0.44;
+        this.addBoneCharDelta('tailBase', -0.25, tailWhip, 0);
+        this.addBoneCharDelta('tailTip', 0.15, tailWhip * 1.2, 0);
+
+        if (sCycle < 0.65) {
+          const coil = Math.min(1, sCycle / 0.48);
+          extraY = -0.006 * coil;
+          extraPitch = -0.06 * coil;
+          this.addBoneCharDelta('spine', -0.18 * coil, 0, 0);
+          this.addBoneCharDelta('neck', 0.16 * coil, Math.sin(ct * 8) * 0.1, 0);
+          this.addBoneCharDelta('head', 0.24 * coil, Math.sin(ct * 9) * 0.14, 0.08 * coil);
+          // Cock creamy front-left paw tightly back against chest ready to strike!
+          this.addBoneCharDelta('frontLegL', -0.88 * coil, 0, 0.24 * coil);
+        } else if (sCycle < 1.28) {
+          // Two whip-fast lateral swats (BAP! BAP!) with rapid feline recoil!
+          const inSwat1 = sCycle < 0.94;
+          const u = inSwat1 ? (sCycle - 0.65) / 0.29 : (sCycle - 0.94) / 0.34;
+          const strike = u < 0.35 ? Math.sin((u / 0.35) * (Math.PI * 0.5)) : Math.cos(((u - 0.35) / 0.65) * (Math.PI * 0.5));
+          extraY = -0.006 + strike * 0.008;
+          extraPitch = -0.06 + strike * 0.11;
+          extraRoll = -strike * 0.09;
+          this.addBoneCharDelta('spine', -0.14 + strike * 0.2, -strike * 0.2, 0);
+          this.addBoneCharDelta('neck', 0.18, -strike * 0.16, 0);
+          this.addBoneCharDelta('head', 0.24, -strike * 0.2, 0.06);
+          // Whip creamy front-left paw sharply forward & across!
+          this.addBoneCharDelta('frontLegL', -0.84 - strike * 0.68, strike * 0.26, -strike * 0.48);
+        } else {
+          // Indignant puffed-up royal boundary hold glaring after Milo!
+          const settle = Math.min(1, (sCycle - 1.28) / 0.32);
+          extraY = -0.004 * (1 - settle * 0.5);
+          extraPitch = -0.04 * (1 - settle * 0.3);
+          this.addBoneCharDelta('spine', -0.16 * (1 - settle * 0.2), 0, 0);
+          this.addBoneCharDelta('head', 0.16, Math.sin(ct * 3.5) * 0.12, 0.06);
+          this.addBoneCharDelta('frontLegL', -0.45 * (1 - settle), 0, 0);
+        }
+      } else if (p.catAction === 'protect_milo') {
+        // V2.57 Raja standing protective sentinel beside Milo's blanket — ALL 4 paws grounded cleanly (zero root pitch tilt)!
+        const pCycle = ct % 2.8;
+        extraY = 0;
+        extraPitch = 0;
+        if (pCycle < 1.65) {
+          // Protective sentinel stance: proud chest, vigilant scan toward Queen Rani!
+          const scan = Math.sin(pCycle * 3.2);
+          this.addBoneCharDelta('spine', -0.08, scan * 0.06, 0);
+          this.addBoneCharDelta('neck', -0.14, scan * 0.2, 0);
+          this.addBoneCharDelta('head', -0.1, scan * 0.28, 0);
+          this.addBoneCharDelta('tailBase', -0.35, Math.sin(ct * 5.2) * 0.18, 0);
+        } else {
+          // Warm reassuring lean & gentle nuzzle-dip toward trembling Milo strictly through spine/neck/head!
+          const u = (pCycle - 1.65) / 1.15;
+          const dip = Math.sin(u * Math.PI);
+          this.addBoneCharDelta('spine', 0.1 * dip, 0, 0);
+          this.addBoneCharDelta('neck', 0.38 * dip, Math.sin(ct * 6.5) * 0.14 * dip, 0);
+          this.addBoneCharDelta('head', 0.34 * dip, Math.sin(ct * 6.5) * 0.2 * dip, 0.08 * dip);
+          this.addBoneCharDelta('tailBase', -0.2, Math.sin(ct * 4.5) * 0.14, 0);
+        }
+      } else if (p.catAction === 'warn_rani') {
+        // V2.57 Officer/Big-Brother Billie squared-up stern warning facing Queen Rani — planted paws grounded (zero root pitch tilt)!
+        const wCycle = ct % 2.2;
+        extraY = 0;
+        extraPitch = 0;
+        this.addBoneCharDelta('spine', -0.09, 0, 0);
+        this.addBoneCharDelta('tailBase', -0.18, Math.sin(ct * 4.5) * 0.24, 0);
+        if (wCycle > 0.55 && wCycle < 1.1) {
+          // Single firm authoritative warning paw-tap!
+          const tap = Math.sin(((wCycle - 0.55) / 0.55) * Math.PI);
+          this.addBoneCharDelta('frontLegR', -0.74 * tap, 0, 0.12 * tap);
+          this.addBoneCharDelta('head', 0.16, Math.sin(ct * 8.0) * 0.14, 0);
+        } else {
+          // Slow disapproving side-to-side head shake ("Leave little Milo alone.")
+          this.addBoneCharDelta('neck', 0.12, Math.sin(ct * 4.8) * 0.16, 0);
+          this.addBoneCharDelta('head', 0.16, Math.sin(ct * 4.8) * 0.26, 0);
+        }
       } else if (p.catAction === 'mirror_admire') {
         extraPitch = -0.22;
         this.addBoneCharDelta(

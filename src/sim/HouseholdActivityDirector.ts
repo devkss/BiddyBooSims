@@ -22,6 +22,7 @@ import { MiloAndTidyModule } from './activities/MiloAndTidyModule';
 import { OutdoorActivityHelper } from './activities/OutdoorNavigationHelper';
 import { PetPranksAndMirrorModule } from './activities/PetPranksAndMirrorModule';
 import { PhoneAndVrModule } from './activities/PhoneAndVrModule';
+import { RaniSwatMiloModule } from './activities/RaniSwatMiloModule';
 import type { OutdoorSeatId } from './activities/OutdoorWorldGraph';
 import {
   ActivityState,
@@ -63,6 +64,8 @@ import {
   type RajaLaserPhase,
   type RajaTPPhase,
   type RaniMirrorPhase,
+  type RaniSwatMiloOptions,
+  type RaniSwatMiloPhase,
   type ReadingBookPhase,
   type SinkWashPhase,
   type SmokeBreakPhase,
@@ -112,6 +115,8 @@ export type {
   RajaLaserPhase,
   RajaTPPhase,
   RaniMirrorPhase,
+  RaniSwatMiloOptions,
+  RaniSwatMiloPhase,
   ReadingBookPhase,
   SinkWashPhase,
   VrGameplayPhase,
@@ -137,6 +142,7 @@ export class HouseholdActivityDirector {
   private readonly mealAndKitchen: MealAndKitchenModule;
   private readonly gardenLiving: GardenLivingModule;
   private readonly phoneAndVr: PhoneAndVrModule;
+  private readonly raniSwatMilo: RaniSwatMiloModule;
 
   constructor(leases: AgentLeaseManager = new AgentLeaseManager()) {
     this.state = new ActivityState(leases);
@@ -184,6 +190,9 @@ export class HouseholdActivityDirector {
         this.gardenLiving.teardownOutdoorRajaMiloChase(agents, callbacks),
       teardownPhoneScroll: (agents) => this.phoneAndVr.teardownPhoneScroll(agents),
       teardownVrGameplay: (agents) => this.phoneAndVr.teardownVrGameplay(agents),
+      teardownRaniSwatMilo: (agents, grid) => this.raniSwatMilo.teardownRaniSwatMilo(agents, grid),
+      releaseRaniSwatRescuer: (rescuer, agents) =>
+        this.raniSwatMilo.releaseSingleRescuer(rescuer, agents),
     };
 
     this.doors = new DoorAndIntruderModule(this.state, this.outdoor, host);
@@ -196,6 +205,7 @@ export class HouseholdActivityDirector {
     this.mealAndKitchen = new MealAndKitchenModule(this.state);
     this.gardenLiving = new GardenLivingModule(this.state, this.outdoor, host);
     this.phoneAndVr = new PhoneAndVrModule(this.state);
+    this.raniSwatMilo = new RaniSwatMiloModule(this.state);
   }
 
   get leases(): AgentLeaseManager {
@@ -246,6 +256,26 @@ export class HouseholdActivityDirector {
   isAgentInPhoneOrVr(agentId: string): boolean {
     if (agentId !== 'kandy') return false;
     return this.state.phoneScrollPhase !== 'idle' || this.state.vrPhase !== 'idle';
+  }
+
+  get isRaniSwatMiloActive(): boolean {
+    return this.state.raniSwatPhase !== 'idle';
+  }
+
+  get raniSwatMiloPhase(): RaniSwatMiloPhase {
+    return this.state.raniSwatPhase;
+  }
+
+  get isMiloCoweringUnderBlanket(): boolean {
+    return this.state.raniSwatMiloUnderBlanket;
+  }
+
+  get isMiloCowerComforted(): boolean {
+    return this.state.raniSwatRajaArrived || this.state.raniSwatKandyArrived;
+  }
+
+  get miloCowerElapsedSec(): number {
+    return this.state.raniSwatCowerElapsed;
   }
 
   applyPostSceneGrace(baseSec = 3.5): void {
@@ -641,6 +671,7 @@ export class HouseholdActivityDirector {
     this.gardenLiving.teardownOutdoorRajaMiloChase(agents, callbacks);
     this.phoneAndVr.teardownPhoneScroll(agents);
     this.phoneAndVr.teardownVrGameplay(agents);
+    this.raniSwatMilo.teardownRaniSwatMilo(agents, grid);
     this.state.pendingRaniDoorOut = null;
     this.state.pendingBilliePraises = [];
     this.state.outdoorSeatOccupancy.clear();
@@ -745,6 +776,9 @@ export class HouseholdActivityDirector {
       if (this.state.vrPhase !== 'idle') {
         this.phoneAndVr.teardownVrGameplay(agents);
       }
+      if (this.state.raniSwatKandyActive) {
+        this.raniSwatMilo.releaseSingleRescuer('kandy', agents);
+      }
       if (this.state.kandyTidyingPropId) {
         this.state.kandyTidyingPropId = null;
         this.state.kandyTidyTimeout = 0;
@@ -772,7 +806,13 @@ export class HouseholdActivityDirector {
       if (this.state.guardPhase !== 'idle' && this.state.guardThief?.id === 'rani') {
         this.miloAndTidy.teardownMiloGuard(agents, registry, callbacks, grid);
       }
+      if (this.state.raniSwatPhase !== 'idle') {
+        this.raniSwatMilo.teardownRaniSwatMilo(agents, grid);
+      }
     } else if (agentId === 'raja') {
+      if (this.state.raniSwatRajaActive) {
+        this.raniSwatMilo.releaseSingleRescuer('raja', agents);
+      }
       if (this.state.gardenChasePhase !== 'idle') {
         this.gardenLiving.teardownOutdoorRajaMiloChase(agents, callbacks);
       }
@@ -788,6 +828,9 @@ export class HouseholdActivityDirector {
         this.miloAndTidy.teardownMiloGuard(agents, registry, callbacks, grid);
       }
     } else if (agentId === 'billie') {
+      if (this.state.raniSwatBillieActive) {
+        this.raniSwatMilo.releaseSingleRescuer('billie', agents);
+      }
       if (this.state.billieSecurityPhase !== 'idle') {
         this.billieSecurity.teardownSecurityWalk(agents, callbacks, grid);
       }
@@ -806,6 +849,9 @@ export class HouseholdActivityDirector {
       }
       if (this.state.guardPhase !== 'idle') {
         this.miloAndTidy.teardownMiloGuard(agents, registry, callbacks, grid);
+      }
+      if (this.state.raniSwatPhase !== 'idle') {
+        this.raniSwatMilo.teardownRaniSwatMilo(agents, grid);
       }
     }
   }
@@ -887,6 +933,21 @@ export class HouseholdActivityDirector {
     }
     if (involved.has('rani') && this.state.raniMirrorPhase !== 'idle') {
       this.pranks.teardownRaniMagicMirror(agents, registry, callbacks, grid);
+    }
+    if (this.state.raniSwatPhase !== 'idle') {
+      if (involved.has('rani') || involved.has('milo')) {
+        this.raniSwatMilo.teardownRaniSwatMilo(agents, grid);
+      } else {
+        if (involved.has('raja') && this.state.raniSwatRajaActive) {
+          this.raniSwatMilo.releaseSingleRescuer('raja', agents);
+        }
+        if (involved.has('billie') && this.state.raniSwatBillieActive) {
+          this.raniSwatMilo.releaseSingleRescuer('billie', agents);
+        }
+        if (involved.has('kandy') && this.state.raniSwatKandyActive) {
+          this.raniSwatMilo.releaseSingleRescuer('kandy', agents);
+        }
+      }
     }
     if (involved.has('billie') && this.state.catFlapTrips.has('billie')) {
       this.doors.finishCatFlapTrip(agents.billie, callbacks);
@@ -1449,6 +1510,24 @@ export class HouseholdActivityDirector {
     );
   }
 
+  triggerRaniSwatMilo(
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks,
+    options?: RaniSwatMiloOptions
+  ): boolean {
+    return this.raniSwatMilo.triggerRaniSwatMilo(
+      grid,
+      registry,
+      agents,
+      allAgents,
+      callbacks,
+      options
+    );
+  }
+
   // ==================== FIXED-STEP UPDATE ====================
   update(
     dt: number,
@@ -1496,6 +1575,7 @@ export class HouseholdActivityDirector {
     if (s.gardenChaseCooldown > 0) s.gardenChaseCooldown -= dt;
     if (s.phoneScrollCooldown > 0) s.phoneScrollCooldown -= dt;
     if (s.vrCooldown > 0) s.vrCooldown -= dt;
+    if (s.raniSwatCooldown > 0) s.raniSwatCooldown -= dt;
     if (s.catFlapCloseTimer > 0) {
       s.catFlapCloseTimer -= dt;
       if (s.catFlapCloseTimer <= 0) {
@@ -1729,6 +1809,17 @@ export class HouseholdActivityDirector {
       allowAuto,
       timeOfDay,
       callbacks
+    );
+    this.raniSwatMilo.updateRaniSwatMilo(
+      dt,
+      grid,
+      registry,
+      agents,
+      allAgents,
+      allowAuto,
+      timeOfDay,
+      callbacks,
+      ukHour
     );
     } finally {
       s.isAgentReservedForManual = prevReserved;

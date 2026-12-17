@@ -70,6 +70,7 @@ const ROUTINE_CONTROL_LIST: readonly RoutineControlMeta[] = [
   { key: 'gardenChase', emoji: '💨', label: 'Raja + Milo Garden Chase', who: 'Raja & Milo', cooldownKey: 'gardenChase' },
   { key: 'phoneDoomScroll', emoji: '📱', label: 'Kandy Phone Doom-Scroll', who: 'Kandy', cooldownKey: 'phoneDoomScroll' },
   { key: 'vrGameplay', emoji: '🥽', label: 'Kandy Meta Quest VR Play', who: 'Kandy', cooldownKey: 'vrGameplay' },
+  { key: 'raniSwatMilo', emoji: '👑', label: 'Rani Swats Milo & Rescue (8am–10pm)', who: 'Rani, Milo & Rescuers', cooldownKey: 'raniSwatMilo' },
   { key: 'setScenes', emoji: '🔨', label: 'Auto Hammer Set Scenes', who: 'All 5 Cast', cooldownKey: 'setScenes' },
   { key: 'ambientChat', emoji: '💬', label: 'Ambient Bio Banter', who: 'Co-Located Cast', cooldownKey: 'ambientChat' },
 ];
@@ -179,6 +180,7 @@ const DURATION_SLIDERS: ReadonlyArray<{
   { key: 'lawnRollSec', label: '🌿 Sunlit Lawn Pet Roll', min: 3, max: 20, step: 0.5 },
   { key: 'phoneScrollSec', label: '📱 Kandy Phone Doom-Scroll', min: 6, max: 40, step: 1.0 },
   { key: 'vrPlaySec', label: '🥽 Kandy Meta Quest VR Play', min: 6, max: 40, step: 1.0 },
+  { key: 'miloCowerSec', label: '🛏️ Milo Under-Blanket Cower', min: 4, max: 30, step: 0.5 },
 ];
 
 const PROBABILITY_SLIDERS: ReadonlyArray<{

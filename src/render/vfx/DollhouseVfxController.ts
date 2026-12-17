@@ -278,6 +278,19 @@ export class DollhouseVfxController {
   private magicMirrorDripTimer = 0;
   private magicMirrorElapsed = 0;
 
+  // V2.61 Brisk Sims Spin-Change Puff & Sparkle Cloud VFX (0 PointLights!)
+  private outfitPuffGroup = new THREE.Group();
+  private outfitPuffParticles: Array<{
+    mesh: THREE.Mesh;
+    dirX: number;
+    dirY: number;
+    dirZ: number;
+    baseScale: number;
+    isSparkle: boolean;
+  }> = [];
+  private outfitPuffTimer = 0;
+  private outfitPuffFloor: 0 | 1 = 1;
+
   // Live stretched Rainbow Tug Rope prop between Milo & his cat partner during Living Room Tug-of-War!
   private tugRopeVfxGroup = new THREE.Group();
   private tugRopeVfxMesh: THREE.Group;
@@ -638,6 +651,52 @@ export class DollhouseVfxController {
     }
     this.dirtySinkVfxGroup.add(this.sinkSudsGroup);
     this.scene.add(this.dirtySinkVfxGroup);
+
+    // V2.61 Brisk Sims Spin-Change Pastel Puff & Sparkle Cloud VFX (strictly 0 PointLights!)
+    this.outfitPuffGroup.name = 'OutfitChangePuffVFX';
+    this.outfitPuffGroup.visible = false;
+    const cloudGeo = new THREE.IcosahedronGeometry(0.16, 1);
+    const sparkleGeo = new THREE.OctahedronGeometry(0.055, 0);
+    const cloudPalette = [0xf8fafc, 0xe0f2fe, 0xfef3c7, 0xfce7f3];
+    for (let i = 0; i < 12; i++) {
+      const ang = (i / 12) * Math.PI * 2;
+      const mat = new THREE.MeshBasicMaterial({
+        color: cloudPalette[i % cloudPalette.length],
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+      });
+      const m = new THREE.Mesh(cloudGeo, mat);
+      this.outfitPuffGroup.add(m);
+      this.outfitPuffParticles.push({
+        mesh: m,
+        dirX: Math.cos(ang) * (0.48 + (i % 3) * 0.14),
+        dirY: ((i % 4) - 1.5) * 0.24,
+        dirZ: Math.sin(ang) * (0.48 + ((i + 1) % 3) * 0.14),
+        baseScale: 0.72 + (i % 3) * 0.24,
+        isSparkle: false,
+      });
+    }
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2 + 0.35;
+      const mat = new THREE.MeshBasicMaterial({
+        color: i % 2 === 0 ? 0xfde047 : 0x38bdf8,
+        transparent: true,
+        opacity: 0.95,
+        depthWrite: false,
+      });
+      const m = new THREE.Mesh(sparkleGeo, mat);
+      this.outfitPuffGroup.add(m);
+      this.outfitPuffParticles.push({
+        mesh: m,
+        dirX: Math.cos(ang) * 0.74,
+        dirY: 0.15 + ((i % 3) - 1) * 0.36,
+        dirZ: Math.sin(ang) * 0.74,
+        baseScale: 0.85,
+        isSparkle: true,
+      });
+    }
+    this.scene.add(this.outfitPuffGroup);
 
     // Outdoor garden flowers (4 instanced pools for up to 64 yellow flowers, red roses & Milo candy sticks!)
     this.gardenFlowersGroup.name = 'Outdoor_GardenFlowers';
@@ -2820,6 +2879,37 @@ export class DollhouseVfxController {
       );
     }
 
+    // V2.61 Brisk Sims Spin-Change Puff & Sparkle Cloud VFX
+    if (this.outfitPuffTimer > 0) {
+      this.outfitPuffTimer -= dt;
+      const alive = this.outfitPuffTimer > 0;
+      const floorOk =
+        this.floorMode === 'both' ||
+        (this.floorMode === 'downstairs' && this.outfitPuffFloor === 0) ||
+        (this.floorMode === 'upstairs' && this.outfitPuffFloor === 1);
+      this.outfitPuffGroup.visible = alive && floorOk;
+      if (alive) {
+        const p = 1 - Math.max(0, this.outfitPuffTimer / 0.95);
+        const expand = 0.22 + Math.sin(p * Math.PI * 0.65) * 0.85;
+        const fade = Math.max(0, 1 - p * p);
+        for (let i = 0; i < this.outfitPuffParticles.length; i++) {
+          const pt = this.outfitPuffParticles[i];
+          pt.mesh.position.set(
+            pt.dirX * expand,
+            pt.dirY * expand + p * (pt.isSparkle ? 0.38 : 0.18),
+            pt.dirZ * expand
+          );
+          const sc = pt.baseScale * (pt.isSparkle ? Math.sin(p * Math.PI) * 1.25 : 0.65 + p * 0.95);
+          pt.mesh.scale.setScalar(Math.max(0.01, sc));
+          if (pt.isSparkle) {
+            pt.mesh.rotation.y += dt * 7.5;
+            pt.mesh.rotation.x += dt * 5.2;
+          }
+          (pt.mesh.material as THREE.MeshBasicMaterial).opacity = fade * (pt.isSparkle ? 0.95 : 0.78);
+        }
+      }
+    }
+
     // Live stretched Rainbow Tug Rope subtle energetic vibration while tugging!
     if (this.tugRopeActive && this.tugRopeVfxGroup.visible) {
       this.tugRopeElapsed += dt;
@@ -3066,5 +3156,16 @@ export class DollhouseVfxController {
     } else {
       this.dirtySinkVfxGroup.visible = false;
     }
+  }
+
+  /** Triggers a 0.95s joyful Sims spin-change sparkle-puff cloud around `pos` (strictly 0 PointLights!). */
+  triggerOutfitChangePuff(pos: { x: number; y: number; z: number }, floor: 0 | 1): void {
+    this.outfitPuffFloor = floor;
+    this.outfitPuffGroup.position.set(pos.x, pos.y + 1.05, pos.z);
+    this.outfitPuffTimer = 0.95;
+    this.outfitPuffGroup.visible =
+      this.floorMode === 'both' ||
+      (this.floorMode === 'downstairs' && floor === 0) ||
+      (this.floorMode === 'upstairs' && floor === 1);
   }
 }

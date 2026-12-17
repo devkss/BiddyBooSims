@@ -395,6 +395,7 @@ export class TestHarnessRunner {
       d.navGrid
     );
     d.activityDirector.clearDirtySink(d.activityCallbacks);
+    d.activityDirector.clearDirtyHamper(d.activityCallbacks);
     d.activityCallbacks.setBathroomTPMessVFX?.(0, false);
     d.propManager.clearAllSuppressed();
     for (const knocked of d.propManager.getKnocked()) {
@@ -1296,6 +1297,15 @@ export class TestHarnessRunner {
         ok = d.activityDirector.triggerHumanQuirk(
           d.worldRegistry,
           d.activityAgents,
+          d.activityCallbacks
+        );
+        break;
+      case 'clothesChange':
+        ok = d.activityDirector.triggerClothesChange(
+          d.navGrid,
+          d.worldRegistry,
+          d.activityAgents,
+          d.agents,
           d.activityCallbacks
         );
         break;

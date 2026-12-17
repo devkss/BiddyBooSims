@@ -203,6 +203,7 @@ export class RaniSwatMiloModule {
     if (s.tvWatchPhase !== 'idle' && s.tvWatchAgent === kandy) return false;
     if (s.sofaGamingPhase !== 'idle' && (s.sofaGamingPlayer1 === kandy || s.sofaGamingPlayer2 === kandy)) return false;
     if (s.humanQuirkPhase !== 'idle' && s.humanQuirkAgent === kandy) return false;
+    if (s.wardrobeChangePhase !== 'idle' && s.wardrobeChangeAgent === kandy) return false;
     if (s.rajaTpPhase === 'kandy_to_mess' || s.rajaTpPhase === 'kandy_cleaning') return false;
     if (s.bellyPhase !== 'idle' && s.bellyHelperId === 'kandy') return false;
     if (s.guardPhase !== 'idle' && s.guardThief?.id === 'kandy') return false;

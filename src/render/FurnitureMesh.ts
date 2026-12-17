@@ -54,6 +54,7 @@ import {
 import {
   buildBedroomTwinShelvesMesh,
   buildMasterDoubleBedMesh,
+  buildWashingBasketMesh,
   buildWhiteClosedWardrobeMesh,
   buildWhiteOpenWardrobeMesh,
 } from './models/bedroomSuite';
@@ -321,6 +322,11 @@ export function buildStylizedFurnitureMesh(
 
     case 'bedroom_twin_shelves': {
       g.add(buildBedroomTwinShelvesMesh(wTiles, hTiles));
+      break;
+    }
+
+    case 'washing_basket': {
+      g.add(buildWashingBasketMesh());
       break;
     }
 

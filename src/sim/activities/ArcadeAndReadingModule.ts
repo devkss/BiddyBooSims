@@ -65,8 +65,10 @@ export class ArcadeAndReadingModule {
       if (s.tvWatchPhase !== 'idle' || s.sofaGamingPhase !== 'idle' || s.humanQuirkPhase !== 'idle') {
         return true;
       }
+      if (s.wardrobeChangePhase !== 'idle' && s.wardrobeChangeAgent === agent) return true;
       if (s.raniSwatKandyActive || s.isAgentInFeatherWand('kandy')) return true;
     }
+    if (s.wardrobeChangePhase !== 'idle' && s.wardrobeChangeAgent === agent) return true;
     if (s.arcadePhase !== 'idle' && (s.arcadePlayer1 === agent || s.arcadePlayer2 === agent)) {
       return true;
     }

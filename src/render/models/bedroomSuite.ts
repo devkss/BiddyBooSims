@@ -390,3 +390,147 @@ export function buildBedroomTwinShelvesMesh(wTiles: number, hTiles: number): THR
 
   return g;
 }
+
+/**
+ * Woven Seagrass & Bamboo Bedroom 1 Washing Basket (`washing_basket`, `1 x 1` tile = `0.50m x 0.50m`):
+ * - Fits cleanly inside 0.50m tile with skirting clearance (back at `-Z`, front toward room `+Z`).
+ * - Woven wicker body with horizontal ribs, folded cream cotton inner liner, twin rope handles,
+ *   partly propped bamboo slat lid, and a live `Hamper_DirtyPile` stack (`0..6` items) that visibly
+ *   fills up as Kandy tosses worn outfits, gym kit, and stripped bed sheets inside!
+ */
+export function buildWashingBasketMesh(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'Bedroom_WashingBasket';
+
+  const wickerMat = new THREE.MeshStandardMaterial({
+    color: 0xb99161,
+    roughness: 0.88,
+    metalness: 0.02,
+  });
+  const wickerBandMat = new THREE.MeshStandardMaterial({
+    color: 0x9b7448,
+    roughness: 0.9,
+    metalness: 0.02,
+  });
+  const linerMat = new THREE.MeshStandardMaterial({
+    color: 0xf4efe6,
+    roughness: 0.85,
+    metalness: 0.01,
+  });
+  const lidMat = new THREE.MeshStandardMaterial({
+    color: 0xd4b282,
+    roughness: 0.65,
+    metalness: 0.03,
+  });
+  const ropeMat = new THREE.MeshStandardMaterial({
+    color: 0xe3d5be,
+    roughness: 0.92,
+  });
+
+  // Back wall flush within 0.50m footprint (back at z = -0.175, total depth 0.34m -> strictly clear of skirting!)
+  const w = 0.4;
+  const h = 0.54;
+  const d = 0.33;
+  const cz = -0.02;
+
+  // Main woven hamper carcass + dark hollow interior recess
+  g.add(makeBox(w, h, d, wickerMat, 0, h / 2 + 0.01, cz));
+  // Horizontal woven wicker texture ribs along all 4 sides
+  for (let i = 0; i < 5; i++) {
+    const ry = 0.08 + i * 0.105;
+    g.add(makeBox(w + 0.012, 0.016, d + 0.012, wickerBandMat, 0, ry, cz));
+  }
+  // Folded cream cotton liner collar draped neatly around the top rim
+  g.add(makeBox(w + 0.018, 0.055, d + 0.018, linerMat, 0, h - 0.01, cz));
+  g.add(makeBox(w - 0.05, 0.02, d - 0.05, new THREE.MeshStandardMaterial({ color: 0x6b5c4d, roughness: 0.95 }), 0, h - 0.01, cz));
+
+  // Twin side braided rope handles
+  for (const sx of [-1, 1]) {
+    const handle = new THREE.Mesh(new THREE.TorusGeometry(0.042, 0.011, 8, 14, Math.PI), ropeMat);
+    handle.position.set(sx * (w / 2 + 0.01), h - 0.13, cz);
+    handle.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
+    handle.rotation.x = Math.PI;
+    g.add(handle);
+  }
+
+  // Hinged slatted bamboo lid resting lightly tilted back so dirty clothes peek cleanly inside when filled!
+  const lidPivot = new THREE.Group();
+  lidPivot.name = 'Hamper_LidPivot';
+  lidPivot.position.set(0, h + 0.02, cz - d / 2 + 0.015);
+  const lidSlab = makeBox(w + 0.02, 0.022, d + 0.015, lidMat, 0, 0.011, d / 2 - 0.008);
+  const lidStrap = makeBox(0.06, 0.012, 0.028, ropeMat, 0, 0.024, d - 0.02);
+  lidPivot.add(lidSlab, lidStrap);
+  lidPivot.rotation.x = -0.18;
+  g.add(lidPivot);
+
+  // Dynamic live Dirty Laundry Pile (`Hamper_DirtyPile`) — 4 distinct colourful garment folds revealed as count increases!
+  const pileGroup = new THREE.Group();
+  pileGroup.name = 'Hamper_DirtyPile';
+  const clothSpecs: Array<{ name: string; color: number; pos: [number, number, number]; scale: [number, number, number]; rot: [number, number, number] }> = [
+    { name: 'Hamper_Cloth1', color: 0x3b638a, pos: [-0.06, h + 0.012, cz + 0.02], scale: [0.16, 0.065, 0.14], rot: [0.1, 0.25, 0.08] },
+    { name: 'Hamper_Cloth2', color: 0xdc2626, pos: [0.065, h + 0.026, cz - 0.01], scale: [0.15, 0.06, 0.13], rot: [-0.08, -0.35, -0.12] },
+    { name: 'Hamper_Cloth3', color: 0xe2e8f0, pos: [-0.01, h + 0.044, cz + 0.03], scale: [0.17, 0.06, 0.13], rot: [0.14, 0.12, -0.06] },
+    { name: 'Hamper_Cloth4', color: 0x4c254f, pos: [0.02, h + 0.064, cz - 0.02], scale: [0.18, 0.065, 0.14], rot: [-0.12, 0.4, 0.1] },
+  ];
+  for (const spec of clothSpecs) {
+    const mesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.5, 12, 10),
+      new THREE.MeshStandardMaterial({ color: spec.color, roughness: 0.9 })
+    );
+    mesh.name = spec.name;
+    mesh.position.set(spec.pos[0], spec.pos[1], spec.pos[2]);
+    mesh.scale.set(spec.scale[0], spec.scale[1], spec.scale[2]);
+    mesh.rotation.set(spec.rot[0], spec.rot[1], spec.rot[2]);
+    mesh.castShadow = true;
+    mesh.visible = false;
+    pileGroup.add(mesh);
+  }
+  g.add(pileGroup);
+
+  return g;
+}
+
+/**
+ * Updates the visible dirty-clothes fill level & lid prop angle on a live `washing_basket` mesh.
+ */
+export function updateWashingBasketFillMesh(root: THREE.Object3D, itemCount: number): void {
+  const count = Math.max(0, Math.floor(itemCount));
+  for (let i = 1; i <= 4; i++) {
+    const cloth = root.getObjectByName(`Hamper_Cloth${i}`);
+    if (cloth) cloth.visible = count >= i;
+  }
+  const lid = root.getObjectByName('Hamper_LidPivot');
+  if (lid) {
+    // Lid rests gently shut when empty and props progressively open as clothes mound up!
+    lid.rotation.x = count === 0 ? 0 : -Math.min(0.62, 0.18 + count * 0.1);
+  }
+}
+
+/**
+ * Held bundle of worn/folded clothes carried in hand during Wardrobe Hamper Toss & Laundry runs (`laundry_bundle`).
+ */
+export function buildLaundryBundleMesh(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'Prop_LaundryBundle';
+
+  const layerColors = [0x3b638a, 0xd5ba94, 0x1e3a5f];
+  for (let i = 0; i < layerColors.length; i++) {
+    const layer = new THREE.Mesh(
+      new THREE.BoxGeometry(0.24 - i * 0.02, 0.055, 0.18 - i * 0.015),
+      new THREE.MeshStandardMaterial({ color: layerColors[i], roughness: 0.9 })
+    );
+    layer.position.set((i - 1) * 0.012, i * 0.048, 0);
+    layer.rotation.y = (i - 1) * 0.16;
+    layer.castShadow = true;
+    g.add(layer);
+  }
+  // Rumpled sleeve peeking out naturally on top
+  const drape = new THREE.Mesh(
+    new THREE.SphereGeometry(0.065, 10, 8),
+    new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.9 })
+  );
+  drape.scale.set(1.35, 0.65, 1.0);
+  drape.position.set(0.03, 0.135, 0.02);
+  g.add(drape);
+  return g;
+}

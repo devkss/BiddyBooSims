@@ -742,6 +742,10 @@ export class DollhouseScene {
     this.vfx.setDirtySinkVFX(state);
   }
 
+  triggerOutfitChangePuff(pos: { x: number; y: number; z: number }, floor: FloorIndex): void {
+    this.vfx.triggerOutfitChangePuff(pos, floor);
+  }
+
   getBmwRoofProgress(): number {
     return this.garden.bmwCar.getRoofState().progress;
   }

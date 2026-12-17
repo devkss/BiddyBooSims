@@ -5,6 +5,7 @@ import {
   HUMAN_QUIRK_AND_GAMING_POSES,
   isGlassesInHandDuringClean,
 } from './humanQuirkAndGamingPoses';
+import { HUMAN_WARDROBE_POSES } from './humanWardrobePoses';
 import type { HumanPoseContext, HumanPoseEvaluator } from './types';
 
 export type { HumanPoseContext, HumanPoseEvaluator } from './types';
@@ -20,6 +21,7 @@ export const HUMAN_ACTION_POSES: Readonly<Partial<Record<string, HumanPoseEvalua
   ...HUMAN_KITCHEN_POSES,
   ...HUMAN_LEISURE_POSES,
   ...HUMAN_QUIRK_AND_GAMING_POSES,
+  ...HUMAN_WARDROBE_POSES,
 };
 
 /** Evaluates a registered human routine pose, returning true if an evaluator actively posed bones. */

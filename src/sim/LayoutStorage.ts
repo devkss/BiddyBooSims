@@ -201,6 +201,11 @@ const DEFAULT_MIGRATIONS: ReadonlyArray<DefaultPlacementMigration> = [
     placement: { instanceId: 'cat_feather_wand_1', defId: 'cat_feather_wand', floor: 0, x: 15, z: 1, rotation: 0 },
     skipIfDefExistsOnFloor: true,
   },
+  {
+    id: 'v2.61_bedroom_washing_basket',
+    placement: { instanceId: 'washing_basket_1', defId: 'washing_basket', floor: 1, x: 17, z: 3, rotation: 270 },
+    skipIfDefExistsOnFloor: true,
+  },
 ];
 
 /**

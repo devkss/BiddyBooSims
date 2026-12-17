@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import {
+  HUMAN_OUTFITS,
+  type HumanOutfitId,
+} from '../config/outfits';
+import {
   isInsideHouse,
   tileToWorld,
   worldToTile,
@@ -559,6 +563,7 @@ export class WorldInteractionController {
             activityDirector.isAgentInMealOrWash(id) ||
             activityDirector.isAgentInPhoneOrVr(id) ||
             Boolean(activityDirector.isAgentInTvOrGamingOrQuirk?.(id)) ||
+            Boolean(activityDirector.isAgentInWardrobeOrLaundry?.(id)) ||
             activityDirector.isAgentInInterruptibleGardenApproach(id)) &&
           !setSceneDirector.isFullCastScene &&
           !setSceneDirector.isParticipant(id) &&
@@ -1703,6 +1708,8 @@ export class WorldInteractionController {
           activityDirector.setWallTvMode(mode, activityCallbacks),
         triggerWatchTv: (agent, channel) => this.submitWatchTvAction(agent, channel),
         triggerSofaGaming: (agent, game) => this.submitSofaGamingAction(agent, game),
+        triggerClothesChange: (agent, outfit) => this.submitClothesChangeAction(agent, outfit),
+        dirtyHamperCount: activityDirector.dirtyHamperItems?.length ?? 0,
       })
     ) {
       return true;
@@ -2495,6 +2502,36 @@ export class WorldInteractionController {
           agent
         ),
       immediateToast: `🎮 ${agent.displayName} is grabbing a controller for ${gLabel}!`,
+    });
+  }
+
+  private submitClothesChangeAction(agent: CharacterAgent, targetOutfit?: HumanOutfitId): void {
+    const { navGrid, worldRegistry, activityAgents, agents, activityDirector, activityCallbacks } =
+      this.deps;
+    const label = targetOutfit
+      ? `${HUMAN_OUTFITS[targetOutfit].emoji} Change → ${HUMAN_OUTFITS[targetOutfit].shortLabel}`
+      : '👕 Change Clothes (Wardrobe)';
+    this.submitManualAction({
+      channel: agent.id as HouseholdCharacterId,
+      ownerLabel: agent.displayName,
+      label,
+      agentIds: [agent.id as HouseholdCharacterId],
+      dedupeKey: `${agent.id}:wardrobe_change:${targetOutfit ?? 'random'}`,
+      canRunNow: () =>
+        this.isAgentFreeForManualCommand(agent) &&
+        activityDirector.wardrobeChangePhase === 'idle',
+      execute: () =>
+        activityDirector.triggerClothesChange(
+          navGrid,
+          worldRegistry,
+          activityAgents,
+          agents,
+          activityCallbacks,
+          targetOutfit,
+          agent,
+          this.deps.getTimeOfDay?.() ?? 'afternoon'
+        ),
+      immediateToast: `👕 ${agent.displayName} is heading upstairs to the Wardrobe to change clothes!`,
     });
   }
 

@@ -67,6 +67,9 @@ const HUMAN_PRECISION_ACTIONS = new Set([
   'sofa_game_racing',
   'sofa_game_fps',
   'sofa_game_poker',
+  'browse_wardrobe',
+  'change_clothes_spin',
+  'toss_hamper',
 ]);
 
 const QUADRUPED_LOCKED_ACTIONS = new Set([

@@ -248,9 +248,9 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     // Reject placing a second wall-mounted item directly overlapping an existing wall-mounted item!
     expect(world.placeNew('pegboard_overlap', 'maker_pegboard', 0, 24, 11, 90).valid).toBe(false);
 
-    expect(world.getAll().filter((o) => o.floor === 1).length).toBe(10);
-    // V2.58: 45 default furnishings (44 + non-blocking cat_feather_wand_1 beside Milo's toys)
-    expect(world.getAll().length).toBe(45);
+    expect(world.getAll().filter((o) => o.floor === 1).length).toBe(11);
+    // V2.61: 46 default furnishings (45 + Bedroom 1 woven washing_basket_1 at User Pick C (17, 3))
+    expect(world.getAll().length).toBe(46);
 
     expect(world.resolveSlots(world.get('kitchen_cooker_1')!, 'human').length).toBeGreaterThanOrEqual(1);
     expect(world.resolveSlots(world.get('kitchen_sink_washer_1')!, 'human').length).toBeGreaterThanOrEqual(2);

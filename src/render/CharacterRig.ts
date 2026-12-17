@@ -7,7 +7,10 @@ import {
   type CoreResidentId,
   type RigDescriptor,
 } from '../config/castRegistry';
+import { getHumanOutfitSpec, type HumanOutfitId } from '../config/outfits';
 import type { AgentActivityState } from '../sim/CharacterAgent';
+import { updateSimsPrivacyBlurGroup } from './CharacterOutfitSystem';
+import { buildLaundryBundleMesh } from './models/bedroomSuite';
 import type { ClassicRigRefs } from './classic/ClassicCharacterBuilders';
 import { getSparkleTexture, stdMat } from './classic/classicMaterials';
 import { getSharedGltfLoader } from './gltfAssetPool';
@@ -103,7 +106,8 @@ export type CarriedPropKind =
   | 'vr_controllers'
   | 'feather_wand'
   | 'gamepad_p1'
-  | 'gamepad_p2';
+  | 'gamepad_p2'
+  | 'laundry_bundle';
 export type KandyRoutineAction =
   | 'none'
   | 'pull_trousers_down'
@@ -146,7 +150,10 @@ export type KandyRoutineAction =
   | 'watch_tv'
   | 'sofa_game_racing'
   | 'sofa_game_fps'
-  | 'sofa_game_poker';
+  | 'sofa_game_poker'
+  | 'browse_wardrobe'
+  | 'change_clothes_spin'
+  | 'toss_hamper';
 export type MiloRoutineAction =
   | 'none'
   | 'teddy_hump'
@@ -222,6 +229,9 @@ export const ALL_KANDY_ACTIONS: readonly KandyRoutineAction[] = [
   'sofa_game_racing',
   'sofa_game_fps',
   'sofa_game_poker',
+  'browse_wardrobe',
+  'change_clothes_spin',
+  'toss_hamper',
   'groom_beard',
   'scratch_head',
   'clean_glasses',
@@ -296,6 +306,7 @@ export const ALL_MILO_ACTIONS: readonly MiloRoutineAction[] = [
 
 export const ALL_CARRIED_PROPS: readonly CarriedPropKind[] = [
   'none',
+  'laundry_bundle',
   'gamepad_p1',
   'gamepad_p2',
   'feather_wand',
@@ -480,7 +491,8 @@ export class CharacterRig {
   private kandyRightHand: THREE.Group | null = null;
   private kandyMouthSocket: THREE.Object3D | null = null;
   private kandyCasualParts: THREE.Object3D[] = [];
-  private kandyJeansParts: THREE.Object3D[] = [];
+  // Kept populated from ClassicCharacterBuilders for V2.47 toilet trousers-down regression tests
+  protected kandyJeansParts: THREE.Object3D[] = [];
   private kandyBareLegParts: THREE.Object3D[] = [];
   private kandyToiletPaperMesh: THREE.Group | null = null;
   private kandyHeldKettle: THREE.Group | null = null;
@@ -508,6 +520,29 @@ export class CharacterRig {
   private kandyClassicHeldGlasses: THREE.Group | null = null;
   private kandyClassicGamepadP1: THREE.Group | null = null;
   private kandyClassicGamepadP2: THREE.Group | null = null;
+  private kandyClassicLaundryBundle: THREE.Group | null = null;
+  private kandyTopMat: THREE.MeshStandardMaterial | null = null;
+  private kandyTopAccentMat: THREE.MeshStandardMaterial | null = null;
+  private kandyBottomMat: THREE.MeshStandardMaterial | null = null;
+  private kandyShoeMat: THREE.MeshStandardMaterial | null = null;
+  private kandyClassicChestMesh: THREE.Object3D | null = null;
+  private kandyClassicBareChestMesh: THREE.Object3D | null = null;
+  private kandyClassicUpperSleeveMeshes: THREE.Object3D[] = [];
+  private kandyClassicBareUpperArmMeshes: THREE.Object3D[] = [];
+  private kandyClassicLowerSleeveMeshes: THREE.Object3D[] = [];
+  private kandyClassicBareForearmMeshes: THREE.Object3D[] = [];
+  private kandyClassicPelvisMesh: THREE.Object3D | null = null;
+  private kandyClassicThighClothMeshes: THREE.Object3D[] = [];
+  private kandyClassicLowerLegClothMeshes: THREE.Object3D[] = [];
+  private kandyClassicBareGymShinMeshes: THREE.Object3D[] = [];
+  private kandyClassicShoeMeshes: THREE.Object3D[] = [];
+  private kandyClassicSlipperMeshes: THREE.Object3D[] = [];
+  private kandyClassicSlipperMats: THREE.MeshStandardMaterial[] = [];
+  private kandyClassicBareFootMeshes: THREE.Object3D[] = [];
+  private kandyClassicManUtdCrest: THREE.Group | null = null;
+  private kandyClassicPrivacyBlur: THREE.Group | null = null;
+  private outfit: HumanOutfitId = 'default_hoodie_jeans';
+  private privacyBlur = false;
   private miloClassicHeldFeatherWand: THREE.Group | null = null;
   private readonly classicCigRestQuat = new THREE.Quaternion().setFromEuler(
     new THREE.Euler(1.374, 0.321, -0.019, 'XYZ')
@@ -726,7 +761,7 @@ export class CharacterRig {
       for (const part of this.thorCostumeParts) {
         part.visible = this.isThorCostume;
       }
-      this.syncKandyLegVisibility();
+      this.syncClassicHumanOutfit();
       if (this.kandyMjolnirGroup) {
         this.kandyMjolnirGroup.visible = this.mjolnirMode !== 'none';
       }
@@ -1107,6 +1142,18 @@ export class CharacterRig {
     if (this.kandyClassicGamepadP2) {
       this.kandyClassicGamepadP2.visible = wantPadP2;
     }
+    const wantLaundry = this.carriedItem === 'laundry_bundle';
+    if (this.kandyArmLFore && wantLaundry && !this.kandyClassicLaundryBundle) {
+      const lb = buildLaundryBundleMesh();
+      lb.name = 'ClassicKandy_LaundryBundle';
+      lb.position.set(0.06, -0.24, 0.08);
+      lb.scale.setScalar(0.92);
+      this.kandyArmLFore.add(lb);
+      this.kandyClassicLaundryBundle = lb;
+    }
+    if (this.kandyClassicLaundryBundle) {
+      this.kandyClassicLaundryBundle.visible = wantLaundry;
+    }
 
     if (this.kandyHead && classicVrWorn && !this.kandyWornVrHeadset) {
       const worn = buildMetaQuestHeadsetMesh();
@@ -1222,6 +1269,26 @@ export class CharacterRig {
     this.kandyCasualParts = refs.kandyCasualParts;
     this.kandyJeansParts = refs.kandyJeansParts;
     this.kandyBareLegParts = refs.kandyBareLegParts;
+    this.kandyTopMat = refs.kandyTopMat;
+    this.kandyTopAccentMat = refs.kandyTopAccentMat;
+    this.kandyBottomMat = refs.kandyBottomMat;
+    this.kandyShoeMat = refs.kandyShoeMat;
+    this.kandyClassicChestMesh = refs.kandyClassicChestMesh;
+    this.kandyClassicBareChestMesh = refs.kandyClassicBareChestMesh;
+    this.kandyClassicUpperSleeveMeshes = refs.kandyClassicUpperSleeveMeshes;
+    this.kandyClassicBareUpperArmMeshes = refs.kandyClassicBareUpperArmMeshes;
+    this.kandyClassicLowerSleeveMeshes = refs.kandyClassicLowerSleeveMeshes;
+    this.kandyClassicBareForearmMeshes = refs.kandyClassicBareForearmMeshes;
+    this.kandyClassicPelvisMesh = refs.kandyClassicPelvisMesh;
+    this.kandyClassicThighClothMeshes = refs.kandyClassicThighClothMeshes;
+    this.kandyClassicLowerLegClothMeshes = refs.kandyClassicLowerLegClothMeshes;
+    this.kandyClassicBareGymShinMeshes = refs.kandyClassicBareGymShinMeshes;
+    this.kandyClassicShoeMeshes = refs.kandyClassicShoeMeshes;
+    this.kandyClassicSlipperMeshes = refs.kandyClassicSlipperMeshes;
+    this.kandyClassicSlipperMats = refs.kandyClassicSlipperMats;
+    this.kandyClassicBareFootMeshes = refs.kandyClassicBareFootMeshes;
+    this.kandyClassicManUtdCrest = refs.kandyClassicManUtdCrest;
+    this.kandyClassicPrivacyBlur = refs.kandyClassicPrivacyBlur;
     this.kandyToiletPaperMesh = refs.kandyToiletPaperMesh;
     this.kandyHeldKettle = refs.kandyHeldKettle;
     this.kandyHeldMug = refs.kandyHeldMug;
@@ -2617,12 +2684,40 @@ export class CharacterRig {
           this.kandyArmLFore.rotation.set(-1.08, 0, 0.34);
           this.kandyArmRUpper.rotation.set(THREE.MathUtils.lerp(-0.46, -0.68, push), 0, 0.12);
           this.kandyArmRFore.rotation.set(-1.08, 0, -0.34);
+        } else if (this.kandyAction === 'browse_wardrobe') {
+          const flick = Math.sin(t * 4.2);
+          if (this.kandyTorso) this.kandyTorso.rotation.set(0.06, Math.sin(t * 2.1) * 0.06, 0);
+          if (this.kandyHead) this.kandyHead.rotation.set(-0.06, Math.sin(t * 2.1) * 0.15, -0.05);
+          this.kandyArmLUpper.rotation.set(-1.25 + flick * 0.08, 0, -0.14 + flick * 0.12);
+          this.kandyArmLFore.rotation.set(-1.1 - flick * 0.12, 0, 0.22);
+          this.kandyArmRUpper.rotation.set(-0.24, 0, 0.28);
+          this.kandyArmRFore.rotation.set(-1.12, 0, -0.38);
+        } else if (this.kandyAction === 'change_clothes_spin') {
+          const u = Math.min(1, (t % 1.6) / 1.6);
+          const hop = u > 0.14 && u < 0.78 ? Math.sin(((u - 0.14) / 0.64) * Math.PI) : 0;
+          const flourish = u >= 0.72 ? Math.min(1, (u - 0.72) / 0.22) : 0;
+          const armRx = THREE.MathUtils.lerp(-0.42, -0.82, hop) * (1 - flourish) + -0.36 * flourish;
+          const armRz = THREE.MathUtils.lerp(0.18, 0.34, hop) * (1 - flourish) + 0.68 * flourish;
+          this.kandyArmLUpper.rotation.set(armRx, 0, -armRz);
+          this.kandyArmLFore.rotation.set(-1.25, 0, 0.28 * hop);
+          this.kandyArmRUpper.rotation.set(armRx, 0, armRz);
+          this.kandyArmRFore.rotation.set(-1.25, 0, -0.28 * hop);
+        } else if (this.kandyAction === 'toss_hamper') {
+          const u = Math.min(1, (t % 1.4) / 1.4);
+          const lean = u < 0.38 ? u / 0.38 : u < 0.72 ? 1 : (1 - u) / 0.28;
+          if (this.kandyTorso) this.kandyTorso.rotation.set(0.28 * lean, 0, 0);
+          if (this.kandyHead) this.kandyHead.rotation.set(0.24 * lean, 0, 0);
+          this.kandyArmLUpper.rotation.set(-0.68 * lean, 0, -0.12 * lean);
+          this.kandyArmLFore.rotation.set(-0.85 * lean, 0, 0.16 * lean);
+          this.kandyArmRUpper.rotation.set(-0.68 * lean, 0, 0.12 * lean);
+          this.kandyArmRFore.rotation.set(-0.85 * lean, 0, -0.16 * lean);
         } else if (
           this.carriedItem === 'comic_book' ||
           this.carriedItem === 'it_manual' ||
           this.carriedItem === 'sport_book' ||
           this.carriedItem === 'smartphone' ||
-          this.carriedItem === 'feather_wand'
+          this.carriedItem === 'feather_wand' ||
+          this.carriedItem === 'laundry_bundle'
         ) {
           this.kandyArmLUpper.rotation.set(-0.36, -0.06, 0.1);
           this.kandyArmLFore.rotation.set(-0.56, 0, -0.08);
@@ -3340,6 +3435,23 @@ export class CharacterRig {
         this.lastLayeredQuadHeadZ = qIdle.headTiltZ;
       }
     }
+    // Classic 360° brisk Sims spin-change rotation + animated Sims Privacy Blur shimmer!
+    if (this.classicVisualMesh && this.descriptor.species === 'human') {
+      let classicSpinY = 0;
+      let classicHopY = 0;
+      if (this.kandyAction === 'change_clothes_spin') {
+        const u = Math.min(1, (this.kandyActionElapsed % 1.6) / 1.6);
+        if (u > 0.14 && u < 0.78) {
+          const s = (u - 0.14) / 0.64;
+          const ease = s * s * (3 - 2 * s);
+          classicSpinY = ease * Math.PI * 2;
+          classicHopY = Math.sin(s * Math.PI) * 0.085;
+        }
+      }
+      this.classicVisualMesh.rotation.y = classicSpinY;
+      this.classicVisualMesh.position.y = classicHopY;
+    }
+    updateSimsPrivacyBlurGroup(this.kandyClassicPrivacyBlur, this.elapsed);
     } // end if (!glbActive) Classic procedural rig animation block
 
     // 5. Gently bob carried item while walking & apply expressive emotion offsets (Angry / Startled / Awe / Tucked)!
@@ -3412,6 +3524,8 @@ export class CharacterRig {
         isStartled: this.isStartled,
         isInAwe: this.isInAwe,
         trousersDown: this.kandyTrousersDown,
+        outfit: this.outfit,
+        privacyBlur: this.privacyBlur,
         lookAtYaw: this.smoothLookAtYaw,
         instantSnap,
       });
@@ -3706,7 +3820,8 @@ export class CharacterRig {
           item === 'vr_controllers' ||
           item === 'feather_wand' ||
           item === 'gamepad_p1' ||
-          item === 'gamepad_p2')) ||
+          item === 'gamepad_p2' ||
+          item === 'laundry_bundle')) ||
       (this.characterId === 'milo' && item === 'feather_wand') ||
       (this.descriptor.capabilities.hasBespokeKandyRoutines &&
         (item === 'kettle' ||
@@ -3755,15 +3870,126 @@ export class CharacterRig {
     this.syncKandyLegVisibility();
   }
 
-  private syncKandyLegVisibility(): void {
-    if (!this.descriptor.capabilities.hasBespokeKandyRoutines) return;
-    const showBare = this.kandyTrousersDown && !this.isThorCostume;
-    for (const part of this.kandyJeansParts) {
-      part.visible = !showBare && !this.isThorCostume;
+  /** Sets the active human wardrobe outfit (`V2.61 CharacterOutfitSystem`) for both 3D GLB & Classic rigs! */
+  setOutfit(outfit: HumanOutfitId): void {
+    if (this.outfit === outfit) return;
+    this.outfit = outfit;
+    if (this.descriptor.species === 'human') {
+      this.syncClassicHumanOutfit();
+    }
+  }
+
+  getOutfit(): HumanOutfitId {
+    return this.outfit;
+  }
+
+  /** Toggles the animated 3D Sims pixel privacy blur (used in Shower & Rig Inspector!). */
+  setPrivacyBlur(active: boolean): void {
+    if (this.privacyBlur === active) return;
+    this.privacyBlur = active;
+    if (this.descriptor.species === 'human') {
+      this.syncClassicHumanOutfit();
+    }
+  }
+
+  getPrivacyBlur(): boolean {
+    return this.privacyBlur;
+  }
+
+  private syncClassicHumanOutfit(): void {
+    if (this.descriptor.species !== 'human') return;
+    const spec = getHumanOutfitSpec(this.outfit);
+    const isThor = this.isThorCostume;
+    const isBespokeKandy = Boolean(this.descriptor.capabilities.hasBespokeKandyRoutines);
+    const useVisitorPalette = !isBespokeKandy && this.outfit === 'default_hoodie_jeans';
+    const pal = this.descriptor.classicPalette;
+
+    if (this.kandyTopMat) {
+      this.kandyTopMat.color.setHex(useVisitorPalette && pal ? pal.topHex : spec.topHex);
+      this.kandyTopMat.roughness = spec.topKind === 'man_utd_shirt' ? 0.62 : 0.88;
+    }
+    if (this.kandyTopAccentMat) {
+      this.kandyTopAccentMat.color.setHex(
+        useVisitorPalette && pal ? (pal.topAccentHex ?? pal.topHex) : spec.topAccentHex
+      );
+    }
+    if (this.kandyBottomMat) {
+      this.kandyBottomMat.color.setHex(useVisitorPalette && pal ? pal.bottomHex : spec.bottomHex);
+    }
+    if (this.kandyShoeMat) {
+      this.kandyShoeMat.color.setHex(useVisitorPalette && pal ? pal.shoeHex : spec.footwearHex);
+    }
+
+    if (this.kandyClassicPrivacyBlur) {
+      this.kandyClassicPrivacyBlur.visible =
+        !isThor && (this.privacyBlur || Boolean(spec.requiresPrivacyBlur));
+    }
+    if (!isBespokeKandy) return;
+
+    const isBareChest = spec.topKind === 'bare_chest';
+    const isShortSleeve = spec.topKind === 'tshirt' || spec.topKind === 'man_utd_shirt';
+    const isHoodie = spec.topKind === 'hoodie';
+    const isBareNude = spec.bottomKind === 'bare_nude';
+    const isGymShorts = spec.bottomKind === 'gym_shorts';
+    const showTrousersDown = this.kandyTrousersDown && !isThor;
+
+    if (this.kandyClassicChestMesh) this.kandyClassicChestMesh.visible = !isThor && !isBareChest;
+    if (this.kandyClassicBareChestMesh) this.kandyClassicBareChestMesh.visible = !isThor && isBareChest;
+    for (const part of this.kandyCasualParts) {
+      part.visible = !isThor && isHoodie;
+    }
+    if (this.kandyClassicManUtdCrest) {
+      this.kandyClassicManUtdCrest.visible = !isThor && spec.topKind === 'man_utd_shirt';
+    }
+    for (const m of this.kandyClassicUpperSleeveMeshes) m.visible = !isThor && !isBareChest;
+    for (const m of this.kandyClassicBareUpperArmMeshes) m.visible = !isThor && isBareChest;
+    for (const m of this.kandyClassicLowerSleeveMeshes) m.visible = !isThor && isHoodie;
+    for (const m of this.kandyClassicBareForearmMeshes) {
+      m.visible = !isThor && (isShortSleeve || isBareChest);
+    }
+
+    // Bottoms & Toilet Trousers-Down integration (pelvis hidden during Sit-for-Poo; ankle cuffs only for long trousers!)
+    const showBareAllLegs = showTrousersDown || (!isThor && isBareNude);
+    const hasLongTrousers =
+      spec.bottomKind === 'jeans' ||
+      spec.bottomKind === 'joggers' ||
+      spec.bottomKind === 'chinos';
+    if (this.kandyClassicPelvisMesh) {
+      this.kandyClassicPelvisMesh.visible = !isThor && !isBareNude && !showTrousersDown;
+    }
+    for (const m of this.kandyClassicThighClothMeshes) {
+      m.visible = !isThor && !showBareAllLegs;
+    }
+    for (const m of this.kandyClassicLowerLegClothMeshes) {
+      m.visible = !isThor && !showBareAllLegs && !isGymShorts;
     }
     for (const part of this.kandyBareLegParts) {
-      part.visible = showBare;
+      if (part.name.includes('trousersAtAnkle')) {
+        part.visible = showTrousersDown && hasLongTrousers;
+      } else if (part.name.includes('BoxerHem')) {
+        part.visible = showTrousersDown && !isBareNude;
+      } else {
+        part.visible = showBareAllLegs;
+      }
     }
+    for (const m of this.kandyClassicBareGymShinMeshes) {
+      m.visible = !isThor && !showTrousersDown && (isGymShorts || isBareNude);
+    }
+
+    // Footwear (Trainers/Shoes vs Plush Slippers vs Barefoot)
+    const showShoes = !isThor && (spec.footwearKind === 'trainers' || spec.footwearKind === 'shoes');
+    for (const m of this.kandyClassicShoeMeshes) m.visible = showShoes;
+    for (const m of this.kandyClassicSlipperMeshes) {
+      m.visible = !isThor && spec.footwearKind === 'slippers';
+    }
+    for (const smat of this.kandyClassicSlipperMats) smat.color.setHex(spec.footwearHex);
+    for (const m of this.kandyClassicBareFootMeshes) {
+      m.visible = !isThor && spec.footwearKind === 'barefoot';
+    }
+  }
+
+  private syncKandyLegVisibility(): void {
+    this.syncClassicHumanOutfit();
   }
 
   setKandyAction(action: KandyRoutineAction): void {
@@ -4027,6 +4253,8 @@ export class CharacterRig {
     this.mixer?.stopAllAction();
     this.mixer = null;
     this.actions.clear();
+    this.glbAdapter?.disposeExtraResources();
+    this.thorGlbAdapter?.disposeExtraResources();
     disposeObject3D(this.root);
     this.glbAdapter = null;
     this.thorGlbAdapter = null;

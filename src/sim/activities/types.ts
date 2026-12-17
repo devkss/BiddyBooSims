@@ -4,6 +4,7 @@ import {
   type FloorIndex,
   type TileCoord,
 } from '../../config/houseLayout';
+import type { HumanOutfitId } from '../../config/outfits';
 import type { RotationDeg } from '../../config/objectCatalog';
 import type {
   AffectionHelperId,
@@ -138,6 +139,10 @@ export interface ActivityCallbacks {
   setKitchenMealVFX?: (state: KitchenMealVfxState) => void;
   /** Optional callback to render persistent dirty breakfast dishes & soapy washing suds in the Kitchen Sink */
   setDirtySinkVFX?: (state: DirtySinkVfxState) => void;
+  /** V2.61 Optional callback to trigger the 0.95s Sims spin-change sparkle-puff cloud VFX */
+  triggerOutfitChangePuff?: (pos: { x: number; y: number; z: number }, floor: FloorIndex) => void;
+  /** V2.61 Optional callback to sync the live dirty-laundry fill stack inside Bedroom 1 Washing Basket */
+  setWashingBasketFill?: (count: number) => void;
 }
 
 export type DoorServicePhase =
@@ -492,6 +497,16 @@ export const SEAT_DEF_IDS = new Set([
   'sihoo_office_chair',
   'striped_yellow_chair',
 ]);
+
+export type WardrobeChangePhase =
+  | 'idle'
+  | 'to_wardrobe'
+  | 'browsing_wardrobe'
+  | 'spin_change'
+  | 'to_hamper'
+  | 'tossing_hamper';
+
+export type DirtyLaundryItem = 'worn_outfit' | 'gym_shorts' | 'bed_sheets';
 
 export type ExteriorDoorKind = 'front' | 'back';
 
@@ -1107,6 +1122,17 @@ export class ActivityState {
   humanQuirkSoundPlayed = false;
   featherWandForceRaniAccept: boolean | undefined = undefined;
 
+  // V2.61 Bigger Wardrobe Clothes-Changing & Bedroom 1 Washing Basket State!
+  wardrobeChangePhase: WardrobeChangePhase = 'idle';
+  wardrobeChangeAgent: CharacterAgent | null = null;
+  wardrobeChangePreviousOutfit: HumanOutfitId = 'default_hoodie_jeans';
+  wardrobeChangeTargetOutfit: HumanOutfitId | null = null;
+  wardrobeChangeSwapped = false;
+  wardrobeChangeTimer = 0;
+  wardrobeChangeHardTimeout = 0;
+  wardrobeChangeCooldown = 96;
+  dirtyHamperItems: DirtyLaundryItem[] = [];
+
   /** Returns true if `agentId` is currently holding/waving or playing with the Cat Feather Stick Toy. */
   isAgentInFeatherWand(agentId: string): boolean {
     return (
@@ -1186,6 +1212,7 @@ export class ActivityState {
     this.tvWatchCooldown = Math.max(this.tvWatchCooldown, b + 14.0);
     this.sofaGamingCooldown = Math.max(this.sofaGamingCooldown, b + 14.5);
     this.humanQuirkCooldown = Math.max(this.humanQuirkCooldown, b + 4.5);
+    this.wardrobeChangeCooldown = Math.max(this.wardrobeChangeCooldown, b + 15.0);
   }
 
   getAutoCooldownSnapshot(): Record<string, number> {
@@ -1220,6 +1247,7 @@ export class ActivityState {
       tvWatch: this.tvWatchCooldown,
       sofaGaming: this.sofaGamingCooldown,
       humanQuirks: this.humanQuirkCooldown,
+      clothesChange: this.wardrobeChangeCooldown,
     };
   }
 
@@ -1255,6 +1283,7 @@ export class ActivityState {
     this.tvWatchCooldown = 0;
     this.sofaGamingCooldown = 0;
     this.humanQuirkCooldown = 0;
+    this.wardrobeChangeCooldown = 0;
   }
 
   /** Live phase snapshot for every household routine (powers Test Harness live monitor). */
@@ -1338,6 +1367,12 @@ export class ActivityState {
         this.humanQuirkPhase !== 'idle'
           ? `${this.humanQuirkPhase}(${this.humanQuirkKind ?? '?'})`
           : 'idle',
+      clothesChange:
+        this.wardrobeChangePhase !== 'idle'
+          ? `${this.wardrobeChangePhase}(${this.wardrobeChangeTargetOutfit ?? '?'})`
+          : this.dirtyHamperItems.length > 0
+            ? `hamper(${this.dirtyHamperItems.length})`
+            : 'idle',
     };
   }
 }
@@ -1457,4 +1492,5 @@ export interface ActivityHost {
     vacateSeat?: boolean
   ): void;
   teardownHumanQuirk(): void;
+  teardownClothesChange(grid?: NavGrid, allAgents?: readonly CharacterAgent[]): void;
 }

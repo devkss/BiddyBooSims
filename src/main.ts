@@ -36,6 +36,7 @@ import { CharacterRig, type HouseholdCharacterId } from './render/CharacterRig';
 import { FurnitureCutawayController } from './render/FurnitureCutaway';
 import { createFurnitureMeshGroup } from './render/FurnitureMesh';
 import { animateMiloCowerBlanket, setMiloBlanketMode } from './render/models/householdProps';
+import { updateWashingBasketFillMesh } from './render/models/bedroomSuite';
 import { disposeObject3D } from './render/resourceManager';
 import { ActorRegistry } from './sim/ActorRegistry';
 import { AgentLeaseManager } from './sim/AgentLeaseManager';
@@ -157,6 +158,16 @@ function syncFurnitureMeshTransform(placed: PlacedObject): void {
   }
 }
 
+let washingBasketFillCount = 0;
+function applyWashingBasketFill(): void {
+  for (const placed of worldRegistry.getAll()) {
+    if (placed.def.defId === 'washing_basket') {
+      const mesh = furnitureMeshes.get(placed.instanceId);
+      if (mesh) updateWashingBasketFillMesh(mesh, washingBasketFillCount);
+    }
+  }
+}
+
 function rebuildAllFurnitureMeshes(): void {
   furnitureCutaway.clear();
   for (const mesh of furnitureMeshes.values()) {
@@ -170,6 +181,7 @@ function rebuildAllFurnitureMeshes(): void {
     dollhouse.floorContainers[placed.floor].add(group);
     syncFurnitureMeshTransform(placed);
   }
+  applyWashingBasketFill();
 }
 
 rebuildAllFurnitureMeshes();
@@ -333,6 +345,7 @@ const liveVfxState: ReplayVfxSnapshot = {
   tvTwoPlayer: false,
   arcadeScreenMode: 'attract',
   pcScreenMode: 'screensaver',
+  hamperFillCount: 0,
 };
 for (const sceneDef of HAMMER_SCENES) {
   setSceneDirector.registerScene(sceneDef);
@@ -525,6 +538,14 @@ const activityCallbacks: ActivityCallbacks = {
       sinkPos: state.sinkPos ? { ...state.sinkPos } : undefined,
     };
     dollhouse.setDirtySinkVFX(state);
+  },
+  triggerOutfitChangePuff: (pos, floor) => {
+    dollhouse.triggerOutfitChangePuff(pos, floor);
+  },
+  setWashingBasketFill: (count) => {
+    washingBasketFillCount = count;
+    liveVfxState.hamperFillCount = count;
+    applyWashingBasketFill();
   },
 };
 
@@ -943,6 +964,7 @@ const hud = new HudController({
     petDirector.cancelAll(billieAgent, miloAgent, rajaAgent);
     activityDirector.cancelAll(activityAgents, worldRegistry, activityCallbacks, navGrid);
     activityDirector.clearDirtySink(activityCallbacks);
+    activityDirector.clearDirtyHamper(activityCallbacks);
     dollhouse.clearGardenFlowers();
     isSyncingExternalLayout = true;
     worldRegistry.loadPlacements(INITIAL_PLACEMENTS, true);
@@ -1121,6 +1143,7 @@ const buildTool = new BuildModeTool(dollhouse.scene, worldRegistry, furnitureMes
       for (const item of worldRegistry.getAll()) {
         syncFurnitureMeshTransform(item);
       }
+      applyWashingBasketFill();
       refreshCatalogPlacedCounts();
       hud.showToast(
         isNew
@@ -1625,6 +1648,10 @@ function stepLiveSimulation(dt: number, syncVisuals: boolean, snapLive = false):
       rig.setCarriedItem(agent.carriedItem);
       rig.setSmoking(agent.isSmoking);
       rig.setKandyTrousersDown(agent.kandyTrousersDown);
+      if (agent.species === 'human') {
+        rig.setOutfit(agent.outfit);
+        rig.setPrivacyBlur(agent.privacyBlur);
+      }
       rig.setKandyAction(
         agent.kandyAction !== 'none'
           ? agent.kandyAction

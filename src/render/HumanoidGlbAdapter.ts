@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { getHumanOutfitSpec, type HumanOutfitId } from '../config/outfits';
 import type { AgentActivityState } from '../sim/CharacterAgent';
 import type {
   CarriedPropKind,
@@ -9,6 +10,15 @@ import type {
   RigClipName,
   ScenePose,
 } from './CharacterRig';
+import {
+  applyGlbHumanOutfitState,
+  buildGlbOutfitAttachments,
+  partitionGlbOutfitMesh,
+  updateSimsPrivacyBlurGroup,
+  type GlbOutfitAttachments,
+  type PartitionedGlbOutfitMesh,
+} from './CharacterOutfitSystem';
+import { buildLaundryBundleMesh } from './models/bedroomSuite';
 import { loadGltfShared } from './gltfAssetPool';
 import {
   animateHeldCatFeatherWand,
@@ -217,6 +227,10 @@ export interface HumanoidUpdateState {
   isStartled: boolean;
   isInAwe: boolean;
   trousersDown: boolean;
+  /** Active human wardrobe outfit (V2.61 CharacterOutfitSystem) */
+  outfit?: HumanOutfitId;
+  /** Animated 3D Sims pixel privacy blur (V2.61 / M5 Shower) */
+  privacyBlur?: boolean;
   /** Optional relative peer look-at yaw in radians (-0.42..+0.42) from LayeredIdleSystem. */
   lookAtYaw?: number;
   /** Snap smoothed blends & clip transitions immediately (used for paused Replay scrubbing & Live resume). */
@@ -444,6 +458,7 @@ export class HumanoidGlbAdapter {
   private heldGlassesProp: THREE.Group | null = null;
   private heldGamepadP1: THREE.Group | null = null;
   private heldGamepadP2: THREE.Group | null = null;
+  private heldLaundryBundle: THREE.Group | null = null;
   private readonly cigRestQuat = new THREE.Quaternion().setFromEuler(
     new THREE.Euler(0.35, -0.22, 0.2, 'XYZ')
   );
@@ -457,17 +472,27 @@ export class HumanoidGlbAdapter {
   private thorHeadGroup: THREE.Group | null = null;
   private headwearMeshes: THREE.Object3D[] = [];
   private builtInGlassesMeshes: THREE.Object3D[] = [];
+  private builtInShoeMeshes: THREE.Mesh[] = [];
   private hasBuiltInGlasses = false;
   private readonly showDefaultGlasses: boolean;
   private glassesGroup: THREE.Group | null = null;
 
-  // 3D Avaturn toilet trousers-down support (hides jeans below waist, shows modest boxers + bunched ankle cuffs!)
-  private outfitSkinnedMesh: THREE.SkinnedMesh | null = null;
-  private outfitFullIndex: THREE.BufferAttribute | null = null;
-  private outfitHoodieOnlyIndex: THREE.BufferAttribute | null = null;
+  // 3D Avaturn outfit partitioning (V2.61 Bigger Wardrobe + toilet trousers-down + Sims privacy blur!)
+  private partitionedOutfit: PartitionedGlbOutfitMesh | null = null;
+  // Legacy V2.47 quantized-mesh compatibility aliases synced inside `prepareOutfitTrousersSplit`
+  protected outfitSkinnedMesh: THREE.SkinnedMesh | null = null;
+  protected outfitHoodieOnlyIndex: THREE.BufferAttribute | null = null;
+  protected outfitFullIndex: THREE.BufferAttribute | null = null;
+  private outfitAttachments: GlbOutfitAttachments | null = null;
   private boxerShortsGroup: THREE.Group | null = null;
   private bunchedTrousersGroups: THREE.Group[] = [];
+  private toiletAnkleFoldGroups: THREE.Group[] = [];
+  private toiletTrouserMat: THREE.MeshStandardMaterial | null = null;
+  private toiletTrouserFoldMat: THREE.MeshStandardMaterial | null = null;
   private lastTrousersDown = false;
+  private lastOutfitId: HumanOutfitId = 'default_hoodie_jeans';
+  private lastPrivacyBlur = false;
+  private lastOutfitThor = false;
 
   private smoothMouthOpen = 0;
   private smoothMouthSmile = 0.14;
@@ -571,6 +596,18 @@ export class HumanoidGlbAdapter {
           this.hasBuiltInGlasses = true;
           this.builtInGlassesMeshes.push(obj);
         }
+        if (obj.name.toLowerCase().includes('shoe')) {
+          this.builtInShoeMeshes.push(obj);
+        }
+        // Gently brighten & calibrate skin/hair/clothing PBR materials for dollhouse lighting FIRST
+        // so `prepareOutfitTrousersSplit` copies calibrated `normalScale` & `aoMap` onto `topMat`/`bottomMat`!
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) {
+          if (m instanceof THREE.MeshStandardMaterial) {
+            polishHumanoidMaterial(obj.name, m);
+          }
+        }
+
         if (
           !this.isFullCostumeModel &&
           obj instanceof THREE.SkinnedMesh &&
@@ -578,14 +615,6 @@ export class HumanoidGlbAdapter {
           obj.geometry.index
         ) {
           this.prepareOutfitTrousersSplit(obj);
-        }
-
-        // Gently brighten & calibrate skin/hair/clothing PBR materials for dollhouse lighting
-        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-        for (const m of mats) {
-          if (m instanceof THREE.MeshStandardMaterial) {
-            polishHumanoidMaterial(obj.name, m);
-          }
         }
 
         // Collect facial blendshapes (supports ReadyPlayerMe `mouthOpen`/`mouthSmile` AND ARKit `jawOpen`/`mouthSmileLeft`/`mouthSmileRight`)
@@ -1498,6 +1527,16 @@ export class HumanoidGlbAdapter {
       padP2.visible = false;
       anchor.add(padP2);
       this.heldGamepadP2 = padP2;
+
+      // 11. V2.61 Held Worn/Folded Laundry Bundle (carried to Bedroom 1 Washing Basket & Laundry runs!)
+      const laundry = buildLaundryBundleMesh();
+      laundry.name = 'GlbKandy_LaundryBundle';
+      laundry.position.set(0.015, 0.045, 0.042);
+      laundry.rotation.set(0.14, 0.15, 0);
+      laundry.scale.setScalar(0.92);
+      laundry.visible = false;
+      anchor.add(laundry);
+      this.heldLaundryBundle = laundry;
     }
 
     // ---- LEFT HAND PROP (Toilet Paper during toilet_wipe) ----
@@ -1627,12 +1666,15 @@ export class HumanoidGlbAdapter {
     if (!this.isFullCostumeModel) {
       const denimMat = stdMat(0x38597a, 0.84, 0.04);
       const denimFoldMat = stdMat(0x2b4560, 0.88, 0.04);
+      this.toiletTrouserMat = denimMat;
+      this.toiletTrouserFoldMat = denimFoldMat;
+      // Matched closely to Avaturn Kandy's real GLB hands & neck skin warmth (avoiding bright orange tint!)
       const bareSkinMat = new THREE.MeshStandardMaterial({
-        color: 0xb87248,
-        roughness: 0.68,
+        color: 0xb58264,
+        roughness: 0.76,
         metalness: 0.0,
-        emissive: 0x8f502d,
-        emissiveIntensity: 0.16,
+        emissive: 0x5c3721,
+        emissiveIntensity: 0.08,
       });
       // Exact same material & color as Kandy's bare legs so underwear blends seamlessly!
       const boxerMat = bareSkinMat;
@@ -1734,7 +1776,11 @@ export class HumanoidGlbAdapter {
         bareShin.receiveShadow = true;
         shinGroup.add(bareShin);
 
-        // 3 stacked organic rumpled denim folds bunched cleanly around each ankle right above the trainers!
+        // 3 stacked organic rumpled trouser folds bunched cleanly around each ankle right above the shoes!
+        // Placed in a dedicated child group so gym shorts & shower mode never sprout ankle trouser cuffs,
+        // and tinted dynamically to the active outfit's `bottomHex` (jeans, chinos, black/navy joggers)!
+        const ankleFolds = new THREE.Group();
+        ankleFolds.name = `GlbKandy_TrouserAnkleFolds_${legKey}`;
         const ankleY = shinLen - 0.068;
         const fold1 = new THREE.Mesh(new THREE.TorusGeometry(0.072, 0.032, 10, 18), denimMat);
         fold1.rotation.x = Math.PI / 2;
@@ -1745,66 +1791,36 @@ export class HumanoidGlbAdapter {
         const fold3 = new THREE.Mesh(new THREE.TorusGeometry(0.076, 0.03, 10, 18), denimMat);
         fold3.rotation.x = Math.PI / 2 - 0.07;
         fold3.position.y = ankleY - 0.028;
-        shinGroup.add(fold1, fold2, fold3);
+        ankleFolds.add(fold1, fold2, fold3);
+        shinGroup.add(ankleFolds);
+        this.toiletAnkleFoldGroups.push(ankleFolds);
 
         legBone.add(shinGroup);
         this.bunchedTrousersGroups.push(shinGroup);
       }
+
+      // V2.61 Multi-Outfit Wardrobe & Sims Privacy Blur attachments (bare forearms/upper arms/torso/shins, Man Utd crest, slippers, bare feet!)
+      this.outfitAttachments = buildGlbOutfitAttachments(
+        this.modelRoot,
+        this.bones,
+        this.builtInShoeMeshes,
+        bareSkinMat
+      );
     }
   }
 
   /**
-   * Splits a combined Avaturn outfit mesh (`avaturn_look_0`) into full indices vs hoodie-only
-   * indices using bone skin weights so Kandy can cleanly pull his jeans down on the loo!
+   * Partitions Avaturn's merged outfit `SkinnedMesh` into 5 clean anatomical regions
+   * (upper torso, upper sleeves, forearm sleeves, upper legs, lower legs) while keeping
+   * legacy `outfitSkinnedMesh`, `outfitFullIndex`, and `outfitHoodieOnlyIndex` fields synced.
    */
   private prepareOutfitTrousersSplit(mesh: THREE.SkinnedMesh): void {
-    const geom = mesh.geometry;
-    const idxAttr = geom.index;
-    const posAttr = geom.attributes.position as THREE.BufferAttribute | undefined;
-    const skinIdx = geom.attributes.skinIndex as THREE.BufferAttribute | undefined;
-    const skinWgt = geom.attributes.skinWeight as THREE.BufferAttribute | undefined;
-    if (!idxAttr || !posAttr || !skinIdx || !skinWgt || !mesh.skeleton) return;
-
-    const legJointSet = new Set<number>();
-    mesh.skeleton.bones.forEach((b, i) => {
-      if (/upleg|leg|foot|toe/i.test(b.name)) {
-        legJointSet.add(i);
-      }
-    });
-    if (legJointSet.size === 0) return;
-
-    const isJeansVert = new Uint8Array(posAttr.count);
-    const tmpVert = new THREE.Vector3();
-    for (let v = 0; v < posAttr.count; v++) {
-      let legW = 0;
-      if (legJointSet.has(skinIdx.getX(v))) legW += skinWgt.getX(v);
-      if (legJointSet.has(skinIdx.getY(v))) legW += skinWgt.getY(v);
-      if (legJointSet.has(skinIdx.getZ(v))) legW += skinWgt.getZ(v);
-      if (legJointSet.has(skinIdx.getW(v))) legW += skinWgt.getW(v);
-      // Use applyBoneTransform so KHR_mesh_quantization normalized [-1, 1] vertices
-      // evaluate at true metric bind-pose Y rather than raw quantized buffer coordinates!
-      tmpVert.fromBufferAttribute(posAttr, v);
-      mesh.applyBoneTransform(v, tmpVert);
-      if (legW > 0.35 || tmpVert.y < 0.87) {
-        isJeansVert[v] = 1;
-      }
-    }
-
-    const hoodieTris: number[] = [];
-    for (let i = 0; i < idxAttr.count; i += 3) {
-      const a = idxAttr.getX(i);
-      const b = idxAttr.getX(i + 1);
-      const c = idxAttr.getX(i + 2);
-      if (!isJeansVert[a] && !isJeansVert[b] && !isJeansVert[c]) {
-        hoodieTris.push(a, b, c);
-      }
-    }
-    if (hoodieTris.length > 0 && hoodieTris.length < idxAttr.count) {
-      this.outfitSkinnedMesh = mesh;
-      this.outfitFullIndex = idxAttr;
-      const TypedArr = idxAttr.array instanceof Uint32Array ? Uint32Array : Uint16Array;
-      this.outfitHoodieOnlyIndex = new THREE.BufferAttribute(new TypedArr(hoodieTris), 1);
-    }
+    const partitioned = partitionGlbOutfitMesh(mesh);
+    if (!partitioned) return;
+    this.partitionedOutfit = partitioned;
+    this.outfitSkinnedMesh = mesh;
+    this.outfitFullIndex = partitioned.masks.full.index;
+    this.outfitHoodieOnlyIndex = partitioned.masks.hoodie_only_toilet.index;
   }
 
   /**
@@ -2083,7 +2099,20 @@ export class HumanoidGlbAdapter {
     if (Math.abs(this.sitYOffset - targetSitOffsetY) < 0.002) {
       this.sitYOffset = targetSitOffsetY;
     }
-    this.modelRoot.position.y = this.baseModelY + this.sitYOffset;
+    // Brisk Sims 360° spin-change rotation & mini-hop during `change_clothes_spin`!
+    let spinHopY = 0;
+    let spinYaw = 0;
+    if (p.kandyAction === 'change_clothes_spin') {
+      const u = Math.min(1, (p.kandyActionElapsed % 1.6) / 1.6);
+      if (u > 0.14 && u < 0.78) {
+        const s = (u - 0.14) / 0.64;
+        const ease = s * s * (3 - 2 * s);
+        spinYaw = ease * Math.PI * 2;
+        spinHopY = Math.sin(s * Math.PI) * 0.085;
+      }
+    }
+    this.modelRoot.position.y = this.baseModelY + this.sitYOffset + spinHopY;
+    this.modelRoot.rotation.y = spinYaw;
 
     // 2. Fallback procedural Sit & Nap overrides ONLY when mocap clips are not loaded!
     const sitK = snap ? 1 : 1 - Math.exp(-10 * p.dt);
@@ -2395,6 +2424,9 @@ export class HumanoidGlbAdapter {
     if (this.heldGamepadP2) {
       this.heldGamepadP2.visible = p.carriedItem === 'gamepad_p2';
     }
+    if (this.heldLaundryBundle) {
+      this.heldLaundryBundle.visible = p.carriedItem === 'laundry_bundle';
+    }
     if (this.heldLeftVrHeadset) {
       this.heldLeftVrHeadset.visible = vrHeadsetCarried;
     }
@@ -2498,7 +2530,8 @@ export class HumanoidGlbAdapter {
           p.carriedItem === 'smartphone' ||
           p.carriedItem === 'vr_gear' ||
           p.carriedItem === 'vr_controllers' ||
-          p.carriedItem === 'feather_wand')
+          p.carriedItem === 'feather_wand' ||
+          p.carriedItem === 'laundry_bundle')
       ) {
         this.setBoneCharPose('RightArm', -0.34, 0.06, -0.1, carryWeight, true);
         this.setBoneCharPose('RightForeArm', -1.32, 0.08, 0, carryWeight, true);
@@ -2542,22 +2575,50 @@ export class HumanoidGlbAdapter {
       this.straightenRightWrist(this.actionBlend);
     }
 
-    // 6b. Toilet Trousers-Down toggle on 3D Avaturn Kandy (hoodie stays on, jeans swap to modest boxers + bunched ankle cuffs!)
+    // 6b. V2.61 CharacterOutfitSystem + Toilet Trousers-Down + Animated Sims Pixel Privacy Blur
+    const desiredOutfit: HumanOutfitId = p.outfit ?? 'default_hoodie_jeans';
     const showTrousersDown = p.trousersDown && !p.isThorCostume && !this.isFullCostumeModel;
-    if (showTrousersDown !== this.lastTrousersDown) {
+    const wantBlur = Boolean(p.privacyBlur) && !p.isThorCostume && !this.isFullCostumeModel;
+    if (
+      showTrousersDown !== this.lastTrousersDown ||
+      desiredOutfit !== this.lastOutfitId ||
+      wantBlur !== this.lastPrivacyBlur ||
+      p.isThorCostume !== this.lastOutfitThor
+    ) {
       this.lastTrousersDown = showTrousersDown;
-      if (this.outfitSkinnedMesh && this.outfitFullIndex && this.outfitHoodieOnlyIndex) {
-        this.outfitSkinnedMesh.geometry.setIndex(
-          showTrousersDown ? this.outfitHoodieOnlyIndex : this.outfitFullIndex
-        );
+      this.lastOutfitId = desiredOutfit;
+      this.lastPrivacyBlur = wantBlur;
+      this.lastOutfitThor = p.isThorCostume;
+      applyGlbHumanOutfitState(
+        this.partitionedOutfit,
+        this.outfitAttachments,
+        this.builtInShoeMeshes,
+        desiredOutfit,
+        showTrousersDown,
+        wantBlur,
+        p.isThorCostume || this.isFullCostumeModel
+      );
+      const spec = getHumanOutfitSpec(desiredOutfit);
+      const isBareNude = spec.bottomKind === 'bare_nude';
+      const hasLongTrousers =
+        spec.bottomKind === 'jeans' ||
+        spec.bottomKind === 'joggers' ||
+        spec.bottomKind === 'chinos';
+      if (this.toiletTrouserMat && this.toiletTrouserFoldMat) {
+        this.toiletTrouserMat.color.setHex(spec.bottomHex);
+        this.toiletTrouserFoldMat.color.setHex(spec.bottomHex).multiplyScalar(0.76);
       }
       if (this.boxerShortsGroup) {
-        this.boxerShortsGroup.visible = showTrousersDown;
+        this.boxerShortsGroup.visible = showTrousersDown && !isBareNude;
       }
       for (const cuff of this.bunchedTrousersGroups) {
-        cuff.visible = showTrousersDown;
+        cuff.visible = showTrousersDown && !isBareNude;
+      }
+      for (const folds of this.toiletAnkleFoldGroups) {
+        folds.visible = showTrousersDown && hasLongTrousers;
       }
     }
+    updateSimsPrivacyBlurGroup(this.outfitAttachments?.privacyBlur ?? null, p.elapsed);
 
     // 7. Thor Costume overlays (only on non-costume everyday model; sculpted 3D Thor GLB already has full helmet & cape!)
     if (this.thorTorsoGroup) {
@@ -2804,5 +2865,29 @@ export class HumanoidGlbAdapter {
 
     // Keep world matrices crisp for socket world-position queries
     _tmpVecB.set(0, 0, 0);
+  }
+
+  /**
+   * Restores original GLB materials onto live meshes (so `disposeObject3D(this.root)` frees them
+   * cleanly without leaking detached WebP textures) and disposes all outfit-cloned materials/textures!
+   */
+  disposeExtraResources(): void {
+    if (this.partitionedOutfit) {
+      this.partitionedOutfit.mesh.material = this.partitionedOutfit.originalMaterial;
+      this.partitionedOutfit.mesh.geometry.setIndex(this.partitionedOutfit.masks.full.index);
+      this.partitionedOutfit.lumMap?.dispose();
+      this.partitionedOutfit.topMat.dispose();
+      this.partitionedOutfit.bottomMat.dispose();
+      this.partitionedOutfit = null;
+    }
+    if (this.outfitAttachments) {
+      for (const [sm, orig] of this.outfitAttachments.originalShoeMats.entries()) {
+        sm.material = orig;
+      }
+      this.outfitAttachments.originalShoeMats.clear();
+      this.outfitAttachments.shoeAltMat.dispose();
+      this.outfitAttachments.gymShortTrimMat.dispose();
+      this.outfitAttachments = null;
+    }
   }
 }

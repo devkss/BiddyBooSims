@@ -37,6 +37,7 @@ import {
   type PathWaypoint,
 } from './Pathfinder';
 import { computeSteeringStep, dampAngle, type SteeringBody } from './Steering';
+import type { HumanOutfitId } from '../config/outfits';
 import type { ResolvedInteractionSlot, WorldRegistry } from './WorldRegistry';
 
 export type AgentActivityState =
@@ -89,6 +90,10 @@ export class CharacterAgent {
   isSmoking = false;
   /** True while Kandy's trousers are pulled down around his ankles during seated toilet routine */
   kandyTrousersDown = false;
+  /** Active human wardrobe outfit (V2.61 Bigger Wardrobe) */
+  outfit: HumanOutfitId = 'default_hoodie_jeans';
+  /** True while animated Sims pixel privacy blur is active (M5 Shower / Wardrobe transitions) */
+  privacyBlur = false;
   /** Active Kandy bathroom/coffee/spray routine animation pose synced directly to CharacterRig */
   kandyAction: KandyRoutineAction = 'none';
   /** Active Milo routine animation pose (teddy hump / happy prance) synced directly to CharacterRig */

@@ -1,3 +1,7 @@
+import {
+  HUMAN_OUTFITS,
+  type HumanOutfitId,
+} from '../../config/outfits';
 import type { MonitorScreenMode } from '../../render/models/pcPedestalDesk';
 import {
   ALL_SOFA_GAMES,
@@ -34,6 +38,8 @@ export interface ObjectMenuContext {
   setWallTvMode?(mode: TvScreenMode): void;
   triggerWatchTv?(agent: CharacterAgent, channel?: TvChannelKind): void;
   triggerSofaGaming?(agent: CharacterAgent, gameKind?: SofaGameKind): void;
+  triggerClothesChange?(agent: CharacterAgent, targetOutfit?: HumanOutfitId): void;
+  dirtyHamperCount?: number;
 }
 
 export type ObjectMenuHandler = (ctx: ObjectMenuContext) => boolean;
@@ -186,6 +192,102 @@ export function registerModularObjectMenus(registry: ObjectMenuRegistry): void {
 
     if (actions.length === 0) return false;
     hud.showActionMenu(event.clientX, event.clientY, '🛋️ Navy Leather Sofa', actions);
+    return true;
+  });
+
+  // Bedroom 1 Wardrobes (`white_closed_wardrobe` & `white_open_wardrobe`): full Bigger Wardrobe outfit picker!
+  const openWardrobeMenu: ObjectMenuHandler = (ctx) => {
+    const {
+      event,
+      clickedObj,
+      activeAgent,
+      worldRegistry,
+      hud,
+      queueDirectSlotAction,
+      triggerClothesChange,
+    } = ctx;
+    const actions: ObjectMenuAction[] = [];
+
+    if (activeAgent.species === 'human' && triggerClothesChange) {
+      actions.push({
+        label: `✨ ${activeAgent.displayName}: Pick Fresh Outfit (Surprise!)`,
+        onClick: () => triggerClothesChange(activeAgent),
+      });
+      const quickOutfits: HumanOutfitId[] = [
+        'man_utd_matchday',
+        'man_utd_hoodie_jeans',
+        'white_tee_chinos',
+        'navy_tee_jeans',
+        'navy_hoodie_black_joggers',
+        'charcoal_hoodie_navy_joggers',
+        'sage_tee_navy_joggers',
+        'cosy_hoodie_slippers',
+        'gym_shorts',
+        'default_hoodie_jeans',
+      ];
+      for (const oid of quickOutfits) {
+        const spec = HUMAN_OUTFITS[oid];
+        const wearing = activeAgent.outfit === oid;
+        actions.push({
+          label: `${spec.emoji} Change → ${spec.label}${wearing ? ' (Wearing)' : ''}`,
+          disabled: wearing,
+          onClick: () => triggerClothesChange(activeAgent, oid),
+        });
+      }
+    }
+
+    for (const slot of worldRegistry.resolveSlots(clickedObj, activeAgent.species)) {
+      actions.push({
+        label: slot.label,
+        onClick: () => queueDirectSlotAction(activeAgent, slot.objectId, slot.slotId, slot.label),
+      });
+    }
+
+    if (actions.length === 0) return false;
+    hud.showActionMenu(
+      event.clientX,
+      event.clientY,
+      clickedObj.def.defId === 'white_closed_wardrobe'
+        ? '🚪 Bedroom Wardrobe — Bigger Outfit Collection'
+        : '📚 Open Alcove Wardrobe',
+      actions
+    );
+    return true;
+  };
+  registry.register('white_closed_wardrobe', openWardrobeMenu);
+  registry.register('white_open_wardrobe', openWardrobeMenu);
+
+  // Bedroom 1 Woven Washing Basket (`washing_basket`)
+  registry.register('washing_basket', (ctx) => {
+    const {
+      event,
+      clickedObj,
+      activeAgent,
+      worldRegistry,
+      hud,
+      queueDirectSlotAction,
+      triggerClothesChange,
+      dirtyHamperCount = 0,
+    } = ctx;
+    const actions: ObjectMenuAction[] = [];
+    if (activeAgent.species === 'human' && triggerClothesChange) {
+      actions.push({
+        label: `👕 Change Clothes & Toss Old Outfit in Basket`,
+        onClick: () => triggerClothesChange(activeAgent),
+      });
+    }
+    for (const slot of worldRegistry.resolveSlots(clickedObj, activeAgent.species)) {
+      actions.push({
+        label: `🧺 ${slot.label}`,
+        onClick: () => queueDirectSlotAction(activeAgent, slot.objectId, slot.slotId, slot.label),
+      });
+    }
+    if (actions.length === 0) return false;
+    const title =
+      dirtyHamperCount > 0
+        ? `🧺 Washing Basket (${dirtyHamperCount} dirty item${dirtyHamperCount === 1 ? '' : 's'})`
+        : '🧺 Washing Basket (Empty)';
+    hud.showActionMenu(event.clientX, event.clientY, title, actions);
     return true;
   });
 }

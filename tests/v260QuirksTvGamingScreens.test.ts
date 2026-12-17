@@ -341,7 +341,7 @@ describe('V2.60 Milestone 2 — Human Micro-Idle Quirks, 6Hz Unified Screens, Li
     actions[actions.length - 1].onClick();
     expect(modes).toContain('off');
 
-    expect(APP_VERSION).toBe('V2.60');
+    expect(APP_VERSION).toMatch(/^V2\.\d+/);
   });
 
   it('enforces V2.60 Pro Review invariants: visitor teardown, 2P P2-abort fallback, TV reset, Gavin shades, occlusion & shared textures', () => {

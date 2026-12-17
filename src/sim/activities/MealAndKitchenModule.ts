@@ -1090,6 +1090,7 @@ export class MealAndKitchenModule {
       (s.sofaGamingPhase !== 'idle' &&
         (s.sofaGamingPlayer1?.id === 'kandy' || s.sofaGamingPlayer2?.id === 'kandy')) ||
       (s.humanQuirkPhase !== 'idle' && s.humanQuirkAgent?.id === 'kandy') ||
+      (s.wardrobeChangePhase !== 'idle' && s.wardrobeChangeAgent?.id === 'kandy') ||
       s.raniSwatKandyActive ||
       s.isAgentInFeatherWand('kandy') ||
       (s.bellyPhase !== 'idle' && s.bellyHelperId === 'kandy') ||

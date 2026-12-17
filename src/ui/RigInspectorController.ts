@@ -7,6 +7,12 @@ import {
   type CastMemberId,
 } from '../config/castRegistry';
 import {
+  ALL_HUMAN_OUTFIT_IDS,
+  HUMAN_OUTFITS,
+  getHumanOutfitSpec,
+  type HumanOutfitId,
+} from '../config/outfits';
+import {
   ALL_ACTIVITY_STATES,
   ALL_CARRIED_PROPS,
   ALL_CAT_ACTIONS,
@@ -115,6 +121,8 @@ export class RigInspectorController {
   private carriedProp: CarriedPropKind = 'none';
   private scenePose: ScenePose = 'none';
   private costume: CostumeKind = 'normal';
+  private outfit: HumanOutfitId = 'default_hoodie_jeans';
+  private privacyBlur = false;
   private useGlb = true;
   private showSkeleton = false;
   private showGrid = true;
@@ -219,6 +227,10 @@ export class RigInspectorController {
     const costumeOpts = ALL_COSTUMES.map(
       (c) => `<option value="${c}">${humanizeToken(c)}</option>`
     ).join('');
+    const outfitOpts = ALL_HUMAN_OUTFIT_IDS.map((o) => {
+      const spec = HUMAN_OUTFITS[o];
+      return `<option value="${o}"${o === this.outfit ? ' selected' : ''}>${spec.emoji} ${spec.shortLabel}</option>`;
+    }).join('');
 
     overlay.innerHTML = `
       <div class="rig-inspector-shell">
@@ -276,6 +288,11 @@ export class RigInspectorController {
             </label>
 
             <label class="rig-field">
+              <span>Wardrobe Outfit (Humans)</span>
+              <select id="rig-sel-outfit">${outfitOpts}</select>
+            </label>
+
+            <label class="rig-field">
               <span>Costume</span>
               <select id="rig-sel-costume">${costumeOpts}</select>
             </label>
@@ -289,6 +306,7 @@ export class RigInspectorController {
               <label><input id="rig-chk-zoomies" type="checkbox" /> Zoomies</label>
               <label><input id="rig-chk-smoke" type="checkbox" /> Smoking</label>
               <label><input id="rig-chk-trousers" type="checkbox" /> Trousers ↓</label>
+              <label><input id="rig-chk-blur" type="checkbox" /> Privacy Blur</label>
               <label><input id="rig-chk-angry" type="checkbox" /> Angry 💢</label>
               <label><input id="rig-chk-startled" type="checkbox" /> Startled</label>
               <label><input id="rig-chk-awe" type="checkbox" /> In Awe ✨</label>
@@ -375,6 +393,8 @@ export class RigInspectorController {
       this.carriedProp = 'none';
       this.scenePose = 'none';
       this.costume = 'normal';
+      this.outfit = 'default_hoodie_jeans';
+      this.privacyBlur = false;
       this.isSmoking = false;
       this.trousersDown = false;
       this.scrubSec = 0;
@@ -469,6 +489,14 @@ export class RigInspectorController {
       this.scenePose = (e.target as HTMLSelectElement).value as ScenePose;
       this.applyRigProps(false);
     });
+    overlay.querySelector('#rig-sel-outfit')?.addEventListener('change', (e) => {
+      this.outfit = (e.target as HTMLSelectElement).value as HumanOutfitId;
+      const spec = getHumanOutfitSpec(this.outfit);
+      this.privacyBlur = Boolean(spec.requiresPrivacyBlur);
+      const blurChk = overlay.querySelector('#rig-chk-blur') as HTMLInputElement | null;
+      if (blurChk) blurChk.checked = this.privacyBlur;
+      this.applyRigProps(false);
+    });
     overlay.querySelector('#rig-sel-costume')?.addEventListener('change', (e) => {
       this.costume = (e.target as HTMLSelectElement).value as CostumeKind;
       this.applyRigProps(false);
@@ -491,6 +519,7 @@ export class RigInspectorController {
     bindChk('#rig-chk-zoomies', (v) => (this.zoomies = v));
     bindChk('#rig-chk-smoke', (v) => (this.isSmoking = v));
     bindChk('#rig-chk-trousers', (v) => (this.trousersDown = v));
+    bindChk('#rig-chk-blur', (v) => (this.privacyBlur = v));
     bindChk('#rig-chk-angry', (v) => (this.isAngry = v));
     bindChk('#rig-chk-startled', (v) => (this.isStartled = v));
     bindChk('#rig-chk-awe', (v) => (this.isInAwe = v));
@@ -502,6 +531,8 @@ export class RigInspectorController {
       this.carriedProp = 'none';
       this.scenePose = 'none';
       this.costume = 'normal';
+      this.outfit = 'default_hoodie_jeans';
+      this.privacyBlur = false;
       this.isSmoking = false;
       this.trousersDown = false;
       this.isAngry = false;
@@ -566,6 +597,7 @@ export class RigInspectorController {
     setVal('#rig-sel-action', this.routineAction);
     setVal('#rig-sel-prop', this.carriedProp);
     setVal('#rig-sel-pose', this.scenePose);
+    setVal('#rig-sel-outfit', this.outfit);
     setVal('#rig-sel-costume', this.costume);
     setVal('#rig-look-yaw', String(this.lookAtYaw));
     const lookValEl = overlay.querySelector('#rig-look-val');
@@ -573,6 +605,7 @@ export class RigInspectorController {
     setChk('#rig-chk-zoomies', this.zoomies);
     setChk('#rig-chk-smoke', this.isSmoking);
     setChk('#rig-chk-trousers', this.trousersDown);
+    setChk('#rig-chk-blur', this.privacyBlur);
     setChk('#rig-chk-angry', this.isAngry);
     setChk('#rig-chk-startled', this.isStartled);
     setChk('#rig-chk-awe', this.isInAwe);
@@ -755,6 +788,8 @@ export class RigInspectorController {
       this.rig.setCatAction(this.routineAction as CatRoutineAction);
     }
     this.rig.setCostume(this.costume);
+    this.rig.setOutfit(this.outfit);
+    this.rig.setPrivacyBlur(this.privacyBlur);
     this.rig.setScenePose(this.scenePose);
     this.rig.setAngry(this.isAngry);
     this.rig.setStartled(this.isStartled);
@@ -779,9 +814,9 @@ export class RigInspectorController {
     if (!this.camera || !this.controls) return;
     const desc = getCastDescriptor(this.charId);
     const isHuman = desc.species === 'human';
-    const h = isHuman ? desc.targetHeight : desc.species === 'dog' ? 0.56 : 0.62;
-    const midY = h * 0.52;
-    const dist = isHuman ? 2.55 : 1.42;
+    const h = isHuman ? Math.max(desc.targetHeight, 1.98) : desc.species === 'dog' ? 0.56 : 0.62;
+    const midY = h * 0.51;
+    const dist = isHuman ? 2.75 : 1.42;
 
     switch (preset) {
       case 'front':

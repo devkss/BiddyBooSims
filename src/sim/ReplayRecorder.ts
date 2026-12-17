@@ -1,5 +1,6 @@
 import type { DirtySinkVfxState, KitchenMealVfxState } from './activities/types';
 import type { FloorIndex, Vec3 } from '../config/houseLayout';
+import type { HumanOutfitId } from '../config/outfits';
 import type {
   ArcadeScreenMode,
   TvScreenMode,
@@ -36,6 +37,8 @@ export interface ReplayAgentSnapshot {
   carriedItem: CarriedPropKind;
   isSmoking: boolean;
   kandyTrousersDown: boolean;
+  outfit?: HumanOutfitId;
+  privacyBlur?: boolean;
   kandyAction: KandyRoutineAction;
   kandyActionElapsed?: number;
   miloAction: MiloRoutineAction;
@@ -142,6 +145,7 @@ export interface ReplayVfxSnapshot {
   tvTwoPlayer?: boolean;
   arcadeScreenMode?: ArcadeScreenMode;
   pcScreenMode?: MonitorScreenMode;
+  hamperFillCount?: number;
 }
 
 export interface ReplayFrame {

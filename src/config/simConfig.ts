@@ -44,6 +44,7 @@ export type RoutineKey =
   | 'tvWatch'
   | 'sofaGaming'
   | 'humanQuirks'
+  | 'clothesChange'
   | 'setScenes'
   | 'ambientChat';
 
@@ -238,6 +239,7 @@ export function createDefaultSimConfig(): SimConfig {
       tvWatch: { enabled: true, cooldownSec: 68 },
       sofaGaming: { enabled: true, cooldownSec: 86 },
       humanQuirks: { enabled: true, cooldownSec: 28 },
+      clothesChange: { enabled: true, cooldownSec: 165 },
       setScenes: { enabled: true, cooldownSec: 115 },
       ambientChat: { enabled: true, cooldownSec: 20 },
     },

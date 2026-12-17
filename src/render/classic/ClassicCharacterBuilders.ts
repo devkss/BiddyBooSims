@@ -3,6 +3,7 @@ import { getCastDescriptor, type RigDescriptor } from '../../config/castRegistry
 import type { CharacterRigId, RigClipName } from '../CharacterRig';
 import { buildCoffeeMugMesh, buildKettleMesh } from '../models/householdProps';
 import { buildMjolnirHandheldMesh } from '../models/marvelCollectorFurniture';
+import { buildSimsPrivacyBlurGroup } from '../CharacterOutfitSystem';
 import { getSparkleTexture, stdMat } from './classicMaterials';
 
 export { getSparkleTexture, stdMat };
@@ -65,6 +66,26 @@ export interface ClassicRigRefs {
   kandyCasualParts: THREE.Object3D[];
   kandyJeansParts: THREE.Object3D[];
   kandyBareLegParts: THREE.Object3D[];
+  kandyTopMat: THREE.MeshStandardMaterial | null;
+  kandyTopAccentMat: THREE.MeshStandardMaterial | null;
+  kandyBottomMat: THREE.MeshStandardMaterial | null;
+  kandyShoeMat: THREE.MeshStandardMaterial | null;
+  kandyClassicChestMesh: THREE.Object3D | null;
+  kandyClassicBareChestMesh: THREE.Object3D | null;
+  kandyClassicUpperSleeveMeshes: THREE.Object3D[];
+  kandyClassicBareUpperArmMeshes: THREE.Object3D[];
+  kandyClassicLowerSleeveMeshes: THREE.Object3D[];
+  kandyClassicBareForearmMeshes: THREE.Object3D[];
+  kandyClassicPelvisMesh: THREE.Object3D | null;
+  kandyClassicThighClothMeshes: THREE.Object3D[];
+  kandyClassicLowerLegClothMeshes: THREE.Object3D[];
+  kandyClassicBareGymShinMeshes: THREE.Object3D[];
+  kandyClassicShoeMeshes: THREE.Object3D[];
+  kandyClassicSlipperMeshes: THREE.Object3D[];
+  kandyClassicSlipperMats: THREE.MeshStandardMaterial[];
+  kandyClassicBareFootMeshes: THREE.Object3D[];
+  kandyClassicManUtdCrest: THREE.Group | null;
+  kandyClassicPrivacyBlur: THREE.Group | null;
   kandyToiletPaperMesh: THREE.Group | null;
   kandyHeldKettle: THREE.Group | null;
   kandyHeldMug: THREE.Group | null;
@@ -137,6 +158,26 @@ class ClassicCharacterBuilder {
   private kandyCasualParts: THREE.Object3D[] = [];
   private kandyJeansParts: THREE.Object3D[] = [];
   private kandyBareLegParts: THREE.Object3D[] = [];
+  private kandyTopMat: THREE.MeshStandardMaterial | null = null;
+  private kandyTopAccentMat: THREE.MeshStandardMaterial | null = null;
+  private kandyBottomMat: THREE.MeshStandardMaterial | null = null;
+  private kandyShoeMat: THREE.MeshStandardMaterial | null = null;
+  private kandyClassicChestMesh: THREE.Object3D | null = null;
+  private kandyClassicBareChestMesh: THREE.Object3D | null = null;
+  private kandyClassicUpperSleeveMeshes: THREE.Object3D[] = [];
+  private kandyClassicBareUpperArmMeshes: THREE.Object3D[] = [];
+  private kandyClassicLowerSleeveMeshes: THREE.Object3D[] = [];
+  private kandyClassicBareForearmMeshes: THREE.Object3D[] = [];
+  private kandyClassicPelvisMesh: THREE.Object3D | null = null;
+  private kandyClassicThighClothMeshes: THREE.Object3D[] = [];
+  private kandyClassicLowerLegClothMeshes: THREE.Object3D[] = [];
+  private kandyClassicBareGymShinMeshes: THREE.Object3D[] = [];
+  private kandyClassicShoeMeshes: THREE.Object3D[] = [];
+  private kandyClassicSlipperMeshes: THREE.Object3D[] = [];
+  private kandyClassicSlipperMats: THREE.MeshStandardMaterial[] = [];
+  private kandyClassicBareFootMeshes: THREE.Object3D[] = [];
+  private kandyClassicManUtdCrest: THREE.Group | null = null;
+  private kandyClassicPrivacyBlur: THREE.Group | null = null;
   private kandyToiletPaperMesh: THREE.Group | null = null;
   private kandyHeldKettle: THREE.Group | null = null;
   private kandyHeldMug: THREE.Group | null = null;
@@ -226,6 +267,26 @@ class ClassicCharacterBuilder {
         kandyCasualParts: this.kandyCasualParts,
         kandyJeansParts: this.kandyJeansParts,
         kandyBareLegParts: this.kandyBareLegParts,
+        kandyTopMat: this.kandyTopMat,
+        kandyTopAccentMat: this.kandyTopAccentMat,
+        kandyBottomMat: this.kandyBottomMat,
+        kandyShoeMat: this.kandyShoeMat,
+        kandyClassicChestMesh: this.kandyClassicChestMesh,
+        kandyClassicBareChestMesh: this.kandyClassicBareChestMesh,
+        kandyClassicUpperSleeveMeshes: this.kandyClassicUpperSleeveMeshes,
+        kandyClassicBareUpperArmMeshes: this.kandyClassicBareUpperArmMeshes,
+        kandyClassicLowerSleeveMeshes: this.kandyClassicLowerSleeveMeshes,
+        kandyClassicBareForearmMeshes: this.kandyClassicBareForearmMeshes,
+        kandyClassicPelvisMesh: this.kandyClassicPelvisMesh,
+        kandyClassicThighClothMeshes: this.kandyClassicThighClothMeshes,
+        kandyClassicLowerLegClothMeshes: this.kandyClassicLowerLegClothMeshes,
+        kandyClassicBareGymShinMeshes: this.kandyClassicBareGymShinMeshes,
+        kandyClassicShoeMeshes: this.kandyClassicShoeMeshes,
+        kandyClassicSlipperMeshes: this.kandyClassicSlipperMeshes,
+        kandyClassicSlipperMats: this.kandyClassicSlipperMats,
+        kandyClassicBareFootMeshes: this.kandyClassicBareFootMeshes,
+        kandyClassicManUtdCrest: this.kandyClassicManUtdCrest,
+        kandyClassicPrivacyBlur: this.kandyClassicPrivacyBlur,
         kandyToiletPaperMesh: this.kandyToiletPaperMesh,
         kandyHeldKettle: this.kandyHeldKettle,
         kandyHeldMug: this.kandyHeldMug,
@@ -271,6 +332,10 @@ class ClassicCharacterBuilder {
     const jeansMat = stdMat(0x4f7da6, 0.82);
     const shoeMat = stdMat(0x363b47, 0.65);
     const soleMat = stdMat(0xf1f5f9, 0.7);
+    this.kandyTopMat = hoodieMat;
+    this.kandyTopAccentMat = hoodiePocketMat;
+    this.kandyBottomMat = jeansMat;
+    this.kandyShoeMat = shoeMat;
 
     const fig = new THREE.Group();
     fig.name = 'kandy_root';
@@ -280,10 +345,17 @@ class ClassicCharacterBuilder {
     hips.position.set(0, 0.88, 0);
     fig.add(hips);
 
+    // Animated Sims Pixel Privacy Blur mounted on Classic Hips (for Shower / Wardrobe Inspector!)
+    const privacyBlur = buildSimsPrivacyBlurGroup();
+    privacyBlur.position.set(0, 0.14, 0);
+    hips.add(privacyBlur);
+    this.kandyClassicPrivacyBlur = privacyBlur;
+
     // Pelvis / Jeans waistband
     const pelvis = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.16, 0.24), jeansMat);
     pelvis.castShadow = true;
     hips.add(pelvis);
+    this.kandyClassicPelvisMesh = pelvis;
 
     // Torso (warm beige pullover hoodie!)
     const torso = new THREE.Group();
@@ -295,6 +367,31 @@ class ClassicCharacterBuilder {
     chest.position.set(0, 0.27, 0);
     chest.castShadow = true;
     torso.add(chest);
+    this.kandyClassicChestMesh = chest;
+
+    const bareChest = new THREE.Mesh(new THREE.BoxGeometry(0.41, 0.51, 0.245), skinMat);
+    bareChest.name = 'ClassicKandy_BareChest';
+    bareChest.position.set(0, 0.27, 0);
+    bareChest.castShadow = true;
+    bareChest.visible = false;
+    torso.add(bareChest);
+    this.kandyClassicBareChestMesh = bareChest;
+
+    // Iconic Man Utd Matchday Shirt collar & left-chest crest badge for Classic mode!
+    const muCrest = new THREE.Group();
+    muCrest.name = 'ClassicKandy_ManUtdCrest';
+    muCrest.visible = false;
+    const muWhite = stdMat(0xf8fafc, 0.5);
+    const muGold = stdMat(0xfacc15, 0.35);
+    const muCollar = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.03, 0.285), muWhite);
+    muCollar.position.set(0, 0.525, 0.002);
+    const muBadge = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.055, 0.015), muGold);
+    muBadge.position.set(0.11, 0.39, 0.14);
+    const muSponsor = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.036, 0.014), muWhite);
+    muSponsor.position.set(0, 0.3, 0.14);
+    muCrest.add(muCollar, muBadge, muSponsor);
+    torso.add(muCrest);
+    this.kandyClassicManUtdCrest = muCrest;
 
     // Hoodie front kangaroo pocket & folded hood collar behind neck
     const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 0.04), hoodiePocketMat);
@@ -507,6 +604,14 @@ class ClassicCharacterBuilder {
       sleeve.position.set(0, -0.12, 0);
       sleeve.castShadow = true;
       upper.add(sleeve);
+      this.kandyClassicUpperSleeveMeshes.push(sleeve);
+
+      const bareUpper = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.265, 0.115), skinMat);
+      bareUpper.position.set(0, -0.12, 0);
+      bareUpper.castShadow = true;
+      bareUpper.visible = false;
+      upper.add(bareUpper);
+      this.kandyClassicBareUpperArmMeshes.push(bareUpper);
 
       const thorUpperSleeve = new THREE.Mesh(new THREE.BoxGeometry(0.142, 0.265, 0.142), thorArmorMat);
       thorUpperSleeve.position.set(0, -0.12, 0);
@@ -523,6 +628,14 @@ class ClassicCharacterBuilder {
       lowerSleeve.position.set(0, -0.1, 0);
       lowerSleeve.castShadow = true;
       fore.add(lowerSleeve);
+      this.kandyClassicLowerSleeveMeshes.push(lowerSleeve);
+
+      const bareFore = new THREE.Mesh(new THREE.BoxGeometry(0.098, 0.22, 0.098), skinMat);
+      bareFore.position.set(0, -0.1, 0);
+      bareFore.castShadow = true;
+      bareFore.visible = false;
+      fore.add(bareFore);
+      this.kandyClassicBareForearmMeshes.push(bareFore);
 
       // Forged silver Asgardian vambrace/gauntlet
       const vambrace = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.21, 0.13), thorSilverMat);
@@ -697,6 +810,7 @@ class ClassicCharacterBuilder {
       thighMesh.castShadow = true;
       thigh.add(thighMesh);
       this.kandyJeansParts.push(thighMesh);
+      this.kandyClassicThighClothMeshes.push(thighMesh);
 
       // Bare skin-toned thigh (shown ONLY while trousers are pulled down on toilet!)
       const bareThigh = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.39, 0.145), skinMat);
@@ -723,6 +837,15 @@ class ClassicCharacterBuilder {
       shinMesh.castShadow = true;
       shin.add(shinMesh);
       this.kandyJeansParts.push(shinMesh);
+      this.kandyClassicLowerLegClothMeshes.push(shinMesh);
+
+      const bareGymShin = new THREE.Mesh(new THREE.BoxGeometry(0.124, 0.35, 0.13), skinMat);
+      bareGymShin.name = `${namePrefix}_bareGymShin`;
+      bareGymShin.position.set(0, -0.17, 0);
+      bareGymShin.castShadow = true;
+      bareGymShin.visible = false;
+      shin.add(bareGymShin);
+      this.kandyClassicBareGymShinMeshes.push(bareGymShin);
 
       // Bare lower knee/calf + bunched denim trouser cuffs resting around ankles above shoes!
       const bareShin = new THREE.Mesh(new THREE.BoxGeometry(0.126, 0.24, 0.132), skinMat);
@@ -759,6 +882,29 @@ class ClassicCharacterBuilder {
       const sole = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.028, 0.27), soleMat);
       sole.position.set(0, -0.415, 0.045);
       shin.add(sole);
+      this.kandyClassicShoeMeshes.push(shoe, sole);
+
+      // Cosy plush fleece slipper for Classic mode
+      const slipMat = stdMat(0x475569, 0.9);
+      this.kandyClassicSlipperMats.push(slipMat);
+      const slipperGroup = new THREE.Group();
+      slipperGroup.name = `${namePrefix}_slipper`;
+      slipperGroup.visible = false;
+      const slipBody = new THREE.Mesh(new THREE.BoxGeometry(0.162, 0.085, 0.26), slipMat);
+      slipBody.position.set(0, -0.375, 0.045);
+      const slipCuff = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.036, 0.16), stdMat(0xf5efe6, 0.94));
+      slipCuff.position.set(0, -0.328, 0.01);
+      slipperGroup.add(slipBody, slipCuff);
+      shin.add(slipperGroup);
+      this.kandyClassicSlipperMeshes.push(slipperGroup);
+
+      // Clean bare foot for Classic Gym Shorts & Shower!
+      const bareFoot = new THREE.Mesh(new THREE.BoxGeometry(0.132, 0.068, 0.235), skinMat);
+      bareFoot.name = `${namePrefix}_bareFoot`;
+      bareFoot.position.set(0, -0.388, 0.04);
+      bareFoot.visible = false;
+      shin.add(bareFoot);
+      this.kandyClassicBareFootMeshes.push(bareFoot);
     };
     buildLeg(-1, 'k_legL');
     buildLeg(1, 'k_legR');
@@ -798,6 +944,10 @@ class ClassicCharacterBuilder {
     const bottomMat = stdMat(palette.bottomHex, 0.84);
     const shoeMat = stdMat(palette.shoeHex, 0.65);
     const soleMat = stdMat(palette.soleHex ?? 0xf1f5f9, 0.72);
+    this.kandyTopMat = topMat;
+    this.kandyTopAccentMat = topAccentMat;
+    this.kandyBottomMat = bottomMat;
+    this.kandyShoeMat = shoeMat;
 
     const outfitKind = palette.outfitKind ?? 'casual';
     const hairStyle = palette.hairStyle ?? 'short';
@@ -816,6 +966,12 @@ class ClassicCharacterBuilder {
     hips.name = 'k_hips';
     hips.position.set(0, 0.88, 0);
     fig.add(hips);
+
+    // Animated 3D Sims Privacy Blur attached to every parametric human visitor too!
+    const visitorBlur = buildSimsPrivacyBlurGroup();
+    visitorBlur.position.set(0, 0.14, 0);
+    hips.add(visitorBlur);
+    this.kandyClassicPrivacyBlur = visitorBlur;
 
     // Pelvis / Waistband / Skirt or Dress flare
     const pelvis = new THREE.Mesh(

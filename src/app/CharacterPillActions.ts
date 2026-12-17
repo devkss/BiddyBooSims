@@ -668,6 +668,32 @@ export function buildCharacterPillActions(
           },
         },
         {
+          id: 'kandy:clothes_change',
+          label: '👕 Change Clothes (Bigger Wardrobe)',
+          onClick: () =>
+            submitManualAction({
+              channel: 'kandy',
+              ownerLabel: kandy.displayName,
+              label: '👕 Change Clothes (Wardrobe)',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:wardrobe_change:random',
+              canRunNow: () =>
+                isAgentFree(kandy) && activityDirector.wardrobeChangePhase === 'idle',
+              execute: () =>
+                activityDirector.triggerClothesChange(
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks,
+                  undefined,
+                  kandy,
+                  getTimeOfDay()
+                ),
+              immediateToast: '👕 Kandy is heading upstairs to pick a fresh outfit from the Wardrobe!',
+            }),
+        },
+        {
           id: 'kandy:chat',
           label: '💬 Spark Household Chat',
           onClick: () => onSparkChat?.(),

@@ -323,6 +323,9 @@ export class PetPranksAndMirrorModule {
       if (this.state.humanQuirkPhase !== 'idle' && this.state.humanQuirkAgent?.id === 'kandy') {
         this.host.teardownHumanQuirk();
       }
+      if (this.state.wardrobeChangePhase !== 'idle' && this.state.wardrobeChangeAgent?.id === 'kandy') {
+        this.host.teardownClothesChange(grid, allAgents);
+      }
       if (this.state.raniSwatKandyActive) {
         this.host.releaseRaniSwatRescuer('kandy', agents);
       }

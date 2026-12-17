@@ -166,6 +166,10 @@ export class DoorAndIntruderModule {
     if (this.state.humanQuirkPhase !== 'idle' && this.state.humanQuirkAgent?.id === 'kandy') {
       this.host.teardownHumanQuirk();
     }
+    if (this.state.wardrobeChangePhase !== 'idle' && this.state.wardrobeChangeAgent?.id === 'kandy') {
+      this.host.teardownClothesChange(grid, allAgents);
+      recordSimTrace('interrupt', '👑 Rani Door preempted Kandy Wardrobe Change');
+    }
     if (this.state.raniSwatKandyActive) {
       this.host.releaseRaniSwatRescuer('kandy', agents);
       recordSimTrace('interrupt', '👑 Rani Door preempted Kandy comforting Milo');
@@ -185,6 +189,7 @@ export class DoorAndIntruderModule {
   ): boolean {
     const { kandy } = agents;
     if (this.state.toiletPhase !== 'idle') return false;
+    if (kandy.onStairs || kandy.isOutdoors) return false;
     this.preemptKandyCasualForDoor(grid, agents, allAgents, callbacks, registry);
     if (kandy.onStairs || kandy.isOutdoors || kandy.inScriptOverride) return false;
 
@@ -1875,6 +1880,9 @@ export class DoorAndIntruderModule {
       }
       if (this.state.humanQuirkPhase !== 'idle' && this.state.humanQuirkAgent?.id === id) {
         this.host.teardownHumanQuirk();
+      }
+      if (this.state.wardrobeChangePhase !== 'idle' && this.state.wardrobeChangeAgent?.id === id) {
+        this.host.teardownClothesChange(grid, allAgents);
       }
       if (this.state.raniSwatPhase !== 'idle') {
         if (id === 'rani' || id === 'milo') {

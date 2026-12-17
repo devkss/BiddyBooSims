@@ -465,6 +465,17 @@ const BEHAVIORS_DATA: readonly BehaviorCardData[] = [
     specialRule: 'Respects character traits automatically — beard grooming only triggers on bearded humans, and Gavin’s dark shades never come off!',
   },
   {
+    id: 'wardrobe_clothes_change',
+    icon: '👕',
+    title: 'Bigger Wardrobe Clothes Change & Bedroom 1 Washing Basket',
+    category: 'Kandy Routine',
+    actors: ['kandy'],
+    description:
+      'Kandy heads upstairs to his Bedroom 1 Wardrobe to choose from T-shirts, his iconic Man Utd red matchday shirt, extra hoodies, black & navy joggers, stone chinos, gym shorts-only kit, cosy fleece slippers, and smart shoes! He browses hangers, performs a brisk Sims 360° spin-change in a sparkle puff cloud, and carries his worn clothes bundle across to toss neatly into the Bedroom 1 Woven Washing Basket!',
+    manualTrigger: 'Click either Bedroom 1 Wardrobe (pick any exact outfit!), click the Bedroom 1 Washing Basket, or right-click Kandy’s pill → Change Clothes.',
+    specialRule: 'Supports both 3D GLB and Classic rigs with zero extra downloads; worn outfits visibly pile up inside the Bedroom 1 Washing Basket for laundry runs!',
+  },
+  {
     id: 'resumable_reading',
     icon: '📚',
     title: 'White & Oak Bookshelf — Resumable Reading',

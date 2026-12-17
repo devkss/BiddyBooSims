@@ -620,6 +620,28 @@ export const KITCHEN_BATH_BED_OBJECTS: Record<string, SmartObjectDef> = {
     needEffects: { fun: 8 },
   },
 
+  washing_basket: {
+    defId: 'washing_basket',
+    name: 'Woven Washing Basket',
+    icon: '🧺',
+    category: 'bedroom',
+    footprint: { w: 1, h: 1 },
+    movable: true,
+    topSurfaceHeight: 0.58,
+    interactionSlots: [
+      {
+        id: 'use_washing_basket',
+        label: 'Drop Laundry in Washing Basket',
+        approachOffset: { x: 0, z: 1 },
+        anchorOffset: { x: 0.5, z: 1.68, y: 0 },
+        facingYaw: Math.PI,
+        posture: 'stand',
+        allowedSpecies: ['human'],
+      },
+    ],
+    needEffects: { hygiene: 12 },
+  },
+
   bedroom_twin_shelves: {
     defId: 'bedroom_twin_shelves',
     name: 'Twin Floating Wall Shelves',

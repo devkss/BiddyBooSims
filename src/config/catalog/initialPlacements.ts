@@ -62,4 +62,6 @@ export const INITIAL_PLACEMENTS: InitialPlacement[] = [
   { instanceId: 'white_open_wardrobe_1', defId: 'white_open_wardrobe', floor: 1, x: 17, z: 13, rotation: 180 },
   { instanceId: 'double_bed_1', defId: 'double_bed', floor: 1, x: 19, z: 7, rotation: 180 },
   { instanceId: 'white_closed_wardrobe_1', defId: 'white_closed_wardrobe', floor: 1, x: 23, z: 13, rotation: 180 },
+  // V2.61 Bedroom 1 Woven Washing Basket (Pick C: flush against West divider wall just inside Bedroom 1 door!)
+  { instanceId: 'washing_basket_1', defId: 'washing_basket', floor: 1, x: 17, z: 3, rotation: 270 },
 ];

@@ -158,6 +158,9 @@ export class KandyRoutinesModule {
     if (this.state.humanQuirkPhase !== 'idle' && this.state.humanQuirkAgent === kandy) {
       this.host.teardownHumanQuirk();
     }
+    if (this.state.wardrobeChangePhase !== 'idle' && this.state.wardrobeChangeAgent === kandy) {
+      this.host.teardownClothesChange(grid, allAgents);
+    }
     if (this.state.raniSwatKandyActive) {
       this.host.releaseRaniSwatRescuer('kandy', agents);
     }

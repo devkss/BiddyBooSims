@@ -78,7 +78,8 @@ export type SoundEffectId =
   | 'cutlery_clink'
   | 'dish_wash'
   | 'cough'
-  | 'tv_click';
+  | 'tv_click'
+  | 'clothes_whoosh';
 
 const MIN_INTERVAL_MS: Partial<Record<SoundEffectId, number>> = {
   meow_rani: 650,
@@ -563,6 +564,9 @@ export class SoundEngine {
         break;
       case 'tv_click':
         this.synthTvClick(ctx, t);
+        break;
+      case 'clothes_whoosh':
+        this.synthClothesWhoosh(ctx, t);
         break;
     }
   }
@@ -2084,5 +2088,39 @@ export class SoundEngine {
     osc.connect(g).connect(this.getOutputNode(ctx));
     osc.start(t);
     osc.stop(t + 0.06);
+  }
+
+  /** Playful Sims brisk spin-change cloth whoosh + bright sparkling chime chord! */
+  private synthClothesWhoosh(ctx: AudioContext, t: number): void {
+    if (this.noiseBuffer) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(620, t);
+      bp.frequency.exponentialRampToValueAtTime(2200, t + 0.24);
+      bp.Q.setValueAtTime(1.4, t);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, t);
+      ng.gain.linearRampToValueAtTime(0.095 * this.masterGain, t + 0.07);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
+      noise.connect(bp).connect(ng).connect(this.getOutputNode(ctx));
+      noise.start(t);
+      noise.stop(t + 0.36);
+    }
+    const notes = [587.33, 739.99, 880, 1174.66];
+    notes.forEach((freq, idx) => {
+      const nt = t + 0.09 + idx * 0.055;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, nt);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, nt);
+      g.gain.linearRampToValueAtTime(0.042 * this.masterGain, nt + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, nt + 0.26);
+      osc.connect(g).connect(this.getOutputNode(ctx));
+      osc.start(nt);
+      osc.stop(nt + 0.28);
+    });
   }
 }

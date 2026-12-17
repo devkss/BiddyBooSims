@@ -150,6 +150,16 @@ export const CHARACTER_RULES_DATA: readonly CharacterRulesGroup[] = [
         simKnobs: 'Routine Enable • Cooldown (64s) • Session Length (14s)',
       },
       {
+        name: '👕 Bigger Wardrobe & Washing Basket Spin-Change',
+        tierKey: 'tier-routine',
+        tierLabel: '🎭 Tier 4',
+        frequency: 'Start 120s • Repeat 180s (daytime) + Wardrobe / Basket / Pill Click',
+        duration: '2.2s browse + 1.6s Sims 360° spin-change + hamper toss (1.4s)',
+        interruptedBy: 'Tier 1 (Rani Door, Ginger Raid, Toilet), Set Scenes, Build Mode, Manual Click',
+        blocksOrTriggers: 'Swaps across 11 outfits (Hoodies, T-Shirts, Man Utd kit, Joggers, Chinos, Slippers, Shoes, Gym Shorts) with sparkle puff VFX & accumulates dirty clothes in Bedroom 1 Washing Basket.',
+        simKnobs: 'Routine Enable • Cooldown (180s) • Rig Inspector Outfit & Blur Preview',
+      },
+      {
         name: '📚 White & Oak Bookshelf (Resumable Reading)',
         tierKey: 'tier-routine',
         tierLabel: '🎭 Tier 4',
@@ -539,6 +549,15 @@ export const SHARED_OBJECT_RULES: readonly SharedObjectRule[] = [
       'Non-blocking floor toy resting beside Milo’s Rainbow Tug Rope & Lime Ball without obstructing nav tiles. Transiently lifted while carried and ALWAYS restored to its home tile on finish, preemption, Build Mode, or Set Scene.',
     conflictGuard: 'Strictly human/dog pickup ONLY (cats can never pick up the wand); single-holder lock prevents Kandy and Milo grabbing it simultaneously.',
   },
+  {
+    icon: '🧺',
+    objectName: 'Bedroom 1 Wardrobes & Woven Washing Basket',
+    defIds: 'white_closed_wardrobe / white_open_wardrobe / washing_basket',
+    users: 'Kandy & Future Human Visitors (Outfit Spin-Change & Dirty Laundry Basket)',
+    interactionEffect:
+      'Kandy picks a fresh outfit at the Bedroom 1 Wardrobes with a brisk Sims 360° spin-change + sparkle puff, carries the worn clothes bundle to the Woven Washing Basket at (17, 3), and builds up the visible dirty-laundry pile (up to 4 visual mounds).',
+    conflictGuard: 'Preempts cleanly for Tier 1–2 locks without leaking carried laundry bundles or spin offsets; syncs live fill across Build Mode & 60s DVR Replay.',
+  },
 ];
 
 export const MASTER_MATRIX_ROWS: readonly MasterMatrixRow[] = [
@@ -882,5 +901,16 @@ export const MASTER_MATRIX_ROWS: readonly MasterMatrixRow[] = [
     interruptedBy: 'Tier 1–3, Ginger Raid, Set Scenes (always restores wand!)',
     blocksOrEffects: 'ONLY Kandy (hand) or Milo (mouth) can lift wand; cat stalks/wiggles/pounces while holder whips feather away! Rani ALWAYS snubs Milo (65° disdain) & is selective (45%) with Kandy',
     sharedObject: 'Cat Feather Stick Toy (cat_feather_wand)',
+  },
+  {
+    behavior: '👕 Bigger Wardrobe Spin-Change & Washing Basket',
+    characters: 'Kandy (+Human Visitors)',
+    tierKey: 'tier-routine',
+    tierLabel: '🎭 Tier 4',
+    freq: '120s / 180s (daytime) + Wardrobe / Basket / Pill',
+    duration: '2.2s browse • 1.6s spin • 1.4s hamper toss',
+    interruptedBy: 'Tier 1–3, Build Mode (clears bundle & spin cleanly)',
+    blocksOrEffects: 'Swaps across 11 outfits (Man Utd kit, hoodies, tees, joggers, chinos, slippers, shoes, gym shorts) with sparkle puff VFX & fills Bedroom 1 Washing Basket',
+    sharedObject: 'Bedroom 1 Wardrobes & Washing Basket',
   },
 ];

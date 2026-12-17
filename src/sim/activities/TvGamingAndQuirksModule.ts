@@ -201,6 +201,7 @@ export class TvGamingAndQuirksModule {
       if (s.phoneScrollPhase !== 'idle' || s.vrPhase !== 'idle') return true;
       if (s.raniSwatKandyActive || s.isAgentInFeatherWand('kandy')) return true;
     }
+    if (s.wardrobeChangePhase !== 'idle' && s.wardrobeChangeAgent === agent) return true;
     if (!allowSeatedAtPcForQuirk && (s.tvWatchPhase !== 'idle' || s.sofaGamingPhase !== 'idle')) {
       return true;
     }

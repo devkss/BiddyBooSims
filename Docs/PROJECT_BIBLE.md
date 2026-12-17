@@ -1,7 +1,7 @@
-# BiddyBooSims 3D — Master Project Bible (Living Edition — V2.60)
+# BiddyBooSims 3D — Master Project Bible (Living Edition — V2.61)
 
 > [!NOTE]
-> **Living Document Status (`V2.60`)**: Phases 0, 1, 2, Phase 4, the **Phase 3 Human Visitors Foundation**, ALL **4 Milestones of the Living House Expansion (`V2.50`–`V2.53`)**, **V2.54** (Pose Polish + Lunch & Dinner), **V2.55** (Red Car Removal + Living Room Wireframe Cutaway), **V2.56** (Phone Doom-Scrolling + Meta Quest VR), **V2.57** (Queen Rani Swats Milo + Under-Blanket Cowering + Rescues), **V2.58** (Cat Feather Stick Toy), **V2.59 (M1 — In-Admin 🎬 Rig & Action Inspector, Modular Poses, `LayeredIdleSystem`, Live PC Monitor & Bundle Split)**, and **V2.60 (M2 — 5 Human Micro-Idle Quirks, Unified 6 Hz `AnimatedScreenController` powering Living Room TV + 2P Arcade + PC Monitor, 5 Live TV Channels, 2P-Ready Sofa Console Video Gaming & Pet TV Reactions)** are **built and tested (`38` Vitest suites)**.
+> **Living Document Status (`V2.61`)**: Phases 0, 1, 2, Phase 4, the **Phase 3 Human Visitors Foundation**, ALL **4 Milestones of the Living House Expansion (`V2.50`–`V2.53`)**, **V2.54** (Pose Polish + Lunch & Dinner), **V2.55** (Red Car Removal + Living Room Wireframe Cutaway), **V2.56** (Phone Doom-Scrolling + Meta Quest VR), **V2.57** (Queen Rani Swats Milo + Under-Blanket Cowering + Rescues), **V2.58** (Cat Feather Stick Toy), **V2.59 (M1 — In-Admin 🎬 Rig & Action Inspector, Modular Poses, `LayeredIdleSystem`, Live PC Monitor & Bundle Split)**, **V2.60 (M2 — 5 Human Micro-Idle Quirks, Unified 6 Hz `AnimatedScreenController`, 5 Live TV Channels, 2P-Ready Sofa Console Video Gaming & Pet TV Reactions)**, and **V2.61 (M3 — Bigger Wardrobe `CharacterOutfitSystem` across GLB & Classic rigs, Bedroom 1 Woven Washing Basket at `(17, 3)`, Brisk Sims 360° Spin-Change + Sparkle Puff + Hamper Toss & Reusable Animated Sims Privacy Blur)** are **built and tested (`39` Vitest suites)**.
 > **Phase 3 (Live Human Visitor Arrivals & Paired Visits)** is next — all structural registries, parametric 3D rigs, sparse replay, sleep bubbles, and chat discovery seams are now live and verified; see Section 3 for the locked-in visitor canon & rules, and see [BEHAVIORS_AND_SCENES.md](BEHAVIORS_AND_SCENES.md) or the interactive **`guide.html`** visual infographic for the complete trigger-by-trigger reference.
 
 ---
@@ -10,7 +10,7 @@
 
 ### Origin & Evolution
 - **Classic Edition (`www.biddyboo.co.uk` — safely parked at `V1.24` in `BiddyBooCoUK`)**: Started as a 2D Saturday-morning cartoon cutaway screensaver and grew into a beloved living-house sim.
-- **3D Dollhouse Edition (`BiddyBooSims`, currently `V2.60`)**: A clean-slate **Vite + TypeScript + Three.js (`0.174`)** 3D *Sims*-inspired living dollhouse focused tightly on Kandy's real-life 2-floor home, pets, and upcoming visitors — deploying 100% statically to GitHub Pages.
+- **3D Dollhouse Edition (`BiddyBooSims`, currently `V2.61`)**: A clean-slate **Vite + TypeScript + Three.js (`0.174`)** 3D *Sims*-inspired living dollhouse focused tightly on Kandy's real-life 2-floor home, pets, and upcoming visitors — deploying 100% statically to GitHub Pages.
 
 ### Implemented Technical Pillars
 1. **2-Floor L-Shaped 3D Cutaway Dollhouse (`12.5m × 7.0m`, `0.5m` Tile Grid)**:
@@ -25,7 +25,7 @@
    - **Build / Move Mode** (`BuildModeTool` + searchable Catalog + `LayoutStorage` with declarative versioned migrations) updates the NavGrid live and persists edits across tabs via `localStorage`.
    - **Manual Action Queue** (`ManualActionQueue`): Any user-requested action queues next in FIFO order when a character is busy instead of being silently dropped.
 4. **Modular Simulation & VFX Architecture (`Phase 4 / V2.31+`)**:
-   - `HouseholdActivityDirector` coordinates 12 clean domain modules with shared atomic `ActivityState`:
+   - `HouseholdActivityDirector` coordinates 14 clean domain modules with shared atomic `ActivityState`:
      - `DoorAndIntruderModule` (Queen Rani Front/Back Door Service, Back Door Cat Flap garden trips with patio snoozing & lawn rolls, Ginger Intruder & Officer Billie Police Halo)
      - `KandyRoutinesModule` (Smoke Break, 50/50 Toilet Routine, Full Coffee Routine)
      - `MiloAndTidyModule` (Milo Night/Morning Blanket, Protective Toy Guard, Cat Surface Knock-Offs & Kandy Tidy-Up)
@@ -38,6 +38,8 @@
      - `PhoneAndVrModule` (Kandy's right-pocket Mobile Phone Doom-Scrolling seated or strolling + Baker's Rack Shelf 2 Meta Quest VR Headset Gameplay with live + DVR Replay prop suppression)
      - `RaniSwatMiloModule` (Daytime 8am–10pm Queen Rani scold/double-swat → Milo recoil & bolt → organic creased under-blanket cowering with popping Chihuahua eyes → conditional nearby Raja protect, Billie warn Rani, or Kandy single-knee comforting pats if Raja isn't there!)
      - `FeatherWandModule` (Cat Feather Stick Toy `cat_feather_wand` beside Milo's toys — ONLY Kandy in hand or Milo clamped in jaws may lift & wave it for the nearest cat; lockstep stalk → butt-wiggle → ballistic pounce & last-second whip-away; selective Queen Rani for Kandy, ALWAYS 65° regal disdain for Milo!)
+     - `TvGamingAndQuirksModule` (Live Wall TV 5-channel watching, 1P/2P Sofa Console Gaming on the unified 6 Hz `AnimatedScreenController`, pet TV reactions, and 5 human micro-idle quirks including real off-face glasses polishing!)
+     - `WardrobeAndLaundryModule` (11-outfit `CharacterOutfitSystem` across GLB & Classic rigs, Bedroom 1 Wardrobe browse → brisk Sims 360° spin-change + sparkle puff VFX → carry `laundry_bundle` → toss into Bedroom 1 Woven Washing Basket `washing_basket_1` with live dirty-laundry mound & 60s DVR Replay parity!)
    - `PetBehaviorDirector` handles Billie's Bowl Guardian & Raja+Milo Best-Pals Tag Zoomies.
    - `SetSceneDirector` (`scenes/hammerScenes.ts`) orchestrates full-cast choreographed Set Scenes with smooth gather, camera lock (freeable with `Esc`), VFX, and staggered post-scene cooldown grace.
    - `AgentLeaseManager` (`LOCK_PRIORITY`) arbitrates exclusive script ownership across `HouseholdActivityDirector`, `PetBehaviorDirector`, and `SetSceneDirector`, preventing cross-routine lock-stealing, preserving mid-staircase climbs via `CharacterAgent.releaseScriptSafely()`, and yielding autonomous Tier 4 starts whenever Tier 3 `ManualActionQueue` has a queued player command.
@@ -143,7 +145,7 @@ Keep every character's exact visual identity, markings, accessories, scale, and 
 ### Upstairs (Floor 1)
 - **Bathroom (`bathroom`, Left Wing)**: Striped tile floor & ceramic wall tiles, **Bathroom Sink & Enchanted Magic Mirror**, **Bathtub w/ glass shower screen**, **Toilet** (with South-wall toilet roll holder for Raja's TP prank!), and **Bathroom Radiator / Towel Rail**.
 - **Upstairs Landing (`landing`)**: Widened `2.0m` landing connecting stairs cleanly to Bathroom, Bedroom 1, and Bedroom 2 with zero stair-exit deadlocks.
-- **Master Bedroom (`bedroom_1`, East)**: Carpeted master suite with **Plum Double Bed**, **White Open & Closed Alcove Wardrobes**, **Oak & White Dresser**, and **Raja & Billie's Night Cat Beds** (plus open floor space for Milo's nighttime blanket!).
+- **Master Bedroom (`bedroom_1`, East)**: Carpeted master suite with **Plum Double Bed**, **White Open & Closed Alcove Wardrobes**, **Oak & White Dresser**, **Woven Washing Basket (`washing_basket_1` at `(17, 3)` with live dirty-laundry mound)**, and **Raja & Billie's Night Cat Beds** (plus open floor space for Milo's nighttime blanket!).
 - **Bedroom 2 (`bedroom_2`, South-Center)**: Spare upstairs bedroom ready for Build Mode furnishing & guest bedrooms.
 
 ---

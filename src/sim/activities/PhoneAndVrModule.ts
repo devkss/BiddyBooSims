@@ -162,6 +162,7 @@ export class PhoneAndVrModule {
     if (s.tvWatchPhase !== 'idle' || s.sofaGamingPhase !== 'idle' || s.humanQuirkPhase !== 'idle') {
       return true;
     }
+    if (s.wardrobeChangePhase !== 'idle' && s.wardrobeChangeAgent === kandy) return true;
     if (s.raniSwatKandyActive || s.isAgentInFeatherWand('kandy')) return true;
     return false;
   }

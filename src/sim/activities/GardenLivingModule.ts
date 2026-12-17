@@ -106,6 +106,7 @@ export class GardenLivingModule {
     if (s.tvWatchPhase !== 'idle' && s.tvWatchAgent === kandy) return true;
     if (s.sofaGamingPhase !== 'idle' && (s.sofaGamingPlayer1 === kandy || s.sofaGamingPlayer2 === kandy)) return true;
     if (s.humanQuirkPhase !== 'idle' && s.humanQuirkAgent === kandy) return true;
+    if (s.wardrobeChangePhase !== 'idle' && s.wardrobeChangeAgent === kandy) return true;
     if (s.raniSwatKandyActive || s.isAgentInFeatherWand('kandy')) return true;
     return false;
   }

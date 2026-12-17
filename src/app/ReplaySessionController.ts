@@ -10,6 +10,7 @@ import {
   buildCatFeatherWandMesh,
   setMiloBlanketMode,
 } from '../render/models/householdProps';
+import { updateWashingBasketFillMesh } from '../render/models/bedroomSuite';
 import type { BuildModeTool } from '../render/BuildModeTool';
 import type { AnimatedScreenController } from '../render/screens/AnimatedScreenController';
 import type { ActorRegistry } from '../sim/ActorRegistry';
@@ -359,6 +360,10 @@ export class ReplaySessionController {
     rig.setCarriedItem(snap.carriedItem);
     rig.setSmoking(snap.isSmoking);
     rig.setKandyTrousersDown(snap.kandyTrousersDown);
+    if (snap.outfit) {
+      rig.setOutfit?.(snap.outfit);
+    }
+    rig.setPrivacyBlur?.(Boolean(snap.privacyBlur));
     rig.setKandyAction(snap.kandyAction);
     if (snap.kandyActionElapsed !== undefined) {
       rig.setKandyActionElapsed?.(snap.kandyActionElapsed);
@@ -434,6 +439,13 @@ export class ReplaySessionController {
       );
       this.deps.screenController.setArcadeMode(vfx.arcadeScreenMode ?? 'attract');
       this.deps.screenController.setPcMode(vfx.pcScreenMode ?? 'screensaver');
+    }
+    const basketFill = vfx.hamperFillCount ?? 0;
+    for (const obj of worldRegistry.getAll()) {
+      if (obj.def.defId === 'washing_basket') {
+        const mesh = furnitureMeshes.get(obj.instanceId);
+        if (mesh) updateWashingBasketFillMesh(mesh, basketFill);
+      }
     }
     dollhouse.setPoliceLightState(vfx.policeLightActive, vfx.policeLightPos);
     if (!isLiveRestore) {
@@ -593,6 +605,9 @@ export class ReplaySessionController {
         carriedItem: agent.carriedItem,
         isSmoking: agent.isSmoking,
         kandyTrousersDown: agent.kandyTrousersDown,
+        ...(agent.species === 'human'
+          ? { outfit: agent.outfit, privacyBlur: agent.privacyBlur }
+          : {}),
         kandyAction: effectiveKandyAction,
         ...(agent.species === 'human' && rigForSnap?.getKandyActionElapsed
           ? { kandyActionElapsed: rigForSnap.getKandyActionElapsed() }

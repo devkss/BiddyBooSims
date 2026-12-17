@@ -302,6 +302,7 @@ export class HudController {
       'white_open_wardrobe',
       'bedroom_twin_shelves',
       'oak_white_dresser',
+      'washing_basket',
       'bathroom_sink',
       'bathtub',
       'toilet',

@@ -75,6 +75,7 @@ const ROUTINE_CONTROL_LIST: readonly RoutineControlMeta[] = [
   { key: 'tvWatch', emoji: '📺', label: 'Living Room TV Watching (5 Channels)', who: 'Kandy / Humans', cooldownKey: 'tvWatch' },
   { key: 'sofaGaming', emoji: '🎮', label: 'Sofa Console Gaming (1P / 2P)', who: 'Kandy / Humans', cooldownKey: 'sofaGaming' },
   { key: 'humanQuirks', emoji: '🧔', label: 'Human Micro-Idle Quirks (Beard/Glasses/Cough)', who: 'Kandy / Humans', cooldownKey: 'humanQuirks' },
+  { key: 'clothesChange', emoji: '👕', label: 'Wardrobe Clothes Change & Hamper Toss', who: 'Kandy / Humans', cooldownKey: 'clothesChange' },
   { key: 'setScenes', emoji: '🔨', label: 'Auto Hammer Set Scenes', who: 'All 5 Cast', cooldownKey: 'setScenes' },
   { key: 'ambientChat', emoji: '💬', label: 'Ambient Bio Banter', who: 'Co-Located Cast', cooldownKey: 'ambientChat' },
 ];

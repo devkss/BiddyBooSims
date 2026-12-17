@@ -25,6 +25,8 @@ import { PetPranksAndMirrorModule } from './activities/PetPranksAndMirrorModule'
 import { PhoneAndVrModule } from './activities/PhoneAndVrModule';
 import { RaniSwatMiloModule } from './activities/RaniSwatMiloModule';
 import { TvGamingAndQuirksModule } from './activities/TvGamingAndQuirksModule';
+import { WardrobeAndLaundryModule } from './activities/WardrobeAndLaundryModule';
+import type { HumanOutfitId } from '../config/outfits';
 import type {
   ArcadeScreenMode,
   SofaGameKind,
@@ -44,6 +46,7 @@ import {
   type BillieSecurityWalkPhase,
   type BookGenre,
   type CatFlapPetId,
+  type DirtyLaundryItem,
   type DirtySinkItem,
   type DirtySinkVfxState,
   type DoorServicePhase,
@@ -87,6 +90,7 @@ import {
   type StoredItemHome,
   type TvWatchPhase,
   type VrGameplayPhase,
+  type WardrobeChangePhase,
 } from './activities/types';
 import type { CharacterAgent } from './CharacterAgent';
 import type { NavGrid } from './NavGrid';
@@ -144,6 +148,8 @@ export type {
   SofaGamingPhase,
   TvWatchPhase,
   VrGameplayPhase,
+  WardrobeChangePhase,
+  DirtyLaundryItem,
 };
 
 /**
@@ -169,6 +175,7 @@ export class HouseholdActivityDirector {
   private readonly raniSwatMilo: RaniSwatMiloModule;
   private readonly featherWand: FeatherWandModule;
   private readonly tvGamingAndQuirks: TvGamingAndQuirksModule;
+  private readonly wardrobeAndLaundry: WardrobeAndLaundryModule;
   private lastRegistry: WorldRegistry | null = null;
 
   constructor(leases: AgentLeaseManager = new AgentLeaseManager()) {
@@ -232,6 +239,8 @@ export class HouseholdActivityDirector {
       teardownSofaGaming: (grid, allAgents, vacateSeat) =>
         this.tvGamingAndQuirks.teardownSofaGaming(grid, allAgents, vacateSeat),
       teardownHumanQuirk: () => this.tvGamingAndQuirks.teardownHumanQuirk(),
+      teardownClothesChange: (grid, allAgents) =>
+        this.wardrobeAndLaundry.teardownClothesChange(grid, allAgents),
     };
 
     this.doors = new DoorAndIntruderModule(this.state, this.outdoor, host);
@@ -247,6 +256,7 @@ export class HouseholdActivityDirector {
     this.raniSwatMilo = new RaniSwatMiloModule(this.state);
     this.featherWand = new FeatherWandModule(this.state);
     this.tvGamingAndQuirks = new TvGamingAndQuirksModule(this.state);
+    this.wardrobeAndLaundry = new WardrobeAndLaundryModule(this.state);
   }
 
   get leases(): AgentLeaseManager {
@@ -320,6 +330,47 @@ export class HouseholdActivityDirector {
 
   get activeHumanQuirkKind(): HumanQuirkKind | null {
     return this.state.humanQuirkKind;
+  }
+
+  get wardrobeChangePhase(): WardrobeChangePhase {
+    return this.state.wardrobeChangePhase;
+  }
+
+  get dirtyHamperItems(): readonly DirtyLaundryItem[] {
+    return this.state.dirtyHamperItems;
+  }
+
+  isAgentInWardrobeOrLaundry(agentId: string): boolean {
+    return (
+      this.state.wardrobeChangePhase !== 'idle' &&
+      this.state.wardrobeChangeAgent?.id === agentId
+    );
+  }
+
+  triggerClothesChange(
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks,
+    targetOutfit?: HumanOutfitId,
+    actor?: CharacterAgent,
+    timeOfDay: TimeOfDay = 'afternoon'
+  ): boolean {
+    return this.wardrobeAndLaundry.triggerClothesChange(
+      grid,
+      registry,
+      agents,
+      allAgents,
+      callbacks,
+      targetOutfit,
+      actor,
+      timeOfDay
+    );
+  }
+
+  clearDirtyHamper(callbacks?: ActivityCallbacks): void {
+    this.wardrobeAndLaundry.clearDirtyHamper(callbacks);
   }
 
   get liveArcadeScreenMode(): ArcadeScreenMode {
@@ -844,6 +895,7 @@ export class HouseholdActivityDirector {
     this.tvGamingAndQuirks.teardownTvWatch(grid, allAgents, true);
     this.tvGamingAndQuirks.teardownSofaGaming(grid, allAgents, true);
     this.tvGamingAndQuirks.teardownHumanQuirk();
+    this.wardrobeAndLaundry.teardownClothesChange(grid, allAgents);
     this.state.tvPowerMode = 'sports';
     this.state.pendingRaniDoorOut = null;
     this.state.pendingBilliePraises = [];
@@ -947,6 +999,12 @@ export class HouseholdActivityDirector {
     }
     if (this.state.humanQuirkPhase !== 'idle' && this.state.humanQuirkAgent?.id === agentId) {
       this.tvGamingAndQuirks.teardownHumanQuirk();
+    }
+    if (
+      this.state.wardrobeChangePhase !== 'idle' &&
+      this.state.wardrobeChangeAgent?.id === agentId
+    ) {
+      this.wardrobeAndLaundry.teardownClothesChange(grid, allAgents);
     }
 
     if (agentId === 'kandy') {
@@ -1094,6 +1152,13 @@ export class HouseholdActivityDirector {
       involved.has(this.state.humanQuirkAgent.id as SceneParticipantId)
     ) {
       this.tvGamingAndQuirks.teardownHumanQuirk();
+    }
+    if (
+      this.state.wardrobeChangePhase !== 'idle' &&
+      this.state.wardrobeChangeAgent &&
+      involved.has(this.state.wardrobeChangeAgent.id as SceneParticipantId)
+    ) {
+      this.wardrobeAndLaundry.teardownClothesChange(grid, allAgents);
     }
 
     if (involved.has('kandy')) {
@@ -2085,6 +2150,16 @@ export class HouseholdActivityDirector {
       callbacks
     );
     this.tvGamingAndQuirks.update(
+      dt,
+      grid,
+      registry,
+      agents,
+      allAgents,
+      callbacks,
+      timeOfDay,
+      allowAuto
+    );
+    this.wardrobeAndLaundry.update(
       dt,
       grid,
       registry,

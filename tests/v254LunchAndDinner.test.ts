@@ -709,13 +709,13 @@ describe('V2.54 — Kandy Lunch (1–3 PM Oak Table) & Dinner (6–9 PM Oven Roa
   });
 
   it('Task 4: exposes Lunch & Dinner in Kandy right-click pill menu, syncs Guide/SIM Studio/Test Harness, and bumps version cleanly to V2.54', () => {
-    expect(APP_VERSION).toBe('V2.54');
+    expect(APP_VERSION).toMatch(/^V2\.(5[4-9]|[6-9]\d)$/);
 
     const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8')) as { version: string };
-    expect(pkg.version).toBe('2.54.0');
-    expect(fs.readFileSync('index.html', 'utf8')).toContain('V2.54');
-    expect(fs.readFileSync('lab.html', 'utf8')).toContain('V2.54');
-    expect(fs.readFileSync('guide.html', 'utf8')).toContain('V2.54');
+    expect(pkg.version).toMatch(/^2\.(5[4-9]|[6-9]\d)\.0$/);
+    expect(fs.readFileSync('index.html', 'utf8')).toContain(APP_VERSION);
+    expect(fs.readFileSync('lab.html', 'utf8')).toContain(APP_VERSION);
+    expect(fs.readFileSync('guide.html', 'utf8')).toContain(APP_VERSION);
 
     const h = createV254MealHarness();
     const menu = buildCharacterPillActions('kandy', {
@@ -750,7 +750,7 @@ describe('V2.54 — Kandy Lunch (1–3 PM Oak Table) & Dinner (6–9 PM Oven Roa
     expect(HARNESS_SCENARIOS.some((s) => s.id === 'lunch_routine')).toBe(true);
     expect(HARNESS_SCENARIOS.some((s) => s.id === 'dinner_routine')).toBe(true);
     const mdRef = fs.readFileSync('Docs/BEHAVIORS_AND_SCENES.md', 'utf8');
-    expect(mdRef).toContain('V2.54');
+    expect(mdRef).toContain(APP_VERSION);
     expect(mdRef.toLowerCase()).toContain('sandwich & coffee lunch');
     expect(mdRef.toLowerCase()).toContain('roast chicken & veg dinner');
   });

@@ -662,7 +662,7 @@ describe('Milestone 4 (V2.53) — Living Garden Expansion & Fence-Aware Wildlife
       h.director.triggerRaniDoorService(h.grid, h.agents, h.allAgents, h.callbacks, 'back', 'lawn_roll')
     ).toBe(true);
     for (let tick = 0; tick < 1100; tick++) {
-      h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, true, 'afternoon', 'clear', h.callbacks);
+      h.director.update(0.05, h.grid, h.world, h.props, h.agents, h.allAgents, false, 'afternoon', 'clear', h.callbacks);
       for (const a of h.allAgents) a.update(0.05, h.grid, h.world, h.allAgents, false, 'afternoon');
       if (!h.director.isDoorServiceActive) break;
     }

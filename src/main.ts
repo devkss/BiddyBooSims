@@ -1832,7 +1832,8 @@ function animate(): void {
     worldRegistry.getAll(),
     furnitureMeshes,
     buildTool.holdingId,
-    dt
+    dt,
+    propManager.getAll()
   );
   hud.updateAgentStatuses({
     kandy: kandyAgent.statusLabel,

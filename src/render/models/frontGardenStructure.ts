@@ -27,7 +27,7 @@ export interface FrontGardenBuildResult {
  * - Low Victorian yellow-buff brick boundary wall with red-terracotta brick-on-edge coping,
  *   square brick gate piers & dark-stained vertical-slatted wooden front gate swung invitingly open
  * - Weathered British street footpath/pavement with granite kerb, inset utility cover & tarmac road
- * - Matching pea-gravel North side driveway with brown rear timber fence & parked compact red car!
+ * - Matching pea-gravel North side driveway with brown rear timber fence!
  *
  * Strictly adds ZERO PointLights.
  */
@@ -321,7 +321,7 @@ export function buildFrontGardenStructure(): FrontGardenBuildResult {
 
   group.add(streetGroup);
 
-  // 7. North Side Pea-Gravel Driveway + Timber Rear Fence + Parked Red Compact Car (Photo 1 right!)
+  // 7. North Side Pea-Gravel Driveway + Timber Rear Fence (Red car removed in V2.55!)
   const driveGroup = new THREE.Group();
   driveGroup.name = 'North_Side_Gravel_Driveway';
 
@@ -330,7 +330,7 @@ export function buildFrontGardenStructure(): FrontGardenBuildResult {
   driveGravel.receiveShadow = true;
   driveGroup.add(driveGravel);
 
-  // Warm brown wooden rear driveway gate/fence at X = 4.48 (Photo 1 background behind red car!)
+  // Warm brown wooden rear driveway gate/fence at X = 4.48
   const driveFenceMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map: createFenceTimberTexture(),
@@ -342,95 +342,6 @@ export function buildFrontGardenStructure(): FrontGardenBuildResult {
   driveFence.receiveShadow = true;
   driveGroup.add(driveFence);
 
-  // Compact metallic cherry-red hatchback parked cleanly on the North gravel drive (x = 9.0, z = -1.38)
-  const carGroup = new THREE.Group();
-  carGroup.name = 'Parked_Red_Driveway_Car';
-  carGroup.position.set(9.05, GRASS_Y + 0.045, -1.38);
-
-  const redPaintMat = new THREE.MeshStandardMaterial({
-    color: 0xb81d2c,
-    roughness: 0.28,
-    metalness: 0.42,
-  });
-  const carGlassMat = new THREE.MeshStandardMaterial({
-    color: 0x26323d,
-    roughness: 0.14,
-    metalness: 0.35,
-  });
-  const tireMat = new THREE.MeshStandardMaterial({ color: 0x1d2024, roughness: 0.88 });
-  const hubMat = new THREE.MeshStandardMaterial({
-    color: 0xcbd5e1,
-    roughness: 0.35,
-    metalness: 0.65,
-  });
-  const lampMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25 });
-  const tailMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.35 });
-
-  // Lower body + bonnet + hatchback cabin
-  const lowerBody = new THREE.Mesh(new THREE.BoxGeometry(3.35, 0.56, 1.56), redPaintMat);
-  lowerBody.position.set(0, 0.52, 0);
-  lowerBody.castShadow = true;
-  lowerBody.receiveShadow = true;
-  carGroup.add(lowerBody);
-
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.5, 1.38), redPaintMat);
-  cabin.position.set(-0.26, 1.02, 0);
-  cabin.castShadow = true;
-  carGroup.add(cabin);
-
-  // Windshield, rear glass & side windows
-  const windshield = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.42, 1.3), carGlassMat);
-  windshield.position.set(0.68, 0.99, 0);
-  windshield.rotation.z = -0.58;
-  carGroup.add(windshield);
-
-  const sideWindows = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.36, 1.41), carGlassMat);
-  sideWindows.position.set(-0.26, 1.02, 0);
-  carGroup.add(sideWindows);
-
-  // Grille, headlights & taillights (facing East +X toward street!)
-  const grille = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, 0.72), tireMat);
-  grille.position.set(1.67, 0.44, 0);
-  carGroup.add(grille);
-  for (const lz of [-0.54, 0.54]) {
-    const headlight = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14, 0.26), lampMat);
-    headlight.position.set(1.66, 0.58, lz);
-    const taillight = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.15, 0.26), tailMat);
-    taillight.position.set(-1.66, 0.62, lz);
-    carGroup.add(headlight, taillight);
-  }
-  // White UK front license plate
-  const plate = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.11, 0.44), lampMat);
-  plate.position.set(1.69, 0.36, 0);
-  carGroup.add(plate);
-
-  // 4 Wheels
-  const wheelGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.2, 14);
-  wheelGeo.rotateX(Math.PI / 2);
-  const hubGeo = new THREE.CylinderGeometry(0.15, 0.15, 0.215, 10);
-  hubGeo.rotateX(Math.PI / 2);
-  for (const [wx, wz] of [
-    [1.04, -0.74],
-    [1.04, 0.74],
-    [-1.04, -0.74],
-    [-1.04, 0.74],
-  ]) {
-    const tire = new THREE.Mesh(wheelGeo, tireMat);
-    tire.position.set(wx, 0.28, wz);
-    tire.castShadow = true;
-    const hub = new THREE.Mesh(hubGeo, hubMat);
-    hub.position.set(wx, 0.28, wz);
-    carGroup.add(tire, hub);
-  }
-
-  // Winter snow cap on car roof & bonnet
-  const carRoofSnow = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.05, 1.28), snowMat);
-  carRoofSnow.position.set(-0.26, 1.29, 0);
-  carRoofSnow.visible = false;
-  carGroup.add(carRoofSnow);
-  snowCaps.push(carRoofSnow);
-
-  driveGroup.add(carGroup);
   group.add(driveGroup);
 
   return { group, bmwCar, snowCaps };

@@ -941,9 +941,9 @@ describe('V1.60 Household Activities: Door Service, Cat Flap, Blanket Routine, M
     expect(getFurnitureCutawayStyle(getFurnitureWorldBackNormal('rainbow_wicker_drawer', 180)!)).toBe('xray_blueprint');
     expect(getFurnitureCutawayStyle(getFurnitureWorldBackNormal('white_closed_wardrobe', 180)!)).toBe('xray_blueprint');
 
-    // Open see-through items must NEVER be faded
-    expect(getFurnitureWorldBackNormal('marvel_bakers_rack', 0)).toBeNull();
-    expect(getFurnitureWorldBackNormal('bakers_rack', 0)).toBeNull();
+    // V2.55: Baker's Rack now cuts to North-wall wireframe; low/freestanding pieces remain solid!
+    expect(getFurnitureWorldBackNormal('marvel_bakers_rack', 0)?.z).toBeCloseTo(-1, 5);
+    expect(getFurnitureWorldBackNormal('bakers_rack', 0)?.z).toBeCloseTo(-1, 5);
     expect(getFurnitureWorldBackNormal('bathroom_radiator', 180)).toBeNull();
 
     // Live controller fades North cooker from behind & South sofa from front using Crystal X-Ray, and restores solid on Walls: Up!

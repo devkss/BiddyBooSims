@@ -1674,7 +1674,7 @@ export class GardenEnvironment {
       if (this.bgTreeCanopyMesh.instanceColor) this.bgTreeCanopyMesh.instanceColor.needsUpdate = true;
     }
 
-    // 4. Snow caps on Bird Table, Squirrel Feeders, Summer House roof, brick walls, wheelie bins & red car
+    // 4. Snow caps on Bird Table, Squirrel Feeders, Summer House roof, brick walls & wheelie bins
     for (const cap of this.feederSnowCaps) {
       cap.visible = snowing;
     }

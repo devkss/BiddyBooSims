@@ -255,13 +255,18 @@ export class ReplaySessionController {
 
     cameraRig.update(dt);
     dollhouse.update(this.playingReplay ? dt * this.playbackRate : 0, cameraRig.camera);
+    const replayCutawayProps = propManager.getAll?.().map((p) => {
+      const snap = frame?.props.find((s) => s.id === p.id);
+      return snap ? { id: p.id, surfaceDefId: p.surfaceDefId, status: snap.status, mesh: p.mesh } : p;
+    });
     furnitureCutaway.update(
       cameraRig.camera,
       dollhouse.getWallMode(),
       worldRegistry.getAll(),
       furnitureMeshes,
       buildTool.holdingId,
-      dt
+      dt,
+      replayCutawayProps
     );
     speechOverlay.update(dt, cameraRig.camera, host.clientWidth, host.clientHeight, {
       getHeadWorldPos: (speakerId) => {

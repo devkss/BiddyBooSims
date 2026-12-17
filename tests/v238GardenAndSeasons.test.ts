@@ -133,7 +133,7 @@ describe('V2.38 Realistic British Garden, 4-Season Victoria Plum Tree & Wildlife
     expect(dollhouse.scene.getObjectByName('Front_Garden_Brick_Wall')).toBeTruthy();
     expect(dollhouse.scene.getObjectByName('Front_Garden_Wooden_Gate')).toBeTruthy();
     expect(dollhouse.scene.getObjectByName('East_British_Street_And_Pavement')).toBeTruthy();
-    expect(dollhouse.scene.getObjectByName('Parked_Red_Driveway_Car')).toBeTruthy();
+    expect(dollhouse.scene.getObjectByName('Parked_Red_Driveway_Car')).toBeUndefined();
 
     // Evening & Night trigger warm festoon light & Summer House window glow (0 extra PointLights!)
     dollhouse.setGardenEnvironment('summer', 'clear', 'afternoon');

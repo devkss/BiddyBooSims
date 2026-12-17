@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>BiddyBooSims — Live 3D Animation Preview Studio</title>
+    <link rel="stylesheet" href="/src/styles/animPreview.css" />
+  </head>
+  <body>
+    <div id="preview-app">
+      <div id="preview-canvas-host" aria-label="3D Animation Preview Stage"></div>
+
+      <header class="preview-topbar">
+        <div class="preview-brand">
+          <span class="preview-icon">🎬</span>
+          <div>
+            <div class="preview-title">
+              <strong>BiddyBooSims Animation Preview</strong>
+              <span class="preview-badge">Milestone 2 • Phone &amp; VR</span>
+            </div>
+            <div class="preview-sub">
+              Orbit 360° • Scroll to zoom • Review animations before wiring &amp; commit
+            </div>
+          </div>
+        </div>
+        <div class="preview-top-controls">
+          <button id="btn-rig-toggle" class="pill-btn active" type="button">✨ 3D GLB Rig</button>
+          <button id="btn-play-pause" class="pill-btn" type="button">⏸ Pause</button>
+          <div class="speed-group" role="group" aria-label="Playback speed">
+            <button class="speed-btn" data-speed="0.5" type="button">0.5×</button>
+            <button class="speed-btn active" data-speed="1" type="button">1×</button>
+            <button class="speed-btn" data-speed="1.5" type="button">1.5×</button>
+          </div>
+          <a class="pill-btn link-btn" href="./index.html">🏠 Back to Dollhouse</a>
+        </div>
+      </header>
+
+      <aside class="preview-sidebar">
+        <section class="panel-block">
+          <div class="panel-label">Select Animation</div>
+          <button class="anim-card active" data-anim="phone_seated" type="button">
+            <span class="anim-card-icon">📱</span>
+            <span class="anim-card-body">
+              <strong>Seated Phone Doom-Scroll</strong>
+              <small>Right pocket pull-out → relaxed couch scrolling &amp; thumb flicks → pocket put-away</small>
+            </span>
+          </button>
+          <button class="anim-card" data-anim="phone_walking" type="button">
+            <span class="anim-card-icon">🚶</span>
+            <span class="anim-card-body">
+              <strong>Strolling Phone Doom-Scroll</strong>
+              <small>Stabilized chest-hold phone while walking + periodic look-ahead glances</small>
+            </span>
+          </button>
+          <button class="anim-card" data-anim="vr_gameplay" type="button">
+            <span class="anim-card-icon">🥽</span>
+            <span class="anim-card-body">
+              <strong>Meta Quest VR Gameplay</strong>
+              <small>Put on headset → Beat-Slash, Aim &amp; Grab, Duck &amp; Dodge → take off headset</small>
+            </span>
+          </button>
+        </section>
+
+        <section class="panel-block">
+          <div class="panel-label">Inspect Phase</div>
+          <div id="phase-pills" class="chip-grid"></div>
+        </section>
+
+        <section class="panel-block">
+          <div class="panel-label">Camera Angle</div>
+          <div class="chip-grid">
+            <button class="chip-btn active" data-cam="three_quarter" type="button">3/4 Front</button>
+            <button class="chip-btn" data-cam="front" type="button">Front</button>
+            <button class="chip-btn" data-cam="side_right" type="button">Right Side</button>
+            <button class="chip-btn" data-cam="over_shoulder" type="button">Over Shoulder</button>
+            <button class="chip-btn" data-cam="closeup" type="button">Close-Up</button>
+          </div>
+        </section>
+
+        <section class="panel-block status-block">
+          <div class="panel-label">Live State</div>
+          <div id="live-phase-badge" class="live-phase-badge">Loading 3D GLB Kandy…</div>
+          <div id="sample-bubble" class="sample-bubble">
+            “Right, quick scroll through AI news and Man Utd scores…”
+          </div>
+        </section>
+      </aside>
+    </div>
+
+    <script type="module" src="/src/animPreviewMain.ts"></script>
+  </body>
+</html>

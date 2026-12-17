@@ -102,6 +102,7 @@ export class GardenLivingModule {
     if (s.arcadePhase !== 'idle' && (s.arcadePlayer1 === kandy || s.arcadePlayer2 === kandy)) return true;
     if (s.readingPhase !== 'idle' && s.readingAgent === kandy) return true;
     if (s.pausedReading && s.pausedReading.readerId === 'kandy') return true;
+    if (s.phoneScrollPhase !== 'idle' || s.vrPhase !== 'idle') return true;
     return false;
   }
 

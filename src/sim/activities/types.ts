@@ -275,6 +275,26 @@ export type OutdoorGardenChasePhase =
   | 'returning_flap'
   | 'pushing_in';
 
+export type PhoneScrollPhase = 'idle' | 'pull_out' | 'scrolling' | 'put_away';
+export type PhoneScrollMode = 'auto' | 'sit' | 'stroll';
+export type PhoneScrollTopic =
+  | 'ai_news'
+  | 'man_utd'
+  | 'england_cricket'
+  | 'england_football'
+  | 'new_tech';
+
+export type VrGameplayPhase =
+  | 'idle'
+  | 'to_rack_pickup'
+  | 'pickup_gear'
+  | 'to_playspace'
+  | 'putting_on'
+  | 'playing'
+  | 'taking_off'
+  | 'to_rack_return'
+  | 'return_gear';
+
 export type BillieSecurityWalkPhase =
   | 'idle'
   | 'walking_indoor'
@@ -950,6 +970,25 @@ export class ActivityState {
   gardenChaseMiloIn = false;
   gardenChaseFlapReturnOwner: 'raja' | 'milo' | null = null;
 
+  // 20. Kandy Mobile Phone Doom-Scrolling & Meta Quest VR Headset Gameplay (V2.56)
+  phoneScrollPhase: PhoneScrollPhase = 'idle';
+  phoneScrollMode: 'sit' | 'stroll' = 'sit';
+  phoneScrollTopic: PhoneScrollTopic = 'ai_news';
+  phoneScrollTimer = 0;
+  phoneScrollHardTimeout = 0;
+  phoneScrollCooldown = 58;
+  phoneScrollChatterTimer = 0;
+  phoneScrollWalkTimer = 0;
+
+  vrPhase: VrGameplayPhase = 'idle';
+  vrTimer = 0;
+  vrHardTimeout = 0;
+  vrCooldown = 92;
+  vrRepathRetries = 0;
+  vrChatterTimer = 0;
+  vrWitnessSpoken = false;
+  vrPlayTile: TileCoord = { floor: 0, x: 16, z: 6 };
+
   /**
    * Returns true if another cat/dog/intruder is currently pushing through the shared Kitchen Back Door
    * microchip cat flap so callers wait politely one at a time without overlapping through the flap!
@@ -1014,6 +1053,8 @@ export class ActivityState {
     this.sinkWashCooldown = Math.max(this.sinkWashCooldown, b + 4.0);
     this.gardenSmokeCooldown = Math.max(this.gardenSmokeCooldown, b + 11.0);
     this.gardenChaseCooldown = Math.max(this.gardenChaseCooldown, b + 11.5);
+    this.phoneScrollCooldown = Math.max(this.phoneScrollCooldown, b + 12.0);
+    this.vrCooldown = Math.max(this.vrCooldown, b + 12.6);
   }
 
   getAutoCooldownSnapshot(): Record<string, number> {
@@ -1041,6 +1082,8 @@ export class ActivityState {
       sinkWashUp: this.sinkWashCooldown,
       gardenSmoke: this.gardenSmokeCooldown,
       gardenChase: this.gardenChaseCooldown,
+      phoneDoomScroll: this.phoneScrollCooldown,
+      vrGameplay: this.vrCooldown,
     };
   }
 
@@ -1069,6 +1112,8 @@ export class ActivityState {
     this.sinkWashCooldown = 0;
     this.gardenSmokeCooldown = 0;
     this.gardenChaseCooldown = 0;
+    this.phoneScrollCooldown = 0;
+    this.vrCooldown = 0;
   }
 
   /** Live phase snapshot for every household routine (powers Test Harness live monitor). */
@@ -1119,6 +1164,11 @@ export class ActivityState {
             : 'idle',
       gardenSmoke: this.gardenSmokePhase,
       gardenChase: this.gardenChasePhase,
+      phoneDoomScroll:
+        this.phoneScrollPhase !== 'idle'
+          ? `${this.phoneScrollPhase}(${this.phoneScrollMode}:${this.phoneScrollTopic})`
+          : 'idle',
+      vrGameplay: this.vrPhase,
     };
   }
 }
@@ -1221,4 +1271,6 @@ export interface ActivityHost {
     agents: ActivityAgents,
     callbacks: ActivityCallbacks
   ): void;
+  teardownPhoneScroll(agents: ActivityAgents): void;
+  teardownVrGameplay(agents: ActivityAgents): void;
 }

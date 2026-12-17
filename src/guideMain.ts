@@ -443,6 +443,28 @@ const BEHAVIORS_DATA: readonly BehaviorCardData[] = [
     specialRule: 'If interrupted (Rani’s door call, Toilet, Set Scene), Kandy parks the open book visibly on the Coffee Table and picks it right back up afterward!',
   },
   {
+    id: 'kandy_phone_scroll',
+    icon: '📱',
+    title: 'Kandy Mobile Phone Doom-Scrolling',
+    category: 'Kandy Routine',
+    actors: ['kandy'],
+    description:
+      'Kandy keeps his flagship smartphone in his right trouser pocket. While sitting comfortably or strolling leisurely indoors, he pulls it out to doom-scroll the latest AI news, Man Utd results, England cricket & football updates, and new tech reviews before slipping it back into his pocket!',
+    manualTrigger: 'Right-click Kandy pill → Doom-Scroll Mobile Phone, SIM Studio, or autonomous indoors.',
+    specialRule: 'Adapts naturally between seated reading (tilted posture) and strolling reading (stabilized chest hold with look-ahead glances).',
+  },
+  {
+    id: 'kandy_vr_play',
+    icon: '🥽',
+    title: 'Kandy Meta Quest VR Headset Gameplay',
+    category: 'Kandy Routine',
+    actors: ['kandy', 'rani', 'raja', 'billie', 'milo'],
+    description:
+      'Kandy walks to the Marvel Baker’s Rack, picks up his Meta Quest 3 headset & both Touch Plus controllers off Shelf 2, clears center Living Room space, slips on the visor (hiding his glasses), and plays Beat-Saber slashes, 3D grab-aiming, and crouch-ducks while nearby pets react — before neatly placing all 3 items back on Shelf 2!',
+    manualTrigger: 'Click the Marvel Baker’s Rack as Kandy → Play Meta Quest VR Headset, right-click Kandy pill, or autonomous.',
+    specialRule: 'Suppresses Shelf 2 VR props cleanly in live view & 60s DVR Replay while worn, and ALWAYS restores them if interrupted!',
+  },
+  {
     id: 'rani_door',
     icon: '👑',
     title: 'Queen Rani Royal Front/Back Door Service',

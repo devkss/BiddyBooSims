@@ -113,8 +113,16 @@ export class KandyRoutinesModule {
   ): boolean {
     if (this.state.toiletPhase !== 'idle') return false;
     const { kandy } = agents;
+    if (kandy.onStairs || kandy.isOutdoors) return false;
+    const toilet = registry.getAll().find((o) => o.def.defId === 'toilet');
+    if (!toilet) return false;
+    const looSlot =
+      registry.resolveSlots(toilet, 'human').find((s) => s.slotId === 'use_loo') ??
+      registry.resolveSlots(toilet, 'human')[0];
+    if (!looSlot) return false;
+
     // If Kandy was already walking upstairs to clean Raja's TP mess, seamlessly upgrade into clean-then-toilet!
-    if (this.state.rajaTpPhase === 'kandy_to_mess' && !kandy.onStairs) {
+    if (this.state.rajaTpPhase === 'kandy_to_mess') {
       this.host.pauseTpCleanupKeepMess(agents, callbacks);
     }
     if (this.state.readingPhase !== 'idle' && this.state.readingAgent === kandy) {
@@ -132,14 +140,13 @@ export class KandyRoutinesModule {
     if (this.state.sinkWashPhase !== 'idle') {
       this.host.teardownSinkWashUp(callbacks, grid, allAgents);
     }
-    if (kandy.onStairs || kandy.inScriptOverride || kandy.isOutdoors) return false;
-
-    const toilet = registry.getAll().find((o) => o.def.defId === 'toilet');
-    if (!toilet) return false;
-    const looSlot =
-      registry.resolveSlots(toilet, 'human').find((s) => s.slotId === 'use_loo') ??
-      registry.resolveSlots(toilet, 'human')[0];
-    if (!looSlot) return false;
+    if (this.state.phoneScrollPhase !== 'idle') {
+      this.host.teardownPhoneScroll(agents);
+    }
+    if (this.state.vrPhase !== 'idle') {
+      this.host.teardownVrGameplay(agents);
+    }
+    if (kandy.inScriptOverride) return false;
 
     if (kandy.getActiveSlot()) kandy.vacateActiveSlot(grid, allAgents);
     const approach =

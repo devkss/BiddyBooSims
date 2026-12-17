@@ -63,6 +63,7 @@ export default defineConfig({
         main: resolve(__dirname, 'index.html'),
         lab: resolve(__dirname, 'lab.html'),
         guide: resolve(__dirname, 'guide.html'),
+        animPreview: resolve(__dirname, 'anim-preview.html'),
       },
       output: {
         manualChunks(id) {

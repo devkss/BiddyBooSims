@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { markSharedTexture, texMapProps } from '../resourceManager';
 
 function stdMat(
   color: number,
@@ -414,6 +415,119 @@ export function buildGameControllerMesh(variant: 'white' | 'midnight' = 'white')
   ];
   for (const [bx, bz, hex] of btnSpecs) {
     addCyl(pad, 0.0038, 0.0038, 0.0045, emissiveMat(hex, hex, 0.65, 0.3), bx, 0.013, bz, 10);
+  }
+
+  return g;
+}
+
+let cachedSmartphoneScreenTex: THREE.CanvasTexture | null = null;
+
+function getSmartphoneScreenTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  if (cachedSmartphoneScreenTex) return cachedSmartphoneScreenTex;
+
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+
+  // Dark-mode modern news/sports feed screen
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, 128, 256);
+
+  // Top status bar + app header pill
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(0, 0, 128, 34);
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(10, 12, 34, 12);
+  ctx.fillStyle = '#ef4444';
+  ctx.fillRect(49, 12, 34, 12);
+  ctx.fillStyle = '#22c55e';
+  ctx.fillRect(88, 12, 30, 12);
+
+  // Featured AI / Sports card 1 (crimson Man Utd / sports ticker accent)
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(8, 44, 112, 62);
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(14, 50, 38, 28);
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(58, 52, 54, 7);
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillRect(58, 64, 46, 5);
+  ctx.fillRect(58, 73, 38, 5);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(14, 86, 72, 10);
+
+  // Card 2 (AI / Tech blue highlight)
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(8, 116, 112, 62);
+  ctx.fillStyle = '#0ea5e9';
+  ctx.fillRect(14, 122, 100, 24);
+  ctx.fillStyle = '#e2e8f0';
+  ctx.fillRect(14, 152, 86, 6);
+  ctx.fillStyle = '#64748b';
+  ctx.fillRect(14, 163, 68, 5);
+
+  // Card 3 (England Cricket / green pitch highlight)
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(8, 188, 112, 56);
+  ctx.fillStyle = '#16a34a';
+  ctx.fillRect(14, 194, 42, 24);
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(62, 196, 50, 7);
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillRect(62, 208, 42, 5);
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(14, 226, 98, 9);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedSmartphoneScreenTex = markSharedTexture(tex);
+  return cachedSmartphoneScreenTex;
+}
+
+/**
+ * Modern Flagship Smartphone held by Kandy while doom-scrolling AI news, Man Utd & England scores (`0` PointLights!).
+ * Origin is palm center `(0, 0, 0)`, upright `+Y` top edge, glowing feed screen facing `+Z`, triple camera module on `-Z`.
+ */
+export function buildSmartphoneMesh(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'Prop_Smartphone';
+
+  const bodyMat = stdMat(0x1f242e, 0.32, 0.72);
+  const bezelMat = stdMat(0x0b0f17, 0.18, 0.25);
+  const lensRingMat = stdMat(0x475569, 0.25, 0.82);
+  const lensGlassMat = emissiveMat(0x0f172a, 0x38bdf8, 0.18, 0.08);
+  const screenTex = getSmartphoneScreenTexture();
+  const screenMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    ...texMapProps(screenTex),
+    emissive: 0xdbeafe,
+    ...(screenTex ? { emissiveMap: screenTex } : {}),
+    emissiveIntensity: 0.72,
+    roughness: 0.16,
+    metalness: 0.05,
+  });
+
+  // Slim metallic phone body (7.4cm W x 15.2cm H x 0.9cm D)
+  addBox(g, 0.074, 0.152, 0.009, bodyMat, 0, 0, 0);
+  // Front glass bezel + softly illuminated live scrolling feed screen (+Z face!)
+  addBox(g, 0.07, 0.146, 0.002, bezelMat, 0, 0, 0.0046);
+  const screenMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.064, 0.136), screenMat);
+  screenMesh.name = 'Smartphone_Screen';
+  screenMesh.position.set(0, 0, 0.0059);
+  g.add(screenMesh);
+
+  // Rear triple-lens camera island (-Z face, visible from front when Kandy scrolls!)
+  addBox(g, 0.032, 0.036, 0.004, bezelMat, -0.015, 0.048, -0.006);
+  for (const [lx, ly] of [
+    [-0.022, 0.057],
+    [-0.022, 0.039],
+    [-0.007, 0.048],
+  ] as const) {
+    addCyl(g, 0.0055, 0.0055, 0.003, lensRingMat, lx, ly, -0.0082, 10, Math.PI / 2);
+    addCyl(g, 0.0036, 0.0036, 0.0032, lensGlassMat, lx, ly, -0.0085, 8, Math.PI / 2);
   }
 
   return g;

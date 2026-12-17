@@ -257,7 +257,14 @@ export class ReplaySessionController {
     dollhouse.update(this.playingReplay ? dt * this.playbackRate : 0, cameraRig.camera);
     const replayCutawayProps = propManager.getAll?.().map((p) => {
       const snap = frame?.props.find((s) => s.id === p.id);
-      return snap ? { id: p.id, surfaceDefId: p.surfaceDefId, status: snap.status, mesh: p.mesh } : p;
+      return snap
+        ? {
+            id: p.id,
+            surfaceDefId: p.surfaceDefId,
+            status: snap.suppressed ? ('knocked' as const) : snap.status,
+            mesh: p.mesh,
+          }
+        : p;
     });
     furnitureCutaway.update(
       cameraRig.camera,
@@ -343,6 +350,9 @@ export class ReplaySessionController {
     rig.setSmoking(snap.isSmoking);
     rig.setKandyTrousersDown(snap.kandyTrousersDown);
     rig.setKandyAction(snap.kandyAction);
+    if (snap.kandyActionElapsed !== undefined) {
+      rig.setKandyActionElapsed?.(snap.kandyActionElapsed);
+    }
     rig.setMiloAction(snap.miloAction);
     rig.setCatAction(snap.catAction);
     rig.setCostume(snap.costume);
@@ -493,6 +503,9 @@ export class ReplaySessionController {
         agent.id === 'milo' &&
         agent.state === 'napping' &&
         agent.getActiveSlot()?.defId === 'milo_blanket';
+      const rigForSnap =
+        this.deps.actorRegistry?.get(agent.id)?.rig ??
+        this.deps.rigs.get(agent.id as HouseholdCharacterId);
       return {
         id: agent.id as ReplayAgentSnapshot['id'],
         visible,
@@ -509,6 +522,9 @@ export class ReplaySessionController {
         isSmoking: agent.isSmoking,
         kandyTrousersDown: agent.kandyTrousersDown,
         kandyAction: agent.kandyAction,
+        ...(agent.species === 'human' && rigForSnap?.getKandyActionElapsed
+          ? { kandyActionElapsed: rigForSnap.getKandyActionElapsed() }
+          : {}),
         miloAction: agent.miloAction,
         catAction: agent.catAction,
         costume: agent.costume !== 'normal' ? agent.costume : agent.isThor ? 'thor' : 'normal',

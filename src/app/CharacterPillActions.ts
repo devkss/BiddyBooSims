@@ -259,6 +259,64 @@ export function buildCharacterPillActions(
             }),
         },
         {
+          id: 'kandy:phone_scroll',
+          label: '📱 Doom-Scroll Mobile Phone',
+          onClick: () =>
+            submitManualAction({
+              channel: 'kandy',
+              ownerLabel: kandy.displayName,
+              label: '📱 Doom-Scroll Phone',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:phone_scroll',
+              canRunNow: () => isAgentFree(kandy) && !activityDirector.isKandyPhoneScrolling,
+              execute: () =>
+                activityDirector.triggerKandyPhoneScroll(
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks,
+                  'auto'
+                ),
+              immediateToast: '📱 Kandy pulled out his phone to catch up on AI news & scores!',
+            }),
+        },
+        {
+          id: 'kandy:vr_play',
+          label: '🥽 Play Meta Quest VR Headset',
+          onClick: () =>
+            submitManualAction({
+              channel: 'kandy',
+              ownerLabel: kandy.displayName,
+              label: '🥽 Play Meta Quest VR',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:vr_play',
+              evaluate: () => {
+                const rackExists = worldRegistry.getAll().some((o) => o.def.defId === 'marvel_bakers_rack');
+                const gearIntact =
+                  propManager.getById('bakers_rack_vr_headset')?.status === 'on_surface' &&
+                  propManager.getById('bakers_rack_vr_ctrl_left')?.status === 'on_surface' &&
+                  propManager.getById('bakers_rack_vr_ctrl_right')?.status === 'on_surface' &&
+                  !propManager.isPropSuppressed('bakers_rack_vr_headset') &&
+                  !propManager.isPropSuppressed('bakers_rack_vr_ctrl_left') &&
+                  !propManager.isPropSuppressed('bakers_rack_vr_ctrl_right');
+                if (!rackExists || !gearIntact) return 'drop';
+                return isAgentFree(kandy) && !activityDirector.isKandyPlayingVr ? 'ready' : 'wait';
+              },
+              execute: () =>
+                activityDirector.triggerKandyVrGameplay(
+                  navGrid,
+                  worldRegistry,
+                  propManager,
+                  activityAgents,
+                  agents,
+                  activityCallbacks
+                ),
+              immediateToast: '🥽 Kandy is grabbing the Meta Quest VR headset from the Baker’s Rack!',
+              droppedToast: '🥽 VR gear needs to be intact on the Baker’s Rack Shelf 2 first!',
+            }),
+        },
+        {
           id: 'kandy:breakfast:random',
           label: '🍳 Make Breakfast (50/50)',
           onClick: () =>

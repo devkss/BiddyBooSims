@@ -55,6 +55,7 @@ export interface ClassicRigRefs {
   tiaraSparkles: Array<{ sprite: THREE.Sprite; anchor: THREE.Vector3 }>;
 
   kandyHead: THREE.Group | null;
+  kandyClassicGlassesGroup: THREE.Group | null;
   kandyArmLUpper: THREE.Group | null;
   kandyArmLFore: THREE.Group | null;
   kandyArmRUpper: THREE.Group | null;
@@ -126,6 +127,7 @@ class ClassicCharacterBuilder {
   private tiaraSparkles: Array<{ sprite: THREE.Sprite; anchor: THREE.Vector3 }> = [];
 
   private kandyHead: THREE.Group | null = null;
+  private kandyClassicGlassesGroup: THREE.Group | null = null;
   private kandyArmLUpper: THREE.Group | null = null;
   private kandyArmLFore: THREE.Group | null = null;
   private kandyArmRUpper: THREE.Group | null = null;
@@ -214,6 +216,7 @@ class ClassicCharacterBuilder {
         tiaraGemMat: this.tiaraGemMat,
         tiaraSparkles: this.tiaraSparkles,
         kandyHead: this.kandyHead,
+        kandyClassicGlassesGroup: this.kandyClassicGlassesGroup,
         kandyArmLUpper: this.kandyArmLUpper,
         kandyArmLFore: this.kandyArmLFore,
         kandyArmRUpper: this.kandyArmRUpper,
@@ -435,14 +438,18 @@ class ClassicCharacterBuilder {
       opacity: 0.35,
       roughness: 0.1,
     });
+    const glassesGroup = new THREE.Group();
+    glassesGroup.name = 'Kandy_ClassicGlasses';
+    head.add(glassesGroup);
+    this.kandyClassicGlassesGroup = glassesGroup;
     for (const side of [-1, 1]) {
       const frame = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.068, 0.03), glassesMat);
       frame.position.set(side * 0.065, 0.225, 0.138);
-      head.add(frame);
+      glassesGroup.add(frame);
 
       const lens = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.044, 0.034), lensMat);
       lens.position.set(side * 0.065, 0.225, 0.139);
-      head.add(lens);
+      glassesGroup.add(lens);
 
       const eye = new THREE.Mesh(new THREE.SphereGeometry(0.017, 8, 8), eyeMat);
       eye.position.set(side * 0.062, 0.225, 0.131);
@@ -450,7 +457,7 @@ class ClassicCharacterBuilder {
     }
     const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.018, 0.028), glassesMat);
     bridge.position.set(0, 0.23, 0.14);
-    head.add(bridge);
+    glassesGroup.add(bridge);
 
     // ---- WINGED SILVER ASGARDIAN THOR HELMET + ELECTRIC-BLUE LIGHTNING EYES ----
     const thorHeadGroup = new THREE.Group();

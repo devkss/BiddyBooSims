@@ -525,12 +525,19 @@ export class WorldInteractionController {
       setSceneDirector,
     } = this.deps;
 
-    // Explicit non-scene manual commands immediately yield Tier-4 interruptible Arcade/Reading/Meal/Wash/Garden-approach routines!
-    if (opts.channel !== 'scene') {
+    // Explicit non-scene manual commands immediately yield Tier-4 interruptible Arcade/Reading/Meal/Wash/Phone/VR/Garden-approach routines,
+    // except when re-clicking the exact already-running Phone/VR routine or when `evaluate()` already rejects as 'drop'!
+    if (opts.channel !== 'scene' && opts.evaluate?.() !== 'drop') {
       for (const id of opts.agentIds) {
+        const isSamePhoneOrVr =
+          id === 'kandy' &&
+          ((opts.dedupeKey === 'kandy:phone_scroll' && activityDirector.isKandyPhoneScrolling) ||
+            (opts.dedupeKey === 'kandy:vr_play' && activityDirector.isKandyPlayingVr));
+        if (isSamePhoneOrVr) continue;
         if (
           (activityDirector.isAgentInArcadeOrReading(id) ||
             activityDirector.isAgentInMealOrWash(id) ||
+            activityDirector.isAgentInPhoneOrVr(id) ||
             activityDirector.isAgentInInterruptibleGardenApproach(id)) &&
           !setSceneDirector.isFullCastScene &&
           !setSceneDirector.isParticipant(id) &&
@@ -2088,6 +2095,64 @@ export class WorldInteractionController {
         { label: '💻 Read an IT Manual', onClick: () => queueRead('it_manual', '💻 Read IT Manual') },
         { label: '⚽ Read a Sport Book', onClick: () => queueRead('sport_book', '⚽ Read Sport Book') },
       ]);
+      return true;
+    }
+
+    // 6d. Marvel Collector's Baker's Rack as Kandy -> Play Meta Quest VR Headset + Admire Collection!
+    if (clickedObj.def.defId === 'marvel_bakers_rack' && activeAgent.id === 'kandy') {
+      const gearIntact =
+        propManager.getById('bakers_rack_vr_headset')?.status === 'on_surface' &&
+        propManager.getById('bakers_rack_vr_ctrl_left')?.status === 'on_surface' &&
+        propManager.getById('bakers_rack_vr_ctrl_right')?.status === 'on_surface' &&
+        !propManager.isPropSuppressed('bakers_rack_vr_headset');
+      const rackSlots = worldRegistry.resolveSlots(clickedObj, 'human');
+      const actions: Array<{ label: string; onClick: () => void; disabled?: boolean }> = [
+        {
+          label: gearIntact
+            ? '🥽 Play Meta Quest VR Headset (Living Room)'
+            : '🥽 Meta Quest VR (Needs Tidying / In Use)',
+          disabled: !gearIntact,
+          onClick: () =>
+            this.submitManualAction({
+              channel: 'kandy',
+              ownerLabel: 'Kandy',
+              label: '🥽 Play Meta Quest VR',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:vr_play',
+              evaluate: () => {
+                const stillIntact =
+                  propManager.getById('bakers_rack_vr_headset')?.status === 'on_surface' &&
+                  propManager.getById('bakers_rack_vr_ctrl_left')?.status === 'on_surface' &&
+                  propManager.getById('bakers_rack_vr_ctrl_right')?.status === 'on_surface' &&
+                  !propManager.isPropSuppressed('bakers_rack_vr_headset') &&
+                  !propManager.isPropSuppressed('bakers_rack_vr_ctrl_left') &&
+                  !propManager.isPropSuppressed('bakers_rack_vr_ctrl_right');
+                if (!stillIntact) return 'drop';
+                return this.isAgentFreeForManualCommand(agentById.kandy) &&
+                  !activityDirector.isKandyPlayingVr
+                  ? 'ready'
+                  : 'wait';
+              },
+              execute: () =>
+                activityDirector.triggerKandyVrGameplay(
+                  navGrid,
+                  worldRegistry,
+                  propManager,
+                  activityAgents,
+                  agents,
+                  activityCallbacks
+                ),
+              immediateToast: '🥽 Kandy is grabbing the Meta Quest VR headset from Shelf 2!',
+              droppedToast: '🥽 VR gear was knocked off the Baker’s Rack — Kandy will tidy it first!',
+            }),
+        },
+        ...rackSlots.map((slot) => ({
+          label: slot.label,
+          onClick: () =>
+            this.queueDirectSlotAction(activeAgent, slot.objectId, slot.slotId, slot.label),
+        })),
+      ];
+      hud.showActionMenu(e.clientX, e.clientY, "🦸 Marvel Collector's Baker's Rack", actions);
       return true;
     }
 

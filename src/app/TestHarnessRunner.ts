@@ -49,7 +49,9 @@ export type HarnessScenarioId =
   | 'belly_rani_mocks'
   | 'kitchen_ginger_raid'
   | 'lunch_routine'
-  | 'dinner_routine';
+  | 'dinner_routine'
+  | 'phone_scroll_routine'
+  | 'vr_gameplay_routine';
 
 export interface HarnessScenarioMeta {
   id: HarnessScenarioId;
@@ -178,6 +180,22 @@ export const HARNESS_SCENARIOS: readonly HarnessScenarioMeta[] = [
     tag: 'Meals',
     description:
       'Sets Evening, stages Kandy in Kitchen, and starts the Oven Roast Chicken & Veg Dinner with glowing oven window and sofa dining.',
+  },
+  {
+    id: 'phone_scroll_routine',
+    emoji: '📱',
+    title: 'Kandy Mobile Phone Doom-Scroll',
+    tag: 'Leisure',
+    description:
+      'Stages Kandy in the Living Room and triggers pocket pull-out, strolling doom-scroll (AI news / Man Utd / England cricket & football / new tech) & pocket put-away.',
+  },
+  {
+    id: 'vr_gameplay_routine',
+    emoji: '🥽',
+    title: 'Kandy Meta Quest VR Session',
+    tag: 'Leisure',
+    description:
+      'Stages Kandy & pets in Living Room, resets Baker’s Rack VR gear, and launches full VR pickup -> center-room Beat-Slash/Scan/Duck play -> rack return!',
   },
 ];
 
@@ -351,6 +369,7 @@ export class TestHarnessRunner {
     );
     d.activityDirector.clearDirtySink(d.activityCallbacks);
     d.activityCallbacks.setBathroomTPMessVFX?.(0, false);
+    d.propManager.clearAllSuppressed();
     for (const knocked of d.propManager.getKnocked()) {
       d.propManager.resetProp(knocked.id);
     }
@@ -397,7 +416,7 @@ export class TestHarnessRunner {
   }
 
   /**
-   * Executes one of the 13 curated multi-character / edge-case QA scenarios.
+   * Executes one of the 17 curated multi-character / edge-case QA scenarios.
    */
   runScenario(id: HarnessScenarioId, bellyPet: AffectionPetId = 'milo'): boolean {
     const d = this.deps;
@@ -763,6 +782,44 @@ export class TestHarnessRunner {
         d.showToast('🍗 Kandy Dinner: Oven Roast Chicken & Vegetables + Sofa Dining!');
         return ok;
       }
+
+      case 'phone_scroll_routine': {
+        d.setFloorMode('downstairs');
+        d.setTimeMode('afternoon');
+        place(kandy, { floor: 0, x: 16, z: 6 });
+        const ok = d.activityDirector.triggerKandyPhoneScroll(
+          d.navGrid,
+          d.worldRegistry,
+          d.activityAgents,
+          d.agents,
+          d.activityCallbacks,
+          'stroll'
+        );
+        d.focusCharacter('kandy');
+        recordSimTrace('harness', '📱 Scenario: Kandy Mobile Phone Doom-Scroll');
+        d.showToast('📱 Kandy pulled out his phone to scroll AI news, Man Utd & England scores!');
+        return ok;
+      }
+
+      case 'vr_gameplay_routine': {
+        d.setFloorMode('downstairs');
+        d.setTimeMode('afternoon');
+        place(kandy, { floor: 0, x: 17, z: 5 });
+        place(raja, { floor: 0, x: 14, z: 5 });
+        place(milo, { floor: 0, x: 15, z: 3 });
+        const ok = d.activityDirector.triggerKandyVrGameplay(
+          d.navGrid,
+          d.worldRegistry,
+          d.propManager,
+          d.activityAgents,
+          d.agents,
+          d.activityCallbacks
+        );
+        d.focusCharacter('kandy');
+        recordSimTrace('harness', '🥽 Scenario: Kandy Meta Quest VR Headset Gameplay');
+        d.showToast('🥽 Kandy is grabbing the Meta Quest VR kit from Shelf 2 to play in the Living Room!');
+        return ok;
+      }
     }
   }
 
@@ -1072,6 +1129,26 @@ export class TestHarnessRunner {
       }
       case 'setScenes':
         ok = d.triggerSetScene('kandy_thor');
+        break;
+      case 'phoneDoomScroll':
+        ok = d.activityDirector.triggerKandyPhoneScroll(
+          d.navGrid,
+          d.worldRegistry,
+          d.activityAgents,
+          d.agents,
+          d.activityCallbacks,
+          'auto'
+        );
+        break;
+      case 'vrGameplay':
+        ok = d.activityDirector.triggerKandyVrGameplay(
+          d.navGrid,
+          d.worldRegistry,
+          d.propManager,
+          d.activityAgents,
+          d.agents,
+          d.activityCallbacks
+        );
         break;
       case 'ambientChat':
         ok = d.triggerChat();

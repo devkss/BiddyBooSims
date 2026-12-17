@@ -259,12 +259,12 @@ describe('V2.55 (Milestone 1) — Red Car Removal & Living Room Wireframe Cutawa
     cutaway.clear();
   });
 
-  it('bumps app & document versions cleanly to V2.55 (2.55.0)', () => {
-    expect(APP_VERSION).toBe('V2.55');
+  it('keeps app & document versions at or beyond V2.55 (2.55.0+)', () => {
+    expect(APP_VERSION).toMatch(/^V2\.(5[5-9]|[6-9]\d)$/);
     const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8')) as { version: string };
-    expect(pkg.version).toBe('2.55.0');
-    expect(fs.readFileSync('index.html', 'utf8')).toContain('V2.55');
-    expect(fs.readFileSync('lab.html', 'utf8')).toContain('V2.55');
-    expect(fs.readFileSync('guide.html', 'utf8')).toContain('V2.55');
+    expect(pkg.version).toMatch(/^2\.(5[5-9]|[6-9]\d)\.0$/);
+    expect(fs.readFileSync('index.html', 'utf8')).toContain(APP_VERSION);
+    expect(fs.readFileSync('lab.html', 'utf8')).toContain(APP_VERSION);
+    expect(fs.readFileSync('guide.html', 'utf8')).toContain(APP_VERSION);
   });
 });

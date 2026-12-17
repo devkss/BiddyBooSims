@@ -31,6 +31,11 @@ import {
   buildSandwichHalfMesh,
 } from './models/breakfastAndSinkProps';
 import { buildMjolnirHandheldMesh } from './models/marvelCollectorFurniture';
+import {
+  buildMetaQuestControllerMesh,
+  buildMetaQuestHeadsetMesh,
+  buildSmartphoneMesh,
+} from './models/gamingTechProps';
 
 export type StandardHumanoidBoneName =
   | 'Hips'
@@ -414,6 +419,11 @@ export class HumanoidGlbAdapter {
   private heldEatingFork: THREE.Group | null = null;
   private heldSandwichHam: THREE.Group | null = null;
   private heldSandwichCheese: THREE.Group | null = null;
+  private heldSmartphone: THREE.Group | null = null;
+  private wornVrHeadset: THREE.Group | null = null;
+  private heldLeftVrHeadset: THREE.Group | null = null;
+  private heldLeftVrCtrl: THREE.Group | null = null;
+  private heldRightVrCtrl: THREE.Group | null = null;
   private readonly cigRestQuat = new THREE.Quaternion().setFromEuler(
     new THREE.Euler(0.35, -0.22, 0.2, 'XYZ')
   );
@@ -1007,6 +1017,15 @@ export class HumanoidGlbAdapter {
       }
       headBone.add(thorHead);
       this.thorHeadGroup = thorHead;
+
+      // Worn Meta Quest 3 VR Headset (rides squarely over eyes/glasses during vr_play & put-on/take-off!)
+      const wornVr = buildMetaQuestHeadsetMesh();
+      wornVr.name = 'GlbKandy_WornVrHeadset';
+      wornVr.position.set(0, eyeY - 0.072, frontZ - 0.02);
+      wornVr.scale.set(1.07, 1.08, 1.16);
+      wornVr.visible = false;
+      headBone.add(wornVr);
+      this.wornVrHeadset = wornVr;
     }
 
     // ---- SPINE2 THOR CAPE, PAULDRONS & GLOWING DISCS (skip on dedicated sculpted 3D Thor GLB!) ----
@@ -1298,6 +1317,24 @@ export class HumanoidGlbAdapter {
       const auraMesh = mjolnir.getObjectByName('MjolnirElectricAura') as THREE.Mesh | undefined;
       this.mjolnirAuraMat = (auraMesh?.material as THREE.MeshBasicMaterial) ?? null;
       this.mjolnirHeadSocket = mjolnir.getObjectByName('MjolnirHeadSocket') ?? null;
+
+      // 7. Held Flagship Smartphone (screen faces Kandy's eyes along anchor +Y, top toward anchor +Z!)
+      const phone = buildSmartphoneMesh();
+      phone.name = 'GlbKandy_HeldSmartphone';
+      phone.position.set(0.012, 0.014, 0.044);
+      phone.rotation.set(-Math.PI / 2, 0, Math.PI);
+      phone.visible = false;
+      anchor.add(phone);
+      this.heldSmartphone = phone;
+
+      // 8. Held Right Meta Quest Touch Controller (grip nestled in right palm, thumb-plate +Y, trigger +Z!)
+      const rightVrCtrl = buildMetaQuestControllerMesh('right');
+      rightVrCtrl.name = 'GlbKandy_RightVrController';
+      rightVrCtrl.position.set(-0.008, -0.026, 0.028);
+      rightVrCtrl.rotation.set(0.18, 0, 0);
+      rightVrCtrl.visible = false;
+      anchor.add(rightVrCtrl);
+      this.heldRightVrCtrl = rightVrCtrl;
     }
 
     // ---- LEFT HAND PROP (Toilet Paper during toilet_wipe) ----
@@ -1394,6 +1431,24 @@ export class HumanoidGlbAdapter {
       leftEatDinnerPlate.visible = false;
       leftAnchor.add(leftEatDinnerPlate);
       this.heldLeftEatDinnerPlate = leftEatDinnerPlate;
+
+      // Left-hand carried Meta Quest VR Headset (held slightly proud so lift clears chin & beard cleanly!)
+      const leftVrHeadset = buildMetaQuestHeadsetMesh();
+      leftVrHeadset.name = 'GlbKandy_HeldLeftVrHeadset';
+      leftVrHeadset.position.set(0.06, 0.03, 0.12);
+      leftVrHeadset.rotation.set(0.22, 0, 0);
+      leftVrHeadset.visible = false;
+      leftAnchor.add(leftVrHeadset);
+      this.heldLeftVrHeadset = leftVrHeadset;
+
+      // Left-hand Meta Quest Touch Controller (gripped in left palm during VR gameplay!)
+      const leftVrCtrl = buildMetaQuestControllerMesh('left');
+      leftVrCtrl.name = 'GlbKandy_LeftVrController';
+      leftVrCtrl.position.set(0.008, -0.026, 0.028);
+      leftVrCtrl.rotation.set(0.18, 0, 0);
+      leftVrCtrl.visible = false;
+      leftAnchor.add(leftVrCtrl);
+      this.heldLeftVrCtrl = leftVrCtrl;
     }
 
     // ---- SKIN-MATCHED UNDERWEAR, BARE 3D LEGS & BUNCHED ANKLE TROUSER CUFFS (Toilet Trousers-Down on 3D Avaturn Kandy!) ----
@@ -2109,6 +2164,50 @@ export class HumanoidGlbAdapter {
         isEatingLunch && !lunchSipBeat && p.carriedItem === 'lunch_plate_cheese';
     }
 
+    // Smartphone & Meta Quest VR visibility (timed accurately to pocket extraction/stowing & headset don/doff!)
+    const phoneVisible =
+      p.kandyAction === 'phone_doom_scroll' ||
+      (p.kandyAction === 'phone_pull_out' && p.kandyActionElapsed >= 0.34) ||
+      (p.kandyAction === 'phone_put_away' && p.kandyActionElapsed < 0.58) ||
+      (p.kandyAction === 'none' && p.carriedItem === 'smartphone');
+    if (this.heldSmartphone) {
+      this.heldSmartphone.visible = phoneVisible;
+    }
+    const vrHeadsetWorn =
+      p.kandyAction === 'vr_play' ||
+      (p.kandyAction === 'vr_put_on' && p.kandyActionElapsed >= 1.25) ||
+      (p.kandyAction === 'vr_take_off' && p.kandyActionElapsed < 1.05);
+    const vrHeadsetCarried =
+      !vrHeadsetWorn &&
+      (p.carriedItem === 'vr_gear' ||
+        p.kandyAction === 'vr_put_on' ||
+        p.kandyAction === 'vr_take_off');
+    const vrCtrlsVisible =
+      p.kandyAction === 'vr_play' ||
+      (p.kandyAction === 'vr_put_on' && p.kandyActionElapsed >= 1.55) ||
+      (p.kandyAction === 'vr_take_off' && p.kandyActionElapsed < 0.35) ||
+      (p.kandyAction === 'none' &&
+        (p.carriedItem === 'vr_controllers' || p.carriedItem === 'vr_gear'));
+    if (this.wornVrHeadset) {
+      this.wornVrHeadset.visible = vrHeadsetWorn && !p.isThorCostume;
+    }
+    if (this.glassesGroup) {
+      this.glassesGroup.visible =
+        this.showDefaultGlasses &&
+        !this.hasBuiltInGlasses &&
+        !this.isFullCostumeModel &&
+        !vrHeadsetWorn;
+    }
+    if (this.heldLeftVrHeadset) {
+      this.heldLeftVrHeadset.visible = vrHeadsetCarried;
+    }
+    if (this.heldLeftVrCtrl) {
+      this.heldLeftVrCtrl.visible = vrCtrlsVisible && !vrHeadsetCarried;
+    }
+    if (this.heldRightVrCtrl) {
+      this.heldRightVrCtrl.visible = vrCtrlsVisible;
+    }
+
     if (p.scenePose === 'none' && p.mjolnirMode === 'none' && !p.isSmoking) {
       const t = p.kandyActionElapsed;
       if (p.kandyAction === 'pull_trousers_down' || p.kandyAction === 'pull_trousers_up') {
@@ -2527,6 +2626,331 @@ export class HumanoidGlbAdapter {
         this.setBoneCharPose('LeftForeArm', -1.16 - scrub * 0.14, -0.18, -0.14, 1, true);
         this.setBoneCharPose('RightArm', -0.68 - scrub * 0.08, -0.16, 0.16, 1, true);
         this.setBoneCharPose('RightForeArm', -1.16 + scrub * 0.14, 0.18, 0.14, 1, true);
+      } else if (p.kandyAction === 'phone_pull_out' || p.kandyAction === 'phone_put_away') {
+        // Biomechanically accurate right trouser pocket extraction (1.1s) / stowing (1.0s)!
+        const dur = p.kandyAction === 'phone_pull_out' ? 1.1 : 1.0;
+        const raw = THREE.MathUtils.clamp(t / dur, 0, 1);
+        const prog = p.kandyAction === 'phone_pull_out' ? raw : 1 - raw;
+        const smooth = (x: number) => x * x * (3 - 2 * x);
+        const seated = p.state === 'sitting';
+
+        if (seated) {
+          // Keep seated torso relaxed & upright (never hunched over knees!) and keep left hand cleanly above left thigh!
+          this.setBoneCharPose('Spine', 0.04, 0, 0, 0.94);
+          this.setBoneCharPose('Spine1', 0.06, -0.04 * (1 - prog), -0.03 * (1 - prog), 0.94);
+          this.setBoneCharPose('Spine2', 0.04, 0, 0, 0.94);
+          this.setBoneCharPose('LeftShoulder', 0, 0, 0, 0.85);
+          this.setBoneCharPose('RightShoulder', 0, 0, 0, 0.85);
+          const leftRaise = prog > 0.55 ? smooth((prog - 0.55) / 0.45) : 0;
+          this.setBoneCharPose('LeftArm', THREE.MathUtils.lerp(-0.34, -0.44, leftRaise), THREE.MathUtils.lerp(0, -0.1, leftRaise), THREE.MathUtils.lerp(0.12, -0.06, leftRaise), 0.95, true);
+          this.setBoneCharPose('LeftForeArm', THREE.MathUtils.lerp(-1.18, -1.82, leftRaise), THREE.MathUtils.lerp(0, -0.22, leftRaise), THREE.MathUtils.lerp(-0.18, -0.24, leftRaise), 0.95, true);
+          this.straightenLeftWrist();
+        }
+
+        if (prog < 0.35) {
+          // Anticipation & smooth reach right to the side trouser hip pocket (never down by shins!)
+          const r = smooth(prog / 0.35);
+          if (!seated) {
+            this.addBoneCharDelta('Spine1', 0.04 * r, -0.05 * r, -0.04 * r);
+            this.addBoneCharDelta('Head', 0.12 * r, -0.1 * r, 0);
+          } else {
+            this.setBoneCharPose('Neck', 0.06 * r, -0.06 * r, 0, 0.94);
+            this.setBoneCharPose('Head', 0.1 * r, -0.1 * r, 0, 0.94);
+          }
+          this.setBoneCharPose(
+            'RightArm',
+            THREE.MathUtils.lerp(seated ? -0.24 : -0.08, seated ? -0.14 : 0.14, r),
+            0,
+            THREE.MathUtils.lerp(-0.1, -0.22, r),
+            1,
+            true
+          );
+          this.setBoneCharPose(
+            'RightForeArm',
+            THREE.MathUtils.lerp(seated ? -0.82 : -0.24, seated ? -0.62 : -0.62, r),
+            0,
+            THREE.MathUtils.lerp(0.06, 0.18, r),
+            1,
+            true
+          );
+        } else if (prog < 0.6) {
+          // Extraction tug clearing pocket lip smoothly upward
+          const e = smooth((prog - 0.35) / 0.25);
+          if (!seated) {
+            this.addBoneCharDelta('Spine1', THREE.MathUtils.lerp(0.04, 0.06, e), THREE.MathUtils.lerp(-0.05, 0, e), THREE.MathUtils.lerp(-0.04, 0, e));
+            this.addBoneCharDelta('Head', THREE.MathUtils.lerp(0.12, 0.2, e), THREE.MathUtils.lerp(-0.1, 0, e), 0);
+          } else {
+            this.setBoneCharPose('Neck', THREE.MathUtils.lerp(0.06, 0.12, e), THREE.MathUtils.lerp(-0.06, 0, e), 0, 0.94);
+            this.setBoneCharPose('Head', THREE.MathUtils.lerp(0.1, 0.18, e), THREE.MathUtils.lerp(-0.1, 0, e), 0, 0.94);
+          }
+          this.setBoneCharPose('RightArm', THREE.MathUtils.lerp(seated ? -0.14 : 0.14, -0.34, e), 0, THREE.MathUtils.lerp(-0.22, -0.1, e), 1, true);
+          this.setBoneCharPose('RightForeArm', THREE.MathUtils.lerp(-0.62, -1.36, e), THREE.MathUtils.lerp(0, 0.16, e), THREE.MathUtils.lerp(0.18, 0.22, e), 1, true);
+        } else {
+          // Smooth curved arc up to chest viewing height with natural text-neck gaze!
+          const l = smooth((prog - 0.6) / 0.4);
+          if (!seated) {
+            this.addBoneCharDelta('Spine1', 0.06 + 0.02 * l, 0, 0);
+            this.addBoneCharDelta('Neck', 0.14 * l, 0, 0);
+            this.addBoneCharDelta('Head', 0.2 + 0.12 * l, 0, 0);
+          } else {
+            this.setBoneCharPose('Neck', THREE.MathUtils.lerp(0.12, 0.19, l), 0, 0, 0.94);
+            this.setBoneCharPose('Head', THREE.MathUtils.lerp(0.18, 0.24, l), 0, 0, 0.95);
+          }
+          this.setBoneCharPose('RightArm', THREE.MathUtils.lerp(-0.34, seated ? -0.52 : -0.46, l), THREE.MathUtils.lerp(0, 0.12, l), THREE.MathUtils.lerp(-0.1, 0.08, l), 1, true);
+          this.setBoneCharPose('RightForeArm', THREE.MathUtils.lerp(-1.36, seated ? -2.08 : -1.96, l), THREE.MathUtils.lerp(0.16, 0.26, l), THREE.MathUtils.lerp(0.22, 0.28, l), 1, true);
+        }
+        this.straightenRightWrist();
+      } else if (p.kandyAction === 'phone_doom_scroll') {
+        // Real human smartphone doom-scrolling (seated relaxed slouch OR walking stabilized chest-hold + road glances!)
+        const seated = p.state === 'sitting';
+        const walking = p.state === 'walking';
+        // Rhythmic thumb-flick scroll cycle every 1.95s + slow reading posture micro-sway every 5.2s
+        const scrollCycle = (t % 1.95) / 1.95;
+        const thumbFlick =
+          scrollCycle >= 0.72 && scrollCycle < 0.9
+            ? Math.sin(((scrollCycle - 0.72) / 0.18) * Math.PI)
+            : 0;
+        // Occasional amused nod or subtle head-shake at Man Utd scores / AI news (~every 6.5s)
+        const reactCycle = (t % 6.5) / 6.5;
+        const headReactionYaw =
+          reactCycle >= 0.65 && reactCycle < 0.88
+            ? Math.sin(((reactCycle - 0.65) / 0.23) * Math.PI * 3) * 0.09
+            : Math.sin(t * 0.7) * 0.025;
+        // While strolling, briefly glance up every ~4.6s to check path ahead!
+        const glanceCycle = (t % 4.6) / 4.6;
+        const walkGlanceUp =
+          walking && glanceCycle >= 0.78 && glanceCycle < 0.94
+            ? Math.sin(((glanceCycle - 0.78) / 0.16) * Math.PI)
+            : 0;
+        const microSway = Math.sin(t * 1.15);
+
+        if (seated) {
+          // Relaxed seated kyphotic reading posture (~36° combined neck/head tilt onto screen!)
+          this.setBoneCharPose('Spine', 0.06 + microSway * 0.015, 0, microSway * 0.015, 0.94);
+          this.setBoneCharPose('Spine1', 0.09 + microSway * 0.015, 0, 0, 0.94);
+          this.setBoneCharPose('Spine2', 0.05, 0, 0, 0.94);
+          this.setBoneCharPose('Neck', 0.19, 0, 0, 0.94);
+          this.setBoneCharPose('Head', 0.24 + thumbFlick * 0.025, headReactionYaw, 0.02 * microSway, 0.95);
+          this.setBoneCharPose('LeftShoulder', 0, 0, 0, 0.85);
+          this.setBoneCharPose('RightShoulder', 0, 0, 0, 0.85);
+          // Tighter seated elbows (~80°), left hand gently supporting bottom-left corner while right thumb flicks!
+          this.setBoneCharPose('RightArm', -0.52 + microSway * 0.02, 0.12, 0.08, 1, true);
+          this.setBoneCharPose('RightForeArm', -2.08 + thumbFlick * 0.09, 0.26, 0.28 + thumbFlick * 0.05, 1, true);
+          this.setBoneCharPose('LeftArm', -0.44 - microSway * 0.015, -0.1, -0.06, 0.96, true);
+          this.setBoneCharPose('LeftForeArm', -1.82 + thumbFlick * 0.02, -0.22, -0.24, 0.96, true);
+          this.straightenLeftWrist();
+          this.straightenRightWrist();
+        } else {
+          // Strolling/standing idle doom-scroll: right arm locked steady in front of chest (no arm swing!),
+          // slightly steeper 42° downward gaze with periodic quick look-ahead glances while walking!
+          this.addBoneCharDelta('Spine1', 0.07, 0, 0);
+          this.setBoneCharPose('Neck', 0.21 - walkGlanceUp * 0.12, 0, 0, 0.9);
+          this.setBoneCharPose('Head', 0.27 - walkGlanceUp * 0.22 + thumbFlick * 0.02, headReactionYaw, 0, 0.92);
+          this.setBoneCharPose('RightShoulder', 0, 0, 0, 0.85);
+          this.setBoneCharPose('RightArm', -0.46 + microSway * 0.02, 0.12, 0.08, 1, true);
+          this.setBoneCharPose('RightForeArm', -1.96 + thumbFlick * 0.09, 0.24, 0.26 + thumbFlick * 0.05, 1, true);
+          // Dampen left arm slightly while walking so gait looks absorbed in phone
+          if (walking) {
+            this.setBoneCharPose('LeftArm', -0.14 + Math.sin(t * 4.2) * 0.08, 0, 0.08, 0.55, true);
+            this.setBoneCharPose('LeftForeArm', -0.42, 0, 0, 0.55, true);
+          } else {
+            this.setBoneCharPose('LeftArm', -0.34, -0.08, -0.04, 0.9, true);
+            this.setBoneCharPose('LeftForeArm', -1.58, -0.18, -0.2, 0.9, true);
+            this.straightenLeftWrist();
+          }
+          this.straightenRightWrist();
+        }
+      } else if (p.kandyAction === 'vr_put_on' || p.kandyAction === 'vr_take_off') {
+        // Putting on (2.4s) / taking off (2.1s) the Meta Quest 3 VR headset cleanly over head & straps!
+        const isPutOn = p.kandyAction === 'vr_put_on';
+        const dur = isPutOn ? 2.4 : 2.1;
+        const raw = THREE.MathUtils.clamp(t / dur, 0, 1);
+        const prog = isPutOn ? raw : 1 - raw;
+        const smooth = (x: number) => x * x * (3 - 2 * x);
+
+        if (prog < 0.48) {
+          // Lift Meta Quest headset in a wide forward arc (well clear of chin & beard!) while head tilts slightly back!
+          const a = smooth(prog / 0.48);
+          this.addBoneCharDelta('Spine1', -0.04 * a, 0, 0);
+          this.setBoneCharPose('Head', -0.16 * a, 0, 0, 0.9);
+          this.setBoneCharPose('LeftArm', THREE.MathUtils.lerp(-0.48, -1.36, a), 0, THREE.MathUtils.lerp(0.04, 0.34, a), 1, true);
+          this.setBoneCharPose('LeftForeArm', THREE.MathUtils.lerp(-1.18, -1.98, a), 0, THREE.MathUtils.lerp(-0.08, -0.26, a), 1, true);
+          this.setBoneCharPose('RightArm', THREE.MathUtils.lerp(-0.48, -1.36, a), 0, THREE.MathUtils.lerp(-0.04, -0.34, a), 1, true);
+          this.setBoneCharPose('RightForeArm', THREE.MathUtils.lerp(-1.18, -1.98, a), 0, THREE.MathUtils.lerp(0.08, 0.26, a), 1, true);
+        } else if (prog < 0.72) {
+          // Settle visor onto face & smooth side arms / rear elastic strap!
+          const s = smooth((prog - 0.48) / 0.24);
+          const settle = Math.sin(s * Math.PI);
+          this.setBoneCharPose('Head', THREE.MathUtils.lerp(-0.16, 0.04, s), 0, 0, 0.92);
+          this.setBoneCharPose('LeftArm', -1.36 - settle * 0.08, 0, 0.38, 1, true);
+          this.setBoneCharPose('LeftForeArm', -1.98 - settle * 0.36, 0, -0.32, 1, true);
+          this.setBoneCharPose('RightArm', -1.36 - settle * 0.08, 0, -0.38, 1, true);
+          this.setBoneCharPose('RightForeArm', -1.98 - settle * 0.36, 0, 0.32, 1, true);
+        } else {
+          // Drop both hands smoothly into VR Ready Box holding left & right Meta Quest Touch controllers!
+          const d = smooth((prog - 0.72) / 0.28);
+          this.setBoneCharPose('Head', THREE.MathUtils.lerp(0.04, 0.0, d), Math.sin(d * Math.PI) * 0.14, 0, 0.9);
+          this.setBoneCharPose('LeftArm', THREE.MathUtils.lerp(-1.36, -0.58, d), 0, THREE.MathUtils.lerp(0.38, 0.14, d), 1, true);
+          this.setBoneCharPose('LeftForeArm', THREE.MathUtils.lerp(-1.98, -1.58, d), 0, THREE.MathUtils.lerp(-0.32, -0.06, d), 1, true);
+          this.setBoneCharPose('RightArm', THREE.MathUtils.lerp(-1.36, -0.58, d), 0, THREE.MathUtils.lerp(-0.38, -0.14, d), 1, true);
+          this.setBoneCharPose('RightForeArm', THREE.MathUtils.lerp(-1.98, -1.58, d), 0, THREE.MathUtils.lerp(0.32, 0.06, d), 1, true);
+        }
+        this.straightenLeftWrist();
+        this.straightenRightWrist();
+      } else if (p.kandyAction === 'vr_play') {
+        // Joyful, biomechanically-grounded 12s 3-move Meta Quest VR gameplay choreography:
+        // Move 1 (0.0-4.5s): Beat-Saber dual rhythm slashing w/ kinetic spine twist & knee bounce
+        // Move 2 (4.5-8.0s): 3D virtual world scanning, right-hand aim/trigger + left-hand virtual grab
+        // Move 3 (8.0-12.0s): Obstacle crouch-duck squat, lateral dodge & double-controller fist pump!
+        const cycle = t % 12.0;
+        const smooth = (x: number) => x * x * (3 - 2 * x);
+
+        let hipDrop = 0.04;
+        let hipSwayX = 0;
+        let kneeFlex = 0.22;
+        let torsoPitch = 0.06;
+        let torsoYaw = 0;
+        let torsoRoll = 0;
+        let headPitch = 0;
+        let headYaw = 0;
+        let lArmX = -0.6;
+        let lArmZ = 0.14;
+        let lForeX = -1.6;
+        let lForeZ = -0.08;
+        let rArmX = -0.6;
+        let rArmZ = -0.14;
+        let rForeX = -1.6;
+        let rForeZ = 0.08;
+
+        if (cycle < 4.5) {
+          // Move 1: Crisp alternating Beat-Saber diagonal slashes (high-to-low alternating rhythm!)
+          const beat = cycle * 3.6;
+          const rSwing = Math.sin(beat);
+          const lSwing = Math.sin(beat + Math.PI);
+          const bounce = Math.abs(Math.sin(beat));
+          hipSwayX = Math.sin(beat * 0.5) * 0.045;
+          kneeFlex = 0.24 + bounce * 0.14;
+          torsoPitch = 0.09;
+          torsoYaw = (rSwing - lSwing) * 0.14;
+          torsoRoll = Math.sin(beat * 0.5) * 0.06;
+          headPitch = -0.04 + Math.sin(beat * 0.5) * 0.05;
+          headYaw = torsoYaw * 0.9;
+
+          rArmX = -0.95 - rSwing * 0.68;
+          rArmZ = -0.26 - Math.max(0, rSwing) * 0.24;
+          rForeX = -1.45 - rSwing * 0.72;
+          rForeZ = 0.16 - rSwing * 0.22;
+
+          lArmX = -0.95 - lSwing * 0.68;
+          lArmZ = 0.26 + Math.max(0, lSwing) * 0.24;
+          lForeX = -1.45 - lSwing * 0.72;
+          lForeZ = -0.16 + lSwing * 0.22;
+        } else if (cycle < 8.0) {
+          // Move 2: Scanning virtual 3D scene + right-hand target aiming (double recoil!) + left-hand virtual grab
+          const u = (cycle - 4.5) / 3.5;
+          const scanYaw = Math.sin(u * Math.PI * 2.0) * 0.42;
+          const scanPitch = -0.14 * Math.sin(u * Math.PI);
+          const recoil =
+            (u > 0.28 && u < 0.38) || (u > 0.62 && u < 0.72)
+              ? Math.sin((((u > 0.5 ? u - 0.62 : u - 0.28) / 0.1)) * Math.PI)
+              : 0;
+          const leftReach = Math.sin(Math.min(1, Math.max(0, (u - 0.15) / 0.7)) * Math.PI);
+
+          hipSwayX = scanYaw * 0.07;
+          kneeFlex = 0.18;
+          torsoPitch = 0.05;
+          torsoYaw = scanYaw * 0.48;
+          headYaw = scanYaw * 0.95;
+          headPitch = scanPitch;
+
+          // Right arm extended steadily forward aiming Touch controller + crisp trigger recoil!
+          rArmX = -1.38 - recoil * 0.14;
+          rArmZ = -0.08 + scanYaw * 0.18;
+          rForeX = -1.52 - recoil * 0.2;
+          rForeZ = 0.06;
+
+          // Left arm reaches forward & slightly up to press/pull virtual holographic UI!
+          lArmX = THREE.MathUtils.lerp(-0.58, -1.24, leftReach);
+          lArmZ = THREE.MathUtils.lerp(0.16, 0.22, leftReach);
+          lForeX = THREE.MathUtils.lerp(-1.62, -1.78, leftReach);
+          lForeZ = -0.14;
+        } else {
+          // Move 3: Incoming VR wall dodge! Athletic crouch-squat + side lean -> victory double fist-pump!
+          const u = (cycle - 8.0) / 4.0;
+          if (u < 0.68) {
+            const duckPhase = u / 0.68;
+            const duck =
+              duckPhase < 0.25
+                ? smooth(duckPhase / 0.25)
+                : duckPhase < 0.72
+                  ? 1
+                  : 1 - smooth((duckPhase - 0.72) / 0.28);
+            const dodgeLean = Math.sin(duckPhase * Math.PI) * 0.16;
+            hipSwayX = dodgeLean * 0.45;
+            kneeFlex = 0.22 + duck * 0.85;
+            torsoPitch = 0.06 + duck * 0.28;
+            torsoRoll = dodgeLean;
+            torsoYaw = -dodgeLean * 0.5;
+            headPitch = -0.18 * duck; // Look forward-up under the virtual wall!
+            headYaw = dodgeLean * 0.8;
+
+            // Both controller hands raised in protective guard close to chest/temples
+            lArmX = THREE.MathUtils.lerp(-0.62, -1.12, duck);
+            lArmZ = THREE.MathUtils.lerp(0.16, 0.26, duck);
+            lForeX = THREE.MathUtils.lerp(-1.6, -2.32, duck);
+            lForeZ = -0.22;
+            rArmX = THREE.MathUtils.lerp(-0.62, -1.12, duck);
+            rArmZ = THREE.MathUtils.lerp(-0.16, -0.26, duck);
+            rForeX = THREE.MathUtils.lerp(-1.6, -2.32, duck);
+            rForeZ = 0.22;
+          } else {
+            // Victory pop-up & wide double Touch-controller fist pump (strictly clear of Quest visor!)
+            const v = (u - 0.68) / 0.32;
+            const pump = Math.sin(v * Math.PI * 2.0) * 0.5 + 0.5;
+            const rise = Math.sin(v * Math.PI);
+            kneeFlex = 0.12;
+            torsoPitch = -0.04 * rise;
+            headPitch = -0.12 * rise;
+            lArmX = -1.55 - pump * 0.38;
+            lArmZ = 0.52;
+            lForeX = -1.85 - pump * 0.32;
+            lForeZ = -0.04;
+            rArmX = -1.55 - pump * 0.38;
+            rArmZ = -0.52;
+            rForeX = -1.85 - pump * 0.32;
+            rForeZ = 0.04;
+          }
+        }
+
+        // Compute exact geometric pelvis drop from thigh/shin flexion so sneaker soles NEVER sink into the floor!
+        const thighAng = kneeFlex * 0.68;
+        const shinAng = kneeFlex * 0.58;
+        hipDrop = Math.min(0.165, 0.39 * (1 - Math.cos(thighAng)) + 0.39 * (1 - Math.cos(shinAng)));
+
+        // Apply athletic VR pelvis drop, knee flexion, spine kinetic chain, head scan & dual controllers!
+        this.setHipsCharPosition(
+          this.restHipsCharPos.x + hipSwayX,
+          this.restHipsCharPos.y - hipDrop,
+          this.restHipsCharPos.z,
+          1
+        );
+        this.setBoneCharPose('LeftUpLeg', -thighAng, 0, 0.08, 0.92);
+        this.setBoneCharPose('LeftLeg', thighAng + shinAng, 0, 0, 0.92);
+        this.setBoneCharPose('RightUpLeg', -thighAng, 0, -0.08, 0.92);
+        this.setBoneCharPose('RightLeg', thighAng + shinAng, 0, 0, 0.92);
+        this.setBoneCharPose('Spine', torsoPitch * 0.45, torsoYaw * 0.4, torsoRoll * 0.45, 0.94);
+        this.setBoneCharPose('Spine1', torsoPitch * 0.55, torsoYaw * 0.6, torsoRoll * 0.55, 0.94);
+        this.setBoneCharPose('Spine2', torsoPitch * 0.25, torsoYaw * 0.35, 0, 0.92);
+        this.setBoneCharPose('Neck', headPitch * 0.35, headYaw * 0.35, 0, 0.94);
+        this.setBoneCharPose('Head', headPitch, headYaw, torsoRoll * 0.3, 0.96);
+        this.setBoneCharPose('LeftShoulder', 0, 0, 0, 0.85);
+        this.setBoneCharPose('RightShoulder', 0, 0, 0, 0.85);
+        this.setBoneCharPose('LeftArm', lArmX, 0, lArmZ, 1, true);
+        this.setBoneCharPose('LeftForeArm', lForeX, 0, lForeZ, 1, true);
+        this.setBoneCharPose('RightArm', rArmX, 0, rArmZ, 1, true);
+        this.setBoneCharPose('RightForeArm', rForeX, 0, rForeZ, 1, true);
+        this.straightenLeftWrist();
+        this.straightenRightWrist();
       } else if (
         p.carriedItem === 'comic_book' ||
         p.carriedItem === 'it_manual' ||
@@ -2559,14 +2983,19 @@ export class HumanoidGlbAdapter {
         p.carriedItem === 'roast_tray_cooked' ||
         p.carriedItem === 'clean_roast_tray' ||
         p.carriedItem === 'dinner_plate' ||
-        p.carriedItem === 'clean_dish'
+        p.carriedItem === 'clean_dish' ||
+        p.carriedItem === 'smartphone' ||
+        p.carriedItem === 'vr_gear' ||
+        p.carriedItem === 'vr_controllers'
       ) {
         this.setBoneCharPose('RightArm', -0.34, 0.06, -0.1, 1, true);
         this.setBoneCharPose('RightForeArm', -1.32, 0.08, 0, 1, true);
         if (
           p.carriedItem === 'milk_and_bowl' ||
           p.carriedItem === 'lunch_and_coffee_ham' ||
-          p.carriedItem === 'lunch_and_coffee_cheese'
+          p.carriedItem === 'lunch_and_coffee_cheese' ||
+          p.carriedItem === 'vr_gear' ||
+          p.carriedItem === 'vr_controllers'
         ) {
           this.setBoneCharPose('LeftArm', -0.34, -0.06, 0.1, 1, true);
           this.setBoneCharPose('LeftForeArm', -1.26, -0.08, 0, 1, true);
@@ -2586,7 +3015,13 @@ export class HumanoidGlbAdapter {
       p.kandyAction === 'eat_meal' ||
       p.kandyAction === 'eat_lunch' ||
       p.kandyAction === 'reach_high_cupboard' ||
-      p.kandyAction === 'reach_low_cupboard'
+      p.kandyAction === 'reach_low_cupboard' ||
+      p.kandyAction === 'phone_pull_out' ||
+      p.kandyAction === 'phone_doom_scroll' ||
+      p.kandyAction === 'phone_put_away' ||
+      p.kandyAction === 'vr_put_on' ||
+      p.kandyAction === 'vr_play' ||
+      p.kandyAction === 'vr_take_off'
     ) {
       this.straightenRightWrist();
     }

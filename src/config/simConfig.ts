@@ -37,6 +37,8 @@ export type RoutineKey =
   | 'sinkWashUp'
   | 'gardenSmoke'
   | 'gardenChase'
+  | 'phoneDoomScroll'
+  | 'vrGameplay'
   | 'setScenes'
   | 'ambientChat';
 
@@ -93,6 +95,8 @@ export interface RoutineDurationConfig {
   sinkWashSec: number;
   patioSnoozeSec: number;
   lawnRollSec: number;
+  phoneScrollSec: number;
+  vrPlaySec: number;
 }
 
 export interface RoutineProbabilityConfig {
@@ -216,6 +220,8 @@ export function createDefaultSimConfig(): SimConfig {
       sinkWashUp: { enabled: true, cooldownSec: 18 },
       gardenSmoke: { enabled: true, cooldownSec: 75 },
       gardenChase: { enabled: true, cooldownSec: 68 },
+      phoneDoomScroll: { enabled: true, cooldownSec: 95 },
+      vrGameplay: { enabled: true, cooldownSec: 145 },
       setScenes: { enabled: true, cooldownSec: 115 },
       ambientChat: { enabled: true, cooldownSec: 20 },
     },
@@ -250,6 +256,8 @@ export function createDefaultSimConfig(): SimConfig {
       sinkWashSec: 7.5,
       patioSnoozeSec: 10.0,
       lawnRollSec: 6.5,
+      phoneScrollSec: 14.0,
+      vrPlaySec: 16.0,
     },
     probabilities: {
       toiletPooChance: 0.5,
@@ -470,6 +478,8 @@ export function sanitizeSimConfig(raw: unknown): SimConfig {
     sinkWashSec: readNum(dur, 'sinkWashSec', def.durations.sinkWashSec, 2.5, 20.0),
     patioSnoozeSec: readNum(dur, 'patioSnoozeSec', def.durations.patioSnoozeSec, 4.0, 30.0),
     lawnRollSec: readNum(dur, 'lawnRollSec', def.durations.lawnRollSec, 3.0, 20.0),
+    phoneScrollSec: readNum(dur, 'phoneScrollSec', def.durations.phoneScrollSec, 6.0, 40.0),
+    vrPlaySec: readNum(dur, 'vrPlaySec', def.durations.vrPlaySec, 6.0, 40.0),
   };
 
   cfg.probabilities = {

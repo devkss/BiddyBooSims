@@ -61,6 +61,7 @@ export class ArcadeAndReadingModule {
       if (s.bellyPhase !== 'idle' && s.bellyHelperId === 'kandy') return true;
       if (s.kitchenRefugees.has('kandy')) return true;
       if (s.mealPhase !== 'idle' || s.sinkWashPhase !== 'idle') return true;
+      if (s.phoneScrollPhase !== 'idle' || s.vrPhase !== 'idle') return true;
     }
     if (s.arcadePhase !== 'idle' && (s.arcadePlayer1 === agent || s.arcadePlayer2 === agent)) {
       return true;

@@ -21,6 +21,7 @@ import { MealAndKitchenModule } from './activities/MealAndKitchenModule';
 import { MiloAndTidyModule } from './activities/MiloAndTidyModule';
 import { OutdoorActivityHelper } from './activities/OutdoorNavigationHelper';
 import { PetPranksAndMirrorModule } from './activities/PetPranksAndMirrorModule';
+import { PhoneAndVrModule } from './activities/PhoneAndVrModule';
 import type { OutdoorSeatId } from './activities/OutdoorWorldGraph';
 import {
   ActivityState,
@@ -56,6 +57,9 @@ import {
   type MiloTugPhase,
   type OutdoorCatActivity,
   type OutdoorGardenChasePhase,
+  type PhoneScrollMode,
+  type PhoneScrollPhase,
+  type PhoneScrollTopic,
   type RajaLaserPhase,
   type RajaTPPhase,
   type RaniMirrorPhase,
@@ -63,6 +67,7 @@ import {
   type SinkWashPhase,
   type SmokeBreakPhase,
   type StoredItemHome,
+  type VrGameplayPhase,
 } from './activities/types';
 import type { CharacterAgent } from './CharacterAgent';
 import type { NavGrid } from './NavGrid';
@@ -101,11 +106,15 @@ export type {
   OutdoorCatActivity,
   OutdoorGardenChasePhase,
   OutdoorSeatId,
+  PhoneScrollMode,
+  PhoneScrollPhase,
+  PhoneScrollTopic,
   RajaLaserPhase,
   RajaTPPhase,
   RaniMirrorPhase,
   ReadingBookPhase,
   SinkWashPhase,
+  VrGameplayPhase,
 };
 
 /**
@@ -127,6 +136,7 @@ export class HouseholdActivityDirector {
   private readonly arcadeAndReading: ArcadeAndReadingModule;
   private readonly mealAndKitchen: MealAndKitchenModule;
   private readonly gardenLiving: GardenLivingModule;
+  private readonly phoneAndVr: PhoneAndVrModule;
 
   constructor(leases: AgentLeaseManager = new AgentLeaseManager()) {
     this.state = new ActivityState(leases);
@@ -172,6 +182,8 @@ export class HouseholdActivityDirector {
         this.gardenLiving.teardownKandyGardenSmoke(agents, callbacks, grid),
       teardownOutdoorRajaMiloChase: (agents, callbacks) =>
         this.gardenLiving.teardownOutdoorRajaMiloChase(agents, callbacks),
+      teardownPhoneScroll: (agents) => this.phoneAndVr.teardownPhoneScroll(agents),
+      teardownVrGameplay: (agents) => this.phoneAndVr.teardownVrGameplay(agents),
     };
 
     this.doors = new DoorAndIntruderModule(this.state, this.outdoor, host);
@@ -183,6 +195,7 @@ export class HouseholdActivityDirector {
     this.arcadeAndReading = new ArcadeAndReadingModule(this.state);
     this.mealAndKitchen = new MealAndKitchenModule(this.state);
     this.gardenLiving = new GardenLivingModule(this.state, this.outdoor, host);
+    this.phoneAndVr = new PhoneAndVrModule(this.state);
   }
 
   get leases(): AgentLeaseManager {
@@ -212,6 +225,27 @@ export class HouseholdActivityDirector {
 
   get outdoorGardenChasePhase(): OutdoorGardenChasePhase {
     return this.state.gardenChasePhase;
+  }
+
+  get isKandyPhoneScrolling(): boolean {
+    return this.state.phoneScrollPhase !== 'idle';
+  }
+
+  get phoneScrollPhase(): PhoneScrollPhase {
+    return this.state.phoneScrollPhase;
+  }
+
+  get isKandyPlayingVr(): boolean {
+    return this.state.vrPhase !== 'idle';
+  }
+
+  get vrGameplayPhase(): VrGameplayPhase {
+    return this.state.vrPhase;
+  }
+
+  isAgentInPhoneOrVr(agentId: string): boolean {
+    if (agentId !== 'kandy') return false;
+    return this.state.phoneScrollPhase !== 'idle' || this.state.vrPhase !== 'idle';
   }
 
   applyPostSceneGrace(baseSec = 3.5): void {
@@ -605,6 +639,8 @@ export class HouseholdActivityDirector {
     this.mealAndKitchen.teardownSinkWashUp(callbacks, grid, allAgents);
     this.gardenLiving.teardownKandyGardenSmoke(agents, callbacks, grid);
     this.gardenLiving.teardownOutdoorRajaMiloChase(agents, callbacks);
+    this.phoneAndVr.teardownPhoneScroll(agents);
+    this.phoneAndVr.teardownVrGameplay(agents);
     this.state.pendingRaniDoorOut = null;
     this.state.pendingBilliePraises = [];
     this.state.outdoorSeatOccupancy.clear();
@@ -703,6 +739,12 @@ export class HouseholdActivityDirector {
       if (this.state.sinkWashPhase !== 'idle') {
         this.mealAndKitchen.teardownSinkWashUp(callbacks, grid, allAgents);
       }
+      if (this.state.phoneScrollPhase !== 'idle') {
+        this.phoneAndVr.teardownPhoneScroll(agents);
+      }
+      if (this.state.vrPhase !== 'idle') {
+        this.phoneAndVr.teardownVrGameplay(agents);
+      }
       if (this.state.kandyTidyingPropId) {
         this.state.kandyTidyingPropId = null;
         this.state.kandyTidyTimeout = 0;
@@ -773,7 +815,8 @@ export class HouseholdActivityDirector {
     agents: ActivityAgents,
     registry: WorldRegistry,
     callbacks: ActivityCallbacks,
-    grid?: NavGrid
+    grid?: NavGrid,
+    props?: TabletopPropManager
   ): void {
     const involved = new Set<SceneParticipantId>(participants);
     const allAgents = Object.values(agents).filter((a): a is CharacterAgent => Boolean(a));
@@ -805,6 +848,12 @@ export class HouseholdActivityDirector {
       }
       if (this.state.sinkWashPhase !== 'idle') {
         this.mealAndKitchen.teardownSinkWashUp(callbacks, grid, allAgents);
+      }
+      if (this.state.phoneScrollPhase !== 'idle') {
+        this.phoneAndVr.teardownPhoneScroll(agents);
+      }
+      if (this.state.vrPhase !== 'idle') {
+        this.phoneAndVr.teardownVrGameplay(agents, props);
       }
       this.state.pendingRaniDoorOut = null;
       this.state.kandyTidyingPropId = null;
@@ -1364,6 +1413,42 @@ export class HouseholdActivityDirector {
     );
   }
 
+  triggerKandyPhoneScroll(
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks,
+    mode: PhoneScrollMode = 'auto'
+  ): boolean {
+    return this.phoneAndVr.triggerKandyPhoneScroll(
+      grid,
+      registry,
+      agents,
+      allAgents,
+      callbacks,
+      mode
+    );
+  }
+
+  triggerKandyVrGameplay(
+    grid: NavGrid,
+    registry: WorldRegistry,
+    props: TabletopPropManager,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks
+  ): boolean {
+    return this.phoneAndVr.triggerKandyVrGameplay(
+      grid,
+      registry,
+      props,
+      agents,
+      allAgents,
+      callbacks
+    );
+  }
+
   // ==================== FIXED-STEP UPDATE ====================
   update(
     dt: number,
@@ -1409,6 +1494,8 @@ export class HouseholdActivityDirector {
     if (s.sinkWashCooldown > 0) s.sinkWashCooldown -= dt;
     if (s.gardenSmokeCooldown > 0) s.gardenSmokeCooldown -= dt;
     if (s.gardenChaseCooldown > 0) s.gardenChaseCooldown -= dt;
+    if (s.phoneScrollCooldown > 0) s.phoneScrollCooldown -= dt;
+    if (s.vrCooldown > 0) s.vrCooldown -= dt;
     if (s.catFlapCloseTimer > 0) {
       s.catFlapCloseTimer -= dt;
       if (s.catFlapCloseTimer <= 0) {
@@ -1620,6 +1707,27 @@ export class HouseholdActivityDirector {
       allowAuto,
       timeOfDay,
       weather,
+      callbacks
+    );
+    this.phoneAndVr.updatePhoneScroll(
+      dt,
+      grid,
+      registry,
+      agents,
+      allAgents,
+      allowAuto,
+      timeOfDay,
+      callbacks
+    );
+    this.phoneAndVr.updateVrGameplay(
+      dt,
+      grid,
+      registry,
+      props,
+      agents,
+      allAgents,
+      allowAuto,
+      timeOfDay,
       callbacks
     );
     } finally {

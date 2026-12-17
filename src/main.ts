@@ -536,7 +536,8 @@ const setSceneCallbacks: SetSceneCallbacks = {
       activityAgents,
       worldRegistry,
       activityCallbacks,
-      navGrid
+      navGrid,
+      propManager
     );
     // Warm-preload participating hero costume GLBs & Ginger (if Billie participates) during the 4–8s gather walk!
     for (const id of participants) {

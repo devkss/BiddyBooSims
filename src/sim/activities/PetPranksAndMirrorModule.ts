@@ -292,6 +292,12 @@ export class PetPranksAndMirrorModule {
       if (this.state.smokePhase !== 'idle') {
         this.host.teardownSmokeBreak(agents);
       }
+      if (this.state.phoneScrollPhase !== 'idle') {
+        this.host.teardownPhoneScroll(agents);
+      }
+      if (this.state.vrPhase !== 'idle') {
+        this.host.teardownVrGameplay(agents);
+      }
       if (
         this.state.gardenSmokePhase === 'to_cigs' ||
         this.state.gardenSmokePhase === 'to_back_door_out'
@@ -716,6 +722,8 @@ export class PetPranksAndMirrorModule {
         recordSimTrace('interrupt', '💦 Kandy caught Milo with Mr. Teddy — grabbing spray bottle!');
         if (this.state.smokePhase !== 'idle') this.host.teardownSmokeBreak(agents);
         if (this.state.coffeePhase !== 'idle') this.host.teardownKandyCoffee(agents, callbacks);
+        if (this.state.phoneScrollPhase !== 'idle') this.host.teardownPhoneScroll(agents);
+        if (this.state.vrPhase !== 'idle') this.host.teardownVrGameplay(agents);
         if (kandy.getActiveSlot()) kandy.vacateActiveSlot(grid, allAgents);
 
         if (

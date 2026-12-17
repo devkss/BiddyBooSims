@@ -1406,6 +1406,8 @@ export class CharacterAgent {
       } else {
         this.position = { ...slot.anchorPos };
       }
+    } else if (this.inScriptOverride && this.kandyAction === 'phone_doom_scroll') {
+      this.state = 'standing_use';
     } else {
       this.state = this.talkTimer > 0 ? 'talking' : 'idle';
       this.statusLabel =

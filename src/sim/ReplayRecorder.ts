@@ -32,6 +32,7 @@ export interface ReplayAgentSnapshot {
   isSmoking: boolean;
   kandyTrousersDown: boolean;
   kandyAction: KandyRoutineAction;
+  kandyActionElapsed?: number;
   miloAction: MiloRoutineAction;
   catAction: CatRoutineAction;
   costume: CostumeKind;
@@ -66,6 +67,7 @@ export interface ReplayPropSnapshot {
   id: string;
   status: 'on_surface' | 'falling' | 'knocked';
   fallProgress: number;
+  suppressed?: boolean;
 }
 
 export interface ReplayVfxSnapshot {
@@ -378,6 +380,12 @@ export class ReplayRecorder {
         scenePitch: lerp(aa.scenePitch, ab.scenePitch, t),
         sceneRoll: lerp(aa.sceneRoll, ab.sceneRoll, t),
         targetScale: lerp(aa.targetScale, ab.targetScale, t),
+        kandyActionElapsed:
+          aa.kandyAction === ab.kandyAction &&
+          aa.kandyActionElapsed !== undefined &&
+          ab.kandyActionElapsed !== undefined
+            ? lerp(aa.kandyActionElapsed, ab.kandyActionElapsed, t)
+            : base.kandyActionElapsed,
       };
     }
 
@@ -386,10 +394,12 @@ export class ReplayRecorder {
       const pb = propMapB.get(pa.id);
       if (!pb) return { ...pa };
       if (pa.status === 'falling' && pb.status === 'falling') {
+        const suppressed = t < 0.5 ? pa.suppressed : pb.suppressed;
         return {
           id: pa.id,
           status: 'falling',
           fallProgress: lerp(pa.fallProgress, pb.fallProgress, t),
+          ...(suppressed ? { suppressed: true } : {}),
         };
       }
       return t < 0.5 ? { ...pa } : { ...pb };

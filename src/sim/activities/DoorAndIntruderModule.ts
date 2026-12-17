@@ -143,6 +143,14 @@ export class DoorAndIntruderModule {
       this.host.teardownSinkWashUp(callbacks, grid, allAgents);
       recordSimTrace('interrupt', '👑 Rani Door paused Kandy Sink Wash-Up');
     }
+    if (this.state.phoneScrollPhase !== 'idle') {
+      this.host.teardownPhoneScroll(agents);
+      recordSimTrace('interrupt', '👑 Rani Door preempted Kandy Phone Doom-Scroll');
+    }
+    if (this.state.vrPhase !== 'idle') {
+      this.host.teardownVrGameplay(agents);
+      recordSimTrace('interrupt', '👑 Rani Door preempted Kandy Meta Quest VR');
+    }
   }
 
   private dispatchKandyToOpenDoorOut(
@@ -1816,6 +1824,12 @@ export class DoorAndIntruderModule {
       }
       if (id === 'kandy' && this.state.sinkWashPhase !== 'idle') {
         this.host.teardownSinkWashUp(callbacks, grid, allAgents);
+      }
+      if (id === 'kandy' && this.state.phoneScrollPhase !== 'idle') {
+        this.host.teardownPhoneScroll(agents);
+      }
+      if (id === 'kandy' && this.state.vrPhase !== 'idle') {
+        this.host.teardownVrGameplay(agents);
       }
       if (id === 'kandy' && this.state.kandyTidyingPropId) {
         this.state.kandyTidyingPropId = null;

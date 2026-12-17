@@ -251,6 +251,7 @@ function rotateLocalXZ(
 export class TabletopPropManager {
   readonly rootGroup = new THREE.Group();
   private props = new Map<string, KnockablePropState>();
+  private suppressedIds = new Set<string>();
 
   constructor(buildMeshes = true) {
     this.rootGroup.name = 'TabletopKnockableProps_3D';
@@ -301,9 +302,36 @@ export class TabletopPropManager {
     return this.getAll().filter((p) => p.guestUsable);
   }
 
+  /** Temporarily hides/suppresses a shelf prop while a character is holding/wearing it (e.g. Meta Quest VR gear!). */
+  setPropSuppressed(propId: string, suppressed: boolean): void {
+    const p = this.props.get(propId);
+    if (suppressed) {
+      this.suppressedIds.add(propId);
+      if (p) p.mesh.visible = false;
+    } else {
+      this.suppressedIds.delete(propId);
+      if (p) p.mesh.visible = true;
+    }
+  }
+
+  isPropSuppressed(propId: string): boolean {
+    return this.suppressedIds.has(propId);
+  }
+
+  clearAllSuppressed(): void {
+    for (const id of this.suppressedIds) {
+      const p = this.props.get(id);
+      if (p) p.mesh.visible = true;
+    }
+    this.suppressedIds.clear();
+  }
+
   getOnSurface(surfaceDefId: KnockableSurfaceDefId): KnockablePropState[] {
     return this.getAll().filter(
-      (p) => p.surfaceDefId === surfaceDefId && p.status === 'on_surface'
+      (p) =>
+        p.surfaceDefId === surfaceDefId &&
+        p.status === 'on_surface' &&
+        !this.suppressedIds.has(p.id)
     );
   }
 
@@ -319,6 +347,7 @@ export class TabletopPropManager {
       (p) =>
         p.surfaceDefId === surfaceDefId &&
         p.status === 'on_surface' &&
+        !this.suppressedIds.has(p.id) &&
         p.knockable &&
         (!knockerId || !p.allowedKnockers || p.allowedKnockers.includes(knockerId))
     );
@@ -333,13 +362,16 @@ export class TabletopPropManager {
       (p) =>
         p.surfaceDefId === surfaceDefId &&
         p.status === 'on_surface' &&
+        !this.suppressedIds.has(p.id) &&
         (!kind || p.kind === kind)
     );
   }
 
   knockProp(propId: string, knockedBy?: string): boolean {
     const p = this.props.get(propId);
-    if (!p || p.status !== 'on_surface' || !p.knockable) return false;
+    if (!p || p.status !== 'on_surface' || !p.knockable || this.suppressedIds.has(propId)) {
+      return false;
+    }
     if (knockedBy && p.allowedKnockers && !p.allowedKnockers.includes(knockedBy)) {
       return false;
     }
@@ -352,9 +384,11 @@ export class TabletopPropManager {
   resetProp(propId: string): boolean {
     const p = this.props.get(propId);
     if (!p) return false;
+    this.suppressedIds.delete(propId);
     p.status = 'on_surface';
     p.fallProgress = 0;
     p.knockedBy = undefined;
+    p.mesh.visible = true;
     p.mesh.rotation.set(0, 0, 0);
     return true;
   }
@@ -367,10 +401,12 @@ export class TabletopPropManager {
   getReplaySnapshots(): ReplayPropSnapshot[] {
     const out: ReplayPropSnapshot[] = [];
     for (const p of this.props.values()) {
+      const suppressed = this.suppressedIds.has(p.id);
       out.push({
         id: p.id,
         status: p.status,
         fallProgress: p.fallProgress,
+        ...(suppressed ? { suppressed: true } : {}),
       });
     }
     return out;
@@ -391,12 +427,12 @@ export class TabletopPropManager {
     const byId = new Map(snapshots.map((s) => [s.id, s]));
     for (const p of this.props.values()) {
       const parent = getParent(p.surfaceDefId);
-      if (!parent) {
+      const snap = byId.get(p.id);
+      if (!parent || snap?.suppressed) {
         p.mesh.visible = false;
         continue;
       }
       p.mesh.visible = true;
-      const snap = byId.get(p.id);
       this.positionPropMesh(
         p,
         parent,
@@ -479,7 +515,7 @@ export class TabletopPropManager {
 
     for (const p of this.props.values()) {
       const parent = getParent(p.surfaceDefId);
-      if (!parent) {
+      if (!parent || this.suppressedIds.has(p.id)) {
         p.mesh.visible = false;
         continue;
       }

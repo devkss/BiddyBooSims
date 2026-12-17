@@ -373,7 +373,11 @@ export class BellyAndTugModule {
         }
         if (
           hId === 'kandy' &&
-          (s.toiletPhase !== 'idle' || s.smokePhase !== 'idle' || s.coffeePhase !== 'idle')
+          (s.toiletPhase !== 'idle' ||
+            s.smokePhase !== 'idle' ||
+            s.coffeePhase !== 'idle' ||
+            s.phoneScrollPhase !== 'idle' ||
+            s.vrPhase !== 'idle')
         ) {
           continue;
         }

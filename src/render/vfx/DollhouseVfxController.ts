@@ -224,6 +224,25 @@ export class DollhouseVfxController {
   private toiletFlushTimer = 0;
   private waterVfxElapsed = 0;
 
+  // V2.63 Over-Bath Shower Spray Droplets, Wet Tub Ripple & Rising Warm Steam Puffs (0 PointLights!)
+  private showerGroup = new THREE.Group();
+  private showerDrops: Array<{
+    mesh: THREE.Mesh;
+    phase: number;
+    spreadX: number;
+    spreadZ: number;
+    speed: number;
+  }> = [];
+  private showerSteamPuffs: Array<{
+    mesh: THREE.Mesh;
+    phase: number;
+    baseX: number;
+    baseZ: number;
+    driftSpeed: number;
+  }> = [];
+  private showerRipple: THREE.Mesh | null = null;
+  private showerActive = false;
+
   // Kandy Water Spray Bottle Mist Droplets VFX (for gently squirting cheeky Milo!)
   private waterSprayGroup = new THREE.Group();
   private waterSprayDrops: Array<{
@@ -1262,6 +1281,61 @@ export class DollhouseVfxController {
     }
     this.scene.add(this.bathTapGroup);
 
+    // 1b. V2.63 Over-Bath Shower Falling Spray Streaks, Wet Ripple & Rising Warm Steam Puffs (0 PointLights!)
+    this.showerGroup.name = 'Bathroom_OverBathShowerVFX';
+    this.showerGroup.visible = false;
+    const dropGeo = new THREE.CylinderGeometry(0.0058, 0.0072, 0.16, 5);
+    const dropMat = new THREE.MeshBasicMaterial({
+      color: 0x7dd3fc,
+      transparent: true,
+      opacity: 0.86,
+      depthWrite: false,
+    });
+    for (let i = 0; i < 28; i++) {
+      const m = new THREE.Mesh(dropGeo, dropMat);
+      m.rotation.z = -0.14; // Slant gently inward from shower head (+0.69) toward tub center (+0.44)
+      const angle = (i / 28) * Math.PI * 2 * 3;
+      const radius = 0.04 + ((i * 37) % 100) / 100 * 0.17;
+      this.showerGroup.add(m);
+      this.showerDrops.push({
+        mesh: m,
+        phase: (i / 28) % 1,
+        spreadX: Math.cos(angle) * radius,
+        spreadZ: Math.sin(angle) * radius,
+        speed: 1.55 + ((i * 19) % 7) * 0.09,
+      });
+    }
+    const rippleMesh = new THREE.Mesh(new THREE.RingGeometry(0.08, 0.24, 20), splashRingMat);
+    rippleMesh.rotation.x = -Math.PI / 2;
+    rippleMesh.position.set(0.46, 0.232, 0.0);
+    this.showerRipple = rippleMesh;
+    this.showerGroup.add(rippleMesh);
+
+    const showerSteamGeo = new THREE.SphereGeometry(0.11, 9, 8);
+    for (let i = 0; i < 14; i++) {
+      const puff = new THREE.Mesh(
+        showerSteamGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xf1f5f9,
+          transparent: true,
+          opacity: 0.28,
+          depthWrite: false,
+        })
+      );
+      const baseX = 0.18 + ((i * 29) % 10) * 0.068;
+      const baseZ = -0.22 + ((i * 41) % 9) * 0.055;
+      puff.position.set(baseX, 1.55, baseZ);
+      this.showerGroup.add(puff);
+      this.showerSteamPuffs.push({
+        mesh: puff,
+        phase: (i / 14) % 1,
+        baseX,
+        baseZ,
+        driftSpeed: 0.28 + (i % 4) * 0.055,
+      });
+    }
+    this.scene.add(this.showerGroup);
+
     // 2. Kitchen Sink Swan-Neck Running Tap Stream Pouring Into Kettle!
     this.kitchenTapGroup.name = 'Kitchen_RunningTapVFX';
     this.kitchenTapGroup.visible = false;
@@ -1634,6 +1708,24 @@ export class DollhouseVfxController {
     if (this.dirtySinkActive) {
       this.dirtySinkVfxGroup.visible = showDownstairs;
     }
+    if (this.showerActive) {
+      this.showerGroup.visible = mode !== 'downstairs';
+    }
+    if (this.bathTapActive) {
+      this.bathTapGroup.visible = mode !== 'downstairs';
+    }
+    if (this.peeStreamActive) {
+      this.peeStreamGroup.visible = mode !== 'downstairs';
+    }
+    if (
+      this.magicMirrorGlow > 0.01 ||
+      this.magicMirrorLacyOpacity > 0.01 ||
+      this.magicMirrorPeeActive ||
+      this.magicMirrorDripTimer > 0
+    ) {
+      this.magicMirrorGroup.visible = mode !== 'downstairs';
+      this.magicMirrorPeeGroup.visible = this.magicMirrorPeeActive && mode !== 'downstairs';
+    }
   }
 
   /**
@@ -1960,6 +2052,20 @@ export class DollhouseVfxController {
       this.kitchenTapGroup.rotation.y = (-rotationDeg * Math.PI) / 180;
     }
     this.kitchenTapGroup.visible = active && this.floorMode !== 'upstairs';
+  }
+
+  /** Toggles Kandy's Over-Bath Shower sparkling spray streaks, wet tub ripple & rising warm steam puffs (0 PointLights)! */
+  setShowerVFX(
+    active: boolean,
+    tubCenter?: { x: number; y: number; z: number },
+    rotationDeg = 0
+  ): void {
+    this.showerActive = active;
+    if (tubCenter) {
+      this.showerGroup.position.set(tubCenter.x, tubCenter.y, tubCenter.z);
+      this.showerGroup.rotation.y = (-rotationDeg * Math.PI) / 180;
+    }
+    this.showerGroup.visible = active && this.floorMode !== 'downstairs';
   }
 
   /** Toggles Kandy's 3-second arched golden stream into the upstairs toilet bowl! */
@@ -2631,7 +2737,8 @@ export class DollhouseVfxController {
       this.bathTapActive ||
       this.kitchenTapActive ||
       this.peeStreamActive ||
-      this.toiletFlushTimer > 0
+      this.toiletFlushTimer > 0 ||
+      this.showerActive
     ) {
       this.waterVfxElapsed += dt;
       const t = this.waterVfxElapsed;
@@ -2685,6 +2792,34 @@ export class DollhouseVfxController {
           this.toiletFlushVortex.rotation.z += dt * 11.5;
           this.toiletFlushVortex.scale.setScalar(0.4 + p * 0.65);
           (this.toiletFlushVortex.material as THREE.MeshBasicMaterial).opacity = p * 0.78;
+        }
+      }
+
+      if (this.showerActive) {
+        this.showerGroup.visible = this.floorMode !== 'downstairs';
+        for (let i = 0; i < this.showerDrops.length; i++) {
+          const d = this.showerDrops[i];
+          const p = (t * d.speed + d.phase) % 1;
+          // Cascade diagonally down from elevated 2.16m shower head (+0.69, 2.13, 0) onto bather/tub floor (+0.44, 0.25, 0)
+          const x = THREE.MathUtils.lerp(0.68, 0.44, p) + d.spreadX * (0.22 + p * 0.95);
+          const y = THREE.MathUtils.lerp(2.13, 0.24, p);
+          const z = d.spreadZ * (0.25 + p * 0.95);
+          d.mesh.position.set(x, y, z);
+          d.mesh.scale.set(1, 0.8 + p * 0.55, 1);
+        }
+        if (this.showerRipple) {
+          this.showerRipple.scale.setScalar(0.84 + Math.abs(Math.sin(t * 14)) * 0.34);
+        }
+        for (let i = 0; i < this.showerSteamPuffs.length; i++) {
+          const sp = this.showerSteamPuffs[i];
+          const p = (t * sp.driftSpeed + sp.phase) % 1;
+          sp.mesh.position.set(
+            sp.baseX + Math.sin(t * 1.4 + i) * 0.08,
+            1.48 + p * 1.05,
+            sp.baseZ + Math.cos(t * 1.2 + i) * 0.08
+          );
+          sp.mesh.scale.setScalar(0.65 + p * 1.45);
+          (sp.mesh.material as THREE.MeshBasicMaterial).opacity = Math.sin(p * Math.PI) * 0.28;
         }
       }
     }

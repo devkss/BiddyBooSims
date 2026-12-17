@@ -82,7 +82,10 @@ export type SoundEffectId =
   | 'clothes_whoosh'
   | 'bed_sheet_billow'
   | 'washer_start'
-  | 'washer_chime';
+  | 'washer_chime'
+  | 'brush_teeth'
+  | 'face_splash'
+  | 'shower_spray';
 
 const MIN_INTERVAL_MS: Partial<Record<SoundEffectId, number>> = {
   meow_rani: 650,
@@ -579,6 +582,15 @@ export class SoundEngine {
         break;
       case 'washer_chime':
         this.synthWasherChime(ctx, t);
+        break;
+      case 'brush_teeth':
+        this.synthBrushTeeth(ctx, t);
+        break;
+      case 'face_splash':
+        this.synthFaceSplash(ctx, t);
+        break;
+      case 'shower_spray':
+        this.synthShowerSpray(ctx, t);
         break;
     }
   }
@@ -2201,5 +2213,65 @@ export class SoundEngine {
       osc.start(nt);
       osc.stop(nt + 0.3);
     });
+  }
+
+  /** Crisp rhythmic soft-bristle toothbrushing strokes (`brush_teeth`). */
+  private synthBrushTeeth(ctx: AudioContext, t: number): void {
+    if (!this.noiseBuffer) return;
+    for (let i = 0; i < 4; i++) {
+      const bt = t + i * 0.14;
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(i % 2 === 0 ? 2200 : 2800, bt);
+      bp.Q.setValueAtTime(2.6, bt);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, bt);
+      g.gain.linearRampToValueAtTime(0.065 * this.masterGain, bt + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.0001, bt + 0.11);
+      noise.connect(bp).connect(g).connect(this.getOutputNode(ctx));
+      noise.start(bt);
+      noise.stop(bt + 0.12);
+    }
+  }
+
+  /** Bright refreshing water splash on cheeks (`face_splash`). */
+  private synthFaceSplash(ctx: AudioContext, t: number): void {
+    if (!this.noiseBuffer) return;
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1400, t);
+    bp.frequency.exponentialRampToValueAtTime(620, t + 0.32);
+    bp.Q.setValueAtTime(1.2, t);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.11 * this.masterGain, t + 0.035);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
+    noise.connect(bp).connect(g).connect(this.getOutputNode(ctx));
+    noise.start(t);
+    noise.stop(t + 0.36);
+  }
+
+  /** Warm soft-filtered over-bath shower spray rush (`shower_spray`). */
+  private synthShowerSpray(ctx: AudioContext, t: number): void {
+    if (!this.noiseBuffer) return;
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    noise.loop = true;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1650, t);
+    bp.Q.setValueAtTime(0.65, t);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.075 * this.masterGain, t + 0.25);
+    g.gain.setValueAtTime(0.072 * this.masterGain, t + 1.5);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 2.1);
+    noise.connect(bp).connect(g).connect(this.getOutputNode(ctx));
+    noise.start(t);
+    noise.stop(t + 2.15);
   }
 }

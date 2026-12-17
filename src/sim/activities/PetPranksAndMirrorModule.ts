@@ -178,6 +178,8 @@ export class PetPranksAndMirrorModule {
     if (
       this.state.rajaTpPhase !== 'idle' ||
       this.state.toiletPhase !== 'idle' ||
+      this.state.showerPhase !== 'idle' ||
+      this.state.sinkHygienePhase !== 'idle' ||
       this.state.raniSwatRajaActive ||
       this.state.isAgentInFeatherWand('raja')
     ) {
@@ -509,6 +511,8 @@ export class PetPranksAndMirrorModule {
     if (
       this.state.raniMirrorPhase !== 'idle' ||
       this.state.doorPhase !== 'idle' ||
+      this.state.sinkHygienePhase !== 'idle' ||
+      this.state.showerPhase !== 'idle' ||
       this.state.toiletPhase === 'to_sink' ||
       this.state.toiletPhase === 'washing_hands' ||
       this.state.toiletPhase === 'turning_tap_off'
@@ -1039,6 +1043,8 @@ export class PetPranksAndMirrorModule {
         timeOfDay !== 'night' &&
         this.state.rajaTpCooldown <= 0 &&
         this.state.toiletPhase === 'idle' &&
+        this.state.showerPhase === 'idle' &&
+        this.state.sinkHygienePhase === 'idle' &&
         !(kandy.floor === 1 && kandy.currentRoom === 'bathroom') &&
         !raja.onStairs &&
         !raja.inScriptOverride &&
@@ -1177,6 +1183,8 @@ export class PetPranksAndMirrorModule {
         !kandy.inScriptOverride &&
         kandy.state !== 'napping' &&
         this.state.toiletPhase === 'idle' &&
+        this.state.showerPhase === 'idle' &&
+        this.state.sinkHygienePhase === 'idle' &&
         this.state.coffeePhase === 'idle' &&
         this.state.laserPhase === 'idle' &&
         this.state.mealPhase === 'idle' &&
@@ -1416,6 +1424,8 @@ export class PetPranksAndMirrorModule {
         timeOfDay !== 'night' &&
         this.state.laserCooldown <= 0 &&
         this.state.toiletPhase === 'idle' &&
+        this.state.showerPhase === 'idle' &&
+        this.state.sinkHygienePhase === 'idle' &&
         this.state.coffeePhase === 'idle' &&
         this.state.mealPhase === 'idle' &&
         this.state.sinkWashPhase === 'idle' &&
@@ -1845,6 +1855,7 @@ export class PetPranksAndMirrorModule {
       const sinkBusyByOther =
         this.state.toiletPhase === 'washing_hands' ||
         this.state.toiletPhase === 'turning_tap_off' ||
+        this.state.sinkHygienePhase !== 'idle' ||
         allAgents.some(
           (a) =>
             a.id !== rani.id &&

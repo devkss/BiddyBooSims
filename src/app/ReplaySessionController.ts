@@ -474,6 +474,7 @@ export class ReplaySessionController {
       dollhouse.setBmwRoofReplayPose(vfx.bmwRoofProgress);
     }
     dollhouse.setBathroomTapVFX(vfx.bathTapActive, vfx.bathTapPos, vfx.bathTapRot);
+    dollhouse.setShowerVFX?.(Boolean(vfx.showerVfxActive), vfx.showerVfxPos, vfx.showerVfxRot);
     dollhouse.setKitchenTapVFX(vfx.kitchenTapActive, vfx.kitchenTapPos, vfx.kitchenTapRot);
     dollhouse.setToiletPeeVFX(vfx.toiletPeeActive, vfx.toiletPeePos, vfx.toiletPeeRot);
     dollhouse.setBathroomTPMessVFX(vfx.tpMessAmount, vfx.tpMessFluttering);

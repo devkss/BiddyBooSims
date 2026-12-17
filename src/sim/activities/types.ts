@@ -151,6 +151,12 @@ export interface ActivityCallbacks {
   setBedSheetsVisual?: (palette: BedSheetPaletteId, stripped: boolean) => void;
   /** V2.62 Optional callback to animate the Kitchen front-loading Washing Machine door, drum, suds & status LED */
   setWashingMachineVisual?: (state: WasherVisualState) => void;
+  /** V2.63 Optional callback to toggle the Over-Bath Shower sparkling spray & rising steam VFX (0 PointLights!) */
+  setShowerVFX?: (
+    active: boolean,
+    tubCenter?: { x: number; y: number; z: number },
+    rotationDeg?: number
+  ) => void;
 }
 
 export type DoorServicePhase =
@@ -541,6 +547,22 @@ export type RaniSheetCameoPhase = 'idle' | 'to_bed' | 'inspecting';
 export type CatWasherCameoPhase = 'idle' | 'to_washer' | 'hypnotized';
 
 export type DirtyLaundryItem = 'worn_outfit' | 'gym_shorts' | 'bed_sheets';
+
+export type BathroomSinkHygieneMode = 'wash_face' | 'brush_teeth' | 'both';
+export type BathroomSinkHygienePhase =
+  | 'idle'
+  | 'to_sink'
+  | 'washing_face'
+  | 'brushing_teeth';
+
+export type ShowerRoutinePhase =
+  | 'idle'
+  | 'to_tub'
+  | 'entering_tub'
+  | 'showering'
+  | 'exiting_tub'
+  | 'to_hamper'
+  | 'tossing_hamper';
 
 export type ExteriorDoorKind = 'front' | 'back';
 
@@ -1199,6 +1221,26 @@ export class ActivityState {
   washerCatCameoHardTimeout = 0;
   washerCatCameoTriggeredThisCycle = false;
 
+  // V2.63 Upstairs Bathroom Sink Hygiene (Wash Face & Brush Teeth) + Over-Bath Shower!
+  sinkHygienePhase: BathroomSinkHygienePhase = 'idle';
+  sinkHygieneMode: BathroomSinkHygieneMode = 'both';
+  sinkHygieneAgent: CharacterAgent | null = null;
+  sinkHygieneTimer = 0;
+  sinkHygieneHardTimeout = 0;
+  sinkHygieneSfxTimer = 0;
+  sinkHygieneCooldown = 112;
+
+  showerPhase: ShowerRoutinePhase = 'idle';
+  showerAgent: CharacterAgent | null = null;
+  showerTimer = 0;
+  showerHardTimeout = 0;
+  showerSfxTimer = 0;
+  showerSingDone = false;
+  showerPostGym = false;
+  showerPreviousOutfit: HumanOutfitId = 'default_hoodie_jeans';
+  showerReturnPos: { x: number; y: number; z: number } | null = null;
+  showerCooldown = 165;
+
   /** Returns true if `agentId` is currently holding/waving or playing with the Cat Feather Stick Toy. */
   isAgentInFeatherWand(agentId: string): boolean {
     return (
@@ -1281,6 +1323,8 @@ export class ActivityState {
     this.wardrobeChangeCooldown = Math.max(this.wardrobeChangeCooldown, b + 15.0);
     this.bedSheetCooldown = Math.max(this.bedSheetCooldown, b + 15.5);
     this.laundryRunCooldown = Math.max(this.laundryRunCooldown, b + 16.0);
+    this.sinkHygieneCooldown = Math.max(this.sinkHygieneCooldown, b + 16.5);
+    this.showerCooldown = Math.max(this.showerCooldown, b + 17.0);
   }
 
   getAutoCooldownSnapshot(): Record<string, number> {
@@ -1318,6 +1362,8 @@ export class ActivityState {
       clothesChange: this.wardrobeChangeCooldown,
       bedSheetChange: this.bedSheetCooldown,
       washingMachine: this.laundryRunCooldown,
+      bathroomSinkHygiene: this.sinkHygieneCooldown,
+      showerRoutine: this.showerCooldown,
     };
   }
 
@@ -1356,6 +1402,8 @@ export class ActivityState {
     this.wardrobeChangeCooldown = 0;
     this.bedSheetCooldown = 0;
     this.laundryRunCooldown = 0;
+    this.sinkHygieneCooldown = 0;
+    this.showerCooldown = 0;
   }
 
   /** Live phase snapshot for every household routine (powers Test Harness live monitor). */
@@ -1457,6 +1505,14 @@ export class ActivityState {
           : this.washerCyclePhase !== 'idle'
             ? `cycle:${this.washerCyclePhase}${this.washerCatCameoPhase !== 'idle' ? `+${this.washerCatCameoId}` : ''}`
             : 'idle',
+      bathroomSinkHygiene:
+        this.sinkHygienePhase !== 'idle'
+          ? `${this.sinkHygienePhase}(${this.sinkHygieneMode})`
+          : 'idle',
+      showerRoutine:
+        this.showerPhase !== 'idle'
+          ? `${this.showerPhase}${this.showerPostGym ? '(post_gym)' : ''}`
+          : 'idle',
     };
   }
 }
@@ -1592,4 +1648,15 @@ export interface ActivityHost {
     grid?: NavGrid,
     allAgents?: readonly CharacterAgent[]
   ): void;
+  teardownSinkHygiene(
+    callbacks: ActivityCallbacks,
+    grid?: NavGrid,
+    allAgents?: readonly CharacterAgent[]
+  ): void;
+  teardownShowerRoutine(
+    callbacks: ActivityCallbacks,
+    grid?: NavGrid,
+    allAgents?: readonly CharacterAgent[]
+  ): void;
+  addDirtyLaundryItem(item: DirtyLaundryItem, callbacks: ActivityCallbacks): void;
 }

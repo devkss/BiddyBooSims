@@ -658,6 +658,14 @@ export class DollhouseScene {
     this.vfx.setBathroomTapVFX(active, sinkCenter, rotationDeg);
   }
 
+  setShowerVFX(
+    active: boolean,
+    tubCenter?: { x: number; y: number; z: number },
+    rotationDeg = 0
+  ): void {
+    this.vfx.setShowerVFX(active, tubCenter, rotationDeg);
+  }
+
   setKitchenTapVFX(
     active: boolean,
     sinkCenter?: { x: number; y: number; z: number },

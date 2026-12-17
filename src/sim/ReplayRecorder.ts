@@ -154,6 +154,9 @@ export interface ReplayVfxSnapshot {
   washerDoorOpen?: boolean;
   washerHasClothes?: boolean;
   washerDrumAngle?: number;
+  showerVfxActive?: boolean;
+  showerVfxPos?: Vec3;
+  showerVfxRot?: number;
 }
 
 export interface ReplayFrame {

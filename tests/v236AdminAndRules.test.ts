@@ -97,14 +97,14 @@ describe('V2.36 Priority & Interruption Rules reference data', () => {
     }
   });
 
-  it('documents all 12 contending/shared household objects and all 34 master matrix rows', () => {
-    expect(SHARED_OBJECT_RULES).toHaveLength(12);
+  it('documents all 13 contending/shared household objects and all 36 master matrix rows', () => {
+    expect(SHARED_OBJECT_RULES).toHaveLength(13);
     for (const obj of SHARED_OBJECT_RULES) {
       expect(obj.objectName.trim().length).toBeGreaterThan(0);
       expect(obj.conflictGuard.trim().length).toBeGreaterThan(0);
     }
 
-    expect(MASTER_MATRIX_ROWS).toHaveLength(34);
+    expect(MASTER_MATRIX_ROWS).toHaveLength(36);
     for (const row of MASTER_MATRIX_ROWS) {
       expect(validTiers.has(row.tierKey)).toBe(true);
       expect(row.behavior.trim().length).toBeGreaterThan(0);

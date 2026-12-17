@@ -1,7 +1,7 @@
-# BiddyBooSims 3D — Master Project Bible (Living Edition — V2.61)
+# BiddyBooSims 3D — Master Project Bible (Living Edition — V2.63)
 
 > [!NOTE]
-> **Living Document Status (`V2.61`)**: Phases 0, 1, 2, Phase 4, the **Phase 3 Human Visitors Foundation**, ALL **4 Milestones of the Living House Expansion (`V2.50`–`V2.53`)**, **V2.54** (Pose Polish + Lunch & Dinner), **V2.55** (Red Car Removal + Living Room Wireframe Cutaway), **V2.56** (Phone Doom-Scrolling + Meta Quest VR), **V2.57** (Queen Rani Swats Milo + Under-Blanket Cowering + Rescues), **V2.58** (Cat Feather Stick Toy), **V2.59 (M1 — In-Admin 🎬 Rig & Action Inspector, Modular Poses, `LayeredIdleSystem`, Live PC Monitor & Bundle Split)**, **V2.60 (M2 — 5 Human Micro-Idle Quirks, Unified 6 Hz `AnimatedScreenController`, 5 Live TV Channels, 2P-Ready Sofa Console Video Gaming & Pet TV Reactions)**, and **V2.61 (M3 — Bigger Wardrobe `CharacterOutfitSystem` across GLB & Classic rigs, Bedroom 1 Woven Washing Basket at `(17, 3)`, Brisk Sims 360° Spin-Change + Sparkle Puff + Hamper Toss & Reusable Animated Sims Privacy Blur)** are **built and tested (`39` Vitest suites)**.
+> **Living Document Status (`V2.63`)**: Phases 0, 1, 2, Phase 4, the **Phase 3 Human Visitors Foundation**, ALL **4 Milestones of the Living House Expansion (`V2.50`–`V2.53`)**, **V2.54**–**V2.58**, **V2.59 (M1 — Rig Inspector & Foundations)**, **V2.60 (M2 — Human Quirks & Animated TV/Arcade/PC Screens)**, **V2.61 (M3 — Bigger Wardrobe & Washing Basket)**, **V2.62 (M4 — Change Bed Sheets w/ 5 UK Palettes + Animated Kitchen Washing Machine Laundry Loop)**, and **V2.63 (M5 — Upstairs Bathroom Hygiene: Wash Face, Brush Teeth w/ Held Toothbrush & Over-Bath Hot Shower w/ 36-tile Sims Pixel Privacy Blur, Falling Spray & Rising Steam VFX)** are **built and tested (`41` Vitest suites)**.
 > **Phase 3 (Live Human Visitor Arrivals & Paired Visits)** is next — all structural registries, parametric 3D rigs, sparse replay, sleep bubbles, and chat discovery seams are now live and verified; see Section 3 for the locked-in visitor canon & rules, and see [BEHAVIORS_AND_SCENES.md](BEHAVIORS_AND_SCENES.md) or the interactive **`guide.html`** visual infographic for the complete trigger-by-trigger reference.
 
 ---
@@ -10,7 +10,7 @@
 
 ### Origin & Evolution
 - **Classic Edition (`www.biddyboo.co.uk` — safely parked at `V1.24` in `BiddyBooCoUK`)**: Started as a 2D Saturday-morning cartoon cutaway screensaver and grew into a beloved living-house sim.
-- **3D Dollhouse Edition (`BiddyBooSims`, currently `V2.61`)**: A clean-slate **Vite + TypeScript + Three.js (`0.174`)** 3D *Sims*-inspired living dollhouse focused tightly on Kandy's real-life 2-floor home, pets, and upcoming visitors — deploying 100% statically to GitHub Pages.
+- **3D Dollhouse Edition (`BiddyBooSims`, currently `V2.63`)**: A clean-slate **Vite + TypeScript + Three.js (`0.174`)** 3D *Sims*-inspired living dollhouse focused tightly on Kandy's real-life 2-floor home, pets, and upcoming visitors — deploying 100% statically to GitHub Pages.
 
 ### Implemented Technical Pillars
 1. **2-Floor L-Shaped 3D Cutaway Dollhouse (`12.5m × 7.0m`, `0.5m` Tile Grid)**:

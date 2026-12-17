@@ -769,6 +769,30 @@ const BEHAVIORS_DATA: readonly BehaviorCardData[] = [
     specialRule:
       'Cats can NEVER pick up the wand; Queen Rani stays selective (45% chance to indulge Kandy for a royal pounce) and ALWAYS refuses Milo with a chin-up 65° disdainful snub!',
   },
+  {
+    id: 'bathroom_sink_hygiene',
+    icon: '🪥',
+    title: 'Wash Face & Brush Teeth (Oak Vanity Sink)',
+    category: 'Kandy Routine',
+    actors: ['kandy'],
+    description:
+      'Humans walk upstairs to the Oak Vanity Sink & Lit Mirror, turn on the running tap with floating bubbles, splash & wash their face, and brush their teeth with a sculpted sky-blue toothbrush before rinsing minty-fresh!',
+    manualTrigger: 'Click the Oak Vanity Sink as Kandy/human, right-click Kandy’s pill, or SIM Studio Test Harness.',
+    specialRule:
+      'Strictly preserves Queen Rani’s Magic Bathroom Mirror menu and never overlaps with Rani’s Mirror, Toilet hand-washing, or Over-Bath Shower!',
+  },
+  {
+    id: 'over_bath_shower',
+    icon: '🚿',
+    title: 'Over-Bath Hot Shower (Sims Pixel Blur + Fresh Clothes)',
+    category: 'Kandy Routine',
+    actors: ['kandy', 'raja', 'billie'],
+    description:
+      'Humans step inside the Wood-Panel Bathtub behind the curved glass shower screen beneath the 2.16m chrome shower head with dense 36-tile animated Sims Pixel Privacy Blur, sparkling falling spray & rising steam (0 PointLights), off-key shower singing, a brisk 360° spin-change into fresh clothes, and a Bedroom 1 Washing Basket hamper toss!',
+    manualTrigger: 'Click the Bathtub as Kandy/human, right-click Kandy’s pill, or SIM Studio Test Harness.',
+    specialRule:
+      'Uninterruptible privacy lock inside the tub (Rani Door & Toilet wait politely!); Build Mode or Set Scenes ALWAYS clear blur, restore normal clothes, and return Kandy cleanly onto the bathmat.',
+  },
 ];
 
 const VISITORS_DATA: readonly VisitorPreviewData[] = [

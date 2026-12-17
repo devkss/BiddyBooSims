@@ -18,6 +18,7 @@ import {
   type TvScreenMode,
 } from '../../render/screens/AnimatedScreenController';
 import type { CharacterAgent } from '../../sim/CharacterAgent';
+import type { BathroomSinkHygieneMode } from '../../sim/activities/types';
 import { findNearbyPcOfficeChair } from '../../sim/pcDeskHelper';
 import type { PlacedObject, WorldRegistry } from '../../sim/WorldRegistry';
 import type { HudController } from '../../ui/HudController';
@@ -47,6 +48,8 @@ export interface ObjectMenuContext {
   triggerClothesChange?(agent: CharacterAgent, targetOutfit?: HumanOutfitId): void;
   triggerChangeBedSheets?(agent: CharacterAgent, targetPalette?: BedSheetPaletteId): void;
   triggerWashingMachineRun?(agent: CharacterAgent): void;
+  triggerBathroomSinkHygiene?(agent: CharacterAgent, mode: BathroomSinkHygieneMode): void;
+  triggerShowerRoutine?(agent: CharacterAgent): void;
   dirtyHamperCount?: number;
   currentBedSheetPalette?: BedSheetPaletteId;
   washerCyclePhase?: WasherVisualPhase;
@@ -412,6 +415,60 @@ export function registerModularObjectMenus(registry: ObjectMenuRegistry): void {
     }
     if (actions.length === 0) return false;
     hud.showActionMenu(event.clientX, event.clientY, '🗄️ White & Oak 7-Drawer Chest', actions);
+    return true;
+  });
+
+  // 7. V2.63 Upstairs Oak Vanity Sink & Lit Mirror (`bathroom_sink`): Wash Face & Brush Teeth for humans!
+  // Strictly returns `false` for non-humans so Queen Rani's Enchanted Magic Mirror menu passes through untouched!
+  registry.register('bathroom_sink', (ctx) => {
+    const {
+      event,
+      clickedObj,
+      activeAgent,
+      worldRegistry,
+      hud,
+      queueDirectSlotAction,
+      triggerBathroomSinkHygiene,
+    } = ctx;
+    if (activeAgent.species !== 'human') return false;
+    const actions: ObjectMenuAction[] = [];
+    if (triggerBathroomSinkHygiene) {
+      actions.push(
+        {
+          label: '🧼 Wash Face & Brush Teeth (Full Freshen-Up)',
+          onClick: () => triggerBathroomSinkHygiene(activeAgent, 'both'),
+        },
+        {
+          label: '💦 Wash Face at Vanity Sink',
+          onClick: () => triggerBathroomSinkHygiene(activeAgent, 'wash_face'),
+        },
+        {
+          label: '🪥 Brush Teeth at Vanity Mirror',
+          onClick: () => triggerBathroomSinkHygiene(activeAgent, 'brush_teeth'),
+        }
+      );
+    }
+    for (const slot of worldRegistry.resolveSlots(clickedObj, activeAgent.species)) {
+      actions.push({
+        label: slot.label,
+        onClick: () => queueDirectSlotAction(activeAgent, slot.objectId, slot.slotId, slot.label),
+      });
+    }
+    if (actions.length === 0) return false;
+    hud.showActionMenu(event.clientX, event.clientY, '🪞 Oak Vanity Sink & Lit Mirror', actions);
+    return true;
+  });
+
+  // 8. V2.63 Upstairs Wood-Panel Bath & Glass Shower (`bathtub`): Over-Bath Hot Shower w/ Pixel Blur!
+  registry.register('bathtub', (ctx) => {
+    const { event, activeAgent, hud, triggerShowerRoutine } = ctx;
+    if (activeAgent.species !== 'human' || !triggerShowerRoutine) return false;
+    hud.showActionMenu(event.clientX, event.clientY, '🛁 Wood-Panel Bath & Glass Shower', [
+      {
+        label: '🚿 Take a Hot Shower (Pixel Blur + Fresh Clothes)',
+        onClick: () => triggerShowerRoutine(activeAgent),
+      },
+    ]);
     return true;
   });
 }

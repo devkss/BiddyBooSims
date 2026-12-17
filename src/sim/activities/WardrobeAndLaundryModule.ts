@@ -80,6 +80,8 @@ export class WardrobeAndLaundryModule {
     }
     if (agent === agents.kandy) {
       if (s.toiletPhase !== 'idle') return true;
+      if (s.sinkHygienePhase !== 'idle' && s.sinkHygieneAgent === agent) return true;
+      if (s.showerPhase !== 'idle' && s.showerAgent === agent) return true;
       if (s.doorPhase !== 'idle' && (s.kandySummonedForOut || s.kandySummonedForReturn)) return true;
       if (s.smokePhase !== 'idle' || s.gardenSmokePhase !== 'idle' || s.coffeePhase !== 'idle') return true;
       if (s.mealPhase !== 'idle' || s.sinkWashPhase !== 'idle') return true;

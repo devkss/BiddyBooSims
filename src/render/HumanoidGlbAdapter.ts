@@ -24,6 +24,7 @@ import {
   buildLaundryBundleMesh,
   buildOldBedSheetsMesh,
 } from './models/bedroomSuite';
+import { buildToothbrushMesh } from './models/bathroomSuite';
 import { loadGltfShared } from './gltfAssetPool';
 import {
   animateHeldCatFeatherWand,
@@ -467,6 +468,7 @@ export class HumanoidGlbAdapter {
   private heldOldBedSheets: THREE.Group | null = null;
   private heldFreshLinens: THREE.Group | null = null;
   private heldFoldedCleanLaundry: THREE.Group | null = null;
+  private heldToothbrush: THREE.Group | null = null;
   private readonly cigRestQuat = new THREE.Quaternion().setFromEuler(
     new THREE.Euler(0.35, -0.22, 0.2, 'XYZ')
   );
@@ -1573,6 +1575,15 @@ export class HumanoidGlbAdapter {
       foldedClean.visible = false;
       anchor.add(foldedClean);
       this.heldFoldedCleanLaundry = foldedClean;
+
+      // V2.63 Held Toothbrush (bristle tip angled squarely inward toward center lips matching eat_meal spoon grip!)
+      const toothbrush = buildToothbrushMesh();
+      toothbrush.name = 'GlbKandy_Toothbrush';
+      toothbrush.position.set(0.015, 0.014, 0.025);
+      toothbrush.rotation.set(0.18, 1.25, -0.2);
+      toothbrush.visible = false;
+      anchor.add(toothbrush);
+      this.heldToothbrush = toothbrush;
     }
 
     // ---- LEFT HAND PROP (Toilet Paper during toilet_wipe) ----
@@ -2472,6 +2483,10 @@ export class HumanoidGlbAdapter {
     if (this.heldFoldedCleanLaundry) {
       this.heldFoldedCleanLaundry.visible = p.carriedItem === 'folded_clean_laundry';
     }
+    if (this.heldToothbrush) {
+      this.heldToothbrush.visible =
+        p.carriedItem === 'toothbrush' || p.kandyAction === 'brush_teeth';
+    }
     if (this.heldLeftVrHeadset) {
       this.heldLeftVrHeadset.visible = vrHeadsetCarried;
     }
@@ -2579,7 +2594,8 @@ export class HumanoidGlbAdapter {
           p.carriedItem === 'laundry_bundle' ||
           p.carriedItem === 'old_bed_sheets' ||
           p.carriedItem === 'fresh_linens' ||
-          p.carriedItem === 'folded_clean_laundry')
+          p.carriedItem === 'folded_clean_laundry' ||
+          p.carriedItem === 'toothbrush')
       ) {
         this.setBoneCharPose('RightArm', -0.34, 0.06, -0.1, carryWeight, true);
         this.setBoneCharPose('RightForeArm', -1.32, 0.08, 0, carryWeight, true);

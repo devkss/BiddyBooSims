@@ -755,6 +755,63 @@ export function buildCharacterPillActions(
             }),
         },
         {
+          id: 'kandy:bathroom_freshen_up',
+          label: '🧼 Wash Face & Brush Teeth',
+          onClick: () =>
+            submitManualAction({
+              channel: 'kandy',
+              ownerLabel: kandy.displayName,
+              label: '🧼 Wash Face & Brush Teeth',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:bathroom_sink_hygiene:both',
+              canRunNow: () =>
+                isAgentFree(kandy) &&
+                activityDirector.sinkHygienePhase === 'idle' &&
+                activityDirector.showerPhase === 'idle' &&
+                !activityDirector.isKandyOnToilet &&
+                !activityDirector.isRaniMagicMirrorActive,
+              execute: () =>
+                activityDirector.triggerBathroomSinkHygiene(
+                  'both',
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks,
+                  kandy
+                ),
+              immediateToast: '🧼 Kandy is heading upstairs to wash his face & brush his teeth!',
+            }),
+        },
+        {
+          id: 'kandy:over_bath_shower',
+          label: '🚿 Take a Hot Shower',
+          onClick: () =>
+            submitManualAction({
+              channel: 'kandy',
+              ownerLabel: kandy.displayName,
+              label: '🚿 Take a Hot Shower',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:over_bath_shower',
+              canRunNow: () =>
+                isAgentFree(kandy) &&
+                activityDirector.showerPhase === 'idle' &&
+                activityDirector.sinkHygienePhase === 'idle' &&
+                !activityDirector.isKandyOnToilet &&
+                !activityDirector.isRaniMagicMirrorActive,
+              execute: () =>
+                activityDirector.triggerShowerRoutine(
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks,
+                  { actor: kandy }
+                ),
+              immediateToast: '🚿 Kandy is heading upstairs for a hot over-bath shower!',
+            }),
+        },
+        {
           id: 'kandy:chat',
           label: '💬 Spark Household Chat',
           onClick: () => onSparkChat?.(),
@@ -903,7 +960,9 @@ export function buildCharacterPillActions(
                 !activityDirector.isDoorServiceActive &&
                 activityDirector.kandyToiletPhase !== 'to_sink' &&
                 activityDirector.kandyToiletPhase !== 'washing_hands' &&
-                activityDirector.kandyToiletPhase !== 'turning_tap_off',
+                activityDirector.kandyToiletPhase !== 'turning_tap_off' &&
+                activityDirector.sinkHygienePhase === 'idle' &&
+                activityDirector.showerPhase === 'idle',
               execute: () =>
                 activityDirector.triggerRaniMagicMirror(
                   navGrid,

@@ -56,7 +56,9 @@ export type HarnessScenarioId =
   | 'kandy_feather_wand_play'
   | 'milo_feather_wand_play'
   | 'bed_sheets_change'
-  | 'washing_machine_loop';
+  | 'washing_machine_loop'
+  | 'bathroom_freshen_up'
+  | 'over_bath_shower';
 
 export interface HarnessScenarioMeta {
   id: HarnessScenarioId;
@@ -241,6 +243,22 @@ export const HARNESS_SCENARIOS: readonly HarnessScenarioMeta[] = [
     tag: 'Chores',
     description:
       'Drops dirty laundry in Bedroom 1 Washing Basket, stages Raja & Billie in the Kitchen, and launches Kandy’s full Washing Machine spin cycle + cat porthole hypnosis + dresser put-away!',
+  },
+  {
+    id: 'bathroom_freshen_up',
+    emoji: '🪥',
+    title: 'Bathroom Wash Face & Brush Teeth',
+    tag: 'Bathroom',
+    description:
+      'Stages Kandy upstairs in the Bathroom at the Oak Vanity Sink for the full Wash Face (running tap + splashes) & Brush Teeth (held sculpted toothbrush + scrub) freshen-up!',
+  },
+  {
+    id: 'over_bath_shower',
+    emoji: '🚿',
+    title: 'Over-Bath Hot Shower (Pixel Blur)',
+    tag: 'Bathroom',
+    description:
+      'Stages Kandy upstairs in the Bathroom to step inside the tub beneath the 1.94m shower head with dense 36-tile Sims Pixel Blur, sparkling spray, warm rising steam, shower singing & fresh clothes!',
   },
 ];
 
@@ -974,6 +992,44 @@ export class TestHarnessRunner {
         d.showToast('🫧 Kandy is collecting laundry for the Kitchen Washing Machine — watch Raja & Billie get hypnotized!');
         return ok;
       }
+
+      case 'bathroom_freshen_up': {
+        d.setFloorMode('upstairs');
+        d.setTimeMode('morning');
+        place(kandy, { floor: 1, x: 3, z: 5 });
+        const ok = d.activityDirector.triggerBathroomSinkHygiene(
+          'both',
+          d.navGrid,
+          d.worldRegistry,
+          d.activityAgents,
+          d.agents,
+          d.activityCallbacks,
+          kandy
+        );
+        d.focusCharacter('kandy');
+        recordSimTrace('harness', '🪥 Scenario: Bathroom Wash Face & Brush Teeth');
+        d.showToast('🪥 Kandy is washing his face & brushing his teeth at the Oak Vanity Sink!');
+        return ok;
+      }
+
+      case 'over_bath_shower': {
+        d.setFloorMode('upstairs');
+        d.setTimeMode('morning');
+        place(kandy, { floor: 1, x: 4, z: 5 });
+        place(raja, { floor: 1, x: 11, z: 4 });
+        const ok = d.activityDirector.triggerShowerRoutine(
+          d.navGrid,
+          d.worldRegistry,
+          d.activityAgents,
+          d.agents,
+          d.activityCallbacks,
+          { actor: kandy }
+        );
+        d.focusCharacter('kandy');
+        recordSimTrace('harness', '🚿 Scenario: Over-Bath Hot Shower (Pixel Blur + Steam)');
+        d.showToast('🚿 Kandy is stepping into the over-bath shower — watch the spray, steam & Sims pixel blur!');
+        return ok;
+      }
     }
   }
 
@@ -1380,6 +1436,25 @@ export class TestHarnessRunner {
         break;
       case 'washingMachine':
         ok = d.activityDirector.triggerWashingMachineRun(
+          d.navGrid,
+          d.worldRegistry,
+          d.activityAgents,
+          d.agents,
+          d.activityCallbacks
+        );
+        break;
+      case 'bathroomSinkHygiene':
+        ok = d.activityDirector.triggerBathroomSinkHygiene(
+          'both',
+          d.navGrid,
+          d.worldRegistry,
+          d.activityAgents,
+          d.agents,
+          d.activityCallbacks
+        );
+        break;
+      case 'showerRoutine':
+        ok = d.activityDirector.triggerShowerRoutine(
           d.navGrid,
           d.worldRegistry,
           d.activityAgents,

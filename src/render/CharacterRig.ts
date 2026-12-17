@@ -16,6 +16,7 @@ import {
   buildLaundryBundleMesh,
   buildOldBedSheetsMesh,
 } from './models/bedroomSuite';
+import { buildToothbrushMesh } from './models/bathroomSuite';
 import type { ClassicRigRefs } from './classic/ClassicCharacterBuilders';
 import { getSparkleTexture, stdMat } from './classic/classicMaterials';
 import { getSharedGltfLoader } from './gltfAssetPool';
@@ -115,7 +116,8 @@ export type CarriedPropKind =
   | 'laundry_bundle'
   | 'old_bed_sheets'
   | 'fresh_linens'
-  | 'folded_clean_laundry';
+  | 'folded_clean_laundry'
+  | 'toothbrush';
 export type KandyRoutineAction =
   | 'none'
   | 'pull_trousers_down'
@@ -165,7 +167,10 @@ export type KandyRoutineAction =
   | 'strip_bed_sheets'
   | 'make_bed_sheets'
   | 'load_unload_washer'
-  | 'put_away_dresser';
+  | 'put_away_dresser'
+  | 'wash_face'
+  | 'brush_teeth'
+  | 'take_shower';
 export type MiloRoutineAction =
   | 'none'
   | 'teddy_hump'
@@ -249,6 +254,9 @@ export const ALL_KANDY_ACTIONS: readonly KandyRoutineAction[] = [
   'make_bed_sheets',
   'load_unload_washer',
   'put_away_dresser',
+  'wash_face',
+  'brush_teeth',
+  'take_shower',
   'groom_beard',
   'scratch_head',
   'clean_glasses',
@@ -328,6 +336,7 @@ export const ALL_CARRIED_PROPS: readonly CarriedPropKind[] = [
   'old_bed_sheets',
   'fresh_linens',
   'folded_clean_laundry',
+  'toothbrush',
   'gamepad_p1',
   'gamepad_p2',
   'feather_wand',
@@ -545,6 +554,7 @@ export class CharacterRig {
   private kandyClassicOldBedSheets: THREE.Group | null = null;
   private kandyClassicFreshLinens: THREE.Group | null = null;
   private kandyClassicFoldedLaundry: THREE.Group | null = null;
+  private kandyClassicToothbrush: THREE.Group | null = null;
   private kandyTopMat: THREE.MeshStandardMaterial | null = null;
   private kandyTopAccentMat: THREE.MeshStandardMaterial | null = null;
   private kandyBottomMat: THREE.MeshStandardMaterial | null = null;
@@ -1213,6 +1223,18 @@ export class CharacterRig {
     }
     if (this.kandyClassicFoldedLaundry) {
       this.kandyClassicFoldedLaundry.visible = wantFoldedClean;
+    }
+    const wantToothbrush = this.carriedItem === 'toothbrush' || this.kandyAction === 'brush_teeth';
+    if (this.kandyArmLFore && wantToothbrush && !this.kandyClassicToothbrush) {
+      const tb = buildToothbrushMesh();
+      tb.name = 'ClassicKandy_Toothbrush';
+      tb.position.set(0.01, -0.24, 0.03);
+      tb.rotation.set(0.18, -0.22, 0);
+      this.kandyArmLFore.add(tb);
+      this.kandyClassicToothbrush = tb;
+    }
+    if (this.kandyClassicToothbrush) {
+      this.kandyClassicToothbrush.visible = wantToothbrush;
     }
 
     if (this.kandyHead && classicVrWorn && !this.kandyWornVrHeadset) {
@@ -2809,6 +2831,44 @@ export class CharacterRig {
           this.kandyArmLFore.rotation.set(-0.95, 0, 0.18);
           this.kandyArmRUpper.rotation.set(-0.68 - tuck * 0.1, 0, 0.16);
           this.kandyArmRFore.rotation.set(-0.95, 0, -0.18);
+        } else if (this.kandyAction === 'wash_face') {
+          const phase = (t % 2.2) / 2.2;
+          const lift = phase < 0.35 ? phase / 0.35 : phase < 0.78 ? 1 : (1 - phase) / 0.22;
+          const rub = phase >= 0.35 && phase < 0.78 ? Math.sin(t * 14.0) : 0;
+          if (this.kandyTorso) this.kandyTorso.rotation.set(0.28 - lift * 0.12, 0, 0);
+          if (this.kandyHead) this.kandyHead.rotation.set(0.28 - lift * 0.12, rub * 0.06, 0);
+          this.kandyArmLUpper.rotation.set(-0.85 - lift * 0.4, 0, -0.18);
+          this.kandyArmLFore.rotation.set(-1.1 - lift * 0.8 + rub * 0.15, 0, 0.3);
+          this.kandyArmRUpper.rotation.set(-0.85 - lift * 0.4, 0, 0.18);
+          this.kandyArmRFore.rotation.set(-1.1 - lift * 0.8 - rub * 0.15, 0, -0.3);
+        } else if (this.kandyAction === 'brush_teeth') {
+          const cycle = t % 4.6;
+          const spitDip = cycle > 3.7 ? Math.sin(((cycle - 3.7) / 0.9) * Math.PI) : 0;
+          const scrub = spitDip < 0.15 ? Math.sin(t * 18.0) : 0;
+          if (this.kandyTorso) this.kandyTorso.rotation.set(0.06 + spitDip * 0.3, 0, 0);
+          if (this.kandyHead) this.kandyHead.rotation.set(0.06 + spitDip * 0.32, 0, 0);
+          // Anatomical right arm (`kandyArmLUpper` in Classic mirror) holds toothbrush cleanly at lips!
+          this.kandyArmLUpper.rotation.set(-1.15 * (1 - spitDip * 0.45), 0, -0.18);
+          this.kandyArmLFore.rotation.set(-1.82 * (1 - spitDip * 0.45) + scrub * 0.14, scrub * 0.2, 0.38);
+          this.kandyArmRUpper.rotation.set(-0.4, 0, 0.14);
+          this.kandyArmRFore.rotation.set(-0.55, 0, -0.1);
+        } else if (this.kandyAction === 'take_shower') {
+          const phase = (t % 5.2) / 5.2;
+          const hairWash = phase < 0.5 ? Math.sin((phase / 0.5) * Math.PI) : 0;
+          const lather = Math.sin(t * 11.5);
+          if (this.kandyTorso) this.kandyTorso.rotation.set(-0.04, Math.sin(t * 2.1) * 0.08, 0);
+          if (this.kandyHead) this.kandyHead.rotation.set(-0.26 - hairWash * 0.12, Math.sin(t * 2.1) * 0.14, 0);
+          if (hairWash > 0.15) {
+            this.kandyArmLUpper.rotation.set(-2.1 + lather * 0.08, 0, -0.36);
+            this.kandyArmLFore.rotation.set(-1.65 + lather * 0.15, 0, 0.32);
+            this.kandyArmRUpper.rotation.set(-2.1 - lather * 0.08, 0, 0.36);
+            this.kandyArmRFore.rotation.set(-1.65 - lather * 0.15, 0, -0.32);
+          } else {
+            this.kandyArmLUpper.rotation.set(-0.82 + lather * 0.12, 0, -0.2);
+            this.kandyArmLFore.rotation.set(-1.35 + lather * 0.18, 0, 0.32);
+            this.kandyArmRUpper.rotation.set(-0.82 - lather * 0.12, 0, 0.2);
+            this.kandyArmRFore.rotation.set(-1.35 - lather * 0.18, 0, -0.32);
+          }
         } else if (
           this.carriedItem === 'comic_book' ||
           this.carriedItem === 'it_manual' ||
@@ -2818,7 +2878,8 @@ export class CharacterRig {
           this.carriedItem === 'laundry_bundle' ||
           this.carriedItem === 'old_bed_sheets' ||
           this.carriedItem === 'fresh_linens' ||
-          this.carriedItem === 'folded_clean_laundry'
+          this.carriedItem === 'folded_clean_laundry' ||
+          this.carriedItem === 'toothbrush'
         ) {
           this.kandyArmLUpper.rotation.set(-0.36, -0.06, 0.1);
           this.kandyArmLFore.rotation.set(-0.56, 0, -0.08);
@@ -3939,7 +4000,8 @@ export class CharacterRig {
           item === 'laundry_bundle' ||
           item === 'old_bed_sheets' ||
           item === 'fresh_linens' ||
-          item === 'folded_clean_laundry')) ||
+          item === 'folded_clean_laundry' ||
+          item === 'toothbrush')) ||
       (this.characterId === 'milo' && item === 'feather_wand') ||
       (this.descriptor.capabilities.hasBespokeKandyRoutines &&
         (item === 'kettle' ||

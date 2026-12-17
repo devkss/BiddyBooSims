@@ -465,16 +465,17 @@ export function buildBathroomBathShowerMesh(wTiles: number, hTiles: number): THR
   g.add(makeBox(screenW, 0.022, 0.024, mats.chrome, screenLeftX + screenW / 2, screenY + 0.011, screenZ + 0.006));
 
   // 4. Chrome Overhead Shower Head & Wall Riser on the Right (+X) Shower End
+  // Sized cleanly at y = 2.16m so standing humans inside the tub cavity (crown ~2.02–2.07m) stand squarely underneath!
   const showerX = tubW / 2 - 0.06;
   const showerZ = tubCenterZ;
-  g.add(makeCyl(0.015, 0.015, 0.92, mats.chrome, showerX, 1.5, showerZ, 12));
+  g.add(makeCyl(0.015, 0.015, 1.14, mats.chrome, showerX, 1.61, showerZ, 12));
   // Shower control valve plate
-  g.add(makeBox(0.035, 0.16, 0.14, mats.chrome, showerX, 1.24, showerZ));
+  g.add(makeBox(0.035, 0.16, 0.14, mats.chrome, showerX, 1.26, showerZ));
   // Projecting chrome shower arm & round chrome shower head pointing down into tub
-  const arm = makeCyl(0.012, 0.012, 0.24, mats.chrome, showerX - 0.12, 1.98, showerZ, 10);
+  const arm = makeCyl(0.012, 0.012, 0.24, mats.chrome, showerX - 0.12, 2.2, showerZ, 10);
   arm.rotation.z = Math.PI / 2 - 0.15;
   g.add(arm);
-  g.add(makeCyl(0.08, 0.055, 0.038, mats.chrome, showerX - 0.22, 1.94, showerZ, 16));
+  g.add(makeCyl(0.085, 0.058, 0.04, mats.chrome, showerX - 0.22, 2.16, showerZ, 16));
 
   return g;
 }
@@ -658,5 +659,36 @@ export function buildBathroomRadiatorMesh(wTiles: number, hTiles: number): THREE
     g.add(makeBox(0.03, colH - 0.06, 0.064, mats.radiatorCream, cx, colBaseY + colH / 2, colZ));
   }
 
+  return g;
+}
+
+/**
+ * V2.63 Held Ergonomic Toothbrush (`toothbrush`):
+ * Sky-blue sculpted handle, white rubberized thumb grip, crisp bristle head & fresh mint-green toothpaste dab!
+ * Strictly 0 PointLights.
+ */
+export function buildToothbrushMesh(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'Prop_Toothbrush';
+  const handleMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.34, metalness: 0.08 });
+  const gripMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 });
+  const bristleMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78 });
+  const mintMat = new THREE.MeshStandardMaterial({ color: 0x34d399, roughness: 0.42 });
+
+  // Slim handle extending cleanly along +Z from palm grip (`0..0.165m`)
+  const handle = new THREE.Mesh(new THREE.BoxGeometry(0.011, 0.009, 0.165), handleMat);
+  handle.position.set(0, 0, 0.068);
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.013, 0.011, 0.068), gripMat);
+  grip.position.set(0, 0, 0.028);
+  const neck = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.007, 0.032), handleMat);
+  neck.position.set(0, 0.002, 0.158);
+  const bristles = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.014, 0.026), bristleMat);
+  bristles.position.set(0, 0.011, 0.166);
+  // Fresh minty toothpaste foam bead crowning the bristles
+  const paste = new THREE.Mesh(new THREE.SphereGeometry(0.0075, 8, 6), mintMat);
+  paste.scale.set(1.05, 0.75, 1.55);
+  paste.position.set(0, 0.02, 0.167);
+
+  g.add(handle, grip, neck, bristles, paste);
   return g;
 }

@@ -78,6 +78,8 @@ const ROUTINE_CONTROL_LIST: readonly RoutineControlMeta[] = [
   { key: 'clothesChange', emoji: '👕', label: 'Wardrobe Clothes Change & Hamper Toss', who: 'Kandy / Humans', cooldownKey: 'clothesChange' },
   { key: 'bedSheetChange', emoji: '🛏️', label: 'Change Bed Sheets (+Rani Cameo)', who: 'Kandy & Rani', cooldownKey: 'bedSheetChange' },
   { key: 'washingMachine', emoji: '🫧', label: 'Washing Machine Laundry Loop', who: 'Kandy (+Raja/Billie)', cooldownKey: 'washingMachine' },
+  { key: 'bathroomSinkHygiene', emoji: '🪥', label: 'Wash Face & Brush Teeth (Vanity Sink)', who: 'Kandy / Humans', cooldownKey: 'bathroomSinkHygiene' },
+  { key: 'showerRoutine', emoji: '🚿', label: 'Over-Bath Hot Shower (Pixel Blur)', who: 'Kandy / Humans', cooldownKey: 'showerRoutine' },
   { key: 'setScenes', emoji: '🔨', label: 'Auto Hammer Set Scenes', who: 'All 5 Cast', cooldownKey: 'setScenes' },
   { key: 'ambientChat', emoji: '💬', label: 'Ambient Bio Banter', who: 'Co-Located Cast', cooldownKey: 'ambientChat' },
 ];
@@ -192,6 +194,7 @@ const DURATION_SLIDERS: ReadonlyArray<{
   { key: 'tvWatchSec', label: '📺 Living Room TV Watch Length', min: 6, max: 45, step: 1.0 },
   { key: 'sofaGamingSec', label: '🎮 Sofa Console Gaming Length', min: 6, max: 45, step: 1.0 },
   { key: 'washerCycleSec', label: '🫧 Washing Machine Spin Cycle', min: 6, max: 45, step: 1.0 },
+  { key: 'showerSec', label: '🚿 Over-Bath Hot Shower Length', min: 3, max: 25, step: 0.5 },
 ];
 
 const PROBABILITY_SLIDERS: ReadonlyArray<{

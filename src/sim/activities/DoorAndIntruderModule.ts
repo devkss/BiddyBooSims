@@ -178,6 +178,20 @@ export class DoorAndIntruderModule {
       this.host.teardownLaundryRun(callbacks, grid, allAgents);
       recordSimTrace('interrupt', '👑 Rani Door preempted Kandy Laundry Run');
     }
+    if (this.state.sinkHygienePhase !== 'idle' && this.state.sinkHygieneAgent?.id === 'kandy') {
+      this.host.teardownSinkHygiene(callbacks, grid, allAgents);
+      recordSimTrace('interrupt', '👑 Rani Door preempted Kandy Bathroom Sink Hygiene');
+    }
+    if (
+      this.state.showerPhase !== 'idle' &&
+      this.state.showerAgent?.id === 'kandy' &&
+      this.state.showerPhase !== 'entering_tub' &&
+      this.state.showerPhase !== 'showering' &&
+      this.state.showerPhase !== 'exiting_tub'
+    ) {
+      this.host.teardownShowerRoutine(callbacks, grid, allAgents);
+      recordSimTrace('interrupt', '👑 Rani Door preempted Kandy Shower walk');
+    }
     if (this.state.raniSwatKandyActive) {
       this.host.releaseRaniSwatRescuer('kandy', agents);
       recordSimTrace('interrupt', '👑 Rani Door preempted Kandy comforting Milo');
@@ -196,7 +210,15 @@ export class DoorAndIntruderModule {
     registry?: WorldRegistry
   ): boolean {
     const { kandy } = agents;
-    if (this.state.toiletPhase !== 'idle') return false;
+    if (
+      this.state.toiletPhase !== 'idle' ||
+      (this.state.showerAgent?.id === 'kandy' &&
+        (this.state.showerPhase === 'entering_tub' ||
+          this.state.showerPhase === 'showering' ||
+          this.state.showerPhase === 'exiting_tub'))
+    ) {
+      return false;
+    }
     if (kandy.onStairs || kandy.isOutdoors) return false;
     this.preemptKandyCasualForDoor(grid, agents, allAgents, callbacks, registry);
     if (kandy.onStairs || kandy.isOutdoors || kandy.inScriptOverride) return false;
@@ -284,21 +306,36 @@ export class DoorAndIntruderModule {
     if (this.state.doorPhase !== 'idle') return false;
     const { rani } = agents;
 
-    // STRICT RULE: Queen Rani NEVER interrupts Kandy mid-toilet routine (when toiletUninterruptible is ON)!
-    // Queue her door call so Kandy sprints downstairs to open the door right after washing his hands!
-    if (this.state.toiletPhase !== 'idle' && getSimConfig().interruptions.toiletUninterruptible) {
+    // STRICT RULE: Queen Rani NEVER interrupts Kandy mid-toilet OR mid-shower privacy!
+    // Queue her door call so Kandy sprints downstairs to open the door right after finishing!
+    const kandyInShowerPrivacy =
+      this.state.showerAgent?.id === 'kandy' &&
+      (this.state.showerPhase === 'entering_tub' ||
+        this.state.showerPhase === 'showering' ||
+        this.state.showerPhase === 'exiting_tub');
+    if (
+      (this.state.toiletPhase !== 'idle' && getSimConfig().interruptions.toiletUninterruptible) ||
+      kandyInShowerPrivacy
+    ) {
       if (!rani.onStairs && !rani.inScriptOverride && !rani.isOutdoors) {
         this.state.pendingRaniDoorOut = {
           door: preferredDoor,
           activity: preferredOutdoorActivity,
           seatId: preferredSeatId,
         };
-        recordSimTrace('interrupt', '👑 Rani Door queued behind Kandy Toilet lock');
+        recordSimTrace(
+          'interrupt',
+          kandyInShowerPrivacy
+            ? '👑 Rani Door queued behind Kandy Shower privacy lock'
+            : '👑 Rani Door queued behind Kandy Toilet lock'
+        );
         callbacks.showBubble(
           'rani',
           '👑 Queen Rani',
           '#9d174d',
-          'Butler!! Hurry up in the loo — Royalty requires the door! 👑',
+          kandyInShowerPrivacy
+            ? 'Butler!! Hurry up in the shower — Royalty requires the door! 👑'
+            : 'Butler!! Hurry up in the loo — Royalty requires the door! 👑',
           3.4
         );
         callbacks.playSound?.('meow_rani');
@@ -406,8 +443,18 @@ export class DoorAndIntruderModule {
     }
     const { kandy, rani } = agents;
 
-    // STRICT RULE: Never interrupt Kandy while on the toilet (when toiletUninterruptible is ON)!
-    if (this.state.toiletPhase !== 'idle' && getSimConfig().interruptions.toiletUninterruptible) {
+    // STRICT RULE: Never interrupt Kandy while on the toilet or privately inside the shower!
+    const kandyInShowerPrivacy =
+      this.state.showerAgent?.id === 'kandy' &&
+      (this.state.showerPhase === 'entering_tub' ||
+        this.state.showerPhase === 'showering' ||
+        this.state.showerPhase === 'exiting_tub');
+    if (
+      (this.state.toiletPhase !== 'idle' && getSimConfig().interruptions.toiletUninterruptible) ||
+      kandyInShowerPrivacy
+    ) {
+      // Preserve explicit return call so Autonomy OFF NEVER strands Rani outdoors after Kandy exits bathroom!
+      this.state.kandyRequestedForReturn = true;
       if (this.state.doorPhase === 'rani_outside') {
         this.abortRaniOutdoorRun(rani, callbacks);
         this.state.doorPhase = 'rani_waiting_return';
@@ -419,7 +466,9 @@ export class DoorAndIntruderModule {
         'rani',
         '👑 Queen Rani',
         '#9d174d',
-        'Hurry up in the loo, Kandy — Royalty is STILL waiting outside! 👑',
+        kandyInShowerPrivacy
+          ? 'Hurry up in the shower, Kandy — Royalty is STILL waiting outside! 👑'
+          : 'Hurry up in the loo, Kandy — Royalty is STILL waiting outside! 👑',
         3.4
       );
       callbacks.playSound?.('meow_rani');
@@ -878,8 +927,13 @@ export class DoorAndIntruderModule {
             );
             callbacks.playSound?.('meow_rani');
           }
-          // Refresh hard timeout gently while waiting for Kandy to finish stairs/toilet!
-          if (this.state.toiletPhase !== 'idle' || kandy.onStairs) {
+          // Refresh hard timeout gently while waiting for Kandy to finish stairs, toilet, or shower!
+          const inShowerPrivacy =
+            this.state.showerAgent?.id === 'kandy' &&
+            (this.state.showerPhase === 'entering_tub' ||
+              this.state.showerPhase === 'showering' ||
+              this.state.showerPhase === 'exiting_tub');
+          if (this.state.toiletPhase !== 'idle' || inShowerPrivacy || kandy.onStairs) {
             this.state.doorHardTimeout = Math.max(this.state.doorHardTimeout, 20);
           }
         }
@@ -1897,6 +1951,12 @@ export class DoorAndIntruderModule {
       }
       if (this.state.laundryRunPhase !== 'idle' && this.state.laundryRunAgent?.id === id) {
         this.host.teardownLaundryRun(callbacks, grid, allAgents);
+      }
+      if (this.state.sinkHygienePhase !== 'idle' && this.state.sinkHygieneAgent?.id === id) {
+        this.host.teardownSinkHygiene(callbacks, grid, allAgents);
+      }
+      if (this.state.showerPhase !== 'idle' && this.state.showerAgent?.id === id) {
+        this.host.teardownShowerRoutine(callbacks, grid, allAgents);
       }
       if (
         (id === 'rani' && this.state.bedSheetRaniCameoPhase !== 'idle') ||

@@ -564,6 +564,7 @@ export class WorldInteractionController {
             activityDirector.isAgentInPhoneOrVr(id) ||
             Boolean(activityDirector.isAgentInTvOrGamingOrQuirk?.(id)) ||
             Boolean(activityDirector.isAgentInWardrobeOrLaundry?.(id)) ||
+            Boolean(activityDirector.isAgentInBathroomHygiene?.(id)) ||
             activityDirector.isAgentInInterruptibleGardenApproach(id)) &&
           !setSceneDirector.isFullCastScene &&
           !setSceneDirector.isParticipant(id) &&
@@ -1711,6 +1712,9 @@ export class WorldInteractionController {
         triggerClothesChange: (agent, outfit) => this.submitClothesChangeAction(agent, outfit),
         triggerChangeBedSheets: (agent, palette) => this.submitChangeBedSheetsAction(agent, palette),
         triggerWashingMachineRun: (agent) => this.submitWashingMachineAction(agent),
+        triggerBathroomSinkHygiene: (agent, mode) =>
+          this.submitBathroomSinkHygieneAction(agent, mode),
+        triggerShowerRoutine: (agent) => this.submitShowerAction(agent),
         dirtyHamperCount: activityDirector.dirtyHamperItems?.length ?? 0,
         currentBedSheetPalette: activityDirector.bedSheetCurrentPalette ?? 'plum',
         washerCyclePhase: activityDirector.washerCyclePhase ?? 'idle',
@@ -1776,7 +1780,9 @@ export class WorldInteractionController {
                 !activityDirector.isDoorServiceActive &&
                 activityDirector.kandyToiletPhase !== 'to_sink' &&
                 activityDirector.kandyToiletPhase !== 'washing_hands' &&
-                activityDirector.kandyToiletPhase !== 'turning_tap_off',
+                activityDirector.kandyToiletPhase !== 'turning_tap_off' &&
+                activityDirector.sinkHygienePhase === 'idle' &&
+                activityDirector.showerPhase === 'idle',
               execute: () =>
                 activityDirector.triggerRaniMagicMirror(
                   navGrid,
@@ -2613,6 +2619,72 @@ export class WorldInteractionController {
       immediateToast: isDone
         ? `🫧 ${agent.displayName} is decanting the clean washing for the Bedroom Dresser!`
         : `🧺 ${agent.displayName} is collecting the laundry for the Washing Machine!`,
+    });
+  }
+
+  private submitBathroomSinkHygieneAction(
+    agent: CharacterAgent,
+    mode: 'wash_face' | 'brush_teeth' | 'both'
+  ): void {
+    const { navGrid, worldRegistry, activityAgents, agents, activityDirector, activityCallbacks } =
+      this.deps;
+    const label =
+      mode === 'wash_face'
+        ? '💦 Wash Face'
+        : mode === 'brush_teeth'
+          ? '🪥 Brush Teeth'
+          : '🧼 Wash Face & Brush Teeth';
+    this.submitManualAction({
+      channel: agent.id as HouseholdCharacterId,
+      ownerLabel: agent.displayName,
+      label,
+      agentIds: [agent.id as HouseholdCharacterId],
+      dedupeKey: `${agent.id}:bathroom_sink_hygiene:${mode}`,
+      canRunNow: () =>
+        this.isAgentFreeForManualCommand(agent) &&
+        activityDirector.sinkHygienePhase === 'idle' &&
+        activityDirector.showerPhase === 'idle' &&
+        !activityDirector.isKandyOnToilet &&
+        !activityDirector.isRaniMagicMirrorActive,
+      execute: () =>
+        activityDirector.triggerBathroomSinkHygiene(
+          mode,
+          navGrid,
+          worldRegistry,
+          activityAgents,
+          agents,
+          activityCallbacks,
+          agent
+        ),
+      immediateToast: `${label} — ${agent.displayName} is heading to the Bathroom Sink!`,
+    });
+  }
+
+  private submitShowerAction(agent: CharacterAgent): void {
+    const { navGrid, worldRegistry, activityAgents, agents, activityDirector, activityCallbacks } =
+      this.deps;
+    this.submitManualAction({
+      channel: agent.id as HouseholdCharacterId,
+      ownerLabel: agent.displayName,
+      label: '🚿 Take a Hot Shower',
+      agentIds: [agent.id as HouseholdCharacterId],
+      dedupeKey: `${agent.id}:over_bath_shower`,
+      canRunNow: () =>
+        this.isAgentFreeForManualCommand(agent) &&
+        activityDirector.showerPhase === 'idle' &&
+        activityDirector.sinkHygienePhase === 'idle' &&
+        !activityDirector.isKandyOnToilet &&
+        !activityDirector.isRaniMagicMirrorActive,
+      execute: () =>
+        activityDirector.triggerShowerRoutine(
+          navGrid,
+          worldRegistry,
+          activityAgents,
+          agents,
+          activityCallbacks,
+          { actor: agent }
+        ),
+      immediateToast: `🚿 ${agent.displayName} is heading upstairs for a hot over-bath shower!`,
     });
   }
 

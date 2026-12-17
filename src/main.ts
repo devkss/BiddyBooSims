@@ -390,6 +390,7 @@ const liveVfxState: ReplayVfxSnapshot = {
   washerDoorOpen: false,
   washerHasClothes: false,
   washerDrumAngle: 0,
+  showerVfxActive: false,
 };
 for (const sceneDef of HAMMER_SCENES) {
   setSceneDirector.registerScene(sceneDef);
@@ -505,6 +506,12 @@ const activityCallbacks: ActivityCallbacks = {
     liveVfxState.bathTapPos = sinkCenter ? { ...sinkCenter } : undefined;
     liveVfxState.bathTapRot = rot;
     dollhouse.setBathroomTapVFX(active, sinkCenter, rot);
+  },
+  setShowerVFX: (active, tubCenter, rot) => {
+    liveVfxState.showerVfxActive = active;
+    liveVfxState.showerVfxPos = tubCenter ? { ...tubCenter } : undefined;
+    liveVfxState.showerVfxRot = rot;
+    dollhouse.setShowerVFX(active, tubCenter, rot);
   },
   setKitchenTapVFX: (active, sinkCenter, rot) => {
     liveVfxState.kitchenTapActive = active;

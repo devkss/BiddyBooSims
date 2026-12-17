@@ -74,6 +74,9 @@ const HUMAN_PRECISION_ACTIONS = new Set([
   'make_bed_sheets',
   'load_unload_washer',
   'put_away_dresser',
+  'wash_face',
+  'brush_teeth',
+  'take_shower',
 ]);
 
 const QUADRUPED_LOCKED_ACTIONS = new Set([

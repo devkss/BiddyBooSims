@@ -167,6 +167,13 @@ export class KandyRoutinesModule {
     if (this.state.laundryRunPhase !== 'idle' && this.state.laundryRunAgent === kandy) {
       this.host.teardownLaundryRun(callbacks, grid, allAgents);
     }
+    if (this.state.showerPhase !== 'idle') {
+      // Never barge into the bathroom while someone is showering!
+      return false;
+    }
+    if (this.state.sinkHygienePhase !== 'idle' && this.state.sinkHygieneAgent === kandy) {
+      this.host.teardownSinkHygiene(callbacks, grid, allAgents);
+    }
     if (this.state.raniSwatKandyActive) {
       this.host.releaseRaniSwatRescuer('kandy', agents);
     }
@@ -810,7 +817,7 @@ export class KandyRoutinesModule {
     sinkCenter: { x: number; y: number; z: number },
     allAgents: readonly CharacterAgent[]
   ): boolean {
-    if (this.state.raniMirrorPhase !== 'idle') return true;
+    if (this.state.raniMirrorPhase !== 'idle' || this.state.sinkHygienePhase !== 'idle') return true;
     return allAgents.some((a) => {
       if (a.id === 'kandy') return false;
       if (a.getActiveSlot()?.objectId === sinkInstanceId) return true;
@@ -897,10 +904,12 @@ export class KandyRoutinesModule {
     grid?: NavGrid
   ): void {
     callbacks.setToiletPeeVFX?.(false);
-    callbacks.setBathroomTapVFX?.(false);
-    agents.kandy.kandyTrousersDown = false;
-    agents.kandy.kandyAction = 'none';
     if (this.state.toiletPhase !== 'idle') {
+      if (this.state.sinkHygienePhase === 'idle') {
+        callbacks.setBathroomTapVFX?.(false);
+      }
+      agents.kandy.kandyTrousersDown = false;
+      agents.kandy.kandyAction = 'none';
       // If interrupted while cleaning Raja's TP mess before using the loo, re-arm the cleanup retry timer!
       if (this.state.toiletPhase === 'cleaning_tp_first' && this.state.rajaTpMessAmount > 0.05) {
         this.state.rajaTpPhase = 'mess_waiting';

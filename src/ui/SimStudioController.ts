@@ -71,6 +71,7 @@ const ROUTINE_CONTROL_LIST: readonly RoutineControlMeta[] = [
   { key: 'phoneDoomScroll', emoji: '📱', label: 'Kandy Phone Doom-Scroll', who: 'Kandy', cooldownKey: 'phoneDoomScroll' },
   { key: 'vrGameplay', emoji: '🥽', label: 'Kandy Meta Quest VR Play', who: 'Kandy', cooldownKey: 'vrGameplay' },
   { key: 'raniSwatMilo', emoji: '👑', label: 'Rani Swats Milo & Rescue (8am–10pm)', who: 'Rani, Milo & Rescuers', cooldownKey: 'raniSwatMilo' },
+  { key: 'featherWand', emoji: '🪶', label: 'Cat Feather Stick Tease & Pounce', who: 'Kandy/Milo + Cats', cooldownKey: 'featherWand' },
   { key: 'setScenes', emoji: '🔨', label: 'Auto Hammer Set Scenes', who: 'All 5 Cast', cooldownKey: 'setScenes' },
   { key: 'ambientChat', emoji: '💬', label: 'Ambient Bio Banter', who: 'Co-Located Cast', cooldownKey: 'ambientChat' },
 ];
@@ -181,6 +182,7 @@ const DURATION_SLIDERS: ReadonlyArray<{
   { key: 'phoneScrollSec', label: '📱 Kandy Phone Doom-Scroll', min: 6, max: 40, step: 1.0 },
   { key: 'vrPlaySec', label: '🥽 Kandy Meta Quest VR Play', min: 6, max: 40, step: 1.0 },
   { key: 'miloCowerSec', label: '🛏️ Milo Under-Blanket Cower', min: 4, max: 30, step: 0.5 },
+  { key: 'featherPlaySec', label: '🪶 Cat Feather Stick Play Length', min: 3.6, max: 28.8, step: 1.8 },
 ];
 
 const PROBABILITY_SLIDERS: ReadonlyArray<{
@@ -194,6 +196,7 @@ const PROBABILITY_SLIDERS: ReadonlyArray<{
   { key: 'tugAcceptRani', label: '👑 Rani Accepts (Drags Milo!) Chance' },
   { key: 'tugMiloWinChance', label: '🏆 Milo Wins Each Tug Round Chance' },
   { key: 'raniBackDoorChance', label: '🚪 Rani Picks Back Door (vs. Front)' },
+  { key: 'featherRaniAcceptKandy', label: '🪶 Selective Rani Accepts Kandy’s Feather Stick' },
 ];
 
 const TELEPORT_ROOMS: ReadonlyArray<{ key: HarnessRoomKey; label: string }> = [
@@ -221,8 +224,8 @@ export interface SimStudioControllerOptions {
 
 /**
  * Unified 2-Tab Live Side Drawer right inside the 3D Dollhouse:
- * - Tab 1 (`🎛️ SIM Controls`): Presets, live clock/speeds, 10 interruption switches, 27 routine cooldowns & on/off toggles, 27 durations, 7 probabilities & JSON export/import.
- * - Tab 2 (`🧪 Test Harness`): Environment controls, 13 edge-case scenarios, 5 Set Scenes, Cast Teleporter, live cast/cooldown/queue diagnostics & scrolling event trace log.
+ * - Tab 1 (`🎛️ SIM Controls`): Presets, live clock/speeds, 10 interruption switches, 33 routine cooldowns & on/off toggles, 34 durations, 8 probabilities & JSON export/import.
+ * - Tab 2 (`🧪 Test Harness`): Environment controls, 20 edge-case scenarios, 5 Set Scenes, Cast Teleporter, live cast/cooldown/queue diagnostics & scrolling event trace log.
  */
 export class SimStudioController {
   private readonly drawer = document.getElementById('sim-studio-drawer') as HTMLElement | null;

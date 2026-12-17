@@ -188,7 +188,9 @@ export class MiloAndTidyModule {
       this.state.guardPhase !== 'idle' ||
       this.state.blanketPhase !== 'idle' ||
       this.state.teddyPhase !== 'idle' ||
-      this.state.raniSwatPhase !== 'idle'
+      this.state.raniSwatPhase !== 'idle' ||
+      this.state.isAgentInFeatherWand('milo') ||
+      this.state.isAgentInFeatherWand(thief.id)
     ) {
       return false;
     }
@@ -297,7 +299,8 @@ export class MiloAndTidyModule {
         if (
           !isRoutineAutoEnabled('miloBlanket') ||
           this.state.isAgentReservedForManual('milo') ||
-          this.state.raniSwatPhase !== 'idle'
+          this.state.raniSwatPhase !== 'idle' ||
+          this.state.isAgentInFeatherWand('milo')
         ) {
           return;
         }
@@ -345,7 +348,8 @@ export class MiloAndTidyModule {
         if (
           !isRoutineAutoEnabled('miloBlanket') ||
           this.state.isAgentReservedForManual('milo') ||
-          this.state.raniSwatPhase !== 'idle'
+          this.state.raniSwatPhase !== 'idle' ||
+          this.state.isAgentInFeatherWand('milo')
         ) {
           return;
         }
@@ -682,6 +686,7 @@ export class MiloAndTidyModule {
         this.state.teddyPhase !== 'idle' ||
         this.state.tugPhase !== 'idle' ||
         this.state.raniSwatPhase !== 'idle' ||
+        this.state.isAgentInFeatherWand('milo') ||
         this.state.catFlapTrips.has('milo') ||
         this.state.kitchenRefugees.has('milo');
       if (

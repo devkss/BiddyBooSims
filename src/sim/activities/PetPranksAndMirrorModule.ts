@@ -83,7 +83,8 @@ export class PetPranksAndMirrorModule {
       this.state.teddyPhase !== 'idle' ||
       this.state.blanketPhase !== 'idle' ||
       this.state.guardPhase !== 'idle' ||
-      this.state.raniSwatPhase !== 'idle'
+      this.state.raniSwatPhase !== 'idle' ||
+      this.state.isAgentInFeatherWand('milo')
     ) {
       return false;
     }
@@ -177,7 +178,8 @@ export class PetPranksAndMirrorModule {
     if (
       this.state.rajaTpPhase !== 'idle' ||
       this.state.toiletPhase !== 'idle' ||
-      this.state.raniSwatRajaActive
+      this.state.raniSwatRajaActive ||
+      this.state.isAgentInFeatherWand('raja')
     ) {
       return false;
     }
@@ -344,6 +346,9 @@ export class PetPranksAndMirrorModule {
       }
       if (this.state.tugPhase !== 'idle' && this.state.tugPartnerId === 'raja') {
         this.host.teardownMiloTugRope(agents, registry, callbacks, grid);
+      }
+      if (this.state.isAgentInFeatherWand('kandy') || this.state.isAgentInFeatherWand('raja')) {
+        this.host.teardownFeatherWand(agents, registry, callbacks, grid);
       }
       if (
         this.state.bellyPhase !== 'idle' &&

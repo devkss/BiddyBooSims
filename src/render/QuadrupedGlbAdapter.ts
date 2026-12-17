@@ -3,12 +3,18 @@ import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { PROP_ASSET_MANIFEST } from '../config/assetManifest';
 import type { AgentActivityState } from '../sim/CharacterAgent';
 import type {
+  CarriedPropKind,
   CatRoutineAction,
   CharacterRigId,
   MiloRoutineAction,
   RigClipName,
   ScenePose,
 } from './CharacterRig';
+import {
+  animateHeldCatFeatherWand,
+  buildHeldCatFeatherWandMesh,
+  evaluateFeatherPlayCycle,
+} from './models/householdProps';
 import { loadGltfShared } from './gltfAssetPool';
 import { computeAncestorLocalQuat } from './HumanoidGlbAdapter';
 import { markSharedObject3D, markSharedTexture } from './resourceManager';
@@ -170,6 +176,7 @@ export interface QuadrupedUpdateState {
   catActionElapsed: number;
   miloAction: MiloRoutineAction;
   miloActionElapsed: number;
+  carriedItem?: CarriedPropKind;
   scenePose: ScenePose;
   isGreekGoddess: boolean;
   isToastedCrisp: boolean;
@@ -230,6 +237,9 @@ const _tmpQuat = new THREE.Quaternion();
 const _tmpParentQuat = new THREE.Quaternion();
 const _tmpDeltaQuat = new THREE.Quaternion();
 const _tmpEuler = new THREE.Euler(0, 0, 0, 'XYZ');
+const _tmpSnoutHeadPos = new THREE.Vector3();
+const _tmpSnoutJawPos = new THREE.Vector3();
+const _tmpSnoutDir = new THREE.Vector3();
 
 /**
  * Reusable 3D Quadruped GLB Adapter (Meshy / Blender / Sketchfab rigged cats & dogs):
@@ -272,6 +282,8 @@ export class QuadrupedGlbAdapter {
 
   private readonly headTopSocket = new THREE.Object3D();
   private readonly muzzleSocket = new THREE.Object3D();
+  private miloJawTipBone: THREE.Object3D | null = null;
+  private miloHeldFeatherWand: THREE.Group | null = null;
   private miloEyeSocketL: THREE.Object3D | null = null;
   private miloEyeSocketR: THREE.Object3D | null = null;
   private miloLaserEyeGlow: THREE.Group | null = null;
@@ -542,6 +554,56 @@ export class QuadrupedGlbAdapter {
         }
       } else if (this.characterId === 'milo') {
         this.buildSmoothSuperdogHeadAndLaserEyes(headAnchor);
+        // V2.58 Articulated Cat Feather Stick mounted directly at Milo's real 3D jaw bone (`jaw_04`/`jaw_03`),
+        // oriented strictly along Milo's true snout forward axis (`head -> jawTip`) so the grip stays clamped squarely
+        // between his teeth regardless of `milo_meshy.glb`'s sculpt/idle head turn!
+        const jawTip =
+          this.modelRoot.getObjectByName('jaw_04') ??
+          this.modelRoot.getObjectByName('jaw_03') ??
+          this.modelRoot.getObjectByName('jaw');
+        this.miloJawTipBone = jawTip ?? null;
+
+        const miloWand = buildHeldCatFeatherWandMesh('milo');
+        miloWand.name = 'GlbMilo_HeldFeatherWand';
+        miloWand.visible = false;
+
+        if (jawTip) {
+          this.root.updateMatrixWorld(true);
+          const pHeadW = headBone.getWorldPosition(new THREE.Vector3());
+          const pJawW = jawTip.getWorldPosition(new THREE.Vector3());
+          const snoutFwdW = pJawW.clone().sub(pHeadW);
+          snoutFwdW.y = 0;
+          if (snoutFwdW.lengthSq() > 1e-6) {
+            snoutFwdW.normalize();
+          } else {
+            snoutFwdW.set(0, 0, 1);
+          }
+          // Build exact world-meter mouth anchor on headBone right at Milo's real lips/teeth cleft!
+          const mouthWorldPos = pJawW.clone().add(new THREE.Vector3(0, 0.014, 0));
+          const mouthLocalPos = headBone.worldToLocal(mouthWorldPos);
+          const worldRotMat = new THREE.Matrix4().lookAt(
+            new THREE.Vector3(0, 0, 0),
+            snoutFwdW.clone().negate(),
+            new THREE.Vector3(0, 1, 0)
+          );
+          const desiredWorldQ = new THREE.Quaternion().setFromRotationMatrix(worldRotMat);
+          const headWorldQ = headBone.getWorldQuaternion(new THREE.Quaternion());
+          const mouthAnchor = new THREE.Group();
+          mouthAnchor.name = 'Milo_TrueJawWandAnchor';
+          mouthAnchor.position.copy(mouthLocalPos);
+          mouthAnchor.quaternion.copy(headWorldQ).invert().multiply(desiredWorldQ);
+          mouthAnchor.scale.setScalar(this.extraScale / Math.max(0.001, normScale));
+          headBone.add(mouthAnchor);
+
+          miloWand.position.set(0, 0, -0.018);
+          miloWand.rotation.set(-0.22, 0, 0);
+          mouthAnchor.add(miloWand);
+        } else {
+          miloWand.position.set(0, -0.012, 0.032);
+          miloWand.rotation.set(-0.22, 0, 0);
+          this.muzzleSocket.add(miloWand);
+        }
+        this.miloHeldFeatherWand = miloWand;
       }
     }
 
@@ -1722,6 +1784,55 @@ export class QuadrupedGlbAdapter {
         extraPitch = 0.12;
         this.addBoneCharDelta('neck', 0.28, 0, 0);
         this.addBoneCharDelta('head', 0.34, Math.sin(mt * 1.4) * 0.08, 0.1);
+      } else if (p.miloAction === 'feather_tease') {
+        // V2.58 Milo holding the Cat Feather Stick in his mouth:
+        // First measure Milo's live sculpted/idle snout yaw (`head -> jaw_04`) in character-root space and
+        // counter-rotate neck/head cleanly to face DEAD-ON toward the cat (0°), then wave left <-> right!
+        const { cycleT, teaseSweep, baitAmt, whipAwayAmt } = evaluateFeatherPlayCycle(mt);
+        const hopU = cycleT >= 2.2 && cycleT < 2.75 ? (cycleT - 2.2) / 0.55 : 0;
+        const hopArc = hopU > 0 ? Math.sin(hopU * Math.PI) : 0;
+
+        let corrYaw = 0;
+        if (this.bones.head && this.miloJawTipBone) {
+          this.root.updateMatrixWorld(true);
+          this.bones.head.getWorldPosition(_tmpSnoutHeadPos);
+          this.miloJawTipBone.getWorldPosition(_tmpSnoutJawPos);
+          this.root.worldToLocal(_tmpSnoutHeadPos);
+          this.root.worldToLocal(_tmpSnoutJawPos);
+          _tmpSnoutDir.subVectors(_tmpSnoutJawPos, _tmpSnoutHeadPos);
+          _tmpSnoutDir.y = 0;
+          if (_tmpSnoutDir.lengthSq() > 1e-6) {
+            const liveSnoutYaw = Math.atan2(_tmpSnoutDir.x, _tmpSnoutDir.z);
+            corrYaw = Math.atan2(Math.sin(-liveSnoutYaw), Math.cos(-liveSnoutYaw));
+          }
+        }
+
+        extraY = hopArc * 0.068;
+        extraPitch = -hopArc * 0.09;
+        extraRoll = teaseSweep * 0.045 * (1 - whipAwayAmt) - whipAwayAmt * 0.07;
+
+        const targetWaveYaw = teaseSweep * 0.44 * (1 - whipAwayAmt * 0.35) + whipAwayAmt * 0.36;
+        // Playful low bow on bait, springy lift on last-second yank!
+        this.addBoneCharDelta('spine', 0.12 * baitAmt - 0.08 * whipAwayAmt, teaseSweep * 0.06, 0);
+        this.addBoneCharDelta(
+          'neck',
+          -0.04 + 0.14 * baitAmt - 0.28 * whipAwayAmt,
+          corrYaw * 0.38 + targetWaveYaw * 0.38,
+          0
+        );
+        this.addBoneCharDelta(
+          'head',
+          -0.06 + 0.08 * baitAmt - 0.38 * whipAwayAmt,
+          corrYaw * 0.62 + targetWaveYaw * 0.62,
+          teaseSweep * 0.1 - whipAwayAmt * 0.14
+        );
+        if (hopArc > 0.04) {
+          this.addBoneCharDelta('frontLegL', -0.4 * hopArc, 0, 0.1 * hopArc);
+          this.addBoneCharDelta('frontLegR', -0.4 * hopArc, 0, -0.1 * hopArc);
+        }
+        // Super-happy rapid Chihuahua tail wag throughout!
+        this.addBoneCharDelta('tailBase', -0.34, Math.sin(mt * 19.0) * 0.44, 0);
+        this.addBoneCharDelta('tailTip', -0.12, Math.sin(mt * 19.0 - 0.4) * 0.48, 0);
       } else if (p.miloAction === 'swat_recoil') {
         // V2.57 Instant startle pop (0..0.18s) -> hunched defensive flinch & Chihuahua tremor (0.18..0.76s) -> nervous scramble crouch!
         const rCycle = mt % 1.4;
@@ -1760,6 +1871,97 @@ export class QuadrupedGlbAdapter {
           this.addBoneCharDelta('frontLegL', -0.24 - Math.max(0, pad) * 0.24, 0, 0.06);
           this.addBoneCharDelta('frontLegR', -0.24 - Math.max(0, -pad) * 0.24, 0, -0.06);
           this.addBoneCharDelta('tailBase', 0.72, 0, 0);
+        }
+      } else if (p.catAction === 'feather_pounce') {
+        // V2.58 Authentic slow-motion feline feather-wand hunt cycle (locked to evaluateFeatherPlayCycle):
+        // 0..1.45s low grounded stalk tracking moving feather -> 1.45..2.20s hip butt-wiggle w/ locked head ->
+        // 2.20..2.85s ballistic hind-leg spring pounce swiping empty air -> 2.85..3.60s baffled landing recovery!
+        const { cycleT, teaseSweep, baitAmt } = evaluateFeatherPlayCycle(ct);
+        if (cycleT < 1.45) {
+          // Low predator stalk with eyes/head tracking the swinging feather (negated because cat faces teaser!)
+          extraY = -0.022;
+          extraPitch = 0.03;
+          this.addBoneCharDelta('spine', 0.16, -teaseSweep * 0.06, 0);
+          this.addBoneCharDelta('neck', 0.1, -teaseSweep * 0.24, 0);
+          this.addBoneCharDelta('head', -0.14, -teaseSweep * 0.42, -teaseSweep * 0.08);
+          this.addBoneCharDelta('frontLegL', -0.14, 0, 0.05);
+          this.addBoneCharDelta('frontLegR', -0.14, 0, -0.05);
+          this.addBoneCharDelta('tailBase', 0.24, Math.sin(ct * 6.5) * 0.16, 0);
+          this.addBoneCharDelta('tailTip', 0.12, Math.sin(ct * 8.5) * 0.38, 0);
+        } else if (cycleT < 2.2) {
+          // Iconic traction-testing hip butt-wiggle with gyro-stabilized laser-locked head!
+          const wiggle = Math.sin(ct * 24.0) * baitAmt;
+          extraY = -0.032 * baitAmt;
+          extraPitch = 0.04 * baitAmt;
+          extraRoll = wiggle * 0.14;
+          this.addBoneCharDelta('spine', 0.22 * baitAmt, wiggle * 0.2, 0);
+          this.addBoneCharDelta('neck', 0.14 * baitAmt, -wiggle * 0.08, 0);
+          this.addBoneCharDelta('head', -0.22 * baitAmt, -wiggle * 0.12, -wiggle * 0.06);
+          this.addBoneCharDelta('frontLegL', -0.22 * baitAmt, 0, 0.08);
+          this.addBoneCharDelta('frontLegR', -0.22 * baitAmt, 0, -0.08);
+          this.addBoneCharDelta('rearLegL', 0.28 * baitAmt + wiggle * 0.16, 0, 0.06);
+          this.addBoneCharDelta('rearLegR', 0.28 * baitAmt - wiggle * 0.16, 0, -0.06);
+          this.addBoneCharDelta('tailBase', 0.34, wiggle * 0.22, 0);
+          this.addBoneCharDelta('tailTip', 0.18, Math.sin(ct * 26.0) * 0.34, 0);
+        } else if (cycleT < 2.85) {
+          // Explosive ballistic spring pounce (launches 0.04s after whip-away -> swipes empty air right under escaped feather!)
+          const pounceU = Math.max(0, Math.min(1, (cycleT - 2.24) / 0.56));
+          const arc = Math.sin(pounceU * Math.PI);
+          const pawSwipe = Math.sin(ct * 26.0) * 0.18 * arc;
+          extraY = arc * 0.215;
+          extraPitch = -0.26 * Math.sin(pounceU * Math.PI * 1.12);
+          this.addBoneCharDelta('spine', -0.18 * arc, 0, 0);
+          this.addBoneCharDelta('neck', -0.14 * arc, 0, 0);
+          this.addBoneCharDelta('head', -0.34 * arc, 0, 0);
+          this.addBoneCharDelta('frontLegL', -1.22 * arc + pawSwipe, 0, 0.16 * arc);
+          this.addBoneCharDelta('frontLegR', -1.16 * arc - pawSwipe, 0, -0.16 * arc);
+          this.addBoneCharDelta('rearLegL', 0.66 * arc, 0, 0.06);
+          this.addBoneCharDelta('rearLegR', 0.66 * arc, 0, -0.06);
+          this.addBoneCharDelta('tailBase', 0.16 * arc, 0, 0);
+        } else {
+          // Grounded bewildered landing looking up & side-to-side ("Wait — where'd the birdie go?!")
+          const u = (cycleT - 2.85) / 0.75;
+          const lookUp = Math.sin((1 - u) * Math.PI * 0.5);
+          extraY = 0;
+          extraPitch = 0;
+          this.addBoneCharDelta('neck', -0.14 * lookUp, Math.sin(u * Math.PI * 2) * 0.12, 0);
+          this.addBoneCharDelta('head', -0.3 * lookUp, Math.sin(u * Math.PI * 2) * 0.24, 0.08 * lookUp);
+          this.addBoneCharDelta('tailBase', -0.15, Math.sin(u * Math.PI * 1.5) * 0.28, 0);
+        }
+      } else if (p.catAction === 'feather_disdain') {
+        // V2.58 Queen Rani refusing Milo's feather play with icy royal disdain:
+        // All 4 paws grounded cleanly (zero root pitch tilt!) -> unimpressed sniff -> slow chin-up 65° head turn away + single annoyed tail flick!
+        const dCycle = ct % 3.2;
+        const smooth = (u: number) => {
+          const c = Math.max(0, Math.min(1, u));
+          return c * c * (3 - 2 * c);
+        };
+        extraY = 0;
+        extraPitch = 0;
+        if (dCycle < 0.95) {
+          // Brief unimpressed sniff at Milo's waving wand
+          const sniff = Math.sin((dCycle / 0.95) * Math.PI);
+          this.addBoneCharDelta('neck', 0.15 * sniff, 0, 0);
+          this.addBoneCharDelta('head', 0.2 * sniff, Math.sin(ct * 8.0) * 0.05 * sniff, 0);
+          this.addBoneCharDelta('tailBase', -0.16, 0, 0);
+        } else if (dCycle < 1.8) {
+          // Slow dramatic chin-up + 65° cold-shoulder turn away (keep spine pitch gentle so all 4 paws stay flush on y = 0!)
+          const turn = smooth((dCycle - 0.95) / 0.85);
+          this.addBoneCharDelta('spine', -0.025 * turn, 0.12 * turn, 0);
+          this.addBoneCharDelta('neck', -0.24 * turn, 0.38 * turn, 0);
+          this.addBoneCharDelta('head', -0.32 * turn, 0.78 * turn, -0.14 * turn);
+          this.addBoneCharDelta('tailBase', -0.22, 0, 0);
+        } else {
+          // Aloof nose-in-the-air hold + single slow aristocratic annoyed tail-tip flick!
+          const flick =
+            dCycle >= 1.9 && dCycle <= 2.48
+              ? Math.sin(((dCycle - 1.9) / 0.58) * Math.PI)
+              : 0;
+          this.addBoneCharDelta('spine', -0.025, 0.12, 0);
+          this.addBoneCharDelta('neck', -0.24, 0.38, 0);
+          this.addBoneCharDelta('head', -0.32, 0.78, -0.14);
+          this.addBoneCharDelta('tailBase', -0.22, flick * 0.24, 0);
+          this.addBoneCharDelta('tailTip', 0.08, flick * 0.68, 0);
         }
       } else if (p.catAction === 'scold_swat') {
         // V2.57 Queen Rani telling off & swatting Milo (feline slow-motion swat biomechanics):
@@ -2097,6 +2299,32 @@ export class QuadrupedGlbAdapter {
     }
     if (this.miloLaserEyeGlow) {
       this.miloLaserEyeGlow.visible = Boolean(p.isLaserEyes);
+    }
+
+    // 8. V2.58 Milo Mouth-Held Cat Feather Stick Toy + Live Articulated Gravity Whip-String Physics!
+    if (this.miloHeldFeatherWand) {
+      const featherVisible =
+        p.carriedItem === 'feather_wand' || p.miloAction === 'feather_tease';
+      this.miloHeldFeatherWand.visible = featherVisible;
+      if (featherVisible) {
+        const teasing = p.miloAction === 'feather_tease';
+        if (teasing) {
+          const { whipAwayAmt } = evaluateFeatherPlayCycle(p.miloActionElapsed);
+          this.miloHeldFeatherWand.rotation.set(
+            THREE.MathUtils.lerp(-0.2, -0.44, whipAwayAmt),
+            0,
+            0
+          );
+        } else {
+          this.miloHeldFeatherWand.rotation.set(-0.2, 0, 0);
+        }
+        animateHeldCatFeatherWand(
+          this.miloHeldFeatherWand,
+          teasing ? p.miloActionElapsed : p.elapsed,
+          teasing,
+          'milo'
+        );
+      }
     }
   }
 }

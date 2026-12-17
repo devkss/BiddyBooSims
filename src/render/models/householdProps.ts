@@ -1273,3 +1273,366 @@ export function buildCigarettePackMesh(): THREE.Group {
 
   return g;
 }
+
+/**
+ * Shared lush 5-plume colorful cat-teaser feather cluster + gold jingle bell (0 PointLights!).
+ * Extends downward along `-Y` from the attachment knot at `(0, 0, 0)`.
+ */
+function buildFeatherPlumeCluster(scale = 1.0): THREE.Group {
+  const cluster = new THREE.Group();
+  cluster.name = 'WandFeatherPlume';
+  cluster.scale.setScalar(scale);
+
+  const bellMat = stdMat(0xf59e0b, 0.22, 0.82);
+  const wrapMat = stdMat(0x14b8a6, 0.72, 0.05);
+  const quillMat = stdMat(0xf8fafc, 0.55, 0.05);
+
+  // Shiny little brass cat-toy jingle bell + collar wrap right above the feathers!
+  const bell = new THREE.Mesh(new THREE.SphereGeometry(0.0125, 10, 8), bellMat);
+  bell.position.set(0, -0.01, 0);
+  bell.castShadow = true;
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.009, 0.016, 8), wrapMat);
+  collar.position.set(0, -0.025, 0);
+  cluster.add(bell, collar);
+
+  // 5 layered curved colourful feather vanes fanning organically outward (turquoise, coral, gold, violet, sky-white!)
+  const featherSpecs: ReadonlyArray<{
+    color: number;
+    len: number;
+    width: number;
+    yaw: number;
+    splay: number;
+    curve: number;
+  }> = [
+    { color: 0x06b6d4, len: 0.118, width: 0.022, yaw: 0.0, splay: 0.08, curve: 0.08 },
+    { color: 0xf43f5e, len: 0.105, width: 0.02, yaw: 1.25, splay: 0.34, curve: 0.14 },
+    { color: 0xfacc15, len: 0.098, width: 0.019, yaw: 2.5, splay: 0.38, curve: 0.12 },
+    { color: 0xa855f7, len: 0.106, width: 0.02, yaw: 3.75, splay: 0.32, curve: 0.15 },
+    { color: 0xf8fafc, len: 0.088, width: 0.017, yaw: 5.05, splay: 0.44, curve: 0.1 },
+  ];
+
+  for (let i = 0; i < featherSpecs.length; i++) {
+    const spec = featherSpecs[i];
+    const vanePivot = new THREE.Group();
+    vanePivot.name = `WandFeatherVane_${i}`;
+    vanePivot.position.set(0, -0.03, 0);
+    vanePivot.rotation.set(spec.splay, spec.yaw, spec.curve);
+
+    const vaneMat = new THREE.MeshStandardMaterial({
+      color: spec.color,
+      roughness: 0.62,
+      metalness: 0.06,
+      side: THREE.DoubleSide,
+    });
+
+    // Tapered soft oval feather vane + slender white central quill
+    const quill = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0012, 0.0022, spec.len * 0.92, 6),
+      quillMat
+    );
+    quill.position.set(0, -spec.len * 0.46, 0);
+
+    const vane = new THREE.Mesh(new THREE.SphereGeometry(0.5, 10, 8), vaneMat);
+    vane.scale.set(spec.width * 1.15, spec.len, 0.0045);
+    vane.position.set(0, -spec.len * 0.56, 0.002);
+    vane.castShadow = true;
+
+    // Fluffy upper down tuft near quill base
+    const fluff = new THREE.Mesh(new THREE.SphereGeometry(0.0085, 8, 6), vaneMat);
+    fluff.scale.set(1.1, 1.4, 0.7);
+    fluff.position.set(0, -0.016, 0);
+
+    vanePivot.add(quill, vane, fluff);
+    cluster.add(vanePivot);
+  }
+
+  return cluster;
+}
+
+/**
+ * V2.58 Standalone Cat Feather Stick Toy (`cat_feather_wand`, `1 x 1` tile) resting casually
+ * beside Milo's under-TV toys: beechwood dowel rod with teal soft foam grip, silver eyelet,
+ * naturally curved white elastic cord lying across the oak boards, brass bell & 5-feather plume!
+ * Strictly inside 1x1 tile bounds (`x ∈ [-0.21, 0.21]`, `z ∈ [-0.15, 0.21]`, `min.y >= 0.002`, `0` PointLights).
+ */
+export function buildCatFeatherWandMesh(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'CatFeatherWand_Standalone';
+
+  const woodMat = stdMat(0xd6ae78, 0.68, 0.04);
+  const gripMat = stdMat(0x14b8a6, 0.82, 0.03);
+  const collarMat = stdMat(0xf43f5e, 0.55, 0.08);
+  const metalMat = stdMat(0xdbe4ee, 0.25, 0.84);
+  const cordMat = stdMat(0xf1f5f9, 0.88, 0.02);
+
+  // Diagonal beechwood wand stick resting cleanly flat on the floor (z offset +0.02m clears skirting!)
+  const stickGroup = new THREE.Group();
+  stickGroup.position.set(-0.02, 0.011, 0.01);
+  stickGroup.rotation.y = 0.42;
+
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.0095, 0.0105, 0.105, 10), gripMat);
+  grip.rotation.z = Math.PI / 2;
+  grip.position.set(-0.125, 0, 0);
+  grip.castShadow = true;
+
+  const gripRing = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.012, 10), collarMat);
+  gripRing.rotation.z = Math.PI / 2;
+  gripRing.position.set(-0.07, 0, 0);
+
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.0042, 0.0072, 0.275, 10), woodMat);
+  shaft.rotation.z = Math.PI / 2;
+  shaft.position.set(0.068, 0, 0);
+  shaft.castShadow = true;
+
+  const eyelet = new THREE.Mesh(new THREE.TorusGeometry(0.006, 0.0018, 6, 12), metalMat);
+  eyelet.position.set(0.208, 0, 0);
+  stickGroup.add(grip, gripRing, shaft, eyelet);
+  g.add(stickGroup);
+
+  // Softly curved S-shaped white elastic cord trailing from wand tip across the floorboards to the feather plume
+  const cordCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.168, 0.011, -0.072),
+    new THREE.Vector3(0.185, 0.009, 0.015),
+    new THREE.Vector3(0.095, 0.011, 0.095),
+    new THREE.Vector3(-0.025, 0.024, 0.092),
+  ]);
+  const cord = new THREE.Mesh(new THREE.TubeGeometry(cordCurve, 18, 0.0024, 6, false), cordMat);
+  cord.castShadow = true;
+  g.add(cord);
+
+  // Plush 5-feather teaser cluster resting casually on the floor at the end of the cord!
+  const restingPlume = buildFeatherPlumeCluster(0.92);
+  restingPlume.position.set(-0.025, 0.034, 0.092);
+  // Lay feathers horizontally with a gentle upward fluff above the floorboards so min.y >= +0.002m!
+  restingPlume.rotation.set(0.05, 0.45, -Math.PI * 0.58);
+  g.add(restingPlume);
+
+  return g;
+}
+
+/**
+ * V2.58 Held / Articulated Cat Feather Wand for BOTH Kandy (handheld) and Milo (held in mouth!).
+ * Origin `(0, 0, 0)` is the grip/jaw hold point; the stick extends along `+Z`, and a 3-segment
+ * flexible whip string (`WandStringSeg1 -> WandStringSeg2 -> WandStringSeg3 -> WandFeatherPlume`)
+ * dangles downward along `-Y` for realistic secondary-motion wave & last-second snatch-away physics!
+ */
+export function buildHeldCatFeatherWandMesh(holder: 'kandy' | 'milo'): THREE.Group {
+  const g = new THREE.Group();
+  g.name = holder === 'kandy' ? 'HeldCatFeatherWand_Kandy' : 'HeldCatFeatherWand_Milo';
+
+  const isKandy = holder === 'kandy';
+  const rodLen = isKandy ? 0.56 : 0.42;
+  const segLen = isKandy ? 0.105 : 0.072;
+
+  const woodMat = stdMat(0xd6ae78, 0.65, 0.04);
+  const gripMat = stdMat(0x14b8a6, 0.8, 0.03);
+  const accentMat = stdMat(0xf43f5e, 0.55, 0.08);
+  const metalMat = stdMat(0xdbe4ee, 0.24, 0.85);
+  const cordMat = stdMat(0xf8fafc, 0.86, 0.02);
+
+  const wandPivot = new THREE.Group();
+  wandPivot.name = 'WandRodPivot';
+  g.add(wandPivot);
+
+  // Soft foam grip centered cleanly at origin (hand palm / Chihuahua jaws!)
+  const gripLen = isKandy ? 0.12 : 0.085;
+  const grip = new THREE.Mesh(
+    new THREE.CylinderGeometry(isKandy ? 0.01 : 0.0085, isKandy ? 0.011 : 0.009, gripLen, 10),
+    gripMat
+  );
+  grip.rotation.x = Math.PI / 2;
+  grip.position.set(0, 0, gripLen * 0.25);
+  grip.castShadow = true;
+
+  const trim = new THREE.Mesh(
+    new THREE.CylinderGeometry(isKandy ? 0.0115 : 0.0095, isKandy ? 0.0115 : 0.0095, 0.012, 10),
+    accentMat
+  );
+  trim.rotation.x = Math.PI / 2;
+  trim.position.set(0, 0, gripLen * 0.72);
+
+  // Slender flexible beechwood wand shaft extending forward along +Z
+  const shaftLen = rodLen - gripLen * 0.72;
+  const shaft = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.0038, isKandy ? 0.0072 : 0.0062, shaftLen, 8),
+    woodMat
+  );
+  shaft.rotation.x = Math.PI / 2;
+  shaft.position.set(0, 0, gripLen * 0.72 + shaftLen * 0.5);
+  shaft.castShadow = true;
+
+  const eyelet = new THREE.Mesh(new THREE.TorusGeometry(0.006, 0.0018, 6, 10), metalMat);
+  eyelet.rotation.y = Math.PI / 2;
+  eyelet.position.set(0, 0, rodLen);
+
+  wandPivot.add(grip, trim, shaft, eyelet);
+
+  // 3-segment articulated flexible elastic string chain hanging from the wand tip (`-Y`)!
+  const seg1 = new THREE.Group();
+  seg1.name = 'WandStringSeg1';
+  seg1.position.set(0, 0, rodLen);
+  const cord1 = new THREE.Mesh(new THREE.CylinderGeometry(0.0022, 0.0022, segLen, 6), cordMat);
+  cord1.position.set(0, -segLen * 0.5, 0);
+  seg1.add(cord1);
+  wandPivot.add(seg1);
+
+  const seg2 = new THREE.Group();
+  seg2.name = 'WandStringSeg2';
+  seg2.position.set(0, -segLen, 0);
+  const cord2 = new THREE.Mesh(new THREE.CylinderGeometry(0.002, 0.002, segLen, 6), cordMat);
+  cord2.position.set(0, -segLen * 0.5, 0);
+  seg2.add(cord2);
+  seg1.add(seg2);
+
+  const seg3 = new THREE.Group();
+  seg3.name = 'WandStringSeg3';
+  seg3.position.set(0, -segLen, 0);
+  const cord3 = new THREE.Mesh(new THREE.CylinderGeometry(0.0018, 0.0018, segLen, 6), cordMat);
+  cord3.position.set(0, -segLen * 0.5, 0);
+  seg3.add(cord3);
+  seg2.add(seg3);
+
+  // Colorful 5-feather plume + shiny gold bell mounted at the tip of the flexible whip string!
+  const plume = buildFeatherPlumeCluster(isKandy ? 1.05 : 0.92);
+  plume.position.set(0, -segLen, 0);
+  seg3.add(plume);
+
+  return g;
+}
+
+/**
+ * Shared 3.6-second Cat Feather Stick play cycle phase resolver (used in lockstep across
+ * Kandy's wand flicks, Milo's mouth wave, the flexible string/feather physics, and the cat's
+ * stalk -> butt-wiggle -> ballistic pounce -> last-second snatch-away loop!).
+ */
+export function evaluateFeatherPlayCycle(elapsed: number): {
+  cycleT: number;
+  /** Smooth lateral tease sweep `-1..+1` (side-to-side flutter in front of cat). */
+  teaseSweep: number;
+  /** `0..1` intensity of low trembling bait during cat butt-wiggle (`1.45..2.20s`). */
+  baitAmt: number;
+  /** `0..1` explosive last-second snatch-away peak (`2.20..2.85s`) as cat pounces! */
+  whipAwayAmt: number;
+} {
+  const cycleT = ((elapsed % 3.6) + 3.6) % 3.6;
+  const smooth = (u: number) => {
+    const c = Math.max(0, Math.min(1, u));
+    return c * c * (3 - 2 * c);
+  };
+
+  let teaseSweep = 0;
+  let baitAmt = 0;
+  let whipAwayAmt = 0;
+
+  if (cycleT < 1.45) {
+    // Fluid playful figure-8 / side-to-side teasing sweep
+    teaseSweep = Math.sin(cycleT * 4.9);
+  } else if (cycleT < 2.2) {
+    // Tantalizing low-flutter bait while cat crouches & butt-wiggles!
+    const u = (cycleT - 1.45) / 0.75;
+    baitAmt = Math.sin(u * Math.PI);
+    teaseSweep = Math.sin(cycleT * 18.0) * 0.16;
+  } else if (cycleT < 2.85) {
+    // LAST-SECOND WHIP-AWAY right as the cat launches its pounce!
+    const u = (cycleT - 2.2) / 0.65;
+    whipAwayAmt = u < 0.28 ? smooth(u / 0.28) : 1 - smooth((u - 0.28) / 0.72) * 0.25;
+    teaseSweep = whipAwayAmt * 0.72;
+  } else {
+    // Smooth cheeky lower-back into next tease wave!
+    const u = (cycleT - 2.85) / 0.75;
+    whipAwayAmt = 0.75 * (1 - smooth(u));
+    teaseSweep = Math.sin(u * Math.PI * 0.5) * 0.25;
+  }
+
+  return { cycleT, teaseSweep, baitAmt, whipAwayAmt };
+}
+
+const _tmpWandParentQ = new THREE.Quaternion();
+const _tmpWandGravityQ = new THREE.Quaternion();
+const _tmpWandSwingQ = new THREE.Quaternion();
+const _tmpWandSwingEuler = new THREE.Euler(0, 0, 0, 'XYZ');
+const _tmpWandFwd = new THREE.Vector3();
+const _tmpWandUp = new THREE.Vector3(0, 1, 0);
+
+/**
+ * Zero-allocation live secondary-motion physics for a held Cat Feather Wand's 3-segment elastic
+ * string & fluttering 5-feather plume (gravity-aligned world `-Y` drape + S-curve trailing whip!).
+ */
+export function animateHeldCatFeatherWand(
+  wandRoot: THREE.Object3D | null | undefined,
+  elapsed: number,
+  activeTease = true,
+  holder: 'kandy' | 'milo' = 'kandy'
+): void {
+  if (!wandRoot || !wandRoot.visible) return;
+  const seg1 = wandRoot.getObjectByName('WandStringSeg1');
+  const seg2 = wandRoot.getObjectByName('WandStringSeg2');
+  const seg3 = wandRoot.getObjectByName('WandStringSeg3');
+  const plume = wandRoot.getObjectByName('WandFeatherPlume');
+  if (!seg1 || !seg2 || !seg3 || !plume) return;
+
+  // Counter-rotate seg1 onto a strictly world-gravity vertical (-Y down) frame aligned to the wand's XZ heading
+  // so the elastic string ALWAYS hangs naturally downward under gravity instead of sticking out rigidly with wand pitch!
+  const rodPivot = seg1.parent;
+  if (rodPivot) {
+    wandRoot.updateWorldMatrix(true, false);
+    rodPivot.getWorldQuaternion(_tmpWandParentQ);
+    _tmpWandFwd.set(0, 0, 1).applyQuaternion(_tmpWandParentQ);
+    const wandWorldYaw = Math.atan2(_tmpWandFwd.x, _tmpWandFwd.z);
+    _tmpWandGravityQ.setFromAxisAngle(_tmpWandUp, wandWorldYaw);
+    seg1.quaternion.copy(_tmpWandParentQ).invert().multiply(_tmpWandGravityQ);
+  } else {
+    seg1.quaternion.identity();
+  }
+
+  if (!activeTease) {
+    // Gentle walking carry sway (soft gravity pendulum trail behind walking Kandy or Milo!)
+    const sway = Math.sin(elapsed * 5.2);
+    _tmpWandSwingEuler.set(0.14 + Math.abs(sway) * 0.06, 0, sway * 0.14, 'XYZ');
+    _tmpWandSwingQ.setFromEuler(_tmpWandSwingEuler);
+    seg1.quaternion.multiply(_tmpWandSwingQ);
+    seg2.rotation.set(0.08, 0, Math.sin(elapsed * 5.2 - 0.45) * 0.16);
+    seg3.rotation.set(0.06, 0, Math.sin(elapsed * 5.2 - 0.9) * 0.18);
+    plume.rotation.set(0.06, elapsed * 1.4, Math.sin(elapsed * 6.5) * 0.14);
+    return;
+  }
+
+  const { teaseSweep, baitAmt, whipAwayAmt } = evaluateFeatherPlayCycle(elapsed);
+  const amp = holder === 'milo' ? 1.05 : 0.95;
+
+  // Delayed S-curve secondary motion down the 3 string segments (lagging softly behind side wave & trailing on whip-away!)
+  const lag1 = Math.sin(elapsed * 4.9 - 0.42) * (1 - baitAmt * 0.78) + Math.sin(elapsed * 19.0) * 0.1 * baitAmt;
+  const lag2 = Math.sin(elapsed * 4.9 - 0.88) * (1 - baitAmt * 0.78) + Math.sin(elapsed * 19.0 - 0.5) * 0.14 * baitAmt;
+  const lag3 = Math.sin(elapsed * 4.9 - 1.35) * (1 - baitAmt * 0.78) + Math.sin(elapsed * 19.0 - 1.0) * 0.18 * baitAmt;
+
+  // On whip-away, the trailing cord & feather sweep smoothly backward/upward in a graceful elastic arc!
+  const whipTrailX = whipAwayAmt * 0.42;
+  const whipTrailZ = -whipAwayAmt * 0.28;
+
+  _tmpWandSwingEuler.set(
+    0.08 + Math.abs(teaseSweep) * 0.1 + whipTrailX,
+    0,
+    -lag1 * 0.3 * amp + whipTrailZ * 0.65,
+    'XYZ'
+  );
+  _tmpWandSwingQ.setFromEuler(_tmpWandSwingEuler);
+  seg1.quaternion.multiply(_tmpWandSwingQ);
+
+  seg2.rotation.set(
+    0.06 + whipTrailX * 0.45,
+    0,
+    -lag2 * 0.34 * amp + whipTrailZ * 0.75
+  );
+  seg3.rotation.set(
+    0.05 + whipTrailX * 0.35,
+    0,
+    -lag3 * 0.38 * amp + whipTrailZ * 0.85
+  );
+
+  // Shimmering feather flutter spin & rapid tip bounce so the bird-like lure looks genuinely irresistible!
+  plume.rotation.set(
+    0.1 + whipAwayAmt * 0.34 + Math.sin(elapsed * 14.0) * 0.1,
+    elapsed * (2.4 + whipAwayAmt * 4.2),
+    Math.sin(elapsed * 16.5) * (0.18 + baitAmt * 0.22)
+  );
+}

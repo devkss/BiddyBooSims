@@ -9,12 +9,19 @@ import {
 } from './render/CharacterRig';
 import {
   animateMiloCowerBlanket,
+  buildCatFeatherWandMesh,
+  buildMiloBallMesh,
   buildMiloBlanketMesh,
+  buildMiloTugRopeMesh,
   setMiloBlanketMode,
 } from './render/models/householdProps';
 import type { AgentActivityState } from './sim/CharacterAgent';
 
 type PreviewAnimId =
+  | 'kandy_feather_play'
+  | 'milo_feather_play'
+  | 'rani_feather_disdain'
+  | 'feather_wand_closeup'
   | 'rani_swat_milo'
   | 'milo_blanket_cower'
   | 'pet_rescue_team'
@@ -29,6 +36,28 @@ interface PhaseOption {
 }
 
 const PHASE_OPTIONS: Record<PreviewAnimId, readonly PhaseOption[]> = {
+  kandy_feather_play: [
+    { id: 'auto', label: 'Auto Play (w/ Raja)' },
+    { id: 'auto_rani', label: 'Selective Rani Play' },
+    { id: 'stalk', label: 'Tease & Stalk' },
+    { id: 'wiggle', label: 'Low Bait & Wiggle' },
+    { id: 'pounce', label: 'Pounce & Whip-Away!' },
+  ],
+  milo_feather_play: [
+    { id: 'auto', label: 'Auto Play (w/ Billie)' },
+    { id: 'auto_raja', label: 'Auto Play (w/ Raja)' },
+    { id: 'stalk', label: 'Wave & Stalk' },
+    { id: 'wiggle', label: 'Bow Bait & Wiggle' },
+    { id: 'pounce', label: 'Pounce & Hop-Yank!' },
+  ],
+  rani_feather_disdain: [
+    { id: 'auto', label: 'Auto Full Cycle' },
+    { id: 'sniff', label: 'Unimpressed Sniff' },
+    { id: 'turn_away', label: 'Chin-Up 65° Snub' },
+  ],
+  feather_wand_closeup: [
+    { id: 'auto', label: 'Beside Milo’s Toys' },
+  ],
   rani_swat_milo: [
     { id: 'auto', label: 'Auto Full Cycle' },
     { id: 'coil', label: 'Rani Coil & Glare' },
@@ -184,6 +213,20 @@ blanketProp.name = 'Preview_MiloBlanket';
 blanketProp.visible = false;
 scene.add(blanketProp);
 
+// V2.58 Standalone Cat Feather Stick Toy + Milo's Tug Rope & Ball for Prop Close-Up comparison!
+const featherToyShowcase = new THREE.Group();
+featherToyShowcase.name = 'Preview_FeatherToyShowcase';
+const floorFeatherWand = buildCatFeatherWandMesh();
+floorFeatherWand.position.set(0.06, 0, 0.06);
+const refTugRope = buildMiloTugRopeMesh();
+refTugRope.position.set(-0.34, 0, -0.06);
+refTugRope.rotation.y = 0.25;
+const refBall = buildMiloBallMesh();
+refBall.position.set(-0.22, 0, 0.26);
+featherToyShowcase.add(floorFeatherWand, refTugRope, refBall);
+featherToyShowcase.visible = false;
+scene.add(featherToyShowcase);
+
 // 4. Live Production Household Cast Rigs (3D GLB + Classic Rig Parity!)
 const kandyRig = new CharacterRig('kandy');
 const raniRig = new CharacterRig('rani');
@@ -199,7 +242,7 @@ for (const rig of allRigs) {
 }
 
 // 5. Preview State & Sequencer
-let activeAnim: PreviewAnimId = 'rani_swat_milo';
+let activeAnim: PreviewAnimId = 'kandy_feather_play';
 let activePhase = 'auto';
 let playing = true;
 let playbackSpeed = 1.0;
@@ -212,9 +255,90 @@ let lastBillieAction: CatRoutineAction = 'none';
 let lastMiloAction: MiloRoutineAction = 'none';
 let walkScrollZ = 0;
 let currentBadgeText = 'Loading 3D GLB Cast…';
-let currentBubbleText = '👑 Queen Rani: "Milo! Quiet down this instant — *BAP!*"';
+let currentBubbleText = '👓 Kandy: "Come on Raja — catch the feather!! *whips away!* Too slow!! 🪶😄"';
 
 function applyCameraPreset(preset: string): void {
+  if (activeAnim === 'feather_wand_closeup') {
+    switch (preset) {
+      case 'front':
+        camera.position.set(-0.22, 0.42, 0.98);
+        controls.target.set(-0.22, 0.04, 0.04);
+        break;
+      case 'side_right':
+        camera.position.set(0.92, 0.36, 0.14);
+        controls.target.set(-0.18, 0.04, 0.04);
+        break;
+      case 'over_shoulder':
+        camera.position.set(-0.56, 0.64, -0.68);
+        controls.target.set(-0.16, 0.04, 0.04);
+        break;
+      case 'closeup':
+        camera.position.set(0.06, 0.34, 0.72);
+        controls.target.set(-0.14, 0.03, 0.05);
+        break;
+      default: // three_quarter
+        camera.position.set(0.42, 0.52, 0.92);
+        controls.target.set(-0.2, 0.04, 0.05);
+        break;
+    }
+    controls.update();
+    return;
+  }
+
+  if (activeAnim === 'kandy_feather_play') {
+    switch (preset) {
+      case 'front':
+        camera.position.set(-0.22, 1.24, 3.35);
+        controls.target.set(-0.22, 0.88, 0.0);
+        break;
+      case 'side_right':
+        camera.position.set(2.95, 1.12, 0.65);
+        controls.target.set(-0.12, 0.82, 0.0);
+        break;
+      case 'over_shoulder':
+        camera.position.set(-1.45, 1.52, -1.05);
+        controls.target.set(0.22, 0.56, 0.0);
+        break;
+      case 'closeup':
+        camera.position.set(0.48, 0.84, 1.92);
+        controls.target.set(0.08, 0.58, 0.0);
+        break;
+      default: // three_quarter
+        camera.position.set(1.18, 1.32, 3.28);
+        controls.target.set(-0.24, 0.88, 0.0);
+        break;
+    }
+    controls.update();
+    return;
+  }
+
+  if (activeAnim === 'milo_feather_play' || activeAnim === 'rani_feather_disdain') {
+    const focusY = 0.28;
+    switch (preset) {
+      case 'front':
+        camera.position.set(-0.22, 0.72, 2.22);
+        controls.target.set(-0.22, focusY, 0);
+        break;
+      case 'side_right':
+        camera.position.set(2.05, 0.64, 0.36);
+        controls.target.set(-0.14, focusY, 0);
+        break;
+      case 'over_shoulder':
+        camera.position.set(-1.24, 0.8, -0.86);
+        controls.target.set(0.14, focusY, 0);
+        break;
+      case 'closeup':
+        camera.position.set(0.16, 0.48, 1.48);
+        controls.target.set(-0.08, 0.24, 0);
+        break;
+      default: // three_quarter
+        camera.position.set(0.84, 0.8, 2.18);
+        controls.target.set(-0.22, focusY, 0);
+        break;
+    }
+    controls.update();
+    return;
+  }
   if (activeAnim === 'milo_blanket_cower') {
     switch (preset) {
       case 'front':
@@ -636,11 +760,158 @@ function showBlanketCowerMode(visible: boolean, posX: number, posZ: number, yaw:
 function syncSceneForElapsed(dt: number, instantSnap = false): void {
   // Default hide all actors & props, then activate the current showcase!
   for (const r of allRigs) r.root.visible = false;
+  kandyRig.setCarriedItem('none');
+  miloRig.setCarriedItem('none');
   seatProp.visible = false;
+  featherToyShowcase.visible = false;
   showBlanketCowerMode(false, 0, 0, 0, 0, false);
 
   for (let i = 0; i < walkStrips.length; i++) {
     walkStrips[i].visible = activeAnim === 'phone_walking';
+  }
+
+  if (activeAnim === 'feather_wand_closeup') {
+    featherToyShowcase.visible = true;
+    currentBadgeText = 'Standalone Cat Feather Stick Toy beside Milo’s Tug Rope & Ball';
+    currentBubbleText =
+      '🪶 Beechwood dowel + teal foam grip + silver eyelet + curved cord + brass bell + 5 colorful feathers (0 PointLights)';
+    updateLiveReadout();
+    return;
+  }
+
+  if (activeAnim === 'kandy_feather_play') {
+    const useRani = activePhase === 'auto_rani';
+    const catRig = useRani ? raniRig : rajaRig;
+    kandyRig.root.visible = true;
+    catRig.root.visible = true;
+
+    let playT = seqElapsed % 3.6;
+    if (activePhase === 'stalk') {
+      playT = seqElapsed % 1.45;
+    } else if (activePhase === 'wiggle') {
+      playT = 1.45 + (seqElapsed % 0.75);
+    } else if (activePhase === 'pounce') {
+      playT = 2.2 + (seqElapsed % 0.8);
+    }
+
+    const pounceSurge =
+      playT >= 2.24 && playT < 2.8 ? Math.sin(((playT - 2.24) / 0.56) * Math.PI) * 0.16 : 0;
+    const catX = 0.68 - pounceSurge;
+
+    kandyRig.setCarriedItem('feather_wand');
+    setKandyActionSynced('feather_tease', playT);
+    if (useRani) {
+      setRaniActionSynced('feather_pounce', playT);
+    } else {
+      setRajaActionSynced('feather_pounce', playT);
+    }
+
+    kandyRig.syncAndUpdate(dt, { x: -0.54, y: 0, z: 0 }, Math.PI / 2, 'standing_use', 0, false, 0, -1, -1, instantSnap);
+    catRig.syncAndUpdate(dt, { x: catX, y: 0, z: 0 }, -Math.PI / 2, 'standing_use', 0, false, 0, -1, -1, instantSnap);
+
+    if (playT < 1.45) {
+      currentBadgeText = useRani
+        ? 'Kandy Waving Feather Wand → Selective Queen Rani Stalks!'
+        : 'Kandy Waving Feather Wand → Raja Low Predator Stalk';
+      currentBubbleText = useRani
+        ? '👑 Queen Rani: "Oh, very well Kandy… ONE dignified royal stalk! 🪶👑"'
+        : '👓 Kandy: "Look at the pretty feathers Raja — go on, get it! 🪶😄"';
+    } else if (playT < 2.2) {
+      currentBadgeText = 'Low Quivering Bait → Iconic Feline Butt-Wiggle Lock-On!';
+      currentBubbleText = useRani
+        ? '👑 Queen Rani: "*regal butt-wiggle* Target acquired… 🪶👀"'
+        : '👼 Raja: "*intense butt-wiggle* LOCKED ON!! HERE I COME!! 🪶🐾"';
+    } else if (playT < 2.85) {
+      currentBadgeText = 'BALLISTIC POUNCE! → Kandy Whips Wand High Out of Reach!';
+      currentBubbleText = '👓 Kandy: "*WHOOSH!* HAHA — TOO SLOW!! Missed it by a whisker! 🪶😂"';
+    } else {
+      currentBadgeText = 'Baffled Landing Look-Up → Kandy Cheeky Reset';
+      currentBubbleText = useRani
+        ? '👑 Queen Rani: "Hmph! That feather cheated, Kandy! 👑😤"'
+        : '👼 Raja: "WAIT — WHERE DID THE BIRDIE GO?! Again!! 🪶😳"';
+    }
+    updateLiveReadout();
+    return;
+  }
+
+  if (activeAnim === 'milo_feather_play') {
+    const useRaja = activePhase === 'auto_raja';
+    const catRig = useRaja ? rajaRig : billieRig;
+    miloRig.root.visible = true;
+    catRig.root.visible = true;
+
+    let playT = seqElapsed % 3.6;
+    if (activePhase === 'stalk') {
+      playT = seqElapsed % 1.45;
+    } else if (activePhase === 'wiggle') {
+      playT = 1.45 + (seqElapsed % 0.75);
+    } else if (activePhase === 'pounce') {
+      playT = 2.2 + (seqElapsed % 0.8);
+    }
+
+    const pounceSurge =
+      playT >= 2.24 && playT < 2.8 ? Math.sin(((playT - 2.24) / 0.56) * Math.PI) * 0.14 : 0;
+    const miloHopBack =
+      playT >= 2.2 && playT < 2.75 ? Math.sin(((playT - 2.2) / 0.55) * Math.PI) * 0.08 : 0;
+
+    miloRig.setCarriedItem('feather_wand');
+    setMiloActionSynced('feather_tease', playT);
+    if (useRaja) {
+      setRajaActionSynced('feather_pounce', playT);
+    } else {
+      setBillieActionSynced('feather_pounce', playT);
+    }
+
+    miloRig.syncAndUpdate(dt, { x: -0.46 - miloHopBack, y: 0, z: 0 }, Math.PI / 2, 'standing_use', 0, false, 0, -1, -1, instantSnap);
+    catRig.syncAndUpdate(dt, { x: 0.5 - pounceSurge, y: 0, z: 0 }, -Math.PI / 2, 'standing_use', 0, false, 0, -1, -1, instantSnap);
+
+    const catName = useRaja ? 'Raja' : 'Billie';
+    if (playT < 1.45) {
+      currentBadgeText = `Milo Waving Stick in Mouth → ${catName} Stalking Feathers!`;
+      currentBubbleText = `🎀 Milo: "*muffled around stick* C’mon ${catName}!! Catch the feathers!! 🪶🐶"`;
+    } else if (playT < 2.2) {
+      currentBadgeText = `Milo Play-Bow Low Bait → ${catName} Butt-Wiggle Launch Prep!`;
+      currentBubbleText = `👼 ${catName}: "*butt wiggle* Right then little pup, I’m getting that feather! 🪶🐾"`;
+    } else if (playT < 2.85) {
+      currentBadgeText = `POUNCE! → Milo Hops & Yanks Feather Stick Up-and-Away!`;
+      currentBubbleText = `🎀 Milo: "*BOING + YANK!* HEHE TOO SLOW ${catName.toUpperCase()}!! 🪶💨"`;
+    } else {
+      currentBadgeText = `${catName} Lands Baffled → Milo Wags Tail Triumphantly!`;
+      currentBubbleText = `👼 ${catName}: "Oi! Cheeky little dog whipped it away at the last second! 🪶😆"`;
+    }
+    updateLiveReadout();
+    return;
+  }
+
+  if (activeAnim === 'rani_feather_disdain') {
+    miloRig.root.visible = true;
+    raniRig.root.visible = true;
+
+    let raniT = seqElapsed % 3.2;
+    if (activePhase === 'sniff') {
+      raniT = seqElapsed % 0.95;
+    } else if (activePhase === 'turn_away') {
+      raniT = 1.85 + (seqElapsed % 1.35);
+    }
+
+    miloRig.setCarriedItem('feather_wand');
+    setMiloActionSynced('feather_tease', seqElapsed % 1.45);
+    setRaniActionSynced('feather_disdain', raniT);
+
+    miloRig.syncAndUpdate(dt, { x: -0.46, y: 0, z: 0 }, Math.PI / 2, 'standing_use', 0, false, 0, -1, -1, instantSnap);
+    raniRig.syncAndUpdate(dt, { x: 0.46, y: 0, z: 0 }, -Math.PI / 2, 'standing_use', 0, false, 0, -1, -1, instantSnap);
+
+    if (raniT < 0.95) {
+      currentBadgeText = 'Milo Enthusiastically Waves Stick → Queen Rani Sniffs Unimpressed';
+      currentBubbleText =
+        '🎀 Milo: "*waving excitedly* Wanna play Queen Rani?! 🪶🐶" • 👑 Rani: "*sniffs coldly* Really, Milo…"';
+    } else {
+      currentBadgeText = 'Queen Rani Chin-Up 65° Snub + Annoyed Tail-Tip Flick!';
+      currentBubbleText =
+        '👑 Queen Rani: "A Queen does NOT chase a slobbery dog-waved stick. Kindly take it elsewhere. 👑😒"';
+    }
+    updateLiveReadout();
+    return;
   }
 
   if (activeAnim === 'rani_swat_milo') {

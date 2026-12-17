@@ -1458,6 +1458,8 @@ export class CharacterAgent {
           slot.slotId === 'cat_pickup_milo_ball' ||
           slot.slotId === 'pickup_milo_teddy' ||
           slot.slotId === 'cat_pickup_milo_teddy' ||
+          slot.slotId === 'play_milo_tug_rope' ||
+          slot.slotId === 'play_feather_wand' ||
           slot.slotId === 'grab_smoke' ||
           slot.slotId === 'use_loo' ||
           slot.slotId === 'prep_brew' ||

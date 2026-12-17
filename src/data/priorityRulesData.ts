@@ -405,6 +405,16 @@ export const CHARACTER_RULES_DATA: readonly CharacterRulesGroup[] = [
         blocksOrTriggers: 'Daytime 8am–10pm ONLY: bolts under blanket with popping eyes; nearby Raja protects, Billie warns Rani, or Kandy kneels patting if Raja is away.',
         simKnobs: 'Rani Swat Toggle/Cooldown • Cower Duration (11.5s) • Toy Guard Freq',
       },
+      {
+        name: '🪶 Cat Feather Stick Tease (Mouth-Held!)',
+        tierKey: 'tier-routine',
+        tierLabel: '🎭 Tier 4',
+        frequency: 'Shared w/ Kandy • Start 36s / Repeat 72s (daytime)',
+        duration: '10.8s (3× 3.6s wave → butt-wiggle → pounce & hop-yank away!)',
+        interruptedBy: 'Tier 1–3, Ginger Raid, Set Scenes & Build Mode (always restores wand!)',
+        blocksOrTriggers: 'ONLY Milo (in mouth) or Kandy (in hand) can pick up cat_feather_wand. Queen Rani ALWAYS snubs Milo with 65° regal disdain (feather_disdain); Raja & Billie eagerly pounce!',
+        simKnobs: 'Feather Wand Toggle/Cooldown • Play Length (10.8s) • Selective Rani Kandy %',
+      },
     ],
   },
   {
@@ -519,6 +529,15 @@ export const SHARED_OBJECT_RULES: readonly SharedObjectRule[] = [
     interactionEffect:
       'Bottom shelf PC Tower & Home Printer stay permanently anchored. While Kandy plays Meta Quest VR in the Living Room, all 3 Shelf 2 VR props are suppressed off the rack (and in DVR Replay) until returned or cancelled; Raja & Billie can only bat intact unsuppressed VR gear/gamepads.',
     conflictGuard: 'Queen Rani’s interaction slots strictly filter out cat_bat_bakers_rack; VR never starts if a cat knocked the gear onto the floor.',
+  },
+  {
+    icon: '🪶',
+    objectName: 'Cat Feather Stick Toy (Under-TV Alcove)',
+    defIds: 'cat_feather_wand',
+    users: 'Kandy (Right Hand) & Milo (In Mouth) → Raja / Billie / Selective Queen Rani',
+    interactionEffect:
+      'Non-blocking floor toy resting beside Milo’s Rainbow Tug Rope & Lime Ball without obstructing nav tiles. Transiently lifted while carried and ALWAYS restored to its home tile on finish, preemption, Build Mode, or Set Scene.',
+    conflictGuard: 'Strictly human/dog pickup ONLY (cats can never pick up the wand); single-holder lock prevents Kandy and Milo grabbing it simultaneously.',
   },
 ];
 
@@ -852,5 +871,16 @@ export const MASTER_MATRIX_ROWS: readonly MasterMatrixRow[] = [
     interruptedBy: 'Tier 1–3 & Independent Rescuer Preemption',
     blocksOrEffects: 'Milo bolts under organic creased plaid blanket; nearby Raja guards, Billie warns Rani, or Kandy kneels patting if Raja is away',
     sharedObject: 'Milo Plaid Blanket (milo_blanket)',
+  },
+  {
+    behavior: '🪶 Cat Feather Stick Tease & Last-Second Whip-Away',
+    characters: 'Kandy or Milo → Nearest Cat (Raja / Billie / Rani)',
+    tierKey: 'tier-routine',
+    tierLabel: '🎭 Tier 4',
+    freq: '36s / 72s (daytime) + Wand/Pill Click',
+    duration: '10.8s (3× 3.6s tease → pounce → whip-away)',
+    interruptedBy: 'Tier 1–3, Ginger Raid, Set Scenes (always restores wand!)',
+    blocksOrEffects: 'ONLY Kandy (hand) or Milo (mouth) can lift wand; cat stalks/wiggles/pounces while holder whips feather away! Rani ALWAYS snubs Milo (65° disdain) & is selective (45%) with Kandy',
+    sharedObject: 'Cat Feather Stick Toy (cat_feather_wand)',
   },
 ];

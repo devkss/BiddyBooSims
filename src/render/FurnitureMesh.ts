@@ -27,6 +27,7 @@ import {
 import {
   buildCatBedMesh,
   buildCatBowlsStationMesh,
+  buildCatFeatherWandMesh,
   buildMiloBallMesh,
   buildMiloBlanketMesh,
   buildMiloBowlsStationMesh,
@@ -540,6 +541,11 @@ export function buildStylizedFurnitureMesh(
 
     case 'white_oak_bookshelf': {
       g.add(buildWhiteOakBookshelfMesh());
+      break;
+    }
+
+    case 'cat_feather_wand': {
+      g.add(buildCatFeatherWandMesh());
       break;
     }
 

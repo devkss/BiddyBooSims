@@ -15,6 +15,7 @@ import { ArcadeAndReadingModule } from './activities/ArcadeAndReadingModule';
 import { BellyAndTugModule } from './activities/BellyAndTugModule';
 import { BillieSecurityWalkModule } from './activities/BillieSecurityWalkModule';
 import { DoorAndIntruderModule } from './activities/DoorAndIntruderModule';
+import { FeatherWandModule } from './activities/FeatherWandModule';
 import { GardenLivingModule } from './activities/GardenLivingModule';
 import { KandyRoutinesModule } from './activities/KandyRoutinesModule';
 import { MealAndKitchenModule } from './activities/MealAndKitchenModule';
@@ -40,6 +41,10 @@ import {
   type DirtySinkVfxState,
   type DoorServicePhase,
   type ExteriorDoorKind,
+  type FeatherWandCatId,
+  type FeatherWandHolderId,
+  type FeatherWandOptions,
+  type FeatherWandPhase,
   type GardenFlowerKind,
   type GingerIntruderPhase,
   type KandyCoffeeLocation,
@@ -91,6 +96,10 @@ export type {
   DirtySinkItem,
   DirtySinkVfxState,
   ExteriorDoorKind,
+  FeatherWandCatId,
+  FeatherWandHolderId,
+  FeatherWandOptions,
+  FeatherWandPhase,
   GardenFlowerKind,
   GingerIntruderPhase,
   KandyCoffeeLocation,
@@ -143,6 +152,8 @@ export class HouseholdActivityDirector {
   private readonly gardenLiving: GardenLivingModule;
   private readonly phoneAndVr: PhoneAndVrModule;
   private readonly raniSwatMilo: RaniSwatMiloModule;
+  private readonly featherWand: FeatherWandModule;
+  private lastRegistry: WorldRegistry | null = null;
 
   constructor(leases: AgentLeaseManager = new AgentLeaseManager()) {
     this.state = new ActivityState(leases);
@@ -193,6 +204,13 @@ export class HouseholdActivityDirector {
       teardownRaniSwatMilo: (agents, grid) => this.raniSwatMilo.teardownRaniSwatMilo(agents, grid),
       releaseRaniSwatRescuer: (rescuer, agents) =>
         this.raniSwatMilo.releaseSingleRescuer(rescuer, agents),
+      teardownFeatherWand: (agents, registry, callbacks, grid) =>
+        this.featherWand.teardownFeatherWand(
+          agents,
+          registry ?? this.lastRegistry ?? undefined,
+          callbacks,
+          grid
+        ),
     };
 
     this.doors = new DoorAndIntruderModule(this.state, this.outdoor, host);
@@ -206,6 +224,7 @@ export class HouseholdActivityDirector {
     this.gardenLiving = new GardenLivingModule(this.state, this.outdoor, host);
     this.phoneAndVr = new PhoneAndVrModule(this.state);
     this.raniSwatMilo = new RaniSwatMiloModule(this.state);
+    this.featherWand = new FeatherWandModule(this.state);
   }
 
   get leases(): AgentLeaseManager {
@@ -251,6 +270,22 @@ export class HouseholdActivityDirector {
 
   get vrGameplayPhase(): VrGameplayPhase {
     return this.state.vrPhase;
+  }
+
+  get isFeatherWandActive(): boolean {
+    return this.state.featherWandPhase !== 'idle';
+  }
+
+  get featherWandPhase(): FeatherWandPhase {
+    return this.state.featherWandPhase;
+  }
+
+  get featherWandHolderId(): FeatherWandHolderId | null {
+    return this.state.featherWandHolderId;
+  }
+
+  get featherWandCatId(): FeatherWandCatId | null {
+    return this.state.featherWandCatId;
   }
 
   isAgentInPhoneOrVr(agentId: string): boolean {
@@ -602,6 +637,7 @@ export class HouseholdActivityDirector {
 
   // ==================== HOME POSITIONS, TEARDOWNS & SET SCENE COORDINATION ====================
   syncHomePositions(registry: WorldRegistry): void {
+    this.lastRegistry = registry;
     for (const obj of registry.getAll()) {
       if (MILO_PROTECTED_DEFS.has(obj.def.defId)) {
         const existing = this.state.miloItemHomes.get(obj.instanceId);
@@ -629,7 +665,7 @@ export class HouseholdActivityDirector {
    * being carried by an active routine (so queued commands wait instead of dropping mid-carry).
    */
   hasToyInWorldOrActiveRoutine(
-    defId: 'milo_tug_rope' | 'milo_teddy' | 'milo_blanket' | 'milo_ball',
+    defId: 'milo_tug_rope' | 'milo_teddy' | 'milo_blanket' | 'milo_ball' | 'cat_feather_wand',
     registry: WorldRegistry
   ): boolean {
     if (registry.getAll().some((o) => o.def.defId === defId)) return true;
@@ -638,6 +674,7 @@ export class HouseholdActivityDirector {
     if (s.teddyPhase !== 'idle' && s.teddyHome?.defId === defId) return true;
     if (s.guardPhase !== 'idle' && s.guardItem?.defId === defId) return true;
     if (s.blanketPhase !== 'idle' && defId === 'milo_blanket') return true;
+    if (s.featherWandPhase !== 'idle' && defId === 'cat_feather_wand') return true;
     return false;
   }
 
@@ -672,6 +709,7 @@ export class HouseholdActivityDirector {
     this.phoneAndVr.teardownPhoneScroll(agents);
     this.phoneAndVr.teardownVrGameplay(agents);
     this.raniSwatMilo.teardownRaniSwatMilo(agents, grid);
+    this.featherWand.teardownFeatherWand(agents, registry, callbacks, grid);
     this.state.pendingRaniDoorOut = null;
     this.state.pendingBilliePraises = [];
     this.state.outdoorSeatOccupancy.clear();
@@ -742,6 +780,12 @@ export class HouseholdActivityDirector {
       (agentId === 'milo' || this.state.tugPartnerId === agentId)
     ) {
       this.bellyAndTug.teardownMiloTugRope(agents, registry, callbacks, grid);
+    }
+    if (
+      this.state.featherWandPhase !== 'idle' &&
+      (this.state.featherWandHolderId === agentId || this.state.featherWandCatId === agentId)
+    ) {
+      this.featherWand.teardownFeatherWand(agents, registry, callbacks, grid);
     }
 
     // Handle 1P & 2P Arcade and Resumable Reading for ANY participating human (Kandy or human visitors!)
@@ -948,6 +992,13 @@ export class HouseholdActivityDirector {
           this.raniSwatMilo.releaseSingleRescuer('kandy', agents);
         }
       }
+    }
+    if (
+      this.state.featherWandPhase !== 'idle' &&
+      ((this.state.featherWandHolderId && involved.has(this.state.featherWandHolderId)) ||
+        (this.state.featherWandCatId && involved.has(this.state.featherWandCatId)))
+    ) {
+      this.featherWand.teardownFeatherWand(agents, registry, callbacks, grid);
     }
     if (involved.has('billie') && this.state.catFlapTrips.has('billie')) {
       this.doors.finishCatFlapTrip(agents.billie, callbacks);
@@ -1528,6 +1579,26 @@ export class HouseholdActivityDirector {
     );
   }
 
+  triggerFeatherWandPlay(
+    holderId: FeatherWandHolderId,
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks,
+    options?: FeatherWandOptions
+  ): boolean {
+    return this.featherWand.triggerFeatherWandPlay(
+      holderId,
+      grid,
+      registry,
+      agents,
+      allAgents,
+      callbacks,
+      options
+    );
+  }
+
   // ==================== FIXED-STEP UPDATE ====================
   update(
     dt: number,
@@ -1576,6 +1647,7 @@ export class HouseholdActivityDirector {
     if (s.phoneScrollCooldown > 0) s.phoneScrollCooldown -= dt;
     if (s.vrCooldown > 0) s.vrCooldown -= dt;
     if (s.raniSwatCooldown > 0) s.raniSwatCooldown -= dt;
+    if (s.featherWandCooldown > 0) s.featherWandCooldown -= dt;
     if (s.catFlapCloseTimer > 0) {
       s.catFlapCloseTimer -= dt;
       if (s.catFlapCloseTimer <= 0) {
@@ -1599,7 +1671,18 @@ export class HouseholdActivityDirector {
       s.pendingBilliePraises = remaining;
     }
 
-    this.doors.updateDoorService(dt, grid, agents, allAgents, allowAuto, weather, callbacks, timeOfDay);
+    this.lastRegistry = registry;
+    this.doors.updateDoorService(
+      dt,
+      grid,
+      agents,
+      allAgents,
+      allowAuto,
+      weather,
+      callbacks,
+      timeOfDay,
+      registry
+    );
     this.doors.updateCatFlapTrips(
       dt,
       grid,
@@ -1820,6 +1903,16 @@ export class HouseholdActivityDirector {
       timeOfDay,
       callbacks,
       ukHour
+    );
+    this.featherWand.update(
+      dt,
+      grid,
+      registry,
+      agents,
+      allAgents,
+      allowAuto,
+      timeOfDay,
+      callbacks
     );
     } finally {
       s.isAgentReservedForManual = prevReserved;

@@ -149,6 +149,9 @@ export class KandyRoutinesModule {
     if (this.state.raniSwatKandyActive) {
       this.host.releaseRaniSwatRescuer('kandy', agents);
     }
+    if (this.state.isAgentInFeatherWand('kandy')) {
+      this.host.teardownFeatherWand(agents, registry, callbacks, grid);
+    }
     if (kandy.inScriptOverride) return false;
 
     if (kandy.getActiveSlot()) kandy.vacateActiveSlot(grid, allAgents);

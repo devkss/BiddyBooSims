@@ -7,6 +7,7 @@ import type { DollhouseScene, FloorViewMode } from '../render/DollhouseScene';
 import type { FurnitureCutawayController } from '../render/FurnitureCutaway';
 import {
   animateMiloCowerBlanket,
+  buildCatFeatherWandMesh,
   setMiloBlanketMode,
 } from '../render/models/householdProps';
 import type { BuildModeTool } from '../render/BuildModeTool';
@@ -68,6 +69,7 @@ export class ReplaySessionController {
   private sirenWasActiveBeforeReplay = false;
   private replaySnapNextFrame = false;
   private pendingLiveSnap = false;
+  private replayFeatherWandMesh: THREE.Group | null = null;
 
   constructor(deps: ReplaySessionDeps) {
     this.deps = deps;
@@ -478,6 +480,7 @@ export class ReplaySessionController {
     }
     speechOverlay.setCutsceneTranslucent(vfx.sceneTranslucent);
 
+    let hasLiveFeatherWand = false;
     for (const placed of worldRegistry.getAll()) {
       const mesh = furnitureMeshes.get(placed.instanceId);
       if (!mesh) continue;
@@ -487,6 +490,9 @@ export class ReplaySessionController {
       } else if (placed.def.defId === 'kitchen_right_return') {
         const k = mesh.getObjectByName('Prop_ElectricKettle');
         if (k) k.visible = vfx.counterKettleVisible;
+      } else if (placed.def.defId === 'cat_feather_wand') {
+        hasLiveFeatherWand = true;
+        mesh.visible = isLiveRestore ? true : (vfx.featherWandFloorVisible ?? true);
       } else if (placed.def.defId === 'milo_blanket') {
         const mode = vfx.miloCoweringUnderBlanket
           ? 'cower'
@@ -502,6 +508,29 @@ export class ReplaySessionController {
           );
         }
       }
+    }
+
+    // If Live removed cat_feather_wand_1 mid-carry while Replay rewinds to pre-pickup, show a clean cached floor wand!
+    const needGhostFloorWand =
+      !isLiveRestore &&
+      !hasLiveFeatherWand &&
+      Boolean(vfx.featherWandFloorVisible) &&
+      Boolean(vfx.featherWandFloorPos);
+    if (needGhostFloorWand && vfx.featherWandFloorPos) {
+      if (!this.replayFeatherWandMesh) {
+        this.replayFeatherWandMesh = buildCatFeatherWandMesh();
+        this.replayFeatherWandMesh.name = 'ReplayGhost_CatFeatherWand';
+        dollhouse.scene.add(this.replayFeatherWandMesh);
+      }
+      this.replayFeatherWandMesh.position.set(
+        vfx.featherWandFloorPos.x,
+        vfx.featherWandFloorPos.y,
+        vfx.featherWandFloorPos.z
+      );
+      this.replayFeatherWandMesh.rotation.y = vfx.featherWandFloorRot ?? 0;
+      this.replayFeatherWandMesh.visible = true;
+    } else if (this.replayFeatherWandMesh) {
+      this.replayFeatherWandMesh.visible = false;
     }
   }
 
@@ -623,6 +652,11 @@ export class ReplaySessionController {
         parkedBookGenre: liveVfxState.parkedBookGenre ?? null,
         parkedBookPos: liveVfxState.parkedBookPos ? { ...liveVfxState.parkedBookPos } : undefined,
         parkedBookRot: liveVfxState.parkedBookRot,
+        featherWandFloorVisible: liveVfxState.featherWandFloorVisible ?? true,
+        featherWandFloorPos: liveVfxState.featherWandFloorPos
+          ? { ...liveVfxState.featherWandFloorPos }
+          : undefined,
+        featherWandFloorRot: liveVfxState.featherWandFloorRot,
         kitchenMealVfx: liveVfxState.kitchenMealVfx
           ? {
               ...liveVfxState.kitchenMealVfx,

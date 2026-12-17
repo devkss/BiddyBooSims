@@ -768,6 +768,42 @@ export class WorldInteractionController {
       return;
     }
 
+    if (slotId === 'play_feather_wand' && (agentId === 'kandy' || agentId === 'milo')) {
+      const holder = agentById[agentId];
+      this.submitManualAction({
+        channel: agentId,
+        ownerLabel: holder.displayName,
+        label: '🪶 Cat Feather Stick Play',
+        agentIds: [agentId],
+        dedupeKey: `${agentId}:feather_wand`,
+        evaluate: () => {
+          if (!activityDirector.hasToyInWorldOrActiveRoutine('cat_feather_wand', worldRegistry)) {
+            return 'drop';
+          }
+          return this.isAgentFreeForManualCommand(holder) && !activityDirector.isFeatherWandActive
+            ? 'ready'
+            : 'wait';
+        },
+        execute: () =>
+          activityDirector.triggerFeatherWandPlay(
+            agentId,
+            navGrid,
+            worldRegistry,
+            agentById,
+            agents,
+            activityCallbacks,
+            { allowNapping: true }
+          ),
+        immediateToast:
+          agentId === 'kandy'
+            ? '🪶 Kandy is fetching the Cat Feather Stick Toy to tease the nearest cat!'
+            : '🪶 Milo is grabbing the Cat Feather Stick Toy in his mouth to tease a cat!',
+        droppedToast:
+          '🪶 No awake indoor cat is currently free to play (or the feather stick was removed).',
+      });
+      return;
+    }
+
     if (slotId === 'play_milo_tug_rope' && agentId === 'milo') {
       this.submitManualAction({
         channel: 'milo',
@@ -2300,6 +2336,34 @@ export class WorldInteractionController {
         }
       }
       hud.showActionMenu(e.clientX, e.clientY, "🌈 Milo's Rainbow Tug Rope", actions);
+      return true;
+    }
+
+    // 10. V2.58 Cat Feather Stick Toy -> ONLY Kandy or Milo may pick it up & wave it for the cats!
+    if (clickedObj.def.defId === 'cat_feather_wand') {
+      const actions: Array<{ label: string; onClick: () => void }> = [
+        {
+          label: '👓 Kandy: Tease Nearest Cat w/ Feather Stick! 🪶',
+          onClick: () =>
+            this.queueDirectSlotAction(
+              agentById.kandy,
+              clickedObj.instanceId,
+              'play_feather_wand',
+              '🪶 Kandy Tease Cat w/ Feather Stick'
+            ),
+        },
+        {
+          label: '🎀 Milo: Wave Feather Stick in Mouth! 🪶',
+          onClick: () =>
+            this.queueDirectSlotAction(
+              agentById.milo,
+              clickedObj.instanceId,
+              'play_feather_wand',
+              '🪶 Milo Wave Feather Stick'
+            ),
+        },
+      ];
+      hud.showActionMenu(e.clientX, e.clientY, '🪶 Cat Feather Stick Toy (Kandy or Milo)', actions);
       return true;
     }
 

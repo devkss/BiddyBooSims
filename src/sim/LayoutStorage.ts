@@ -196,6 +196,11 @@ const DEFAULT_MIGRATIONS: ReadonlyArray<DefaultPlacementMigration> = [
     placement: { instanceId: 'white_oak_bookshelf_1', defId: 'white_oak_bookshelf', floor: 0, x: 24, z: 5, rotation: 90 },
     skipIfDefExistsOnFloor: true,
   },
+  {
+    id: 'v2.58_living_cat_feather_wand',
+    placement: { instanceId: 'cat_feather_wand_1', defId: 'cat_feather_wand', floor: 0, x: 15, z: 1, rotation: 0 },
+    skipIfDefExistsOnFloor: true,
+  },
 ];
 
 /**

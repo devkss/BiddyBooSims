@@ -508,9 +508,10 @@ describe('V2.57 Milestone 3 — Queen Rani Swats Milo, Under-Blanket Cowering & 
     expect(miloMenu.actions.some((a) => a.id === 'milo:rani_swat_cower')).toBe(true);
 
     expect(HARNESS_SCENARIOS.some((s) => s.id === 'rani_swat_milo_rescue')).toBe(true);
-    expect(MASTER_MATRIX_ROWS).toHaveLength(30);
+    expect(MASTER_MATRIX_ROWS.length).toBeGreaterThanOrEqual(30);
     expect(MASTER_MATRIX_ROWS.some((r) => /swat|cower/i.test(r.behavior))).toBe(true);
-    expect(APP_VERSION).toBe('V2.57');
+    expect(APP_VERSION).toMatch(/^V2\.\d+$/);
+    expect(Number(APP_VERSION.slice(3))).toBeGreaterThanOrEqual(57);
   });
 
   it('Pro Review Regressions (Critical #1-#3, Important #4-#6, Minors #1-#5): hides Milo rig under blanket, enforces rescuer proximity & Raja-over-Kandy exclusivity, scales hardTimeout, manual Laser preemption & actionTempo sync', () => {

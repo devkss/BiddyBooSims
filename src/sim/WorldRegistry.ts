@@ -235,6 +235,30 @@ export class WorldRegistry {
     return false;
   }
 
+  private hasNonBlockingFloorPropOverlap(
+    floor: FloorIndex,
+    x: number,
+    z: number,
+    w: number,
+    h: number,
+    ignoreInstanceId?: string
+  ): boolean {
+    for (const obj of this.objects.values()) {
+      if (
+        !obj.def.nonBlockingFloorProp ||
+        obj.floor !== floor ||
+        obj.instanceId === ignoreInstanceId
+      ) {
+        continue;
+      }
+      const fp = getRotatedFootprint(obj.def, obj.rotation);
+      const overlapX = x < obj.x + fp.w && x + w > obj.x;
+      const overlapZ = z < obj.z + fp.h && z + h > obj.z;
+      if (overlapX && overlapZ) return true;
+    }
+    return false;
+  }
+
   validateObjectPlacement(
     def: SmartObjectDef,
     floor: FloorIndex,
@@ -270,6 +294,16 @@ export class WorldRegistry {
       }
       return { valid: true };
     }
+    if (def.nonBlockingFloorProp) {
+      // Flat floor toys rest cleanly on open indoor floor without stamping NavGrid occupancy,
+      // while still staying clear of blocking floor furniture, reserved doorway/stair cells, walls & other floor props!
+      const baseCheck = this.grid.validatePlacement(floor, x, z, w, h, ignoreInstanceId);
+      if (!baseCheck.valid) return baseCheck;
+      if (this.hasNonBlockingFloorPropOverlap(floor, x, z, w, h, ignoreInstanceId)) {
+        return { valid: false, reason: 'Overlaps another floor toy' };
+      }
+      return { valid: true };
+    }
     if (def.stackable && w === 1 && h === 1) {
       const existingStack = this.getStackAt(floor, x, z, ignoreInstanceId);
       if (existingStack.length > 0) {
@@ -284,6 +318,9 @@ export class WorldRegistry {
         const cellOccupant = this.grid.getCell(floor, x, z)?.occupantId ?? undefined;
         return this.grid.validatePlacement(floor, x, z, 1, 1, cellOccupant);
       }
+    }
+    if (this.hasNonBlockingFloorPropOverlap(floor, x, z, w, h, ignoreInstanceId)) {
+      return { valid: false, reason: 'Overlaps a floor toy' };
     }
     return this.grid.validatePlacement(floor, x, z, w, h, ignoreInstanceId);
   }
@@ -316,7 +353,7 @@ export class WorldRegistry {
       stackLevel,
     };
     this.objects.set(instanceId, placed);
-    if (!def.wallMounted) {
+    if (!def.wallMounted && !def.nonBlockingFloorProp) {
       if (def.stackable) {
         this.syncTileStackOccupant(floor, x, z);
       } else {
@@ -347,9 +384,9 @@ export class WorldRegistry {
     const oldX = obj.x;
     const oldZ = obj.z;
     const wasStackable = Boolean(obj.def.stackable);
-    const isWallMounted = Boolean(obj.def.wallMounted);
+    const isNonBlocking = Boolean(obj.def.wallMounted || obj.def.nonBlockingFloorProp);
 
-    if (!isWallMounted) {
+    if (!isNonBlocking) {
       this.grid.clearOccupant(instanceId);
     }
     obj.floor = floor;
@@ -357,7 +394,7 @@ export class WorldRegistry {
     obj.z = z;
     obj.rotation = rotation;
 
-    if (!isWallMounted) {
+    if (!isNonBlocking) {
       if (wasStackable) {
         // Re-pack & restore NavGrid occupancy on the origin tile if lower spools remain!
         this.syncTileStackOccupant(oldFloor, oldX, oldZ);
@@ -383,13 +420,13 @@ export class WorldRegistry {
     const oldX = obj.x;
     const oldZ = obj.z;
     const wasStackable = Boolean(obj.def.stackable);
-    const isWallMounted = Boolean(obj.def.wallMounted);
+    const isNonBlocking = Boolean(obj.def.wallMounted || obj.def.nonBlockingFloorProp);
 
-    if (!isWallMounted) {
+    if (!isNonBlocking) {
       this.grid.clearOccupant(instanceId);
     }
     this.objects.delete(instanceId);
-    if (!isWallMounted && wasStackable) {
+    if (!isNonBlocking && wasStackable) {
       // Keep lower spools blocking NavGrid & re-index remaining levels cleanly!
       this.syncTileStackOccupant(oldFloor, oldX, oldZ);
     }

@@ -159,7 +159,7 @@ export class PhoneAndVrModule {
     if (s.kandyTidyingPropId !== null) return true;
     if (s.kitchenRefugees.has('kandy')) return true;
     if (s.phoneScrollPhase !== 'idle' || s.vrPhase !== 'idle') return true;
-    if (s.raniSwatKandyActive) return true;
+    if (s.raniSwatKandyActive || s.isAgentInFeatherWand('kandy')) return true;
     return false;
   }
 

@@ -48,6 +48,8 @@ export interface SmartObjectDef {
   pickupable?: boolean;
   /** True for high wall-mounted shelves/pegboards that hang above floor items without blocking floor walkability */
   wallMounted?: boolean;
+  /** True for small flat floor toys (e.g. Cat Feather Stick Toy) that rest on open floor without blocking NavGrid walkability or neighbor approach tiles */
+  nonBlockingFloorProp?: boolean;
   interactionSlots: InteractionSlotDef[];
   needEffects: NeedEffects;
 }

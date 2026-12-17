@@ -52,7 +52,9 @@ export type HarnessScenarioId =
   | 'dinner_routine'
   | 'phone_scroll_routine'
   | 'vr_gameplay_routine'
-  | 'rani_swat_milo_rescue';
+  | 'rani_swat_milo_rescue'
+  | 'kandy_feather_wand_play'
+  | 'milo_feather_wand_play';
 
 export interface HarnessScenarioMeta {
   id: HarnessScenarioId;
@@ -205,6 +207,22 @@ export const HARNESS_SCENARIOS: readonly HarnessScenarioMeta[] = [
     tag: 'Pet Drama',
     description:
       'Stages Rani, Milo, Raja, Billie & Kandy in Living Room (Afternoon) and launches Rani’s double-swat, Milo’s organic blanket cowering & nearby rescues!',
+  },
+  {
+    id: 'kandy_feather_wand_play',
+    emoji: '🪶',
+    title: 'Kandy Teases Raja w/ Feather Stick',
+    tag: 'Pet Play',
+    description:
+      'Stages Kandy & Raja in Living Room: Kandy picks up the Cat Feather Stick, waves it while Raja stalks, butt-wiggles & pounces — always whipped away at the last instant!',
+  },
+  {
+    id: 'milo_feather_wand_play',
+    emoji: '🐶',
+    title: 'Milo Feather Stick (Rani Snub → Billie)',
+    tag: 'Pet Play',
+    description:
+      'Stages Milo, Queen Rani & Billie in Living Room: Milo waves the feather stick in his mouth — Rani snubs him with 65° regal disdain, then Billie happily pounces!',
   },
 ];
 
@@ -425,7 +443,7 @@ export class TestHarnessRunner {
   }
 
   /**
-   * Executes one of the 17 curated multi-character / edge-case QA scenarios.
+   * Executes one of the 20 curated multi-character / edge-case QA scenarios.
    */
   runScenario(id: HarnessScenarioId, bellyPet: AffectionPetId = 'milo'): boolean {
     const d = this.deps;
@@ -851,6 +869,50 @@ export class TestHarnessRunner {
         d.showToast('👑 Queen Rani is swatting noisy Milo — watch him bolt under his plaid blanket!');
         return ok;
       }
+
+      case 'kandy_feather_wand_play': {
+        d.setFloorMode('downstairs');
+        d.setTimeMode('afternoon');
+        place(kandy, { floor: 0, x: 14, z: 4 });
+        place(raja, { floor: 0, x: 16, z: 4 });
+        place(rani, { floor: 0, x: 20, z: 6 });
+        place(billie, { floor: 0, x: 21, z: 7 });
+        const ok = d.activityDirector.triggerFeatherWandPlay(
+          'kandy',
+          d.navGrid,
+          d.worldRegistry,
+          d.activityAgents,
+          d.agents,
+          d.activityCallbacks,
+          { preferredCatId: 'raja', allowNapping: true }
+        );
+        d.focusCharacter('kandy');
+        recordSimTrace('harness', '🪶 Scenario: Kandy Cat Feather Stick Play (with Raja)');
+        d.showToast('🪶 Kandy is grabbing the Cat Feather Stick to tease Raja — watch the last-second whip-away!');
+        return ok;
+      }
+
+      case 'milo_feather_wand_play': {
+        d.setFloorMode('downstairs');
+        d.setTimeMode('afternoon');
+        place(milo, { floor: 0, x: 15, z: 3 });
+        place(rani, { floor: 0, x: 16, z: 4 });
+        place(billie, { floor: 0, x: 18, z: 5 });
+        place(raja, { floor: 0, x: 21, z: 7 });
+        const ok = d.activityDirector.triggerFeatherWandPlay(
+          'milo',
+          d.navGrid,
+          d.worldRegistry,
+          d.activityAgents,
+          d.agents,
+          d.activityCallbacks,
+          { preferredCatId: 'rani', allowNapping: true }
+        );
+        d.focusCharacter('milo');
+        recordSimTrace('harness', '🐶 Scenario: Milo Cat Feather Stick (Rani Disdain -> Billie Pounce)');
+        d.showToast('🪶 Milo is grabbing the feather stick in his mouth — watch Queen Rani snub him before Billie plays!');
+        return ok;
+      }
     }
   }
 
@@ -1190,6 +1252,27 @@ export class TestHarnessRunner {
           d.activityCallbacks,
           { forceManual: true }
         );
+        break;
+      case 'featherWand':
+        ok =
+          d.activityDirector.triggerFeatherWandPlay(
+            'kandy',
+            d.navGrid,
+            d.worldRegistry,
+            d.activityAgents,
+            d.agents,
+            d.activityCallbacks,
+            { allowNapping: true }
+          ) ||
+          d.activityDirector.triggerFeatherWandPlay(
+            'milo',
+            d.navGrid,
+            d.worldRegistry,
+            d.activityAgents,
+            d.agents,
+            d.activityCallbacks,
+            { allowNapping: true }
+          );
         break;
       case 'ambientChat':
         ok = d.triggerChat();

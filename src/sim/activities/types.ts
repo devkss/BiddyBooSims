@@ -428,6 +428,34 @@ export interface MiloTugOptions {
   allowNapping?: boolean;
 }
 
+export type FeatherWandPhase =
+  | 'idle'
+  | 'to_wand'
+  | 'approaching_cat'
+  | 'rani_disdain'
+  | 'teasing_pounce'
+  | 'returning_wand';
+
+export type FeatherWandHolderId = 'kandy' | 'milo';
+export type FeatherWandCatId = 'raja' | 'billie' | 'rani';
+
+export interface FeatherWandHome {
+  instanceId: string;
+  floor: FloorIndex;
+  x: number;
+  z: number;
+  rotation: RotationDeg;
+}
+
+export interface FeatherWandOptions {
+  /** Optional preferred cat to approach first (used by Test Harness / directed checks). */
+  preferredCatId?: FeatherWandCatId;
+  /** Optional deterministic override for selective Queen Rani when Kandy offers feather play (Milo is ALWAYS refused!). */
+  forceRaniAccept?: boolean;
+  /** Manual triggers may wake the holder cleanly from a nap (autonomous stays false). */
+  allowNapping?: boolean;
+}
+
 export const LASER_DOT_SPOTS: ReadonlyArray<{ x: number; y: number; z: number }> = [
   { x: 7.45, y: 0, z: 2.35 },
   { x: 8.85, y: 0, z: 3.15 },
@@ -1021,6 +1049,30 @@ export class ActivityState {
   raniSwatRaniReplyTimer = 0;
   raniSwatBlanketInstanceId: string | null = null;
 
+  // V2.58 Cat Feather Stick Toy play state (ONLY Kandy or Milo may hold/wave it!)
+  featherWandPhase: FeatherWandPhase = 'idle';
+  featherWandCooldown = 36;
+  featherWandHolderId: FeatherWandHolderId | null = null;
+  featherWandHome: FeatherWandHome | null = null;
+  featherWandRemovedFromWorld = false;
+  featherWandCandidates: FeatherWandCatId[] = [];
+  featherWandCandidateIdx = 0;
+  featherWandCatId: FeatherWandCatId | null = null;
+  featherWandTimer = 0;
+  featherWandElapsed = 0;
+  featherWandLastRoundBanter = -1;
+  featherWandHardTimeout = 0;
+  featherWandPreferredCatId: FeatherWandCatId | null = null;
+  featherWandForceRaniAccept: boolean | undefined = undefined;
+
+  /** Returns true if `agentId` is currently holding/waving or playing with the Cat Feather Stick Toy. */
+  isAgentInFeatherWand(agentId: string): boolean {
+    return (
+      this.featherWandPhase !== 'idle' &&
+      (this.featherWandHolderId === agentId || this.featherWandCatId === agentId)
+    );
+  }
+
   /**
    * Returns true if another cat/dog/intruder is currently pushing through the shared Kitchen Back Door
    * microchip cat flap so callers wait politely one at a time without overlapping through the flap!
@@ -1088,6 +1140,7 @@ export class ActivityState {
     this.phoneScrollCooldown = Math.max(this.phoneScrollCooldown, b + 12.0);
     this.vrCooldown = Math.max(this.vrCooldown, b + 12.6);
     this.raniSwatCooldown = Math.max(this.raniSwatCooldown, b + 13.0);
+    this.featherWandCooldown = Math.max(this.featherWandCooldown, b + 13.5);
   }
 
   getAutoCooldownSnapshot(): Record<string, number> {
@@ -1118,6 +1171,7 @@ export class ActivityState {
       phoneDoomScroll: this.phoneScrollCooldown,
       vrGameplay: this.vrCooldown,
       raniSwatMilo: this.raniSwatCooldown,
+      featherWand: this.featherWandCooldown,
     };
   }
 
@@ -1149,6 +1203,7 @@ export class ActivityState {
     this.phoneScrollCooldown = 0;
     this.vrCooldown = 0;
     this.raniSwatCooldown = 0;
+    this.featherWandCooldown = 0;
   }
 
   /** Live phase snapshot for every household routine (powers Test Harness live monitor). */
@@ -1215,6 +1270,10 @@ export class ActivityState {
                 .filter(Boolean)
                 .join('+') || 'solo'
             })`
+          : 'idle',
+      featherWand:
+        this.featherWandPhase !== 'idle'
+          ? `${this.featherWandPhase}(${this.featherWandHolderId ?? '?'}->${this.featherWandCatId ?? '?'})`
           : 'idle',
     };
   }
@@ -1322,4 +1381,10 @@ export interface ActivityHost {
   teardownVrGameplay(agents: ActivityAgents): void;
   teardownRaniSwatMilo(agents: ActivityAgents, grid?: NavGrid): void;
   releaseRaniSwatRescuer(rescuer: 'raja' | 'billie' | 'kandy', agents: ActivityAgents): void;
+  teardownFeatherWand(
+    agents: ActivityAgents,
+    registry?: WorldRegistry,
+    callbacks?: ActivityCallbacks,
+    grid?: NavGrid
+  ): void;
 }

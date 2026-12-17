@@ -864,4 +864,27 @@ export const LIVING_ROOM_OBJECTS: Record<string, SmartObjectDef> = {
     ],
     needEffects: { fun: 20, energy: 6 },
   },
+
+  cat_feather_wand: {
+    defId: 'cat_feather_wand',
+    name: 'Cat Feather Stick Toy',
+    icon: '🪶',
+    category: 'pet',
+    footprint: { w: 1, h: 1 },
+    movable: true,
+    pickupable: true,
+    nonBlockingFloorProp: true,
+    interactionSlots: [
+      {
+        id: 'play_feather_wand',
+        label: '🪶 Tease Cat w/ Feather Stick',
+        approachOffset: { x: 0, z: 1 },
+        anchorOffset: { x: 0.5, z: 1.5, y: 0 },
+        facingYaw: Math.PI,
+        posture: 'stand',
+        allowedSpecies: ['human', 'dog'],
+      },
+    ],
+    needEffects: { fun: 24, social: 18 },
+  },
 };

@@ -297,6 +297,7 @@ const liveVfxState: ReplayVfxSnapshot = {
   miloCoweringUnderBlanket: false,
   miloCowerComforted: false,
   miloCowerElapsed: 0,
+  featherWandFloorVisible: true,
   bathTapActive: false,
   kitchenTapActive: false,
   toiletPeeActive: false,
@@ -1852,6 +1853,12 @@ function animate(): void {
         animateMiloCowerBlanket(blanketMesh, miloCowerElapsed, miloCowerComforted);
       }
     }
+  }
+  const featherWandFloorObj = worldRegistry.getAll().find((o) => o.def.defId === 'cat_feather_wand');
+  liveVfxState.featherWandFloorVisible = Boolean(featherWandFloorObj);
+  if (featherWandFloorObj) {
+    liveVfxState.featherWandFloorPos = worldRegistry.getWorldCenter(featherWandFloorObj);
+    liveVfxState.featherWandFloorRot = (-featherWandFloorObj.rotation * Math.PI) / 180;
   }
 
   // 3. Camera, Wall & Back-View Solid Furniture Cutaway, HUD & 3D Speech Bubble projection

@@ -108,7 +108,8 @@ export class DoorAndIntruderModule {
     grid: NavGrid,
     agents: ActivityAgents,
     allAgents: readonly CharacterAgent[],
-    callbacks: ActivityCallbacks
+    callbacks: ActivityCallbacks,
+    registry?: WorldRegistry
   ): void {
     const { kandy } = agents;
     if (!getSimConfig().interruptions.raniPreemptsKandyCasual) return;
@@ -155,17 +156,22 @@ export class DoorAndIntruderModule {
       this.host.releaseRaniSwatRescuer('kandy', agents);
       recordSimTrace('interrupt', '👑 Rani Door preempted Kandy comforting Milo');
     }
+    if (this.state.isAgentInFeatherWand('kandy')) {
+      this.host.teardownFeatherWand(agents, registry, callbacks, grid);
+      recordSimTrace('interrupt', '👑 Rani Door preempted Kandy Cat Feather Stick play');
+    }
   }
 
   private dispatchKandyToOpenDoorOut(
     grid: NavGrid,
     agents: ActivityAgents,
     allAgents: readonly CharacterAgent[],
-    callbacks: ActivityCallbacks
+    callbacks: ActivityCallbacks,
+    registry?: WorldRegistry
   ): boolean {
     const { kandy } = agents;
     if (this.state.toiletPhase !== 'idle') return false;
-    this.preemptKandyCasualForDoor(grid, agents, allAgents, callbacks);
+    this.preemptKandyCasualForDoor(grid, agents, allAgents, callbacks, registry);
     if (kandy.onStairs || kandy.isOutdoors || kandy.inScriptOverride) return false;
 
     const door = this.state.activeDoor;
@@ -480,7 +486,8 @@ export class DoorAndIntruderModule {
     if (
       (petId === 'milo' && s.raniSwatPhase !== 'idle') ||
       (petId === 'raja' && s.raniSwatRajaActive) ||
-      (petId === 'billie' && s.raniSwatBillieActive)
+      (petId === 'billie' && s.raniSwatBillieActive) ||
+      s.isAgentInFeatherWand(petId)
     ) {
       return true;
     }
@@ -750,7 +757,8 @@ export class DoorAndIntruderModule {
     autonomyEnabled: boolean,
     weather: WeatherKind,
     callbacks: ActivityCallbacks,
-    timeOfDay: TimeOfDay = 'afternoon'
+    timeOfDay: TimeOfDay = 'afternoon',
+    registry?: WorldRegistry
   ): void {
     const { kandy, rani } = agents;
 
@@ -808,7 +816,7 @@ export class DoorAndIntruderModule {
         this.state.doorPhase = 'summoning';
         this.state.doorHardTimeout = 36;
         this.state.doorReminderTimer = 7.5;
-        this.dispatchKandyToOpenDoorOut(grid, agents, allAgents, callbacks);
+        this.dispatchKandyToOpenDoorOut(grid, agents, allAgents, callbacks, registry);
       }
       return;
     }
@@ -830,7 +838,7 @@ export class DoorAndIntruderModule {
 
       // Now that Rani IS waiting at the door, summon Kandy as soon as he is free (never interrupting toilet/stairs!)
       if (raniHere && !this.state.kandySummonedForOut) {
-        if (!this.dispatchKandyToOpenDoorOut(grid, agents, allAgents, callbacks)) {
+        if (!this.dispatchKandyToOpenDoorOut(grid, agents, allAgents, callbacks, registry)) {
           this.state.doorReminderTimer -= dt;
           if (this.state.doorReminderTimer <= 0) {
             this.state.doorReminderTimer = 8.0;
@@ -1029,7 +1037,7 @@ export class DoorAndIntruderModule {
       if (!kandyAtDoor && !kandy.onStairs && this.state.toiletPhase === 'idle') {
         const shouldDispatch = autonomyEnabled || this.state.kandyRequestedForReturn;
         if (shouldDispatch) {
-          this.preemptKandyCasualForDoor(grid, agents, allAgents, callbacks);
+          this.preemptKandyCasualForDoor(grid, agents, allAgents, callbacks, registry);
         }
         if (shouldDispatch && !kandy.inScriptOverride) {
           if (kandy.getActiveSlot()) kandy.vacateActiveSlot(grid, allAgents);
@@ -1888,6 +1896,9 @@ export class DoorAndIntruderModule {
         (id === 'milo' || this.state.tugPartnerId === id)
       ) {
         this.host.teardownMiloTugRope(agents, registry, callbacks, grid);
+      }
+      if (this.state.isAgentInFeatherWand(id)) {
+        this.host.teardownFeatherWand(agents, registry, callbacks, grid);
       }
       if (
         this.state.bellyPhase !== 'idle' &&

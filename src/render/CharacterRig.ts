@@ -12,12 +12,15 @@ import type { ClassicRigRefs } from './classic/ClassicCharacterBuilders';
 import { getSparkleTexture, stdMat } from './classic/classicMaterials';
 import { getSharedGltfLoader } from './gltfAssetPool';
 import {
+  animateHeldCatFeatherWand,
   buildCoffeeMugMesh,
+  buildHeldCatFeatherWandMesh,
   buildKettleMesh,
   buildMiloBallMesh,
   buildMiloBlanketMesh,
   buildMiloTeddyMesh,
   buildMiloTugRopeMesh,
+  evaluateFeatherPlayCycle,
 } from './models/householdProps';
 import { buildOpenBookMesh, type BookGenre } from './models/arcadeAndBookshelf';
 import {
@@ -89,7 +92,8 @@ export type CarriedPropKind =
   | 'clean_dish'
   | 'smartphone'
   | 'vr_gear'
-  | 'vr_controllers';
+  | 'vr_controllers'
+  | 'feather_wand';
 export type KandyRoutineAction =
   | 'none'
   | 'pull_trousers_down'
@@ -121,7 +125,8 @@ export type KandyRoutineAction =
   | 'phone_put_away'
   | 'vr_put_on'
   | 'vr_play'
-  | 'vr_take_off';
+  | 'vr_take_off'
+  | 'feather_tease';
 export type MiloRoutineAction =
   | 'none'
   | 'teddy_hump'
@@ -133,7 +138,8 @@ export type MiloRoutineAction =
   | 'tug_dragged_upside_down'
   | 'sulk'
   | 'swat_recoil'
-  | 'blanket_cower';
+  | 'blanket_cower'
+  | 'feather_tease';
 export type CatRoutineAction =
   | 'none'
   | 'tp_bat'
@@ -148,7 +154,9 @@ export type CatRoutineAction =
   | 'belly_roll'
   | 'belly_roll_bliss'
   | 'affection_nuzzle'
-  | 'tug_pull';
+  | 'tug_pull'
+  | 'feather_pounce'
+  | 'feather_disdain';
 export type MjolnirMode = 'none' | 'carry' | 'raise';
 export type CostumeKind =
   | 'normal'
@@ -306,6 +314,8 @@ export class CharacterRig {
   private kandyHeldLeftVrHeadset: THREE.Group | null = null;
   private kandyHeldLeftVrCtrl: THREE.Group | null = null;
   private kandyHeldRightVrCtrl: THREE.Group | null = null;
+  private kandyHeldFeatherWand: THREE.Group | null = null;
+  private miloClassicHeldFeatherWand: THREE.Group | null = null;
   private readonly classicCigRestQuat = new THREE.Quaternion().setFromEuler(
     new THREE.Euler(1.374, 0.321, -0.019, 'XYZ')
   );
@@ -885,6 +895,20 @@ export class CharacterRig {
     }
     if (this.kandyHeldRightVrCtrl) {
       this.kandyHeldRightVrCtrl.visible = classicVrCtrls;
+    }
+    // Lazily mount Classic Cat Feather Stick Toy on anatomical right arm (`kandyArmLFore`, -X) to match 3D GLB!
+    const classicFeatherVisible =
+      this.carriedItem === 'feather_wand' || this.kandyAction === 'feather_tease';
+    if (this.kandyArmLFore && classicFeatherVisible && !this.kandyHeldFeatherWand) {
+      const wand = buildHeldCatFeatherWandMesh('kandy');
+      wand.name = 'ClassicKandy_HeldFeatherWand';
+      wand.position.set(0, -0.23, 0.025);
+      wand.rotation.set(0.32, 0, 0);
+      this.kandyArmLFore.add(wand);
+      this.kandyHeldFeatherWand = wand;
+    }
+    if (this.kandyHeldFeatherWand) {
+      this.kandyHeldFeatherWand.visible = classicFeatherVisible;
     }
     if (this.kandyHeldMug) {
       this.kandyHeldMug.visible =
@@ -2122,11 +2146,41 @@ export class CharacterRig {
               this.kandyArmRFore.rotation.set(-0.75, 0, 0.16);
             }
           }
+        } else if (this.kandyAction === 'feather_tease') {
+          // V2.58 Classic Kandy Cat Feather Stick Tease (anatomical right arm = `kandyArmLUpper/LFore` at -X!)
+          const { teaseSweep, baitAmt, whipAwayAmt } = evaluateFeatherPlayCycle(t);
+          const fig8 = Math.cos(t * 9.8) * 0.08 * (1 - baitAmt) * (1 - whipAwayAmt);
+          const jitter = Math.sin(t * 18.0) * 0.1 * baitAmt;
+          if (this.kandyTorso) {
+            this.kandyTorso.rotation.set(0.12 - whipAwayAmt * 0.1, teaseSweep * 0.06, 0);
+          }
+          if (this.kandyHead) {
+            this.kandyHead.rotation.set(
+              0.24 - whipAwayAmt * 0.24,
+              teaseSweep * 0.14 + whipAwayAmt * 0.1,
+              0
+            );
+          }
+          const baseUpperX = THREE.MathUtils.lerp(-0.66, -0.52, baitAmt);
+          const baseForeX = THREE.MathUtils.lerp(-0.48, -0.32, baitAmt);
+          this.kandyArmLUpper.rotation.set(
+            THREE.MathUtils.lerp(baseUpperX + fig8, -1.14, whipAwayAmt),
+            teaseSweep * 0.24 * (1 - whipAwayAmt * 0.4) + whipAwayAmt * 0.24,
+            THREE.MathUtils.lerp(0.12, 0.26, whipAwayAmt)
+          );
+          this.kandyArmLFore.rotation.set(
+            THREE.MathUtils.lerp(baseForeX - fig8 * 1.2, -0.68, whipAwayAmt),
+            (teaseSweep * 0.38 + jitter) * (1 - whipAwayAmt * 0.4) + whipAwayAmt * 0.3,
+            0
+          );
+          this.kandyArmRUpper.rotation.set(-0.18, 0, -0.14);
+          this.kandyArmRFore.rotation.set(-0.36, 0, 0);
         } else if (
           this.carriedItem === 'comic_book' ||
           this.carriedItem === 'it_manual' ||
           this.carriedItem === 'sport_book' ||
-          this.carriedItem === 'smartphone'
+          this.carriedItem === 'smartphone' ||
+          this.carriedItem === 'feather_wand'
         ) {
           this.kandyArmLUpper.rotation.set(-0.36, -0.06, 0.1);
           this.kandyArmLFore.rotation.set(-0.56, 0, -0.08);
@@ -2180,9 +2234,46 @@ export class CharacterRig {
       if (playBoost && isMoving && this.kandyTorso && this.kandyAction === 'none') {
         this.kandyTorso.rotation.x += 0.14;
       }
+
+      // Gravity-aligned live string physics on Classic Kandy's held Feather Wand (evaluated AFTER arm pose!)
+      if (this.kandyHeldFeatherWand && this.kandyHeldFeatherWand.visible) {
+        const teasing = this.kandyAction === 'feather_tease';
+        if (teasing) {
+          const { whipAwayAmt } = evaluateFeatherPlayCycle(this.kandyActionElapsed);
+          this.kandyHeldFeatherWand.rotation.set(
+            THREE.MathUtils.lerp(0.68, 0.16, whipAwayAmt),
+            0,
+            0
+          );
+        } else {
+          this.kandyHeldFeatherWand.rotation.set(0.55, 0, 0);
+        }
+        animateHeldCatFeatherWand(
+          this.kandyHeldFeatherWand,
+          teasing ? this.kandyActionElapsed : this.elapsed,
+          teasing,
+          'kandy'
+        );
+      }
     }
 
     // 3c. Milo Cartoonish Teddy-Hump & Celebratory Happy-Prance Animations!
+    if (this.characterId === 'milo' && this.quadHead) {
+      const miloFeatherVisible =
+        this.carriedItem === 'feather_wand' || this.miloAction === 'feather_tease';
+      if (miloFeatherVisible && !this.miloClassicHeldFeatherWand) {
+        const mWand = buildHeldCatFeatherWandMesh('milo');
+        mWand.name = 'ClassicMilo_HeldFeatherWand';
+        mWand.position.set(0, 0.025, 0.142);
+        mWand.scale.setScalar(0.82);
+        mWand.rotation.set(-0.34, 0, 0);
+        this.quadHead.add(mWand);
+        this.miloClassicHeldFeatherWand = mWand;
+      }
+      if (this.miloClassicHeldFeatherWand) {
+        this.miloClassicHeldFeatherWand.visible = miloFeatherVisible;
+      }
+    }
     if (this.characterId === 'milo' && this.scenePose === 'none' && this.quadBody && this.quadHead) {
       const mt = this.miloActionElapsed;
       if (this.miloAction === 'teddy_hump') {
@@ -2241,6 +2332,25 @@ export class CharacterRig {
         this.quadBody.position.y -= 0.07;
         this.quadBody.rotation.set(0.14, 0, 0);
         this.quadHead.rotation.set(0.38, Math.sin(mt * 1.4) * 0.08, 0.12);
+      } else if (this.miloAction === 'feather_tease') {
+        const { cycleT, teaseSweep, baitAmt, whipAwayAmt } = evaluateFeatherPlayCycle(mt);
+        const hopU = cycleT >= 2.2 && cycleT < 2.75 ? (cycleT - 2.2) / 0.55 : 0;
+        const hopArc = hopU > 0 ? Math.sin(hopU * Math.PI) : 0;
+        this.quadBody.position.y += hopArc * 0.075 - baitAmt * 0.022;
+        this.quadBody.rotation.set(
+          0.12 * baitAmt - hopArc * 0.14,
+          teaseSweep * 0.12,
+          teaseSweep * 0.06 - whipAwayAmt * 0.08
+        );
+        this.quadHead.rotation.set(
+          -0.14 + 0.12 * baitAmt - 0.56 * whipAwayAmt,
+          teaseSweep * 0.62 * (1 - whipAwayAmt * 0.35) + whipAwayAmt * 0.48,
+          teaseSweep * 0.14 - whipAwayAmt * 0.18
+        );
+        if (hopArc > 0.04) {
+          if (this.quadLegFL) this.quadLegFL.rotation.set(-0.45 * hopArc, 0, 0.1 * hopArc);
+          if (this.quadLegFR) this.quadLegFR.rotation.set(-0.45 * hopArc, 0, -0.1 * hopArc);
+        }
       } else if (this.miloAction === 'swat_recoil') {
         const rCycle = mt % 1.4;
         const tremor = Math.sin(mt * 42.0) * 0.05;
@@ -2267,6 +2377,29 @@ export class CharacterRig {
           if (this.quadLegFR) this.quadLegFR.rotation.set(-0.38 - pad * 0.28, 0, -0.1);
         }
       }
+    }
+    if (
+      this.characterId === 'milo' &&
+      this.miloClassicHeldFeatherWand &&
+      this.miloClassicHeldFeatherWand.visible
+    ) {
+      const teasing = this.miloAction === 'feather_tease';
+      if (teasing) {
+        const { whipAwayAmt } = evaluateFeatherPlayCycle(this.miloActionElapsed);
+        this.miloClassicHeldFeatherWand.rotation.set(
+          THREE.MathUtils.lerp(-0.2, -0.44, whipAwayAmt),
+          0,
+          0
+        );
+      } else {
+        this.miloClassicHeldFeatherWand.rotation.set(-0.2, 0, 0);
+      }
+      animateHeldCatFeatherWand(
+        this.miloClassicHeldFeatherWand,
+        teasing ? this.miloActionElapsed : this.elapsed,
+        teasing,
+        'milo'
+      );
     }
 
     // 3d. Cat Specialty Animations (Raja TP Unravel Bat, TP Snowstorm Pounce, Butt-Wiggle Laser Crouch & Rani Secret Swipe!)
@@ -2311,6 +2444,58 @@ export class CharacterRig {
         this.quadBody.rotation.set(0.14 * swipe, 0, 0);
         this.quadHead.rotation.set(0.28 * swipe, 0, 0);
         if (this.quadLegFL) this.quadLegFL.rotation.set(-0.98 * swipe, 0, -0.18 * swipe);
+      } else if (this.catAction === 'feather_pounce') {
+        const { cycleT, teaseSweep, baitAmt } = evaluateFeatherPlayCycle(ct);
+        if (cycleT < 1.45) {
+          this.quadBody.position.y -= 0.032;
+          this.quadBody.rotation.set(0.14, -teaseSweep * 0.08, 0);
+          this.quadHead.rotation.set(-0.16, -teaseSweep * 0.44, -teaseSweep * 0.08);
+          if (this.quadLegFL) this.quadLegFL.rotation.set(-0.18, 0, 0.05);
+          if (this.quadLegFR) this.quadLegFR.rotation.set(-0.18, 0, -0.05);
+        } else if (cycleT < 2.2) {
+          const wiggle = Math.sin(ct * 24.0) * baitAmt;
+          this.quadBody.position.y -= 0.062 * baitAmt;
+          this.quadBody.rotation.set(0.2 * baitAmt, wiggle * 0.16, wiggle * 0.16);
+          this.quadHead.rotation.set(-0.24 * baitAmt, -wiggle * 0.1, -wiggle * 0.06);
+          if (this.quadLegFL) this.quadLegFL.rotation.set(-0.34 * baitAmt, 0, 0.08);
+          if (this.quadLegFR) this.quadLegFR.rotation.set(-0.34 * baitAmt, 0, -0.08);
+          if (this.quadLegBL) this.quadLegBL.rotation.set(0.42 * baitAmt + wiggle * 0.14, 0, 0);
+          if (this.quadLegBR) this.quadLegBR.rotation.set(0.42 * baitAmt - wiggle * 0.14, 0, 0);
+        } else if (cycleT < 2.85) {
+          const pounceU = Math.max(0, Math.min(1, (cycleT - 2.24) / 0.56));
+          const arc = Math.sin(pounceU * Math.PI);
+          const pawSwipe = Math.sin(ct * 26.0) * 0.18 * arc;
+          this.quadBody.position.y += arc * 0.21;
+          this.quadBody.rotation.set(-0.28 * Math.sin(pounceU * Math.PI * 1.12), 0, 0);
+          this.quadHead.rotation.set(-0.32 * arc, 0, 0);
+          if (this.quadLegFL) this.quadLegFL.rotation.set(-1.18 * arc + pawSwipe, 0, 0.16 * arc);
+          if (this.quadLegFR) this.quadLegFR.rotation.set(-1.12 * arc - pawSwipe, 0, -0.16 * arc);
+          if (this.quadLegBL) this.quadLegBL.rotation.set(0.68 * arc, 0, 0.06);
+          if (this.quadLegBR) this.quadLegBR.rotation.set(0.68 * arc, 0, -0.06);
+        } else {
+          const u = (cycleT - 2.85) / 0.75;
+          const lookUp = Math.sin((1 - u) * Math.PI * 0.5);
+          this.quadBody.rotation.set(0, 0, 0);
+          this.quadHead.rotation.set(-0.3 * lookUp, Math.sin(u * Math.PI * 2) * 0.24, 0.08 * lookUp);
+        }
+      } else if (this.catAction === 'feather_disdain') {
+        const dCycle = ct % 3.2;
+        const smooth = (u: number) => {
+          const c = Math.max(0, Math.min(1, u));
+          return c * c * (3 - 2 * c);
+        };
+        if (dCycle < 0.95) {
+          const sniff = Math.sin((dCycle / 0.95) * Math.PI);
+          this.quadBody.rotation.set(0.06 * sniff, 0, 0);
+          this.quadHead.rotation.set(0.22 * sniff, Math.sin(ct * 8.0) * 0.05 * sniff, 0);
+        } else if (dCycle < 1.8) {
+          const turn = smooth((dCycle - 0.95) / 0.85);
+          this.quadBody.rotation.set(-0.08 * turn, 0.14 * turn, 0);
+          this.quadHead.rotation.set(-0.32 * turn, 0.95 * turn, -0.14 * turn);
+        } else {
+          this.quadBody.rotation.set(-0.08, 0.14, 0);
+          this.quadHead.rotation.set(-0.32, 0.95, -0.14);
+        }
       } else if (this.catAction === 'scold_swat') {
         // Queen Rani telling off & double-swatting Milo with her creamy front-left paw!
         const sCycle = ct % 2.0;
@@ -2751,6 +2936,7 @@ export class CharacterRig {
         catActionElapsed: this.catActionElapsed,
         miloAction: this.miloAction,
         miloActionElapsed: this.miloActionElapsed,
+        carriedItem: this.carriedItem,
         scenePose: this.scenePose,
         isGreekGoddess: this.isGreekGoddess,
         isToastedCrisp: this.isToastedCrisp,
@@ -3023,7 +3209,9 @@ export class CharacterRig {
           item === 'clean_dish' ||
           item === 'smartphone' ||
           item === 'vr_gear' ||
-          item === 'vr_controllers')) ||
+          item === 'vr_controllers' ||
+          item === 'feather_wand')) ||
+      (this.characterId === 'milo' && item === 'feather_wand') ||
       (this.descriptor.capabilities.hasBespokeKandyRoutines &&
         (item === 'kettle' ||
           item === 'coffee_mug' ||

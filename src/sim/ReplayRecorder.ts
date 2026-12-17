@@ -82,6 +82,9 @@ export interface ReplayVfxSnapshot {
   miloCoweringUnderBlanket?: boolean;
   miloCowerComforted?: boolean;
   miloCowerElapsed?: number;
+  featherWandFloorVisible?: boolean;
+  featherWandFloorPos?: Vec3;
+  featherWandFloorRot?: number;
   bathTapActive: boolean;
   bathTapPos?: Vec3;
   bathTapRot?: number;

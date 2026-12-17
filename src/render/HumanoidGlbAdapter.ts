@@ -10,7 +10,13 @@ import type {
   ScenePose,
 } from './CharacterRig';
 import { loadGltfShared } from './gltfAssetPool';
-import { buildCoffeeMugMesh, buildKettleMesh } from './models/householdProps';
+import {
+  animateHeldCatFeatherWand,
+  buildCoffeeMugMesh,
+  buildHeldCatFeatherWandMesh,
+  buildKettleMesh,
+  evaluateFeatherPlayCycle,
+} from './models/householdProps';
 import { buildOpenBookMesh, type BookGenre } from './models/arcadeAndBookshelf';
 import {
   buildBreadLoafMesh,
@@ -424,6 +430,7 @@ export class HumanoidGlbAdapter {
   private heldLeftVrHeadset: THREE.Group | null = null;
   private heldLeftVrCtrl: THREE.Group | null = null;
   private heldRightVrCtrl: THREE.Group | null = null;
+  private heldFeatherWand: THREE.Group | null = null;
   private readonly cigRestQuat = new THREE.Quaternion().setFromEuler(
     new THREE.Euler(0.35, -0.22, 0.2, 'XYZ')
   );
@@ -1335,6 +1342,15 @@ export class HumanoidGlbAdapter {
       rightVrCtrl.visible = false;
       anchor.add(rightVrCtrl);
       this.heldRightVrCtrl = rightVrCtrl;
+
+      // 9. V2.58 Held Articulated Cat Feather Stick Toy (right palm grip, rod extends +Z, 3-segment string + 5-feather plume hangs -Y!)
+      const featherWand = buildHeldCatFeatherWandMesh('kandy');
+      featherWand.name = 'GlbKandy_HeldFeatherWand';
+      featherWand.position.set(0, -0.004, 0.022);
+      featherWand.rotation.set(0.14, 0, 0);
+      featherWand.visible = false;
+      anchor.add(featherWand);
+      this.heldFeatherWand = featherWand;
     }
 
     // ---- LEFT HAND PROP (Toilet Paper during toilet_wipe) ----
@@ -2207,6 +2223,10 @@ export class HumanoidGlbAdapter {
     if (this.heldRightVrCtrl) {
       this.heldRightVrCtrl.visible = vrCtrlsVisible;
     }
+    if (this.heldFeatherWand) {
+      this.heldFeatherWand.visible =
+        p.carriedItem === 'feather_wand' || p.kandyAction === 'feather_tease';
+    }
 
     if (p.scenePose === 'none' && p.mjolnirMode === 'none' && !p.isSmoking) {
       const t = p.kandyActionElapsed;
@@ -2363,6 +2383,42 @@ export class HumanoidGlbAdapter {
           1,
           true
         );
+      } else if (p.kandyAction === 'feather_tease') {
+        // V2.58 Cat Feather Stick Tease: nimble wrist-flick figure-8 sweep -> low trembling bait ->
+        // EXPLOSIVE last-second high upward-back snatch-away right as the cat leaps through empty air!
+        const { teaseSweep, baitAmt, whipAwayAmt } = evaluateFeatherPlayCycle(t);
+        const figure8Lift = Math.cos(t * 9.8) * 0.07 * (1 - baitAmt) * (1 - whipAwayAmt);
+        const baitJitter = Math.sin(t * 18.0) * 0.09 * baitAmt;
+
+        // Playful relaxed forward lean -> amused lean-back chuckle on whip-away!
+        this.setBoneCharPose('Spine', 0.07 - whipAwayAmt * 0.06, teaseSweep * 0.04, 0, 0.92);
+        this.setBoneCharPose('Spine1', 0.12 - whipAwayAmt * 0.09, teaseSweep * 0.06, 0, 0.92);
+        this.setBoneCharPose('Neck', 0.08 - whipAwayAmt * 0.08, teaseSweep * 0.06, 0, 0.92);
+        this.setBoneCharPose(
+          'Head',
+          0.26 - whipAwayAmt * 0.24,
+          teaseSweep * 0.14 + whipAwayAmt * 0.1,
+          -whipAwayAmt * 0.06,
+          0.95
+        );
+        // Relaxed left arm at hip/side for natural balance
+        this.setBoneCharPose('LeftArm', -0.18, 0, 0.14, 0.9, true);
+        this.setBoneCharPose('LeftForeArm', -0.46, -0.06, 0.08, 0.9, true);
+
+        // Right arm: steady teasing shoulder + nimble wrist-flick sweep -> low bait dip -> crisp chest/chin-level whip-away!
+        // (Keeps both Kandy's face AND the soaring wand/feathers cleanly framed just above the leaping cat's paws!)
+        const baseArmX = THREE.MathUtils.lerp(-0.66, -0.52, baitAmt);
+        const baseForeX = THREE.MathUtils.lerp(-1.14, -0.88, baitAmt);
+        const rArmX = THREE.MathUtils.lerp(baseArmX + figure8Lift, -1.16, whipAwayAmt);
+        const rArmY = teaseSweep * 0.24 * (1 - whipAwayAmt * 0.5) + whipAwayAmt * 0.24;
+        const rArmZ = THREE.MathUtils.lerp(-0.12, -0.26, whipAwayAmt);
+        const rForeX = THREE.MathUtils.lerp(baseForeX - figure8Lift * 1.4, -1.78, whipAwayAmt);
+        const rForeY =
+          (teaseSweep * 0.44 + baitJitter) * (1 - whipAwayAmt * 0.4) + whipAwayAmt * 0.34;
+
+        this.setBoneCharPose('RightArm', rArmX, rArmY, rArmZ, 1, true);
+        this.setBoneCharPose('RightForeArm', rForeX, rForeY, -whipAwayAmt * 0.1, 1, true);
+        this.straightenRightWrist();
       } else if (p.kandyAction === 'clean_tp') {
         const sweep = Math.sin(t * 9.5);
         this.addBoneCharDelta('Spine1', 0.36 + Math.abs(sweep) * 0.08, 0, 0);
@@ -3040,7 +3096,8 @@ export class HumanoidGlbAdapter {
         p.carriedItem === 'clean_dish' ||
         p.carriedItem === 'smartphone' ||
         p.carriedItem === 'vr_gear' ||
-        p.carriedItem === 'vr_controllers'
+        p.carriedItem === 'vr_controllers' ||
+        p.carriedItem === 'feather_wand'
       ) {
         this.setBoneCharPose('RightArm', -0.34, 0.06, -0.1, 1, true);
         this.setBoneCharPose('RightForeArm', -1.32, 0.08, 0, 1, true);
@@ -3066,6 +3123,7 @@ export class HumanoidGlbAdapter {
       p.kandyAction === 'fill_kettle' ||
       p.kandyAction === 'spray_bottle' ||
       p.kandyAction === 'laser_pointer' ||
+      p.kandyAction === 'feather_tease' ||
       p.kandyAction === 'eat_meal' ||
       p.kandyAction === 'eat_lunch' ||
       p.kandyAction === 'reach_high_cupboard' ||
@@ -3283,7 +3341,11 @@ export class HumanoidGlbAdapter {
     } else if (p.isSmoking && p.smokePhase >= 0.44 && p.smokePhase <= 0.72) {
       targetMouthOpen = 0.22;
       targetMouthSmile = 0.08;
-    } else if (p.kandyAction === 'belly_rub' || p.kandyAction === 'comfort_milo') {
+    } else if (
+      p.kandyAction === 'belly_rub' ||
+      p.kandyAction === 'comfort_milo' ||
+      p.kandyAction === 'feather_tease'
+    ) {
       targetMouthSmile = 0.7;
     } else if (p.isThorCostume || p.isInAwe || p.playBoost) {
       targetMouthSmile = 0.45;
@@ -3298,6 +3360,23 @@ export class HumanoidGlbAdapter {
       if (ref.mouthOpenIdx >= 0) infl[ref.mouthOpenIdx] = this.smoothMouthOpen;
       if (ref.mouthSmileIdx >= 0) infl[ref.mouthSmileIdx] = this.smoothMouthSmile;
       if (ref.mouthSmileRightIdx >= 0) infl[ref.mouthSmileRightIdx] = this.smoothMouthSmile;
+    }
+
+    // 9b. Live Gravity-Aligned Cat Feather Wand String & Feather Plume Physics (evaluated AFTER final arm pose!)
+    if (this.heldFeatherWand && this.heldFeatherWand.visible) {
+      const teasing = p.kandyAction === 'feather_tease';
+      if (teasing) {
+        const { whipAwayAmt } = evaluateFeatherPlayCycle(p.kandyActionElapsed);
+        this.heldFeatherWand.rotation.set(THREE.MathUtils.lerp(0.24, -0.28, whipAwayAmt), 0, 0);
+      } else {
+        this.heldFeatherWand.rotation.set(0.08, 0, 0);
+      }
+      animateHeldCatFeatherWand(
+        this.heldFeatherWand,
+        teasing ? p.kandyActionElapsed : p.elapsed,
+        teasing,
+        'kandy'
+      );
     }
 
     // Keep world matrices crisp for socket world-position queries

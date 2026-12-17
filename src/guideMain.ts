@@ -691,6 +691,18 @@ const BEHAVIORS_DATA: readonly BehaviorCardData[] = [
     specialRule:
       'Strictly blocked at night (10 PM–8 AM) for autonomous triggers; Kandy only steps in to pat Milo when Raja isn’t already guarding him, and every rescuer releases independently if summoned away!',
   },
+  {
+    id: 'cat_feather_wand',
+    icon: '🪶',
+    title: 'Cat Feather Stick Tease & Last-Second Whip-Away',
+    category: 'Pet Play & Affection',
+    actors: ['kandy', 'milo', 'raja', 'billie', 'rani'],
+    description:
+      'Resting right beside Milo’s under-TV toys, ONLY Kandy (in his right hand) or Milo (clamped in his mouth!) can pick up the Cat Feather Stick Toy and wave its gravity-draped string & 5 colorful feathers in front of the nearest free cat! Cats drop into a low stalk and gyro-stabilized butt-wiggle before launching a ballistic pounce — only for Kandy or Milo to ALWAYS whip the feathers cleanly out of reach at the last instant!',
+    manualTrigger: 'Click the Cat Feather Stick Toy next to Milo’s toys, right-click Kandy or Milo’s pill, or SIM Studio Test Harness.',
+    specialRule:
+      'Cats can NEVER pick up the wand; Queen Rani stays selective (45% chance to indulge Kandy for a royal pounce) and ALWAYS refuses Milo with a chin-up 65° disdainful snub!',
+  },
 ];
 
 const VISITORS_DATA: readonly VisitorPreviewData[] = [

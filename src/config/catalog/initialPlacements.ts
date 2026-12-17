@@ -46,6 +46,8 @@ export const INITIAL_PLACEMENTS: InitialPlacement[] = [
   { instanceId: 'milo_blanket_1', defId: 'milo_blanket', floor: 0, x: 13, z: 0, rotation: 0 },
   { instanceId: 'milo_ball_1', defId: 'milo_ball', floor: 0, x: 14, z: 0, rotation: 0 },
   { instanceId: 'milo_tug_rope_1', defId: 'milo_tug_rope', floor: 0, x: 15, z: 0, rotation: 0 },
+  // V2.58 Cat Feather Stick Toy resting right beside Milo's toys (non-blocking so milo_tug_rope_1 approach stays open!)
+  { instanceId: 'cat_feather_wand_1', defId: 'cat_feather_wand', floor: 0, x: 15, z: 1, rotation: 0 },
 
   // Upstairs — Bathroom (Default starting suite matching user's layout screenshot!)
   { instanceId: 'bathroom_sink_1', defId: 'bathroom_sink', floor: 1, x: 0, z: 0, rotation: 0 },

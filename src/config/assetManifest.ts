@@ -99,6 +99,7 @@ export const FURNITURE_ASSET_MANIFEST: Record<string, FurnitureAssetEntry> = {
   milo_corner: { glbUrl: null },
   milo_blanket: { glbUrl: null },
   milo_tug_rope: { glbUrl: null },
+  cat_feather_wand: { glbUrl: null },
   cat_tree: { glbUrl: null },
   litter_tray: { glbUrl: null },
   kitchen_table: { glbUrl: null },

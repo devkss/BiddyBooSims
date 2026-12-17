@@ -62,7 +62,7 @@ export class ArcadeAndReadingModule {
       if (s.kitchenRefugees.has('kandy')) return true;
       if (s.mealPhase !== 'idle' || s.sinkWashPhase !== 'idle') return true;
       if (s.phoneScrollPhase !== 'idle' || s.vrPhase !== 'idle') return true;
-      if (s.raniSwatKandyActive) return true;
+      if (s.raniSwatKandyActive || s.isAgentInFeatherWand('kandy')) return true;
     }
     if (s.arcadePhase !== 'idle' && (s.arcadePlayer1 === agent || s.arcadePlayer2 === agent)) {
       return true;

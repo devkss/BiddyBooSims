@@ -282,6 +282,41 @@ export function buildCharacterPillActions(
             }),
         },
         {
+          id: 'kandy:feather_wand',
+          label: '🪶 Tease Cat w/ Feather Stick',
+          onClick: () =>
+            submitManualAction({
+              channel: 'kandy',
+              ownerLabel: kandy.displayName,
+              label: '🪶 Tease Cat w/ Feather Stick',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:feather_wand',
+              evaluate: () => {
+                if (
+                  !activityDirector.hasToyInWorldOrActiveRoutine('cat_feather_wand', worldRegistry)
+                ) {
+                  return 'drop';
+                }
+                return isAgentFree(kandy) && !activityDirector.isFeatherWandActive
+                  ? 'ready'
+                  : 'wait';
+              },
+              execute: () =>
+                activityDirector.triggerFeatherWandPlay(
+                  'kandy',
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks,
+                  { allowNapping: true }
+                ),
+              immediateToast: '🪶 Kandy is fetching the Cat Feather Stick to tease the nearest cat!',
+              droppedToast:
+                '🪶 No awake indoor cat is currently free to play (or the feather stick was removed).',
+            }),
+        },
+        {
           id: 'kandy:vr_play',
           label: '🥽 Play Meta Quest VR Headset',
           onClick: () =>
@@ -1490,6 +1525,37 @@ export function buildCharacterPillActions(
                 true
               ),
             immediateToast: '🐾 Milo flopped belly-up wiggling for baby-talk belly rubs!',
+          }),
+      },
+      {
+        id: 'milo:feather_wand',
+        label: '🪶 Wave Feather Stick for Cat',
+        onClick: () =>
+          submitManualAction({
+            channel: 'milo',
+            ownerLabel: milo.displayName,
+            label: '🪶 Wave Feather Stick',
+            agentIds: ['milo'],
+            dedupeKey: 'milo:feather_wand',
+            evaluate: () => {
+              if (!activityDirector.hasToyInWorldOrActiveRoutine('cat_feather_wand', worldRegistry)) {
+                return 'drop';
+              }
+              return isAgentFree(milo) && !activityDirector.isFeatherWandActive ? 'ready' : 'wait';
+            },
+            execute: () =>
+              activityDirector.triggerFeatherWandPlay(
+                'milo',
+                navGrid,
+                worldRegistry,
+                activityAgents,
+                agents,
+                activityCallbacks,
+                { allowNapping: true }
+              ),
+            immediateToast: '🪶 Milo is grabbing the Cat Feather Stick in his mouth to tease a cat!',
+            droppedToast:
+              '🪶 No awake indoor cat is currently free to play (or the feather stick was removed).',
           }),
       },
       {

@@ -40,6 +40,7 @@ export type RoutineKey =
   | 'phoneDoomScroll'
   | 'vrGameplay'
   | 'raniSwatMilo'
+  | 'featherWand'
   | 'setScenes'
   | 'ambientChat';
 
@@ -99,6 +100,7 @@ export interface RoutineDurationConfig {
   phoneScrollSec: number;
   vrPlaySec: number;
   miloCowerSec: number;
+  featherPlaySec: number;
 }
 
 export interface RoutineProbabilityConfig {
@@ -116,6 +118,8 @@ export interface RoutineProbabilityConfig {
   tugMiloWinChance: number;
   /** Chance Queen Rani chooses Back Door vs Front Door when not in Kitchen (`0..1`, default `0.50`). */
   raniBackDoorChance: number;
+  /** Chance selective Queen Rani indulges Kandy's Cat Feather Stick teasing (`0..1`, default `0.45`; Milo is ALWAYS refused with regal disdain!). */
+  featherRaniAcceptKandy: number;
 }
 
 export interface InterruptionRulesConfig {
@@ -225,6 +229,7 @@ export function createDefaultSimConfig(): SimConfig {
       phoneDoomScroll: { enabled: true, cooldownSec: 95 },
       vrGameplay: { enabled: true, cooldownSec: 145 },
       raniSwatMilo: { enabled: true, cooldownSec: 84 },
+      featherWand: { enabled: true, cooldownSec: 72 },
       setScenes: { enabled: true, cooldownSec: 115 },
       ambientChat: { enabled: true, cooldownSec: 20 },
     },
@@ -262,6 +267,7 @@ export function createDefaultSimConfig(): SimConfig {
       phoneScrollSec: 14.0,
       vrPlaySec: 16.0,
       miloCowerSec: 11.5,
+      featherPlaySec: 10.8,
     },
     probabilities: {
       toiletPooChance: 0.5,
@@ -271,6 +277,7 @@ export function createDefaultSimConfig(): SimConfig {
       tugAcceptRani: 0.44,
       tugMiloWinChance: 0.5,
       raniBackDoorChance: 0.5,
+      featherRaniAcceptKandy: 0.45,
     },
   };
 }
@@ -485,6 +492,7 @@ export function sanitizeSimConfig(raw: unknown): SimConfig {
     phoneScrollSec: readNum(dur, 'phoneScrollSec', def.durations.phoneScrollSec, 6.0, 40.0),
     vrPlaySec: readNum(dur, 'vrPlaySec', def.durations.vrPlaySec, 6.0, 40.0),
     miloCowerSec: readNum(dur, 'miloCowerSec', def.durations.miloCowerSec, 4.0, 30.0),
+    featherPlaySec: readNum(dur, 'featherPlaySec', def.durations.featherPlaySec, 3.6, 28.8),
   };
 
   cfg.probabilities = {
@@ -495,6 +503,13 @@ export function sanitizeSimConfig(raw: unknown): SimConfig {
     tugAcceptRani: readNum(prob, 'tugAcceptRani', def.probabilities.tugAcceptRani, 0, 1),
     tugMiloWinChance: readNum(prob, 'tugMiloWinChance', def.probabilities.tugMiloWinChance, 0, 1),
     raniBackDoorChance: readNum(prob, 'raniBackDoorChance', def.probabilities.raniBackDoorChance, 0, 1),
+    featherRaniAcceptKandy: readNum(
+      prob,
+      'featherRaniAcceptKandy',
+      def.probabilities.featherRaniAcceptKandy,
+      0,
+      1
+    ),
   };
 
   return cfg;

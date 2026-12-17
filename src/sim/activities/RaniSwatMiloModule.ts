@@ -142,7 +142,7 @@ export class RaniSwatMiloModule {
     if (s.bellyPhase !== 'idle' && s.bellyPetId === 'rani') return true;
     if (s.tugPhase !== 'idle' && s.tugPartnerId === 'rani') return true;
     if (s.laserPhase === 'rani_tease') return true;
-    if (s.raniSwatPhase !== 'idle') return true;
+    if (s.raniSwatPhase !== 'idle' || s.isAgentInFeatherWand('rani')) return true;
     return false;
   }
 
@@ -154,7 +154,7 @@ export class RaniSwatMiloModule {
     if (s.tugPhase !== 'idle') return true;
     if (s.bellyPhase !== 'idle' && (s.bellyPetId === 'milo' || s.bellyHelperId === 'milo')) return true;
     if (s.kitchenRefugees.has('milo')) return true;
-    if (s.raniSwatPhase !== 'idle') return true;
+    if (s.raniSwatPhase !== 'idle' || s.isAgentInFeatherWand('milo')) return true;
     return false;
   }
 
@@ -170,7 +170,7 @@ export class RaniSwatMiloModule {
     if (s.guardPhase !== 'idle' && s.guardThief?.id === 'raja') return false;
     if (s.bellyPhase !== 'idle' && (s.bellyPetId === 'raja' || s.bellyHelperId === 'raja')) return false;
     if (s.tugPhase !== 'idle' && s.tugPartnerId === 'raja') return false;
-    if (s.kitchenRefugees.has('raja')) return false;
+    if (s.kitchenRefugees.has('raja') || s.isAgentInFeatherWand('raja')) return false;
     return true;
   }
 
@@ -184,6 +184,7 @@ export class RaniSwatMiloModule {
     if (s.guardPhase !== 'idle' && s.guardThief?.id === 'billie') return false;
     if (s.bellyPhase !== 'idle' && (s.bellyPetId === 'billie' || s.bellyHelperId === 'billie')) return false;
     if (s.tugPhase !== 'idle' && s.tugPartnerId === 'billie') return false;
+    if (s.isAgentInFeatherWand('billie')) return false;
     return true;
   }
 
@@ -203,7 +204,7 @@ export class RaniSwatMiloModule {
     if (s.bellyPhase !== 'idle' && s.bellyHelperId === 'kandy') return false;
     if (s.guardPhase !== 'idle' && s.guardThief?.id === 'kandy') return false;
     if (s.kandyTidyingPropId !== null) return false;
-    if (s.kitchenRefugees.has('kandy')) return false;
+    if (s.kitchenRefugees.has('kandy') || s.isAgentInFeatherWand('kandy')) return false;
     return true;
   }
 

@@ -27,6 +27,7 @@ export const REPLAY_SAMPLE_INTERVAL_SEC = 1 / REPLAY_SAMPLE_HZ;
 export interface ReplayAgentSnapshot {
   id: CharacterRigId;
   visible: boolean;
+  offStreetHidden?: boolean;
   floor: FloorIndex;
   position: Vec3;
   yaw: number;
@@ -159,6 +160,8 @@ export interface ReplayVfxSnapshot {
   showerVfxRot?: number;
   gymRackDumbbellsOn?: boolean;
   gymRackKettlebellOn?: boolean;
+  lacyParcelCount?: number;
+  lacyParcelDropPos?: Vec3;
 }
 
 export interface ReplayFrame {

@@ -805,6 +805,18 @@ const BEHAVIORS_DATA: readonly BehaviorCardData[] = [
     specialRule:
       'Lifting Dumbbells or Kettlebell hides them from the rack in real time & 60s DVR Replay and ALWAYS restores them on interruption; if the Bathtub is removed in Build Mode, Kandy smoothly spin-changes back into fresh normal clothes at the Wardrobe.',
   },
+  {
+    id: 'collect_lacy_package',
+    icon: '📦',
+    title: 'Collect Lacey’s Package & Hallway Parcel Stack (+ Officer Billie Scan)',
+    category: 'Door & Garden',
+    actors: ['kandy', 'billie'],
+    description:
+      'A crisp text ping arrives from neighbour Lacey (“Hey Kandy! Courier dropped a parcel at my door — could you grab it please? 📦💕”)! Kandy pulls out his phone to reply, steps out the Front Door, walks South down the extended British pavement past the parked white BMW 335i E93, vanishes smoothly around the street bend to No. 33, and walks back cradling a taped cardboard parcel addressed to LACEY · NO. 33! Inside, he stacks up to 3 parcels neatly in the NE Front Door hallway corner until Lacey or Hope arrive to collect them — while Officer Billie occasionally trots over to sniff-inspect every new parcel for contraband!',
+    manualTrigger: 'Click the Front Door as Kandy/human, click the stacked parcels in the NE hallway corner, right-click Kandy’s pill → Collect Lacey’s Package / Clear Stack, or SIM Studio Test Harness.',
+    specialRule:
+      'Caps cleanly at 3 stacked parcels (synced to 60s DVR Replay & Build Mode fallback); never collides with the BMW, front gate, or Queen Rani’s Front Door service, and any mid-street interruption safely restores visibility indoors!',
+  },
 ];
 
 const VISITORS_DATA: readonly VisitorPreviewData[] = [

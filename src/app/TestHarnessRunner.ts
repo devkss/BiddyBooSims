@@ -59,7 +59,8 @@ export type HarnessScenarioId =
   | 'washing_machine_loop'
   | 'bathroom_freshen_up'
   | 'over_bath_shower'
-  | 'spare_room_gym_routine';
+  | 'spare_room_gym_routine'
+  | 'collect_lacy_package';
 
 export interface HarnessScenarioMeta {
   id: HarnessScenarioId;
@@ -269,6 +270,14 @@ export const HARNESS_SCENARIOS: readonly HarnessScenarioMeta[] = [
     description:
       'Stages Kandy upstairs with Milo & Raja in Bedroom 2: spin-changes into Gym Shorts, hits the Pilates Mat (with pet mat cameo!), lifts Dumbbells & Kettlebell, then auto-chains straight into an Over-Bath Hot Shower!',
   },
+  {
+    id: 'collect_lacy_package',
+    emoji: '📦',
+    title: 'Collect Lacey’s Package (+ Billie Scan)',
+    tag: 'Door',
+    description:
+      'Stages Kandy & Billie downstairs by the Front Door: Lacey texts Kandy, he replies, walks South down the British pavement, vanishes off-street briefly, returns cradling a 3D cardboard courier box, stacks it inside the door, and triggers Officer Billie’s security inspection!',
+  },
 ];
 
 const ROOM_ANCHOR_TILES: Record<HarnessRoomKey, TileCoord[]> = {
@@ -441,6 +450,7 @@ export class TestHarnessRunner {
     );
     d.activityDirector.clearDirtySink(d.activityCallbacks);
     d.activityDirector.clearDirtyHamper(d.activityCallbacks);
+    d.activityDirector.clearLacyParcelStack(d.activityCallbacks, true);
     d.activityDirector.resetWasherAndBedVisuals(d.activityCallbacks);
     d.activityCallbacks.setBathroomTPMessVFX?.(0, false);
     d.propManager.clearAllSuppressed();
@@ -490,7 +500,7 @@ export class TestHarnessRunner {
   }
 
   /**
-   * Executes one of the 20 curated multi-character / edge-case QA scenarios.
+   * Executes one of the 26 curated multi-character / edge-case QA scenarios.
    */
   runScenario(id: HarnessScenarioId, bellyPet: AffectionPetId = 'milo'): boolean {
     const d = this.deps;
@@ -1061,6 +1071,30 @@ export class TestHarnessRunner {
         );
         return ok;
       }
+
+      case 'collect_lacy_package': {
+        d.setFloorMode('downstairs');
+        d.setTimeMode('afternoon');
+        if (d.activityDirector.lacyParcelCount >= 3) {
+          d.activityDirector.clearLacyParcelStack(d.activityCallbacks, true);
+        }
+        place(kandy, { floor: 0, x: 21, z: 3 });
+        place(billie, { floor: 0, x: 18, z: 4 });
+        const ok = d.activityDirector.triggerLacyParcelCollection(
+          d.navGrid,
+          d.worldRegistry,
+          d.activityAgents,
+          d.agents,
+          d.activityCallbacks,
+          { actor: kandy, force: true }
+        );
+        d.focusCharacter('kandy');
+        recordSimTrace('harness', '📦 Scenario: Collect Lacey’s Package (+ Officer Billie Inspection)');
+        d.showToast(
+          '📱 Lacey texted Kandy! Watch him stroll South down the pavement & stack her parcel by the Front Door!'
+        );
+        return ok;
+      }
     }
   }
 
@@ -1495,6 +1529,16 @@ export class TestHarnessRunner {
         break;
       case 'gymRoutine':
         ok = d.activityDirector.triggerGymRoutine(
+          d.navGrid,
+          d.worldRegistry,
+          d.activityAgents,
+          d.agents,
+          d.activityCallbacks,
+          { actor: kandy, force: true }
+        );
+        break;
+      case 'lacyParcel':
+        ok = d.activityDirector.triggerLacyParcelCollection(
           d.navGrid,
           d.worldRegistry,
           d.activityAgents,

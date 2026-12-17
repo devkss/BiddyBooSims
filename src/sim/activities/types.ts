@@ -159,6 +159,8 @@ export interface ActivityCallbacks {
   ) => void;
   /** V2.64 Optional callback to toggle Bedroom 2 Gym Weights Rack dumbbells & kettlebell props while lifted */
   setGymRackPropsVisible?: (dumbbellsOnRack: boolean, kettlebellOnRack: boolean) => void;
+  /** V2.65 Optional callback to update Neighbour Lacy's stacked courier parcels (0..3 boxes) beside Front Door */
+  setLacyParcelStackVFX?: (count: number, pos?: { x: number; y: number; z: number }) => void;
 }
 
 export type DoorServicePhase =
@@ -577,6 +579,22 @@ export type GymRoutinePhase =
   | 'kettlebell_swings';
 
 export type GymPetCameoPhase = 'idle' | 'approaching' | 'helping';
+
+export type LacyParcelPhase =
+  | 'idle'
+  | 'phone_pull_out'
+  | 'phone_reply'
+  | 'phone_put_away'
+  | 'to_front_door_out'
+  | 'stepping_out'
+  | 'walk_south_pavement'
+  | 'away_at_lacy'
+  | 'walk_north_pavement'
+  | 'stepping_in'
+  | 'to_parcel_stack'
+  | 'placing_parcel';
+
+export type LacyBillieCameoPhase = 'idle' | 'approaching' | 'inspecting';
 
 export type ExteriorDoorKind = 'front' | 'back';
 
@@ -1272,6 +1290,19 @@ export class ActivityState {
   gymPetCameoTimer = 0;
   gymPetCameoSpoken = false;
 
+  // V2.65 Collect Lacy's Package (SMS -> South Pavement -> Smooth Off-Street Pickup -> 0..3 Stacked Parcels + Billie Security Inspection!)
+  lacyParcelPhase: LacyParcelPhase = 'idle';
+  lacyParcelAgent: CharacterAgent | null = null;
+  lacyParcelTimer = 0;
+  lacyParcelHardTimeout = 0;
+  lacyParcelWaypointIdx = 0;
+  lacyParcelCount = 0;
+  lacyParcelDropPos: { x: number; y: number; z: number } | null = null;
+  lacyParcelCooldown = 175;
+  lacyBillieCameoPhase: LacyBillieCameoPhase = 'idle';
+  lacyBillieCameoTimer = 0;
+  lacyBillieCameoSpoken = false;
+
   /** Returns true if `agentId` is currently holding/waving or playing with the Cat Feather Stick Toy. */
   isAgentInFeatherWand(agentId: string): boolean {
     return (
@@ -1357,6 +1388,7 @@ export class ActivityState {
     this.sinkHygieneCooldown = Math.max(this.sinkHygieneCooldown, b + 16.5);
     this.showerCooldown = Math.max(this.showerCooldown, b + 17.0);
     this.gymCooldown = Math.max(this.gymCooldown, b + 17.5);
+    this.lacyParcelCooldown = Math.max(this.lacyParcelCooldown, b + 18.0);
   }
 
   getAutoCooldownSnapshot(): Record<string, number> {
@@ -1397,6 +1429,7 @@ export class ActivityState {
       bathroomSinkHygiene: this.sinkHygieneCooldown,
       showerRoutine: this.showerCooldown,
       gymRoutine: this.gymCooldown,
+      lacyParcel: this.lacyParcelCooldown,
     };
   }
 
@@ -1438,6 +1471,7 @@ export class ActivityState {
     this.sinkHygieneCooldown = 0;
     this.showerCooldown = 0;
     this.gymCooldown = 0;
+    this.lacyParcelCooldown = 0;
   }
 
   /** Live phase snapshot for every household routine (powers Test Harness live monitor). */
@@ -1551,6 +1585,12 @@ export class ActivityState {
         this.gymPhase !== 'idle'
           ? `${this.gymPhase}${this.gymPetCameoPhase !== 'idle' ? `+${this.gymPetCameoId}` : ''}`
           : 'idle',
+      lacyParcel:
+        this.lacyParcelPhase !== 'idle'
+          ? `${this.lacyParcelPhase}(${this.lacyParcelCount}/3)`
+          : this.lacyParcelCount > 0
+            ? `stacked(${this.lacyParcelCount}/3)`
+            : 'idle',
     };
   }
 }
@@ -1697,6 +1737,12 @@ export interface ActivityHost {
     allAgents?: readonly CharacterAgent[]
   ): void;
   teardownGymRoutine(
+    agents: ActivityAgents,
+    callbacks?: ActivityCallbacks,
+    grid?: NavGrid,
+    allAgents?: readonly CharacterAgent[]
+  ): void;
+  teardownLacyParcel(
     agents: ActivityAgents,
     callbacks?: ActivityCallbacks,
     grid?: NavGrid,

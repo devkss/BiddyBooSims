@@ -19,6 +19,7 @@ import { DoorAndIntruderModule } from './activities/DoorAndIntruderModule';
 import { FeatherWandModule } from './activities/FeatherWandModule';
 import { GardenLivingModule } from './activities/GardenLivingModule';
 import { GymRoutineModule } from './activities/GymRoutineModule';
+import { LacyParcelModule } from './activities/LacyParcelModule';
 import { KandyRoutinesModule } from './activities/KandyRoutinesModule';
 import { MealAndKitchenModule } from './activities/MealAndKitchenModule';
 import { MiloAndTidyModule } from './activities/MiloAndTidyModule';
@@ -105,6 +106,8 @@ import {
   type ShowerRoutinePhase,
   type GymRoutinePhase,
   type GymPetCameoPhase,
+  type LacyParcelPhase,
+  type LacyBillieCameoPhase,
 } from './activities/types';
 import type { CharacterAgent } from './CharacterAgent';
 import type { NavGrid } from './NavGrid';
@@ -169,6 +172,8 @@ export type {
   ShowerRoutinePhase,
   GymRoutinePhase,
   GymPetCameoPhase,
+  LacyParcelPhase,
+  LacyBillieCameoPhase,
 };
 
 /**
@@ -197,6 +202,7 @@ export class HouseholdActivityDirector {
   private readonly wardrobeAndLaundry: WardrobeAndLaundryModule;
   private readonly bathroomHygiene: BathroomHygieneModule;
   private readonly gymRoutine: GymRoutineModule;
+  private readonly lacyParcel: LacyParcelModule;
   private lastRegistry: WorldRegistry | null = null;
 
   constructor(leases: AgentLeaseManager = new AgentLeaseManager()) {
@@ -274,6 +280,8 @@ export class HouseholdActivityDirector {
         this.bathroomHygiene.teardownShowerRoutine(callbacks, grid, allAgents),
       teardownGymRoutine: (agents, callbacks, grid, allAgents) =>
         this.gymRoutine.teardownGymRoutine(agents, callbacks, grid, allAgents, true),
+      teardownLacyParcel: (agents, callbacks, grid, allAgents) =>
+        this.lacyParcel.teardownLacyParcel(agents, callbacks, grid, allAgents),
       triggerShowerRoutine: (grid, registry, agents, allAgents, callbacks, opts) =>
         this.bathroomHygiene.triggerShowerRoutine(grid, registry, agents, allAgents, callbacks, opts),
       triggerClothesChange: (grid, registry, agents, allAgents, callbacks, targetOutfit, actor, timeOfDay) =>
@@ -307,6 +315,7 @@ export class HouseholdActivityDirector {
     this.wardrobeAndLaundry = new WardrobeAndLaundryModule(this.state);
     this.bathroomHygiene = new BathroomHygieneModule(this.state, host);
     this.gymRoutine = new GymRoutineModule(this.state, host);
+    this.lacyParcel = new LacyParcelModule(this.state);
   }
 
   get leases(): AgentLeaseManager {
@@ -528,6 +537,44 @@ export class HouseholdActivityDirector {
     opts?: { actor?: CharacterAgent; force?: boolean }
   ): boolean {
     return this.gymRoutine.triggerGymRoutine(grid, registry, agents, allAgents, callbacks, opts);
+  }
+
+  get lacyParcelPhase(): LacyParcelPhase {
+    return this.state.lacyParcelPhase;
+  }
+
+  get lacyParcelCount(): number {
+    return this.state.lacyParcelCount;
+  }
+
+  get lacyBillieCameoPhase(): LacyBillieCameoPhase {
+    return this.state.lacyBillieCameoPhase;
+  }
+
+  isAgentInLacyParcel(agentId: string): boolean {
+    return this.lacyParcel.isAgentInLacyParcel(agentId);
+  }
+
+  triggerLacyParcelCollection(
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks,
+    opts?: { actor?: CharacterAgent; force?: boolean }
+  ): boolean {
+    return this.lacyParcel.triggerLacyParcelCollection(
+      grid,
+      registry,
+      agents,
+      allAgents,
+      callbacks,
+      opts
+    );
+  }
+
+  clearLacyParcelStack(callbacks?: ActivityCallbacks, silent = false): number {
+    return this.lacyParcel.clearLacyParcelStack(callbacks, silent);
   }
 
   triggerChangeBedSheets(
@@ -1129,6 +1176,7 @@ export class HouseholdActivityDirector {
     this.bathroomHygiene.teardownSinkHygiene(callbacks, grid, allAgents);
     this.bathroomHygiene.teardownShowerRoutine(callbacks, grid, allAgents);
     this.gymRoutine.teardownGymRoutine(agents, callbacks, grid, allAgents, true);
+    this.lacyParcel.teardownLacyParcel(agents, callbacks, grid, allAgents);
     this.state.tvPowerMode = 'sports';
     this.state.pendingRaniDoorOut = null;
     this.state.pendingBilliePraises = [];
@@ -1143,6 +1191,9 @@ export class HouseholdActivityDirector {
     }
     if (this.bathroomHygiene.isAgentInShowerPrivacy(agentId)) {
       return '🚿 In the middle of a hot shower — privacy please!';
+    }
+    if (this.lacyParcel.isRunnerOutdoors() && this.state.lacyParcelAgent?.id === agentId) {
+      return '📦 Collecting Lacey’s parcel from down the street!';
     }
     if (agentId !== 'billie' && this.state.kitchenRefugees.has(agentId)) {
       return '🙀 Too spooked by the Ginger Intruder right now!';
@@ -1278,6 +1329,16 @@ export class HouseholdActivityDirector {
     }
     if (this.state.gymPetCameoPhase !== 'idle' && this.state.gymPetCameoId === agentId) {
       this.gymRoutine.releasePetCameo(agents, grid, allAgents);
+    }
+    if (
+      this.state.lacyParcelPhase !== 'idle' &&
+      this.state.lacyParcelAgent?.id === agentId &&
+      !this.lacyParcel.isRunnerOutdoors()
+    ) {
+      this.lacyParcel.teardownLacyParcel(agents, callbacks, grid, allAgents);
+    }
+    if (this.state.lacyBillieCameoPhase !== 'idle' && agentId === 'billie') {
+      this.lacyParcel.releaseBillieCameo(agents, grid, allAgents);
     }
 
     if (agentId === 'kandy') {
@@ -1482,6 +1543,16 @@ export class HouseholdActivityDirector {
       involved.has(this.state.gymPetCameoId)
     ) {
       this.gymRoutine.releasePetCameo(agents, grid, allAgents);
+    }
+    if (
+      this.state.lacyParcelPhase !== 'idle' &&
+      this.state.lacyParcelAgent &&
+      involved.has(this.state.lacyParcelAgent.id as SceneParticipantId)
+    ) {
+      this.lacyParcel.teardownLacyParcel(agents, callbacks, grid, allAgents);
+    }
+    if (this.state.lacyBillieCameoPhase !== 'idle' && involved.has('billie')) {
+      this.lacyParcel.releaseBillieCameo(agents, grid, allAgents);
     }
 
     if (involved.has('kandy')) {
@@ -2503,6 +2574,16 @@ export class HouseholdActivityDirector {
       callbacks
     );
     this.gymRoutine.update(
+      dt,
+      grid,
+      registry,
+      agents,
+      allAgents,
+      allowAuto,
+      timeOfDay,
+      callbacks
+    );
+    this.lacyParcel.update(
       dt,
       grid,
       registry,

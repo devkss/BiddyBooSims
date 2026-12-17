@@ -81,6 +81,7 @@ const ROUTINE_CONTROL_LIST: readonly RoutineControlMeta[] = [
   { key: 'bathroomSinkHygiene', emoji: '🪥', label: 'Wash Face & Brush Teeth (Vanity Sink)', who: 'Kandy / Humans', cooldownKey: 'bathroomSinkHygiene' },
   { key: 'showerRoutine', emoji: '🚿', label: 'Over-Bath Hot Shower (Pixel Blur)', who: 'Kandy / Humans', cooldownKey: 'showerRoutine' },
   { key: 'gymRoutine', emoji: '🏋️', label: 'Spare Room Gym → Post-Workout Shower', who: 'Kandy / Humans (+Pets)', cooldownKey: 'gymRoutine' },
+  { key: 'lacyParcel', emoji: '📦', label: 'Collect Lacey’s Package (Stack 0–3)', who: 'Kandy (+Billie)', cooldownKey: 'lacyParcel' },
   { key: 'setScenes', emoji: '🔨', label: 'Auto Hammer Set Scenes', who: 'All 5 Cast', cooldownKey: 'setScenes' },
   { key: 'ambientChat', emoji: '💬', label: 'Ambient Bio Banter', who: 'Co-Located Cast', cooldownKey: 'ambientChat' },
 ];
@@ -198,6 +199,7 @@ const DURATION_SLIDERS: ReadonlyArray<{
   { key: 'showerSec', label: '🚿 Over-Bath Hot Shower Length', min: 3, max: 25, step: 0.5 },
   { key: 'gymPilatesSec', label: '🧘 Spare Room Pilates Mat Flow', min: 1.5, max: 25, step: 0.5 },
   { key: 'gymWeightsSec', label: '🏋️ Dumbbells & Kettlebell Set', min: 1.5, max: 25, step: 0.5 },
+  { key: 'lacyParcelAwaySec', label: '📦 Lacey Off-Street Pickup Wait', min: 0.8, max: 12, step: 0.2 },
 ];
 
 const PROBABILITY_SLIDERS: ReadonlyArray<{

@@ -1,8 +1,8 @@
-# BiddyBooSims 3D — Master Project Bible (Living Edition — V2.64)
+# BiddyBooSims 3D — Master Project Bible (Living Edition — V2.65)
 
 > [!NOTE]
-> **Living Document Status (`V2.64`)**: Phases 0, 1, 2, Phase 4, the **Phase 3 Human Visitors Foundation**, ALL **4 Milestones of the Living House Expansion (`V2.50`–`V2.53`)**, **V2.54**–**V2.58**, **V2.59 (M1 — Rig Inspector & Foundations)**, **V2.60 (M2 — Human Quirks & Animated TV/Arcade/PC Screens)**, **V2.61 (M3 — Bigger Wardrobe & Washing Basket)**, **V2.62 (M4 — Change Bed Sheets w/ 5 UK Palettes + Animated Kitchen Washing Machine Laundry Loop)**, **V2.63 (M5 — Upstairs Bathroom Hygiene: Wash Face, Brush Teeth & Over-Bath Hot Shower w/ 36-tile Sims Pixel Privacy Blur, Spray & Steam VFX)**, and **V2.64 (M6 — Bedroom 2 Spare Room Furnishings: Oak Small Single Bed, non-blocking Pilates Mat & Dumbbells/Kettlebell Rack + Full Chained Gym Routine → Post-Workout Shower w/ Milo/Raja Pilates Cameo)** are **built and tested (`42` Vitest suites)**.
-> **Phase 3 (Live Human Visitor Arrivals & Paired Visits)** is next — all structural registries, parametric 3D rigs, sparse replay, sleep bubbles, and chat discovery seams are now live and verified; see Section 3 for the locked-in visitor canon & rules, and see [BEHAVIORS_AND_SCENES.md](BEHAVIORS_AND_SCENES.md) or the interactive **`guide.html`** visual infographic for the complete trigger-by-trigger reference.
+> **Living Document Status (`V2.65`)**: Phases 0, 1, 2, Phase 4, the **Phase 3 Human Visitors Foundation**, ALL **4 Milestones of the Living House Expansion (`V2.50`–`V2.53`)**, **V2.54**–**V2.58**, and ALL **7 Pre-Visitors Master Roadmap Milestones (`M1`–`M7`, `V2.59`–`V2.65`)** — including **V2.59 (M1 — Rig Inspector & Foundations)**, **V2.60 (M2 — Human Quirks & Animated TV/Arcade/PC Screens)**, **V2.61 (M3 — Bigger Wardrobe & Washing Basket)**, **V2.62 (M4 — Change Bed Sheets w/ 5 UK Palettes + Animated Kitchen Washing Machine Laundry Loop)**, **V2.63 (M5 — Upstairs Bathroom Hygiene: Wash Face, Brush Teeth & Over-Bath Hot Shower w/ 36-tile Sims Pixel Privacy Blur)**, **V2.64 (M6 — Bedroom 2 Spare Room Furnishings + Full Chained Gym Routine → Post-Workout Shower)**, and **V2.65 (M7 — Collect Lacey's Package via Extended South Pavement + 0..3 NE Hallway Stack + Officer Billie Parcel Security Scan + Final `species === 'human'` Visitor Audit)** — are **built and tested (`43` Vitest suites)**.
+> **Phase 3 (Live Human Visitor Arrivals & Paired Visits)** is next — every shared household routine (`ObjectMenuRegistry`, Arcade, Books, TV/2P Gaming, Wardrobe, Laundry, Bathroom Hygiene, Over-Bath Shower, Gym & Lacey Parcel) is now verified visitor-ready (`species === 'human'`); see Section 3 for the locked-in visitor canon & rules, and see [BEHAVIORS_AND_SCENES.md](BEHAVIORS_AND_SCENES.md) or the interactive **`guide.html`** visual infographic for the complete trigger-by-trigger reference.
 
 ---
 
@@ -10,7 +10,7 @@
 
 ### Origin & Evolution
 - **Classic Edition (`www.biddyboo.co.uk` — safely parked at `V1.24` in `BiddyBooCoUK`)**: Started as a 2D Saturday-morning cartoon cutaway screensaver and grew into a beloved living-house sim.
-- **3D Dollhouse Edition (`BiddyBooSims`, currently `V2.64`)**: A clean-slate **Vite + TypeScript + Three.js (`0.174`)** 3D *Sims*-inspired living dollhouse focused tightly on Kandy's real-life 2-floor home, pets, and upcoming visitors — deploying 100% statically to GitHub Pages.
+- **3D Dollhouse Edition (`BiddyBooSims`, currently `V2.65`)**: A clean-slate **Vite + TypeScript + Three.js (`0.174`)** 3D *Sims*-inspired living dollhouse focused tightly on Kandy's real-life 2-floor home, pets, and upcoming visitors — deploying 100% statically to GitHub Pages.
 
 ### Implemented Technical Pillars
 1. **2-Floor L-Shaped 3D Cutaway Dollhouse (`12.5m × 7.0m`, `0.5m` Tile Grid)**:
@@ -25,7 +25,7 @@
    - **Build / Move Mode** (`BuildModeTool` + searchable Catalog + `LayoutStorage` with declarative versioned migrations) updates the NavGrid live and persists edits across tabs via `localStorage`.
    - **Manual Action Queue** (`ManualActionQueue`): Any user-requested action queues next in FIFO order when a character is busy instead of being silently dropped.
 4. **Modular Simulation & VFX Architecture (`Phase 4 / V2.31+`)**:
-   - `HouseholdActivityDirector` coordinates 14 clean domain modules with shared atomic `ActivityState`:
+   - `HouseholdActivityDirector` coordinates 17 clean domain modules with shared atomic `ActivityState`:
      - `DoorAndIntruderModule` (Queen Rani Front/Back Door Service, Back Door Cat Flap garden trips with patio snoozing & lawn rolls, Ginger Intruder & Officer Billie Police Halo)
      - `KandyRoutinesModule` (Smoke Break, 50/50 Toilet Routine, Full Coffee Routine)
      - `MiloAndTidyModule` (Milo Night/Morning Blanket, Protective Toy Guard, Cat Surface Knock-Offs & Kandy Tidy-Up)
@@ -40,6 +40,9 @@
      - `FeatherWandModule` (Cat Feather Stick Toy `cat_feather_wand` beside Milo's toys — ONLY Kandy in hand or Milo clamped in jaws may lift & wave it for the nearest cat; lockstep stalk → butt-wiggle → ballistic pounce & last-second whip-away; selective Queen Rani for Kandy, ALWAYS 65° regal disdain for Milo!)
      - `TvGamingAndQuirksModule` (Live Wall TV 5-channel watching, 1P/2P Sofa Console Gaming on the unified 6 Hz `AnimatedScreenController`, pet TV reactions, and 5 human micro-idle quirks including real off-face glasses polishing!)
      - `WardrobeAndLaundryModule` (11-outfit `CharacterOutfitSystem` across GLB & Classic rigs, Bedroom 1 Wardrobe spin-change + sparkle puff -> Washing Basket `washing_basket_1`, Bedroom 1 Change Bed Sheets cycling 5 UK duvet palettes + Queen Rani inspection cameo, and Full Kitchen Washing Machine Laundry Loop with hinged glass porthole, spinning sudsy drum, Raja/Billie hypnosis cameo & Bedroom 1 Dresser put-away — all synced to 60s DVR Replay!)
+     - `BathroomHygieneModule` (Upstairs Oak Vanity Sink wash face & brush teeth + Over-Bath Hot Shower with 36-tile animated Sims Pixel Privacy Blur, falling water spray, rising steam, shower singing, fresh spin-change & hamper toss — Tier-1 uninterruptible privacy lock!)
+     - `GymRoutineModule` (Bedroom 2 Spare Room Pilates Mat + Dumbbells & Kettlebell Rack workout with Milo/Raja Pilates cameo, live rack prop hiding, and seamless auto-chaining into Post-Workout Hot Shower!)
+     - `LacyParcelModule` (Lacey's SMS parcel errand via Front Door & extended South British pavement past the parked white BMW 335i E93, smooth off-street vanish/reappear, 0..3 stacked courier parcels at NE hallway corner `(24, 0)` with Build Mode fallback & Clear Stack simulation, plus Officer Billie's parcel security scan cameo!)
    - `PetBehaviorDirector` handles Billie's Bowl Guardian & Raja+Milo Best-Pals Tag Zoomies.
    - `SetSceneDirector` (`scenes/hammerScenes.ts`) orchestrates full-cast choreographed Set Scenes with smooth gather, camera lock (freeable with `Esc`), VFX, and staggered post-scene cooldown grace.
    - `AgentLeaseManager` (`LOCK_PRIORITY`) arbitrates exclusive script ownership across `HouseholdActivityDirector`, `PetBehaviorDirector`, and `SetSceneDirector`, preventing cross-routine lock-stealing, preserving mid-staircase climbs via `CharacterAgent.releaseScriptSafely()`, and yielding autonomous Tier 4 starts whenever Tier 3 `ManualActionQueue` has a queued player command.
@@ -157,5 +160,5 @@ Keep every character's exact visual identity, markings, accessories, scale, and 
 | **Phase 0** | 2-floor cutaway shell, A\* multi-floor nav, Build/Move Mode, starter rigs | ✅ **Complete** |
 | **Phase 1** | Full 2-floor furnishing (49 default objects + 13 tabletop props), Catalog, persistent LayoutStorage migrations | ✅ **Complete** |
 | **Phase 2** | Full 5-star 3D GLB Cast + Ginger Intruder, 5 Hero Costume GLBs, 5 Thor's Hammer Set Scenes, 36+ Household & Outdoor Routines | ✅ **Complete (`V2.37`)** |
-| **Phase 4 (Core Polish & Pre-Visitors Living Household)** | UK Clock/Weather, Web Audio SoundEngine, 60s 3D DVR Instant Replay & Clickable Log, Manual Action Queue, Fixed 4-Light + Meshopt + Instanced Perf, Mobile/Tablet Landscape Side-Rails & PWA, `AgentLeaseManager` & Stair-Safe Teardowns, Admin Gate, Rig & Action Inspector, 11-Outfit Wardrobe & Laundry Loop, Bathroom Hygiene & Over-Bath Shower, Bedroom 2 Spare Room & Gym Routine, Priority Rules Guide & Live SIM Studio / Test Harness | ✅ **Complete (`V2.64`)** |
+| **Phase 4 (Core Polish & Pre-Visitors Living Household)** | UK Clock/Weather, Web Audio SoundEngine, 60s 3D DVR Instant Replay & Clickable Log, Manual Action Queue, Fixed 4-Light + Meshopt + Instanced Perf, Mobile/Tablet Landscape Side-Rails & PWA, `AgentLeaseManager` & Stair-Safe Teardowns, Admin Gate, Rig & Action Inspector, 11-Outfit Wardrobe & Laundry Loop, Bathroom Hygiene & Over-Bath Shower, Bedroom 2 Spare Room & Gym Routine, Collect Lacey's Package + Billie Parcel Scan, Final `species === 'human'` Visitor Audit, Priority Rules Guide & Live SIM Studio / Test Harness | ✅ **Complete (`V2.65`)** |
 | **Phase 3** | Composable 3D Human Visitors (`Max, Suky, Lacey, Gavin, Maggie, Hope`), 4 Planned Multi-Visitor Pairs, Live Overlapping Drop-Ins & Kitchen Disco | 🔜 **Next Milestone** |

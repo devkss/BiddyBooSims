@@ -6,6 +6,11 @@ import {
   buildGardenSquirrelMesh,
   buildInstancedGardenFlowerTemplates,
 } from '../models/gardenLife';
+import {
+  LACY_PARCEL_STACK_DEFAULT_POS,
+  buildLacyParcelStackMesh,
+  updateLacyParcelStackMesh,
+} from '../models/lacyParcel';
 import { buildCoffeeMugMesh, buildMiloTugRopeMesh } from '../models/householdProps';
 import { buildOpenBookMesh, type BookGenre } from '../models/arcadeAndBookshelf';
 import {
@@ -354,6 +359,10 @@ export class DollhouseVfxController {
   private dirtySinkActive = false;
   private dirtySinkWashing = false;
   private dirtySinkElapsed = 0;
+
+  // V2.65 Neighbour Lacy's Stacked Courier Parcels (0..3 boxes inside NE Front Door corner, 0 PointLights!)
+  private lacyParcelStackGroup: THREE.Group;
+  private lacyParcelStackCount = 0;
 
   constructor(
     scene: THREE.Scene,
@@ -1682,6 +1691,16 @@ export class DollhouseVfxController {
     }
 
     this.scene.add(this.magicMirrorGroup);
+
+    // V2.65 Neighbour Lacy's Stacked Courier Parcels (0..3 boxes at NE Front Door hallway corner, 0 PointLights!)
+    this.lacyParcelStackGroup = buildLacyParcelStackMesh();
+    this.lacyParcelStackGroup.position.set(
+      LACY_PARCEL_STACK_DEFAULT_POS.x,
+      LACY_PARCEL_STACK_DEFAULT_POS.y,
+      LACY_PARCEL_STACK_DEFAULT_POS.z
+    );
+    this.lacyParcelStackGroup.visible = false;
+    this.scene.add(this.lacyParcelStackGroup);
   }
 
   setFloorMode(mode: VfxFloorViewMode): void {
@@ -1707,6 +1726,9 @@ export class DollhouseVfxController {
     }
     if (this.dirtySinkActive) {
       this.dirtySinkVfxGroup.visible = showDownstairs;
+    }
+    if (this.lacyParcelStackCount > 0) {
+      this.lacyParcelStackGroup.visible = showDownstairs;
     }
     if (this.showerActive) {
       this.showerGroup.visible = mode !== 'downstairs';
@@ -3302,5 +3324,26 @@ export class DollhouseVfxController {
       this.floorMode === 'both' ||
       (this.floorMode === 'downstairs' && floor === 0) ||
       (this.floorMode === 'upstairs' && floor === 1);
+  }
+
+  /**
+   * V2.65 Updates Neighbour Lacy's stacked courier parcels (0..3 boxes) beside the Front Door
+   * (strictly 0 PointLights, Floor 0 cutaway-aware & directly clickable via `getLacyParcelStackTarget()`).
+   */
+  setLacyParcelStackVFX(
+    count: number,
+    pos?: { x: number; y: number; z: number }
+  ): void {
+    const clamped = Math.max(0, Math.min(3, Math.round(count)));
+    this.lacyParcelStackCount = clamped;
+    updateLacyParcelStackMesh(this.lacyParcelStackGroup, clamped);
+    if (pos) {
+      this.lacyParcelStackGroup.position.set(pos.x, pos.y, pos.z);
+    }
+    this.lacyParcelStackGroup.visible = clamped > 0 && this.floorMode !== 'upstairs';
+  }
+
+  getLacyParcelStackTarget(): THREE.Group {
+    return this.lacyParcelStackGroup;
   }
 }

@@ -80,8 +80,10 @@ export class CharacterAgent {
 
   /** True when a short scripted interaction (Billie Bowl Guardian / Raja-Milo play / Door service) owns movement */
   inScriptOverride = false;
-  /** True when Queen Rani has stepped outside past the open exterior door */
+  /** True when Queen Rani (or Kandy on Lacy's parcel walk) has stepped outside past an exterior door */
   isOutdoors = false;
+  /** True while temporarily off-street out of sight (e.g., picking up Lacy's parcel from No. 33 doorstep!) */
+  offStreetHidden = false;
   /** True when a Set Scene directly drives 3D stunt motion (Raja wall/furniture run, Super Milo 2m flight!) */
   inFreeformMotion = false;
   /** Visible carried prop synced to CharacterRig (blanket, ball, teddy, coffee mug) */
@@ -413,6 +415,7 @@ export class CharacterAgent {
     this.clearScriptOverride();
     this.stopWalking(true);
     this.isOutdoors = false;
+    this.offStreetHidden = false;
     this.state = 'idle';
     const safe =
       (grid.isWalkable(target.floor, target.x, target.z) &&

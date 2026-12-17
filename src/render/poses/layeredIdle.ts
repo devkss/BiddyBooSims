@@ -80,6 +80,8 @@ const HUMAN_PRECISION_ACTIONS = new Set([
   'pilates_exercise',
   'dumbbell_curls',
   'kettlebell_swings',
+  'carry_parcel',
+  'place_parcel',
 ]);
 
 const QUADRUPED_LOCKED_ACTIONS = new Set([

@@ -327,9 +327,9 @@ export class GardenEnvironment {
       if (x >= -11.6 && x <= -9.1 && z >= 0.85 && z <= 5.4) return false;
       if (x >= -9.6 && x <= -2.55 && z >= 5.15 && z <= 6.42) return false;
       if (x >= -9.6 && x <= 0.15 && z >= 0.2 && z <= 0.88) return false;
-      // East Front Pea-Gravel Yard, Pavement & Road
+      // East Front Pea-Gravel Yard, Pavement & Road (extended South to Z=15.8m for Lacy's parcel walk!)
       if (x >= 12.4 && x <= 20.4 && z >= -3.4 && z <= 7.1) return false;
-      if (x >= 15.0 && x <= 20.4 && z >= -3.6 && z <= 11.4) return false;
+      if (x >= 15.0 && x <= 21.2 && z >= -4.0 && z <= 15.8) return false;
       // North Side Pea-Gravel Driveway
       if (x >= 4.35 && x <= 15.3 && z >= -2.75 && z <= 0.15) return false;
       // Inside circular lawn rim

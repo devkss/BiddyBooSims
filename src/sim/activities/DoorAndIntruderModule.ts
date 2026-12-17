@@ -196,6 +196,16 @@ export class DoorAndIntruderModule {
       this.host.teardownGymRoutine(agents, callbacks, grid, allAgents);
       recordSimTrace('interrupt', '👑 Rani Door preempted Kandy Spare Room Gym');
     }
+    if (
+      this.state.lacyParcelPhase !== 'idle' &&
+      this.state.lacyParcelAgent?.id === 'kandy' &&
+      !agents.kandy.isOutdoors &&
+      this.state.lacyParcelPhase !== 'to_parcel_stack' &&
+      this.state.lacyParcelPhase !== 'placing_parcel'
+    ) {
+      this.host.teardownLacyParcel(agents, callbacks, grid, allAgents);
+      recordSimTrace('interrupt', '👑 Rani Door preempted Kandy Lacey Parcel routine');
+    }
     if (this.state.raniSwatKandyActive) {
       this.host.releaseRaniSwatRescuer('kandy', agents);
       recordSimTrace('interrupt', '👑 Rani Door preempted Kandy comforting Milo');
@@ -308,6 +318,8 @@ export class DoorAndIntruderModule {
     preferredSeatId?: OutdoorSeatId
   ): boolean {
     if (this.state.doorPhase !== 'idle') return false;
+    // Never fight over the Front Door or intercept Kandy while a Lacey parcel delivery is underway!
+    if (this.state.lacyParcelPhase !== 'idle') return false;
     const { rani } = agents;
 
     // STRICT RULE: Queen Rani NEVER interrupts Kandy mid-toilet OR mid-shower privacy!
@@ -849,6 +861,7 @@ export class DoorAndIntruderModule {
         !this.state.isAgentReservedForManual('kandy') &&
         isRoutineAutoEnabled('raniDoor') &&
         this.state.doorCooldown <= 0 &&
+        this.state.lacyParcelPhase === 'idle' &&
         !rani.inScriptOverride &&
         !kandy.inScriptOverride &&
         !rani.onStairs &&

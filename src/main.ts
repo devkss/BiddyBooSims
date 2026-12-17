@@ -637,6 +637,11 @@ const activityCallbacks: ActivityCallbacks = {
     liveVfxState.gymRackKettlebellOn = kettlebellOnRack;
     applyGymWeightsRackVisual();
   },
+  setLacyParcelStackVFX: (count, pos) => {
+    liveVfxState.lacyParcelCount = count;
+    liveVfxState.lacyParcelDropPos = pos ? { ...pos } : undefined;
+    dollhouse.setLacyParcelStackVFX(count, pos);
+  },
 };
 
 let preSceneFloorMode: FloorViewMode | null = null;
@@ -1056,6 +1061,7 @@ const hud = new HudController({
     activityDirector.clearDirtySink(activityCallbacks);
     activityDirector.clearDirtyHamper(activityCallbacks);
     activityDirector.resetWasherAndBedVisuals(activityCallbacks);
+    activityDirector.clearLacyParcelStack(activityCallbacks, true);
     dollhouse.clearGardenFlowers();
     isSyncingExternalLayout = true;
     worldRegistry.loadPlacements(INITIAL_PLACEMENTS, true);
@@ -1802,6 +1808,7 @@ function stepLiveSimulation(dt: number, syncVisuals: boolean, snapLive = false):
         agent.id === 'milo' && agent.miloAction === 'blanket_cower';
       rig.root.visible =
         !hidingUnderCowerBlanket &&
+        !agent.offStreetHidden &&
         (floorMode !== 'downstairs' || agent.floor === 0 || agent.position.y < 1.8);
     }
   }
@@ -1990,6 +1997,7 @@ function animate(): void {
           agent.id === 'milo' && agent.miloAction === 'blanket_cower';
         rig.root.visible =
           !hidingUnderCowerBlanket &&
+          !agent.offStreetHidden &&
           (floorMode !== 'downstairs' || agent.floor === 0 || agent.position.y < 1.8);
       }
     }

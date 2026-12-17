@@ -84,7 +84,15 @@ export interface WorldInteractionDeps {
 }
 
 export interface RankedRaycastHit<T = unknown> {
-  kind: 'rani_outside' | 'bmw' | 'patio_seat' | 'door' | 'pet' | 'furniture' | 'wall_tv';
+  kind:
+    | 'rani_outside'
+    | 'bmw'
+    | 'patio_seat'
+    | 'door'
+    | 'pet'
+    | 'furniture'
+    | 'wall_tv'
+    | 'lacy_parcels';
   distance: number;
   payload: T;
 }
@@ -467,6 +475,18 @@ export class WorldInteractionController {
     return null;
   }
 
+  private raycastLacyParcelStack(): { distance: number } | null {
+    const { dollhouse, cameraRig } = this.deps;
+    const target = dollhouse.getLacyParcelStackTarget?.();
+    if (!target || !target.visible) return null;
+    this.raycaster.setFromCamera(this.pointerNDC, cameraRig.camera);
+    const hits = this.raycaster.intersectObject(target, true);
+    for (const h of hits) {
+      if (isSubtreeVisible(h.object)) return { distance: h.distance };
+    }
+    return null;
+  }
+
   private raycastClickedRani(): { distance: number } | null {
     const raniRig = this.deps.rigs.get('rani');
     if (!raniRig || !raniRig.root.visible) return null;
@@ -566,6 +586,7 @@ export class WorldInteractionController {
             Boolean(activityDirector.isAgentInWardrobeOrLaundry?.(id)) ||
             Boolean(activityDirector.isAgentInBathroomHygiene?.(id)) ||
             Boolean(activityDirector.isAgentInGymRoutine?.(id)) ||
+            Boolean(activityDirector.isAgentInLacyParcel?.(id)) ||
             activityDirector.isAgentInInterruptibleGardenApproach(id)) &&
           !setSceneDirector.isFullCastScene &&
           !setSceneDirector.isParticipant(id) &&
@@ -1064,6 +1085,10 @@ export class WorldInteractionController {
     if (tvHit) {
       candidates.push({ kind: 'wall_tv', distance: tvHit.distance, payload: true });
     }
+    const parcelHit = this.raycastLacyParcelStack();
+    if (parcelHit) {
+      candidates.push({ kind: 'lacy_parcels', distance: parcelHit.distance, payload: true });
+    }
 
     const floorHit = this.raycastFloor();
     const maxExteriorDistance = Math.min(
@@ -1071,6 +1096,59 @@ export class WorldInteractionController {
       this.raycastOpaqueWallDistance()
     );
     const nearest = pickNearestRaycastHit(candidates, maxExteriorDistance);
+
+    if (nearest?.kind === 'lacy_parcels') {
+      const count = activityDirector.lacyParcelCount;
+      const runner = activeAgent.species === 'human' ? activeAgent : agentById.kandy;
+      hud.showActionMenu(e.clientX, e.clientY, `📦 Lacey’s Parcel Stack (${count}/3)`, [
+        {
+          label:
+            count >= 3
+              ? '📦 Stack Full (3/3 — Ready for Lacey/Hope Pickup!)'
+              : `📦 ${runner.displayName}: Collect Another Parcel for Lacey (${count}/3)`,
+          disabled: count >= 3,
+          onClick: () =>
+            this.submitManualAction({
+              channel: runner.id as HouseholdCharacterId,
+              ownerLabel: runner.displayName,
+              label: '📦 Collect Lacey’s Package',
+              agentIds: [runner.id as HouseholdCharacterId],
+              dedupeKey: `${runner.id}:lacy_parcel`,
+              evaluate: () => {
+                if (activityDirector.lacyParcelCount >= 3) return 'drop';
+                return this.isAgentFreeForManualCommand(runner) &&
+                  activityDirector.lacyParcelPhase === 'idle' &&
+                  !activityDirector.isDoorServiceActive
+                  ? 'ready'
+                  : 'wait';
+              },
+              execute: () =>
+                activityDirector.triggerLacyParcelCollection(
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks,
+                  { actor: runner, force: true }
+                ),
+              immediateToast: `📱 Lacey texted ${runner.displayName} — popping down the street to grab her parcel!`,
+              droppedToast: '📦 All 3 of Lacey’s parcels are already stacked by the front door!',
+            }),
+        },
+        {
+          label: '💐 Simulate Lacey / Hope Pickup (Clear Stack)',
+          onClick: () => {
+            const cleared = activityDirector.clearLacyParcelStack(activityCallbacks);
+            if (cleared > 0) {
+              hud.showToast(
+                `📦 Cleared ${cleared} stacked parcel${cleared === 1 ? '' : 's'} — Lacey & Hope picked them up!`
+              );
+            }
+          },
+        },
+      ]);
+      return;
+    }
 
     if (nearest?.kind === 'wall_tv') {
       openWallTvActionMenu({
@@ -1463,6 +1541,85 @@ export class WorldInteractionController {
               }),
           },
         ]);
+        return;
+      }
+      if (clickedDoor === 'front' && activeAgent.species === 'human') {
+        const parcelCount = activityDirector.lacyParcelCount;
+        const frontActions: Array<{ label: string; onClick: () => void; disabled?: boolean }> = [
+          {
+            label:
+              parcelCount >= 3
+                ? '📦 Lacey’s Parcels Full (3/3 Stacked Inside)'
+                : `📦 ${activeAgent.displayName}: Collect Lacey’s Package (${parcelCount}/3)`,
+            disabled: parcelCount >= 3,
+            onClick: () =>
+              this.submitManualAction({
+                channel: activeAgent.id as HouseholdCharacterId,
+                ownerLabel: activeAgent.displayName,
+                label: '📦 Collect Lacey’s Package',
+                agentIds: [activeAgent.id as HouseholdCharacterId],
+                dedupeKey: `${activeAgent.id}:lacy_parcel`,
+                evaluate: () => {
+                  if (activityDirector.lacyParcelCount >= 3) return 'drop';
+                  return this.isAgentFreeForManualCommand(activeAgent) &&
+                    activityDirector.lacyParcelPhase === 'idle' &&
+                    !activityDirector.isDoorServiceActive
+                    ? 'ready'
+                    : 'wait';
+                },
+                execute: () =>
+                  activityDirector.triggerLacyParcelCollection(
+                    navGrid,
+                    worldRegistry,
+                    activityAgents,
+                    agents,
+                    activityCallbacks,
+                    { actor: activeAgent, force: true }
+                  ),
+                immediateToast: `📱 Lacey texted ${activeAgent.displayName} — popping down the street to grab her parcel!`,
+                droppedToast: '📦 All 3 of Lacey’s parcels are already stacked inside the front door!',
+              }),
+          },
+        ];
+        if (parcelCount > 0) {
+          frontActions.push({
+            label: `💐 Clear Lacey’s Parcel Stack (${parcelCount}/3 Pickup)`,
+            onClick: () => {
+              const cleared = activityDirector.clearLacyParcelStack(activityCallbacks);
+              if (cleared > 0) {
+                hud.showToast(
+                  `📦 Cleared ${cleared} stacked parcel${cleared === 1 ? '' : 's'} for Lacey & Hope!`
+                );
+              }
+            },
+          });
+        }
+        frontActions.push({
+          label: '👑 Open Front Door for Queen Rani',
+          onClick: () =>
+            this.submitManualAction({
+              channel: 'rani',
+              ownerLabel: 'Queen Rani',
+              label: '👑 Front Door Service',
+              agentIds: ['rani', 'kandy'],
+              dedupeKey: 'rani:door:front',
+              canRunNow: () =>
+                this.isAgentFreeForManualCommand(agentById.rani) &&
+                this.isAgentFreeForManualCommand(agentById.kandy) &&
+                !activityDirector.isDoorServiceActive &&
+                !activityDirector.isKandyOnToilet,
+              execute: () =>
+                activityDirector.triggerRaniDoorService(
+                  navGrid,
+                  agentById,
+                  agents,
+                  activityCallbacks,
+                  'front'
+                ),
+              immediateToast: '👑 Queen Rani is heading to the Front Door!',
+            }),
+        });
+        hud.showActionMenu(e.clientX, e.clientY, '🚪 Front Door ("KANDY")', frontActions);
         return;
       }
       this.submitManualAction({

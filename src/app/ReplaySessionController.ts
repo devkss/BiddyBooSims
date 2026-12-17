@@ -408,6 +408,7 @@ export class ReplaySessionController {
     const hidingUnderCowerBlanket = snap.id === 'milo' && snap.miloAction === 'blanket_cower';
     rig.root.visible =
       !hidingUnderCowerBlanket &&
+      !snap.offStreetHidden &&
       snap.visible &&
       (floorMode !== 'downstairs' || snap.floor === 0 || snap.position.y < 1.8);
   }
@@ -482,6 +483,7 @@ export class ReplaySessionController {
     }
     dollhouse.setBathroomTapVFX(vfx.bathTapActive, vfx.bathTapPos, vfx.bathTapRot);
     dollhouse.setShowerVFX?.(Boolean(vfx.showerVfxActive), vfx.showerVfxPos, vfx.showerVfxRot);
+    dollhouse.setLacyParcelStackVFX?.(vfx.lacyParcelCount ?? 0, vfx.lacyParcelDropPos);
     dollhouse.setKitchenTapVFX(vfx.kitchenTapActive, vfx.kitchenTapPos, vfx.kitchenTapRot);
     dollhouse.setToiletPeeVFX(vfx.toiletPeeActive, vfx.toiletPeePos, vfx.toiletPeeRot);
     dollhouse.setBathroomTPMessVFX(vfx.tpMessAmount, vfx.tpMessFluttering);
@@ -623,6 +625,7 @@ export class ReplaySessionController {
       return {
         id: agent.id as ReplayAgentSnapshot['id'],
         visible,
+        offStreetHidden: agent.offStreetHidden,
         floor: agent.floor,
         position: { ...agent.position },
         yaw: agent.yaw,
@@ -721,6 +724,10 @@ export class ReplaySessionController {
           ? { ...liveVfxState.featherWandFloorPos }
           : undefined,
         featherWandFloorRot: liveVfxState.featherWandFloorRot,
+        lacyParcelCount: liveVfxState.lacyParcelCount ?? 0,
+        lacyParcelDropPos: liveVfxState.lacyParcelDropPos
+          ? { ...liveVfxState.lacyParcelDropPos }
+          : undefined,
         kitchenMealVfx: liveVfxState.kitchenMealVfx
           ? {
               ...liveVfxState.kitchenMealVfx,

@@ -87,7 +87,9 @@ export type SoundEffectId =
   | 'face_splash'
   | 'shower_spray'
   | 'gym_weights_clink'
-  | 'gym_exhale';
+  | 'gym_exhale'
+  | 'phone_text_chime'
+  | 'parcel_set_down';
 
 const MIN_INTERVAL_MS: Partial<Record<SoundEffectId, number>> = {
   meow_rani: 650,
@@ -599,6 +601,12 @@ export class SoundEngine {
         break;
       case 'gym_exhale':
         this.synthGymExhale(ctx, t);
+        break;
+      case 'phone_text_chime':
+        this.synthPhoneTextChime(ctx, t);
+        break;
+      case 'parcel_set_down':
+        this.synthParcelSetDown(ctx, t);
         break;
     }
   }
@@ -2318,5 +2326,56 @@ export class SoundEngine {
     noise.connect(bp).connect(g).connect(this.getOutputNode(ctx));
     noise.start(t);
     noise.stop(t + 0.28);
+  }
+
+  /** Bright twin-tone smartphone SMS notification ping (`phone_text_chime`). */
+  private synthPhoneTextChime(ctx: AudioContext, t: number): void {
+    const notes: Array<{ freq: number; offset: number; dur: number }> = [
+      { freq: 1046.5, offset: 0, dur: 0.14 },
+      { freq: 1396.9, offset: 0.11, dur: 0.22 },
+    ];
+    for (const n of notes) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(n.freq, t + n.offset);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t + n.offset);
+      g.gain.linearRampToValueAtTime(0.08 * this.masterGain, t + n.offset + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + n.offset + n.dur);
+      osc.connect(g).connect(this.getOutputNode(ctx));
+      osc.start(t + n.offset);
+      osc.stop(t + n.offset + n.dur + 0.02);
+    }
+  }
+
+  /** Warm hollow cardboard parcel thump + subtle packing-tape crinkle (`parcel_set_down`). */
+  private synthParcelSetDown(ctx: AudioContext, t: number): void {
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(148, t);
+    osc.frequency.exponentialRampToValueAtTime(64, t + 0.13);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.11 * this.masterGain, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+    osc.connect(g).connect(this.getOutputNode(ctx));
+    osc.start(t);
+    osc.stop(t + 0.18);
+
+    if (this.noiseBuffer) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1950, t);
+      bp.Q.setValueAtTime(1.8, t);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, t);
+      ng.gain.linearRampToValueAtTime(0.04 * this.masterGain, t + 0.015);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+      noise.connect(bp).connect(ng).connect(this.getOutputNode(ctx));
+      noise.start(t);
+      noise.stop(t + 0.13);
+    }
   }
 }

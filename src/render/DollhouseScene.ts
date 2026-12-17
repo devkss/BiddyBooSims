@@ -754,6 +754,14 @@ export class DollhouseScene {
     this.vfx.triggerOutfitChangePuff(pos, floor);
   }
 
+  setLacyParcelStackVFX(count: number, pos?: { x: number; y: number; z: number }): void {
+    this.vfx.setLacyParcelStackVFX(count, pos);
+  }
+
+  getLacyParcelStackTarget(): THREE.Group {
+    return this.vfx.getLacyParcelStackTarget();
+  }
+
   getBmwRoofProgress(): number {
     return this.garden.bmwCar.getRoofState().progress;
   }

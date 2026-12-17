@@ -290,6 +290,16 @@ export const CHARACTER_RULES_DATA: readonly CharacterRulesGroup[] = [
         simKnobs: 'Routine Enable • Cooldown (75s) • Smoke Duration (18s)',
       },
       {
+        name: '📦 Collect Lacey’s Package (+ Officer Billie Scan)',
+        tierKey: 'tier-routine',
+        tierLabel: '🎭 Tier 4',
+        frequency: 'Daytime auto (210s, stack < 3) + Front Door / Parcel Stack / Pill Click',
+        duration: 'Reply SMS -> Walk South pavement -> 2.4s off-street -> Stack (up to 3)',
+        interruptedBy: 'Tier 1–3, Build Mode, Set Scenes (always restores visibility & floor grounding)',
+        blocksOrTriggers: 'Exits Front Door strictly West of parked BMW onto extended South pavement; stacks 1–3 courier parcels at NE hallway corner (24, 0) & triggers Officer Billie parcel sniff-inspection cameo.',
+        simKnobs: 'Routine Enable • Cooldown (210s) • Away Time (2.4s)',
+      },
+      {
         name: '💕 Per-Pet Belly Rubs & 🧹 Tidy / Spray / Laser',
         tierKey: 'tier-routine',
         tierLabel: '🎭 Tier 4',
@@ -634,6 +644,15 @@ export const SHARED_OBJECT_RULES: readonly SharedObjectRule[] = [
     interactionEffect:
       'Pilates Mat is non-blocking (`nonBlockingFloorProp: true`) so Bedroom 2 stays open-roaming. Lifting Dumbbells or Kettlebell hides them off the rack in real time & 60s DVR Replay, then chains directly into the Over-Bath Hot Shower (`postGym: true`) and Bedroom 1 Washing Basket!',
     conflictGuard: 'Any interruption immediately restores rack props, resets mat elevation, releases pet cameo cleanly, and falls back to Wardrobe spin-change if Bathtub is removed.',
+  },
+  {
+    icon: '📦',
+    objectName: 'Front Door & NE Hallway Parcel Corner',
+    defIds: 'front_door / lacy_parcel_stack',
+    users: 'Kandy & Future Human Visitors (Collect Lacey’s Package) ↔ Queen Rani (Front Door Service) ↔ Officer Billie (Parcel Scan)',
+    interactionEffect:
+      'Lacey Parcel runs use the Front Door & extended South British pavement (clear of gate piers, wheelie bins & parked BMW) to collect and stack 1–3 courier parcels at tile (24, 0) until Lacey or Hope arrive in Phase 3, prompting Billie’s security inspection.',
+    conflictGuard: 'Yields immediately to Queen Rani’s Front Door service, auto-falls back if (24, 0) is blocked in Build Mode, always restores offStreetHidden on preemption, and syncs live parcel count into 60s DVR Replay.',
   },
 ];
 
@@ -1044,5 +1063,16 @@ export const MASTER_MATRIX_ROWS: readonly MasterMatrixRow[] = [
     interruptedBy: 'Tier 1–3, Build Mode, Set Scenes (always restores rack weights & pet cameo)',
     blocksOrEffects: 'Changes into bare-chested Gym Shorts, runs Pilates (+pet mat cameo!), lifts rack Dumbbells & Kettlebell, then auto-chains into Over-Bath Hot Shower & hamper toss',
     sharedObject: 'Bedroom 2 Pilates Mat, Weights Rack & Upstairs Bathtub',
+  },
+  {
+    behavior: '📦 Collect Lacey’s Package (+ Billie Scan)',
+    characters: 'Kandy (+Billie Cameo, Humans)',
+    tierKey: 'tier-routine',
+    tierLabel: '🎭 Tier 4',
+    freq: '175s / 210s (daytime, stack < 3) + Front Door / Pill',
+    duration: 'SMS reply -> South pavement -> 2.4s away -> Stack (0–3)',
+    interruptedBy: 'Tier 1–3, Build Mode, Set Scenes (always restores visibility indoors)',
+    blocksOrEffects: 'Walks South past parked BMW, vanishes off-street to No. 33, returns cradling courier parcel to stack up to 3 in NE hallway corner & cues Officer Billie’s parcel sniff-inspection',
+    sharedObject: 'Front Door & NE Hallway Parcel Corner',
   },
 ];

@@ -25,6 +25,7 @@ import {
   buildOldBedSheetsMesh,
 } from './models/bedroomSuite';
 import { buildToothbrushMesh } from './models/bathroomSuite';
+import { buildLacyParcelPropMesh } from './models/lacyParcel';
 import { buildDumbbellsPropMesh, buildKettlebellPropMesh } from './models/spareRoomGym';
 import { loadGltfShared } from './gltfAssetPool';
 import {
@@ -473,6 +474,7 @@ export class HumanoidGlbAdapter {
   private heldDumbbellRight: THREE.Group | null = null;
   private heldDumbbellLeft: THREE.Group | null = null;
   private heldKettlebell: THREE.Group | null = null;
+  private heldLacyParcel: THREE.Group | null = null;
   private readonly cigRestQuat = new THREE.Quaternion().setFromEuler(
     new THREE.Euler(0.35, -0.22, 0.2, 'XYZ')
   );
@@ -1603,6 +1605,16 @@ export class HumanoidGlbAdapter {
       kb.visible = false;
       anchor.add(kb);
       this.heldKettlebell = kb;
+
+      // V2.65 Held Cardboard Courier Parcel for Neighbour Lacey (centered squarely inside both cradling palms!)
+      const parcel = buildLacyParcelPropMesh();
+      parcel.name = 'GlbKandy_LacyParcel';
+      parcel.position.set(0.115, 0.032, 0.032);
+      parcel.rotation.set(-0.08, 0.1, 0.04);
+      parcel.scale.setScalar(0.95);
+      parcel.visible = false;
+      anchor.add(parcel);
+      this.heldLacyParcel = parcel;
     }
 
     // ---- LEFT HAND PROP (Toilet Paper during toilet_wipe) ----
@@ -2103,7 +2115,8 @@ export class HumanoidGlbAdapter {
     } else if (
       p.kandyAction === 'pilates_exercise' ||
       p.kandyAction === 'dumbbell_curls' ||
-      p.kandyAction === 'kettlebell_swings'
+      p.kandyAction === 'kettlebell_swings' ||
+      p.kandyAction === 'place_parcel'
     ) {
       targetClip = 'idle';
     } else if (isMoving) {
@@ -2532,6 +2545,9 @@ export class HumanoidGlbAdapter {
       this.heldKettlebell.visible =
         p.carriedItem === 'kettlebell' || p.kandyAction === 'kettlebell_swings';
     }
+    if (this.heldLacyParcel) {
+      this.heldLacyParcel.visible = p.carriedItem === 'lacy_parcel';
+    }
     if (this.heldLeftVrHeadset) {
       this.heldLeftVrHeadset.visible = vrHeadsetCarried;
     }
@@ -2642,7 +2658,8 @@ export class HumanoidGlbAdapter {
           p.carriedItem === 'folded_clean_laundry' ||
           p.carriedItem === 'toothbrush' ||
           p.carriedItem === 'dumbbells' ||
-          p.carriedItem === 'kettlebell')
+          p.carriedItem === 'kettlebell' ||
+          p.carriedItem === 'lacy_parcel')
       ) {
         this.setBoneCharPose('RightArm', -0.34, 0.06, -0.1, carryWeight, true);
         this.setBoneCharPose('RightForeArm', -1.32, 0.08, 0, carryWeight, true);
@@ -2657,7 +2674,8 @@ export class HumanoidGlbAdapter {
           p.carriedItem === 'fresh_linens' ||
           p.carriedItem === 'folded_clean_laundry' ||
           p.carriedItem === 'dumbbells' ||
-          p.carriedItem === 'kettlebell'
+          p.carriedItem === 'kettlebell' ||
+          p.carriedItem === 'lacy_parcel'
         ) {
           this.setBoneCharPose('LeftArm', -0.34, -0.06, 0.1, carryWeight, true);
           this.setBoneCharPose('LeftForeArm', -1.26, -0.08, 0, carryWeight, true);

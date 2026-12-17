@@ -248,7 +248,7 @@ export function buildFrontGardenStructure(): FrontGardenBuildResult {
   }
   group.add(gatePivot);
 
-  // 6. Weathered British Street Pavement / Footpath, Granite Kerb & Tarmac Street Edge (X: 15.18 .. 19.8)
+  // 6. Weathered British Street Pavement / Footpath, Granite Kerb & Tarmac Street Edge (X: 15.18 .. 21.05, extended South for Lacy's parcel walk!)
   const streetGroup = new THREE.Group();
   streetGroup.name = 'East_British_Street_And_Pavement';
 
@@ -257,15 +257,15 @@ export function buildFrontGardenStructure(): FrontGardenBuildResult {
     map: createPavementTexture(),
     roughness: 0.94,
   });
-  const pavement = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.07, 14.8), pavementMat);
-  pavement.position.set(16.14, GRASS_Y + 0.032, 3.6);
+  const pavement = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.07, 19.4), pavementMat);
+  pavement.position.set(16.14, GRASS_Y + 0.032, 5.9);
   pavement.receiveShadow = true;
   streetGroup.add(pavement);
 
   // Granite kerbstone edging between pavement and tarmac road
   const kerbMat = new THREE.MeshStandardMaterial({ color: 0xa09d95, roughness: 0.9 });
-  const kerb = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.085, 14.8), kerbMat);
-  kerb.position.set(17.12, GRASS_Y + 0.038, 3.6);
+  const kerb = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.085, 19.4), kerbMat);
+  kerb.position.set(17.12, GRASS_Y + 0.038, 5.9);
   kerb.receiveShadow = true;
   streetGroup.add(kerb);
 
@@ -286,8 +286,8 @@ export function buildFrontGardenStructure(): FrontGardenBuildResult {
 
   // Dark tarmac street strip with UK Resident Permit parking bay lines & crisp center markings
   const tarmacMat = new THREE.MeshStandardMaterial({ color: 0x3b3f45, roughness: 0.95 });
-  const road = new THREE.Mesh(new THREE.BoxGeometry(3.85, 0.03, 14.8), tarmacMat);
-  road.position.set(19.12, GRASS_Y + 0.012, 3.6);
+  const road = new THREE.Mesh(new THREE.BoxGeometry(3.85, 0.03, 19.4), tarmacMat);
+  road.position.set(19.12, GRASS_Y + 0.012, 5.9);
   road.receiveShadow = true;
   streetGroup.add(road);
 
@@ -305,8 +305,8 @@ export function buildFrontGardenStructure(): FrontGardenBuildResult {
       streetGroup.add(endDash);
     }
   }
-  // Dashed street center line further out in the lane
-  for (let lz = -2.4; lz <= 9.6; lz += 2.2) {
+  // Dashed street center line extending cleanly South down the lane
+  for (let lz = -2.4; lz <= 14.2; lz += 2.2) {
     const dash = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.01, 1.05), roadLineMat);
     dash.position.set(20.42, GRASS_Y + 0.031, lz);
     streetGroup.add(dash);

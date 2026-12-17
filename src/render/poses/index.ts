@@ -2,6 +2,7 @@ import { HUMAN_BATHROOM_POSES } from './humanBathroomPoses';
 import { HUMAN_GYM_POSES } from './humanGymPoses';
 import { HUMAN_KITCHEN_POSES } from './humanKitchenPoses';
 import { HUMAN_LEISURE_POSES } from './humanLeisurePoses';
+import { HUMAN_PARCEL_POSES } from './humanParcelPoses';
 import {
   HUMAN_QUIRK_AND_GAMING_POSES,
   isGlassesInHandDuringClean,
@@ -22,6 +23,7 @@ export const HUMAN_ACTION_POSES: Readonly<Partial<Record<string, HumanPoseEvalua
   ...HUMAN_GYM_POSES,
   ...HUMAN_KITCHEN_POSES,
   ...HUMAN_LEISURE_POSES,
+  ...HUMAN_PARCEL_POSES,
   ...HUMAN_QUIRK_AND_GAMING_POSES,
   ...HUMAN_WARDROBE_POSES,
 };

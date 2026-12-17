@@ -174,6 +174,9 @@ export class KandyRoutinesModule {
     if (this.state.sinkHygienePhase !== 'idle' && this.state.sinkHygieneAgent === kandy) {
       this.host.teardownSinkHygiene(callbacks, grid, allAgents);
     }
+    if (this.state.lacyParcelPhase !== 'idle' && this.state.lacyParcelAgent === kandy) {
+      this.host.teardownLacyParcel(agents, callbacks, grid, allAgents);
+    }
     if (this.state.raniSwatKandyActive) {
       this.host.releaseRaniSwatRescuer('kandy', agents);
     }

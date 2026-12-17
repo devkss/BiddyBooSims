@@ -50,6 +50,7 @@ export type RoutineKey =
   | 'bathroomSinkHygiene'
   | 'showerRoutine'
   | 'gymRoutine'
+  | 'lacyParcel'
   | 'setScenes'
   | 'ambientChat';
 
@@ -116,6 +117,7 @@ export interface RoutineDurationConfig {
   showerSec: number;
   gymPilatesSec: number;
   gymWeightsSec: number;
+  lacyParcelAwaySec: number;
 }
 
 export interface RoutineProbabilityConfig {
@@ -254,6 +256,7 @@ export function createDefaultSimConfig(): SimConfig {
       bathroomSinkHygiene: { enabled: true, cooldownSec: 155 },
       showerRoutine: { enabled: true, cooldownSec: 220 },
       gymRoutine: { enabled: true, cooldownSec: 240 },
+      lacyParcel: { enabled: true, cooldownSec: 210 },
       setScenes: { enabled: true, cooldownSec: 115 },
       ambientChat: { enabled: true, cooldownSec: 20 },
     },
@@ -298,6 +301,7 @@ export function createDefaultSimConfig(): SimConfig {
       showerSec: 7.5,
       gymPilatesSec: 6.0,
       gymWeightsSec: 5.5,
+      lacyParcelAwaySec: 2.4,
     },
     probabilities: {
       toiletPooChance: 0.5,
@@ -529,6 +533,7 @@ export function sanitizeSimConfig(raw: unknown): SimConfig {
     showerSec: readNum(dur, 'showerSec', def.durations.showerSec, 3.0, 25.0),
     gymPilatesSec: readNum(dur, 'gymPilatesSec', def.durations.gymPilatesSec, 1.5, 25.0),
     gymWeightsSec: readNum(dur, 'gymWeightsSec', def.durations.gymWeightsSec, 1.5, 25.0),
+    lacyParcelAwaySec: readNum(dur, 'lacyParcelAwaySec', def.durations.lacyParcelAwaySec, 0.8, 12.0),
   };
 
   cfg.probabilities = {

@@ -839,6 +839,52 @@ export function buildCharacterPillActions(
             }),
         },
         {
+          id: 'kandy:lacy_parcel',
+          label:
+            activityDirector.lacyParcelCount >= 3
+              ? '📦 Collect Lacey’s Package (3/3 Stacked)'
+              : `📦 Collect Lacey’s Package (${activityDirector.lacyParcelCount}/3)`,
+          disabled: activityDirector.lacyParcelCount >= 3,
+          onClick: () =>
+            submitManualAction({
+              channel: 'kandy',
+              ownerLabel: kandy.displayName,
+              label: '📦 Collect Lacey’s Package',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:lacy_parcel',
+              evaluate: () => {
+                if (activityDirector.lacyParcelCount >= 3) return 'drop';
+                return isAgentFree(kandy) &&
+                  activityDirector.lacyParcelPhase === 'idle' &&
+                  !activityDirector.isDoorServiceActive
+                  ? 'ready'
+                  : 'wait';
+              },
+              execute: () =>
+                activityDirector.triggerLacyParcelCollection(
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks,
+                  { actor: kandy, force: true }
+                ),
+              immediateToast: '📱 Lacey texted Kandy — popping down the street to grab her parcel!',
+              droppedToast: '📦 All 3 of Lacey’s parcels are already stacked by the front door!',
+            }),
+        },
+        ...(activityDirector.lacyParcelCount > 0
+          ? [
+              {
+                id: 'kandy:clear_lacy_parcels',
+                label: `💐 Clear Lacey’s Parcel Stack (${activityDirector.lacyParcelCount}/3)`,
+                onClick: () => {
+                  activityDirector.clearLacyParcelStack(activityCallbacks);
+                },
+              },
+            ]
+          : []),
+        {
           id: 'kandy:chat',
           label: '💬 Spark Household Chat',
           onClick: () => onSparkChat?.(),

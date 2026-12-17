@@ -79,7 +79,10 @@ export type SoundEffectId =
   | 'dish_wash'
   | 'cough'
   | 'tv_click'
-  | 'clothes_whoosh';
+  | 'clothes_whoosh'
+  | 'bed_sheet_billow'
+  | 'washer_start'
+  | 'washer_chime';
 
 const MIN_INTERVAL_MS: Partial<Record<SoundEffectId, number>> = {
   meow_rani: 650,
@@ -567,6 +570,15 @@ export class SoundEngine {
         break;
       case 'clothes_whoosh':
         this.synthClothesWhoosh(ctx, t);
+        break;
+      case 'bed_sheet_billow':
+        this.synthBedSheetBillow(ctx, t);
+        break;
+      case 'washer_start':
+        this.synthWasherStart(ctx, t);
+        break;
+      case 'washer_chime':
+        this.synthWasherChime(ctx, t);
         break;
     }
   }
@@ -2121,6 +2133,73 @@ export class SoundEngine {
       osc.connect(g).connect(this.getOutputNode(ctx));
       osc.start(nt);
       osc.stop(nt + 0.28);
+    });
+  }
+
+  /** Soft billowing fresh duvet sheet flutter (`bed_sheet_billow`). */
+  private synthBedSheetBillow(ctx: AudioContext, t: number): void {
+    if (!this.noiseBuffer) return;
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'bandpass';
+    lp.frequency.setValueAtTime(340, t);
+    lp.frequency.exponentialRampToValueAtTime(920, t + 0.18);
+    lp.frequency.exponentialRampToValueAtTime(280, t + 0.44);
+    lp.Q.setValueAtTime(1.1, t);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.12 * this.masterGain, t + 0.1);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.46);
+    noise.connect(lp).connect(g).connect(this.getOutputNode(ctx));
+    noise.start(t);
+    noise.stop(t + 0.48);
+  }
+
+  /** Front-loading washing machine latch click + cheerful 2-beep start & gentle drum hum (`washer_start`). */
+  private synthWasherStart(ctx: AudioContext, t: number): void {
+    const beeps = [784, 1046.5];
+    beeps.forEach((freq, i) => {
+      const bt = t + i * 0.09;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, bt);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, bt);
+      g.gain.linearRampToValueAtTime(0.06 * this.masterGain, bt + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, bt + 0.12);
+      osc.connect(g).connect(this.getOutputNode(ctx));
+      osc.start(bt);
+      osc.stop(bt + 0.14);
+    });
+    const hum = ctx.createOscillator();
+    hum.type = 'triangle';
+    hum.frequency.setValueAtTime(92, t + 0.18);
+    hum.frequency.linearRampToValueAtTime(128, t + 0.72);
+    const hg = ctx.createGain();
+    hg.gain.setValueAtTime(0.0001, t + 0.18);
+    hg.gain.linearRampToValueAtTime(0.045 * this.masterGain, t + 0.34);
+    hg.gain.exponentialRampToValueAtTime(0.0001, t + 0.76);
+    hum.connect(hg).connect(this.getOutputNode(ctx));
+    hum.start(t + 0.18);
+    hum.stop(t + 0.78);
+  }
+
+  /** Classic Samsung-style cheerful washing-machine cycle-complete melody (`washer_chime`). */
+  private synthWasherChime(ctx: AudioContext, t: number): void {
+    const notes = [659.25, 783.99, 1046.5, 1318.51];
+    notes.forEach((freq, i) => {
+      const nt = t + i * 0.11;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, nt);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, nt);
+      g.gain.linearRampToValueAtTime(0.058 * this.masterGain, nt + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, nt + 0.28);
+      osc.connect(g).connect(this.getOutputNode(ctx));
+      osc.start(nt);
+      osc.stop(nt + 0.3);
     });
   }
 }

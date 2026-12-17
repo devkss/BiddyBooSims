@@ -556,7 +556,7 @@ export const KITCHEN_BATH_BED_OBJECTS: Record<string, SmartObjectDef> = {
       },
       {
         id: 'cat_bed_nap',
-        label: 'Nap on Plum Double Bed',
+        label: 'Nap on Master Double Bed',
         approachOffset: { x: 2, z: 7 },
         anchorOffset: { x: 2.75, z: 5.5, y: 0.54 },
         facingYaw: 0,

@@ -36,7 +36,15 @@ import { CharacterRig, type HouseholdCharacterId } from './render/CharacterRig';
 import { FurnitureCutawayController } from './render/FurnitureCutaway';
 import { createFurnitureMeshGroup } from './render/FurnitureMesh';
 import { animateMiloCowerBlanket, setMiloBlanketMode } from './render/models/householdProps';
-import { updateWashingBasketFillMesh } from './render/models/bedroomSuite';
+import {
+  updateMasterDoubleBedSheetsMesh,
+  updateWashingBasketFillMesh,
+  type BedSheetPaletteId,
+} from './render/models/bedroomSuite';
+import {
+  updateWashingMachineMesh,
+  type WasherVisualState,
+} from './render/models/fittedKitchen';
 import { disposeObject3D } from './render/resourceManager';
 import { ActorRegistry } from './sim/ActorRegistry';
 import { AgentLeaseManager } from './sim/AgentLeaseManager';
@@ -159,11 +167,39 @@ function syncFurnitureMeshTransform(placed: PlacedObject): void {
 }
 
 let washingBasketFillCount = 0;
+let liveBedSheetPalette: BedSheetPaletteId = 'plum';
+let liveBedSheetsStripped = false;
+let liveWasherState: WasherVisualState = {
+  phase: 'idle',
+  doorOpen: false,
+  drumAngle: 0,
+  hasClothes: false,
+};
+let washerVisualClockSec = 0;
+
 function applyWashingBasketFill(): void {
   for (const placed of worldRegistry.getAll()) {
     if (placed.def.defId === 'washing_basket') {
       const mesh = furnitureMeshes.get(placed.instanceId);
       if (mesh) updateWashingBasketFillMesh(mesh, washingBasketFillCount);
+    }
+  }
+}
+
+function applyBedSheetsVisual(): void {
+  for (const placed of worldRegistry.getAll()) {
+    if (placed.def.defId === 'double_bed') {
+      const mesh = furnitureMeshes.get(placed.instanceId);
+      if (mesh) updateMasterDoubleBedSheetsMesh(mesh, liveBedSheetPalette, liveBedSheetsStripped);
+    }
+  }
+}
+
+function applyWashingMachineVisual(elapsed: number, instantSnap = false): void {
+  for (const placed of worldRegistry.getAll()) {
+    if (placed.def.defId === 'kitchen_sink_washer_run') {
+      const mesh = furnitureMeshes.get(placed.instanceId);
+      if (mesh) updateWashingMachineMesh(mesh, liveWasherState, elapsed, instantSnap);
     }
   }
 }
@@ -182,6 +218,8 @@ function rebuildAllFurnitureMeshes(): void {
     syncFurnitureMeshTransform(placed);
   }
   applyWashingBasketFill();
+  applyBedSheetsVisual();
+  applyWashingMachineVisual(washerVisualClockSec, true);
 }
 
 rebuildAllFurnitureMeshes();
@@ -346,6 +384,12 @@ const liveVfxState: ReplayVfxSnapshot = {
   arcadeScreenMode: 'attract',
   pcScreenMode: 'screensaver',
   hamperFillCount: 0,
+  bedSheetPalette: 'plum',
+  bedSheetsStripped: false,
+  washerPhase: 'idle',
+  washerDoorOpen: false,
+  washerHasClothes: false,
+  washerDrumAngle: 0,
 };
 for (const sceneDef of HAMMER_SCENES) {
   setSceneDirector.registerScene(sceneDef);
@@ -546,6 +590,21 @@ const activityCallbacks: ActivityCallbacks = {
     washingBasketFillCount = count;
     liveVfxState.hamperFillCount = count;
     applyWashingBasketFill();
+  },
+  setBedSheetsVisual: (palette, stripped) => {
+    liveBedSheetPalette = palette;
+    liveBedSheetsStripped = stripped;
+    liveVfxState.bedSheetPalette = palette;
+    liveVfxState.bedSheetsStripped = stripped;
+    applyBedSheetsVisual();
+  },
+  setWashingMachineVisual: (state) => {
+    liveWasherState = { ...state };
+    liveVfxState.washerPhase = state.phase;
+    liveVfxState.washerDoorOpen = state.doorOpen;
+    liveVfxState.washerHasClothes = state.hasClothes;
+    liveVfxState.washerDrumAngle = state.drumAngle;
+    applyWashingMachineVisual(washerVisualClockSec);
   },
 };
 
@@ -965,6 +1024,7 @@ const hud = new HudController({
     activityDirector.cancelAll(activityAgents, worldRegistry, activityCallbacks, navGrid);
     activityDirector.clearDirtySink(activityCallbacks);
     activityDirector.clearDirtyHamper(activityCallbacks);
+    activityDirector.resetWasherAndBedVisuals(activityCallbacks);
     dollhouse.clearGardenFlowers();
     isSyncingExternalLayout = true;
     worldRegistry.loadPlacements(INITIAL_PLACEMENTS, true);
@@ -1144,6 +1204,8 @@ const buildTool = new BuildModeTool(dollhouse.scene, worldRegistry, furnitureMes
         syncFurnitureMeshTransform(item);
       }
       applyWashingBasketFill();
+      applyBedSheetsVisual();
+      applyWashingMachineVisual(washerVisualClockSec);
       refreshCatalogPlacedCounts();
       hud.showToast(
         isNew
@@ -1607,6 +1669,10 @@ function stepLiveSimulation(dt: number, syncVisuals: boolean, snapLive = false):
   }
 
   propManager.update(dt, worldRegistry);
+  if (syncVisuals) {
+    washerVisualClockSec += dt;
+    applyWashingMachineVisual(washerVisualClockSec, snapLive);
+  }
 
   const activePeers = activityDirector.isGingerVisible ? [...agents, gingerAgent] : agents;
   const activeSpeakerId = syncVisuals ? speechOverlay.getPrimaryActiveSpeakerId() : null;

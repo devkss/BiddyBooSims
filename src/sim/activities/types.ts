@@ -16,6 +16,10 @@ import type {
   IntruderWitnessId,
   MirrorGiggleWitnessId,
 } from '../../dialogue/routineComments';
+import type {
+  BedSheetPaletteId,
+} from '../../render/models/bedroomSuite';
+import type { WasherVisualState } from '../../render/models/fittedKitchen';
 import type { CarriedPropKind } from '../../render/CharacterRig';
 import type {
   SofaGameKind,
@@ -143,6 +147,10 @@ export interface ActivityCallbacks {
   triggerOutfitChangePuff?: (pos: { x: number; y: number; z: number }, floor: FloorIndex) => void;
   /** V2.61 Optional callback to sync the live dirty-laundry fill stack inside Bedroom 1 Washing Basket */
   setWashingBasketFill?: (count: number) => void;
+  /** V2.62 Optional callback to update Bedroom 1 Double Bed duvet/pillow palette & stripped bare-mattress state */
+  setBedSheetsVisual?: (palette: BedSheetPaletteId, stripped: boolean) => void;
+  /** V2.62 Optional callback to animate the Kitchen front-loading Washing Machine door, drum, suds & status LED */
+  setWashingMachineVisual?: (state: WasherVisualState) => void;
 }
 
 export type DoorServicePhase =
@@ -505,6 +513,32 @@ export type WardrobeChangePhase =
   | 'spin_change'
   | 'to_hamper'
   | 'tossing_hamper';
+
+export type BedSheetChangePhase =
+  | 'idle'
+  | 'to_bed_strip'
+  | 'stripping_bed'
+  | 'to_hamper'
+  | 'tossing_hamper'
+  | 'to_wardrobe'
+  | 'grabbing_linens'
+  | 'to_bed_make'
+  | 'making_bed';
+
+export type LaundryRunPhase =
+  | 'idle'
+  | 'to_hamper_scoop'
+  | 'scooping_hamper'
+  | 'to_washer_load'
+  | 'loading_washer'
+  | 'to_washer_unload'
+  | 'unloading_washer'
+  | 'to_dresser'
+  | 'putting_away';
+
+export type WasherCyclePhase = 'idle' | 'washing' | 'spin' | 'done';
+export type RaniSheetCameoPhase = 'idle' | 'to_bed' | 'inspecting';
+export type CatWasherCameoPhase = 'idle' | 'to_washer' | 'hypnotized';
 
 export type DirtyLaundryItem = 'worn_outfit' | 'gym_shorts' | 'bed_sheets';
 
@@ -1133,6 +1167,38 @@ export class ActivityState {
   wardrobeChangeCooldown = 96;
   dirtyHamperItems: DirtyLaundryItem[] = [];
 
+  // 26. Bedroom 1 Change Bed Sheets & Queen Rani Fresh-Sheet Inspection Cameo (V2.62)
+  bedSheetPhase: BedSheetChangePhase = 'idle';
+  bedSheetAgent: CharacterAgent | null = null;
+  bedSheetCurrentPalette: BedSheetPaletteId = 'plum';
+  bedSheetTargetPalette: BedSheetPaletteId | null = null;
+  bedSheetsStripped = false;
+  bedSheetTimer = 0;
+  bedSheetHardTimeout = 0;
+  bedSheetCooldown = 148;
+  bedSheetRaniCameoPhase: RaniSheetCameoPhase = 'idle';
+  bedSheetRaniCameoTimer = 0;
+  bedSheetRaniCameoHardTimeout = 0;
+
+  // 27. Kitchen Washing Machine Full Laundry Loop & Raja/Billie Hypnosis Cameo (V2.62)
+  laundryRunPhase: LaundryRunPhase = 'idle';
+  laundryRunAgent: CharacterAgent | null = null;
+  laundryRunScoopedItems: DirtyLaundryItem[] = [];
+  laundryRunTimer = 0;
+  laundryRunHardTimeout = 0;
+  laundryRunCooldown = 86;
+  washerCyclePhase: WasherCyclePhase = 'idle';
+  washerDoorOpen = false;
+  washerHasClothes = false;
+  washerCycleTimer = 0;
+  washerCycleTotalSec = 18;
+  washerDrumAngle = 0;
+  washerCatCameoPhase: CatWasherCameoPhase = 'idle';
+  washerCatCameoId: 'raja' | 'billie' | null = null;
+  washerCatCameoTimer = 0;
+  washerCatCameoHardTimeout = 0;
+  washerCatCameoTriggeredThisCycle = false;
+
   /** Returns true if `agentId` is currently holding/waving or playing with the Cat Feather Stick Toy. */
   isAgentInFeatherWand(agentId: string): boolean {
     return (
@@ -1213,6 +1279,8 @@ export class ActivityState {
     this.sofaGamingCooldown = Math.max(this.sofaGamingCooldown, b + 14.5);
     this.humanQuirkCooldown = Math.max(this.humanQuirkCooldown, b + 4.5);
     this.wardrobeChangeCooldown = Math.max(this.wardrobeChangeCooldown, b + 15.0);
+    this.bedSheetCooldown = Math.max(this.bedSheetCooldown, b + 15.5);
+    this.laundryRunCooldown = Math.max(this.laundryRunCooldown, b + 16.0);
   }
 
   getAutoCooldownSnapshot(): Record<string, number> {
@@ -1248,6 +1316,8 @@ export class ActivityState {
       sofaGaming: this.sofaGamingCooldown,
       humanQuirks: this.humanQuirkCooldown,
       clothesChange: this.wardrobeChangeCooldown,
+      bedSheetChange: this.bedSheetCooldown,
+      washingMachine: this.laundryRunCooldown,
     };
   }
 
@@ -1284,6 +1354,8 @@ export class ActivityState {
     this.sofaGamingCooldown = 0;
     this.humanQuirkCooldown = 0;
     this.wardrobeChangeCooldown = 0;
+    this.bedSheetCooldown = 0;
+    this.laundryRunCooldown = 0;
   }
 
   /** Live phase snapshot for every household routine (powers Test Harness live monitor). */
@@ -1372,6 +1444,18 @@ export class ActivityState {
           ? `${this.wardrobeChangePhase}(${this.wardrobeChangeTargetOutfit ?? '?'})`
           : this.dirtyHamperItems.length > 0
             ? `hamper(${this.dirtyHamperItems.length})`
+            : 'idle',
+      bedSheetChange:
+        this.bedSheetPhase !== 'idle'
+          ? `${this.bedSheetPhase}(${this.bedSheetTargetPalette ?? this.bedSheetCurrentPalette})`
+          : this.bedSheetRaniCameoPhase !== 'idle'
+            ? `rani_cameo(${this.bedSheetRaniCameoPhase})`
+            : `sheet(${this.bedSheetCurrentPalette})`,
+      washingMachine:
+        this.laundryRunPhase !== 'idle'
+          ? `${this.laundryRunPhase}(${this.washerCyclePhase})`
+          : this.washerCyclePhase !== 'idle'
+            ? `cycle:${this.washerCyclePhase}${this.washerCatCameoPhase !== 'idle' ? `+${this.washerCatCameoId}` : ''}`
             : 'idle',
     };
   }
@@ -1493,4 +1577,19 @@ export interface ActivityHost {
   ): void;
   teardownHumanQuirk(): void;
   teardownClothesChange(grid?: NavGrid, allAgents?: readonly CharacterAgent[]): void;
+  teardownBedSheetChange(
+    callbacks: ActivityCallbacks,
+    grid?: NavGrid,
+    allAgents?: readonly CharacterAgent[]
+  ): void;
+  teardownLaundryRun(
+    callbacks: ActivityCallbacks,
+    grid?: NavGrid,
+    allAgents?: readonly CharacterAgent[]
+  ): void;
+  teardownLaundryCameos(
+    agents: ActivityAgents,
+    grid?: NavGrid,
+    allAgents?: readonly CharacterAgent[]
+  ): void;
 }

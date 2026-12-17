@@ -70,6 +70,10 @@ const HUMAN_PRECISION_ACTIONS = new Set([
   'browse_wardrobe',
   'change_clothes_spin',
   'toss_hamper',
+  'strip_bed_sheets',
+  'make_bed_sheets',
+  'load_unload_washer',
+  'put_away_dresser',
 ]);
 
 const QUADRUPED_LOCKED_ACTIONS = new Set([
@@ -95,6 +99,7 @@ const QUADRUPED_LOCKED_ACTIONS = new Set([
   'mirror_pee',
   'laser_crouch',
   'paw_swipe',
+  'watch_washer',
 ]);
 
 function normalizeAngle(rad: number): number {

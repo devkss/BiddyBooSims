@@ -476,6 +476,28 @@ const BEHAVIORS_DATA: readonly BehaviorCardData[] = [
     specialRule: 'Supports both 3D GLB and Classic rigs with zero extra downloads; worn outfits visibly pile up inside the Bedroom 1 Washing Basket for laundry runs!',
   },
   {
+    id: 'change_bed_sheets',
+    icon: '🛏️',
+    title: 'Change Bed Sheets & Queen Rani Fresh-Sheet Inspection',
+    category: 'Kandy Routine',
+    actors: ['kandy', 'rani'],
+    description:
+      'Kandy strips the Bedroom 1 Double Bed (visibly exposing the bare cream mattress!), tosses the old sheets into the Woven Washing Basket, fetches crisp fresh linens from the Wardrobe, and billows & tucks a brand-new UK duvet & pillowcase palette across 5 sets (Plum Velvet, Sage Botanical, Hotel Navy, Dusky Rose, Charcoal Slate) — triggering Queen Rani’s smug fresh-sheet inspection cameo!',
+    manualTrigger: 'Click the Bedroom 1 Double Bed (choose any of the 5 sheet palettes or Cycle Next!) or right-click Kandy’s pill → Change Bed Sheets.',
+    specialRule: 'Never strips the bed underneath a sleeping cat, and restores bedding cleanly if interrupted mid-routine!',
+  },
+  {
+    id: 'washing_machine_loop',
+    icon: '🫧',
+    title: 'Full Kitchen Washing Machine Laundry Loop (+Cat Hypnosis Cameo)',
+    category: 'Kandy Routine',
+    actors: ['kandy', 'raja', 'billie'],
+    description:
+      'Once Bedroom 1’s Washing Basket accumulates dirty clothes & bed sheets, Kandy scoops the basket, carries the load downstairs to the animated front-loading Kitchen Washing Machine, swings open the porthole door, loads the spinning sudsy drum & starts the 40° cycle (staying free while it tumbles and Raja or Billie sits hypnotized watching the spinning socks!). When the cycle chimes done, Kandy decants the warm folded stack and tucks it neatly into Bedroom 1’s White & Oak 7-Drawer Chest!',
+    manualTrigger: 'Click the Bedroom 1 Washing Basket, Kitchen Sink & Washer, Bedroom 1 Dresser, or right-click Kandy’s pill → Do Laundry (Washing Machine).',
+    specialRule: 'Interrupted loads safely restore dirty items back into the Washing Basket with zero lost laundry; synced into 60s DVR Replay!',
+  },
+  {
     id: 'resumable_reading',
     icon: '📚',
     title: 'White & Oak Bookshelf — Resumable Reading',

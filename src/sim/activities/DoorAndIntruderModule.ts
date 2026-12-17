@@ -170,6 +170,14 @@ export class DoorAndIntruderModule {
       this.host.teardownClothesChange(grid, allAgents);
       recordSimTrace('interrupt', '👑 Rani Door preempted Kandy Wardrobe Change');
     }
+    if (this.state.bedSheetPhase !== 'idle' && this.state.bedSheetAgent?.id === 'kandy') {
+      this.host.teardownBedSheetChange(callbacks, grid, allAgents);
+      recordSimTrace('interrupt', '👑 Rani Door preempted Kandy Bed Sheet Change');
+    }
+    if (this.state.laundryRunPhase !== 'idle' && this.state.laundryRunAgent?.id === 'kandy') {
+      this.host.teardownLaundryRun(callbacks, grid, allAgents);
+      recordSimTrace('interrupt', '👑 Rani Door preempted Kandy Laundry Run');
+    }
     if (this.state.raniSwatKandyActive) {
       this.host.releaseRaniSwatRescuer('kandy', agents);
       recordSimTrace('interrupt', '👑 Rani Door preempted Kandy comforting Milo');
@@ -1883,6 +1891,18 @@ export class DoorAndIntruderModule {
       }
       if (this.state.wardrobeChangePhase !== 'idle' && this.state.wardrobeChangeAgent?.id === id) {
         this.host.teardownClothesChange(grid, allAgents);
+      }
+      if (this.state.bedSheetPhase !== 'idle' && this.state.bedSheetAgent?.id === id) {
+        this.host.teardownBedSheetChange(callbacks, grid, allAgents);
+      }
+      if (this.state.laundryRunPhase !== 'idle' && this.state.laundryRunAgent?.id === id) {
+        this.host.teardownLaundryRun(callbacks, grid, allAgents);
+      }
+      if (
+        (id === 'rani' && this.state.bedSheetRaniCameoPhase !== 'idle') ||
+        (this.state.washerCatCameoPhase !== 'idle' && this.state.washerCatCameoId === id)
+      ) {
+        this.host.teardownLaundryCameos(agents, grid, allAgents);
       }
       if (this.state.raniSwatPhase !== 'idle') {
         if (id === 'rani' || id === 'milo') {

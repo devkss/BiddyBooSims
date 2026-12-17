@@ -54,7 +54,9 @@ export type HarnessScenarioId =
   | 'vr_gameplay_routine'
   | 'rani_swat_milo_rescue'
   | 'kandy_feather_wand_play'
-  | 'milo_feather_wand_play';
+  | 'milo_feather_wand_play'
+  | 'bed_sheets_change'
+  | 'washing_machine_loop';
 
 export interface HarnessScenarioMeta {
   id: HarnessScenarioId;
@@ -223,6 +225,22 @@ export const HARNESS_SCENARIOS: readonly HarnessScenarioMeta[] = [
     tag: 'Pet Play',
     description:
       'Stages Milo, Queen Rani & Billie in Living Room: Milo waves the feather stick in his mouth — Rani snubs him with 65° regal disdain, then Billie happily pounces!',
+  },
+  {
+    id: 'bed_sheets_change',
+    emoji: '🛏️',
+    title: 'Change Bed Sheets (+Rani Inspection)',
+    tag: 'Chores',
+    description:
+      'Stages Kandy & Queen Rani upstairs in Bedroom 1 and launches the full Bed Sheet Change (strip → Washing Basket → Wardrobe → Sage Botanical duvet) + Rani’s Fresh-Sheet Inspection!',
+  },
+  {
+    id: 'washing_machine_loop',
+    emoji: '🫧',
+    title: 'Washing Machine Loop (+Cat Hypnosis)',
+    tag: 'Chores',
+    description:
+      'Drops dirty laundry in Bedroom 1 Washing Basket, stages Raja & Billie in the Kitchen, and launches Kandy’s full Washing Machine spin cycle + cat porthole hypnosis + dresser put-away!',
   },
 ];
 
@@ -396,6 +414,7 @@ export class TestHarnessRunner {
     );
     d.activityDirector.clearDirtySink(d.activityCallbacks);
     d.activityDirector.clearDirtyHamper(d.activityCallbacks);
+    d.activityDirector.resetWasherAndBedVisuals(d.activityCallbacks);
     d.activityCallbacks.setBathroomTPMessVFX?.(0, false);
     d.propManager.clearAllSuppressed();
     for (const knocked of d.propManager.getKnocked()) {
@@ -914,6 +933,47 @@ export class TestHarnessRunner {
         d.showToast('🪶 Milo is grabbing the feather stick in his mouth — watch Queen Rani snub him before Billie plays!');
         return ok;
       }
+
+      case 'bed_sheets_change': {
+        d.setFloorMode('upstairs');
+        d.setTimeMode('morning');
+        place(kandy, { floor: 1, x: 19, z: 5 });
+        place(rani, { floor: 1, x: 15, z: 5 });
+        const ok = d.activityDirector.triggerChangeBedSheets(
+          d.navGrid,
+          d.worldRegistry,
+          d.activityAgents,
+          d.agents,
+          d.activityCallbacks,
+          'sage'
+        );
+        d.focusCharacter('kandy');
+        recordSimTrace('harness', '🛏️ Scenario: Change Bed Sheets (Sage Botanical + Rani Inspection)');
+        d.showToast('🛏️ Kandy is stripping & changing the Master Double Bed to Sage Botanical & Cream!');
+        return ok;
+      }
+
+      case 'washing_machine_loop': {
+        d.setFloorMode('downstairs');
+        d.setTimeMode('afternoon');
+        d.activityDirector.resetWasherAndBedVisuals(d.activityCallbacks);
+        place(kandy, { floor: 1, x: 18, z: 5 });
+        place(raja, { floor: 0, x: 6, z: 5 });
+        place(billie, { floor: 0, x: 5, z: 6 });
+        const ok = d.activityDirector.triggerWashingMachineRun(
+          d.navGrid,
+          d.worldRegistry,
+          d.activityAgents,
+          d.agents,
+          d.activityCallbacks,
+          kandy,
+          true
+        );
+        d.focusCharacter('kandy');
+        recordSimTrace('harness', '🫧 Scenario: Full Washing Machine Laundry Loop (+Cat Hypnosis)');
+        d.showToast('🫧 Kandy is collecting laundry for the Kitchen Washing Machine — watch Raja & Billie get hypnotized!');
+        return ok;
+      }
     }
   }
 
@@ -1302,6 +1362,24 @@ export class TestHarnessRunner {
         break;
       case 'clothesChange':
         ok = d.activityDirector.triggerClothesChange(
+          d.navGrid,
+          d.worldRegistry,
+          d.activityAgents,
+          d.agents,
+          d.activityCallbacks
+        );
+        break;
+      case 'bedSheetChange':
+        ok = d.activityDirector.triggerChangeBedSheets(
+          d.navGrid,
+          d.worldRegistry,
+          d.activityAgents,
+          d.agents,
+          d.activityCallbacks
+        );
+        break;
+      case 'washingMachine':
+        ok = d.activityDirector.triggerWashingMachineRun(
           d.navGrid,
           d.worldRegistry,
           d.activityAgents,

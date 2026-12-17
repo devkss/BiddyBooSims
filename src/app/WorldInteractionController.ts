@@ -1709,7 +1709,11 @@ export class WorldInteractionController {
         triggerWatchTv: (agent, channel) => this.submitWatchTvAction(agent, channel),
         triggerSofaGaming: (agent, game) => this.submitSofaGamingAction(agent, game),
         triggerClothesChange: (agent, outfit) => this.submitClothesChangeAction(agent, outfit),
+        triggerChangeBedSheets: (agent, palette) => this.submitChangeBedSheetsAction(agent, palette),
+        triggerWashingMachineRun: (agent) => this.submitWashingMachineAction(agent),
         dirtyHamperCount: activityDirector.dirtyHamperItems?.length ?? 0,
+        currentBedSheetPalette: activityDirector.bedSheetCurrentPalette ?? 'plum',
+        washerCyclePhase: activityDirector.washerCyclePhase ?? 'idle',
       })
     ) {
       return true;
@@ -1978,13 +1982,13 @@ export class WorldInteractionController {
       return true;
     }
 
-    // 6a. Kitchen Cooker / Hob, Sink, or Fridge as Kandy -> Breakfast & Dirty Dish Wash-Up!
+    // 6a. Kitchen Cooker / Hob, Sink & Washer, or Fridge -> Washer for all humans + Breakfast & Sink Dishes for Kandy!
     if (
-      (clickedObj.def.defId === 'kitchen_cooker_run' ||
-        clickedObj.def.defId === 'kitchen_sink_washer_run' ||
+      (clickedObj.def.defId === 'kitchen_sink_washer_run' && activeAgent.species === 'human') ||
+      ((clickedObj.def.defId === 'kitchen_cooker_run' ||
         clickedObj.def.defId === 'photo_fridge_freezer' ||
         clickedObj.def.defId === 'fridge') &&
-      activeAgent.id === 'kandy'
+        activeAgent.id === 'kandy')
     ) {
       const queueMeal = (kind: 'cereal_breakfast' | 'cooked_breakfast' | undefined, label: string) => {
         this.submitManualAction({
@@ -2009,89 +2013,107 @@ export class WorldInteractionController {
       };
       const actions: Array<{ label: string; onClick: () => void; disabled?: boolean }> = [];
       if (clickedObj.def.defId === 'kitchen_sink_washer_run') {
-        const dirtyCount = activityDirector.dirtySinkItems.length;
+        const wPhase = activityDirector.washerCyclePhase;
+        const hamperCount = activityDirector.dirtyHamperItems.length;
         actions.push({
           label:
-            dirtyCount > 0
-              ? `🫧 Wash Dirty Kitchen Dishes (${dirtyCount} in sink)`
-              : '🫧 Kitchen Sink is Sparkling Clean',
-          disabled: dirtyCount === 0,
-          onClick: () =>
-            this.submitManualAction({
-              channel: 'kandy',
-              ownerLabel: 'Kandy',
-              label: '🫧 Wash Sink Dishes',
-              agentIds: ['kandy'],
-              dedupeKey: 'kandy:sink_wash',
-              evaluate: () => {
-                if (activityDirector.dirtySinkItems.length === 0) return 'drop';
-                return this.isAgentFreeForManualCommand(agentById.kandy) &&
-                  !activityDirector.isSinkWashActive
-                  ? 'ready'
-                  : 'wait';
-              },
-              execute: () =>
-                activityDirector.triggerKandySinkWashUp(
-                  navGrid,
-                  worldRegistry,
-                  activityAgents,
-                  agents,
-                  activityCallbacks
-                ),
-              immediateToast: '🫧 Kandy is washing up the dishes in the Kitchen Sink!',
-            }),
+            wPhase === 'done'
+              ? '🫧 Decant Clean Washing → Bedroom Dresser'
+              : wPhase === 'washing' || wPhase === 'spin'
+                ? `🌀 Washing Machine Running (${wPhase === 'spin' ? 'Spin Dry!' : 'Washing Suds'})`
+                : hamperCount > 0
+                  ? `🧺 Collect Hamper & Run Washing Machine (${hamperCount} item${hamperCount === 1 ? '' : 's'})`
+                  : '🫧 Run a Load in Washing Machine',
+          disabled: wPhase === 'washing' || wPhase === 'spin',
+          onClick: () => this.submitWashingMachineAction(activeAgent),
         });
-      }
-      actions.push(
-        { label: '🍳 Make Breakfast (50/50)', onClick: () => queueMeal(undefined, '🍳 Make Breakfast (50/50)') },
-        { label: '🥣 Make Cereal Breakfast', onClick: () => queueMeal('cereal_breakfast', '🥣 Cereal Breakfast') },
-        { label: '🍳 Make Cooked Breakfast', onClick: () => queueMeal('cooked_breakfast', '🍳 Cooked Breakfast') },
-        {
-          label: '🥪 Make Lunch (50/50 Sandwich & Coffee)',
-          onClick: () =>
-            this.submitManualAction({
-              channel: 'kandy',
-              ownerLabel: 'Kandy',
-              label: '🥪 Make Lunch (50/50)',
-              agentIds: ['kandy'],
-              dedupeKey: 'kandy:lunch:random',
-              canRunNow: () =>
-                this.isAgentFreeForManualCommand(agentById.kandy) && !activityDirector.isMealActive,
-              execute: () =>
-                activityDirector.triggerKandyLunch(
-                  undefined,
-                  navGrid,
-                  worldRegistry,
-                  activityAgents,
-                  agents,
-                  activityCallbacks
-                ),
-              immediateToast: '🥪 Kandy is making a sandwich & coffee for lunch!',
-            }),
-        },
-        {
-          label: '🍗 Make Roast Chicken & Veg Dinner (Oven)',
-          onClick: () =>
-            this.submitManualAction({
-              channel: 'kandy',
-              ownerLabel: 'Kandy',
-              label: '🍗 Roast Chicken Dinner',
-              agentIds: ['kandy'],
-              dedupeKey: 'kandy:dinner:roast',
-              canRunNow: () =>
-                this.isAgentFreeForManualCommand(agentById.kandy) && !activityDirector.isMealActive,
-              execute: () =>
-                activityDirector.triggerKandyDinner(
-                  navGrid,
-                  worldRegistry,
-                  activityAgents,
-                  agents,
-                  activityCallbacks
-                ),
-              immediateToast: '🍗 Kandy is prepping chicken & vegetables for the oven!',
-            }),
+        if (activeAgent.id === 'kandy') {
+          const dirtyCount = activityDirector.dirtySinkItems.length;
+          actions.push({
+            label:
+              dirtyCount > 0
+                ? `🫧 Wash Dirty Kitchen Dishes (${dirtyCount} in sink)`
+                : '🫧 Kitchen Sink is Sparkling Clean',
+            disabled: dirtyCount === 0,
+            onClick: () =>
+              this.submitManualAction({
+                channel: 'kandy',
+                ownerLabel: 'Kandy',
+                label: '🫧 Wash Sink Dishes',
+                agentIds: ['kandy'],
+                dedupeKey: 'kandy:sink_wash',
+                evaluate: () => {
+                  if (activityDirector.dirtySinkItems.length === 0) return 'drop';
+                  return this.isAgentFreeForManualCommand(agentById.kandy) &&
+                    !activityDirector.isSinkWashActive
+                    ? 'ready'
+                    : 'wait';
+                },
+                execute: () =>
+                  activityDirector.triggerKandySinkWashUp(
+                    navGrid,
+                    worldRegistry,
+                    activityAgents,
+                    agents,
+                    activityCallbacks
+                  ),
+                immediateToast: '🫧 Kandy is washing up the dishes in the Kitchen Sink!',
+              }),
+          });
         }
-      );
+      }
+      if (activeAgent.id === 'kandy') {
+        actions.push(
+          { label: '🍳 Make Breakfast (50/50)', onClick: () => queueMeal(undefined, '🍳 Make Breakfast (50/50)') },
+          { label: '🥣 Make Cereal Breakfast', onClick: () => queueMeal('cereal_breakfast', '🥣 Cereal Breakfast') },
+          { label: '🍳 Make Cooked Breakfast', onClick: () => queueMeal('cooked_breakfast', '🍳 Cooked Breakfast') },
+          {
+            label: '🥪 Make Lunch (50/50 Sandwich & Coffee)',
+            onClick: () =>
+              this.submitManualAction({
+                channel: 'kandy',
+                ownerLabel: 'Kandy',
+                label: '🥪 Make Lunch (50/50)',
+                agentIds: ['kandy'],
+                dedupeKey: 'kandy:lunch:random',
+                canRunNow: () =>
+                  this.isAgentFreeForManualCommand(agentById.kandy) && !activityDirector.isMealActive,
+                execute: () =>
+                  activityDirector.triggerKandyLunch(
+                    undefined,
+                    navGrid,
+                    worldRegistry,
+                    activityAgents,
+                    agents,
+                    activityCallbacks
+                  ),
+                immediateToast: '🥪 Kandy is making a sandwich & coffee for lunch!',
+              }),
+          },
+          {
+            label: '🍗 Make Roast Chicken & Veg Dinner (Oven)',
+            onClick: () =>
+              this.submitManualAction({
+                channel: 'kandy',
+                ownerLabel: 'Kandy',
+                label: '🍗 Roast Chicken Dinner',
+                agentIds: ['kandy'],
+                dedupeKey: 'kandy:dinner:roast',
+                canRunNow: () =>
+                  this.isAgentFreeForManualCommand(agentById.kandy) && !activityDirector.isMealActive,
+                execute: () =>
+                  activityDirector.triggerKandyDinner(
+                    navGrid,
+                    worldRegistry,
+                    activityAgents,
+                    agents,
+                    activityCallbacks
+                  ),
+                immediateToast: '🍗 Kandy is prepping chicken & vegetables for the oven!',
+              }),
+          }
+        );
+      }
       const slots = worldRegistry.resolveSlots(clickedObj, activeAgent.species);
       for (const slot of slots) {
         const occupant = getSlotOccupant(slot, agents, activeAgent.id, true);
@@ -2532,6 +2554,65 @@ export class WorldInteractionController {
           this.deps.getTimeOfDay?.() ?? 'afternoon'
         ),
       immediateToast: `👕 ${agent.displayName} is heading upstairs to the Wardrobe to change clothes!`,
+    });
+  }
+
+  private submitChangeBedSheetsAction(
+    agent: CharacterAgent,
+    targetPalette?: import('../render/models/bedroomSuite').BedSheetPaletteId
+  ): void {
+    const { navGrid, worldRegistry, activityAgents, agents, activityDirector, activityCallbacks } =
+      this.deps;
+    this.submitManualAction({
+      channel: agent.id as HouseholdCharacterId,
+      ownerLabel: agent.displayName,
+      label: '🛏️ Change Bed Sheets',
+      agentIds: [agent.id as HouseholdCharacterId],
+      dedupeKey: `${agent.id}:bed_sheets:${targetPalette ?? 'next'}`,
+      canRunNow: () =>
+        this.isAgentFreeForManualCommand(agent) && activityDirector.bedSheetPhase === 'idle',
+      execute: () =>
+        activityDirector.triggerChangeBedSheets(
+          navGrid,
+          worldRegistry,
+          activityAgents,
+          agents,
+          activityCallbacks,
+          targetPalette,
+          agent
+        ),
+      immediateToast: `🛏️ ${agent.displayName} is heading upstairs to change the bed sheets!`,
+    });
+  }
+
+  private submitWashingMachineAction(agent: CharacterAgent): void {
+    const { navGrid, worldRegistry, activityAgents, agents, activityDirector, activityCallbacks } =
+      this.deps;
+    const isDone = activityDirector.washerCyclePhase === 'done';
+    this.submitManualAction({
+      channel: agent.id as HouseholdCharacterId,
+      ownerLabel: agent.displayName,
+      label: isDone ? '🫧 Decant Clean Washing' : '🫧 Do Laundry (Washing Machine)',
+      agentIds: [agent.id as HouseholdCharacterId],
+      dedupeKey: `${agent.id}:washing_machine`,
+      canRunNow: () =>
+        this.isAgentFreeForManualCommand(agent) &&
+        activityDirector.laundryRunPhase === 'idle' &&
+        activityDirector.washerCyclePhase !== 'washing' &&
+        activityDirector.washerCyclePhase !== 'spin',
+      execute: () =>
+        activityDirector.triggerWashingMachineRun(
+          navGrid,
+          worldRegistry,
+          activityAgents,
+          agents,
+          activityCallbacks,
+          agent,
+          true
+        ),
+      immediateToast: isDone
+        ? `🫧 ${agent.displayName} is decanting the clean washing for the Bedroom Dresser!`
+        : `🧺 ${agent.displayName} is collecting the laundry for the Washing Machine!`,
     });
   }
 

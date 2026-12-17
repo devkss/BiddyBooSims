@@ -4,6 +4,108 @@ import { markSharedTexture, texMapProps } from '../resourceManager';
 
 let cachedWalnutHeadboardTex: THREE.CanvasTexture | null = null;
 let cachedPlumDuvetTex: THREE.CanvasTexture | null = null;
+let cachedNeutralDuvetTex: THREE.CanvasTexture | null = null;
+
+export type BedSheetPaletteId = 'plum' | 'sage' | 'navy_stripe' | 'blush_rose' | 'slate_grey';
+
+export interface BedSheetPaletteSpec {
+  readonly id: BedSheetPaletteId;
+  readonly label: string;
+  readonly emoji: string;
+  readonly duvetHex: number;
+  readonly shadowHex: number;
+  readonly pillowHex: number;
+  readonly usePlumTexture?: boolean;
+}
+
+export const ALL_BED_SHEET_PALETTES: readonly BedSheetPaletteId[] = [
+  'plum',
+  'sage',
+  'navy_stripe',
+  'blush_rose',
+  'slate_grey',
+];
+
+export const BED_SHEET_PALETTES: Record<BedSheetPaletteId, BedSheetPaletteSpec> = {
+  plum: {
+    id: 'plum',
+    label: 'Plum Velvet & Slate',
+    emoji: '🟣',
+    duvetHex: 0xffffff,
+    shadowHex: 0x3b1b3e,
+    pillowHex: 0x7b95b5,
+    usePlumTexture: true,
+  },
+  sage: {
+    id: 'sage',
+    label: 'Sage Botanical & Cream',
+    emoji: '🌿',
+    duvetHex: 0x7da382,
+    shadowHex: 0x55755a,
+    pillowHex: 0xf4efe6,
+  },
+  navy_stripe: {
+    id: 'navy_stripe',
+    label: 'Hotel Navy & Crisp White',
+    emoji: '🌊',
+    duvetHex: 0x2c4a7a,
+    shadowHex: 0x1c3154,
+    pillowHex: 0xf8fafc,
+  },
+  blush_rose: {
+    id: 'blush_rose',
+    label: 'Dusky Rose & Ivory',
+    emoji: '🌸',
+    duvetHex: 0xc27b8c,
+    shadowHex: 0x915362,
+    pillowHex: 0xfaf3eb,
+  },
+  slate_grey: {
+    id: 'slate_grey',
+    label: 'Charcoal Slate & Silver',
+    emoji: '🩶',
+    duvetHex: 0x5b6778,
+    shadowHex: 0x3d4654,
+    pillowHex: 0xdbe3ee,
+  },
+};
+
+export function pickNextBedSheetPalette(current: BedSheetPaletteId): BedSheetPaletteId {
+  const idx = ALL_BED_SHEET_PALETTES.indexOf(current);
+  return ALL_BED_SHEET_PALETTES[(idx + 1) % ALL_BED_SHEET_PALETTES.length];
+}
+
+function createNeutralDuvetTexture(): THREE.CanvasTexture | null {
+  if (cachedNeutralDuvetTex) return cachedNeutralDuvetTex;
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.fillStyle = '#ececec';
+  ctx.fillRect(0, 0, 256, 256);
+  const grad = ctx.createLinearGradient(0, 0, 256, 256);
+  grad.addColorStop(0, 'rgba(255, 255, 255, 0.16)');
+  grad.addColorStop(0.5, 'rgba(180, 180, 180, 0.08)');
+  grad.addColorStop(1, 'rgba(155, 155, 155, 0.16)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 18; i++) {
+    const y = (i * 15 + 7) % 256;
+    ctx.strokeStyle = i % 2 === 0 ? 'rgba(255, 255, 255, 0.12)' : 'rgba(130, 130, 130, 0.1)';
+    ctx.lineWidth = 4 + (i % 4) * 2;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.bezierCurveTo(85, y + 6, 170, y - 6, 256, y + 2);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedNeutralDuvetTex = markSharedTexture(tex);
+  return cachedNeutralDuvetTex;
+}
 
 function createWalnutHeadboardTexture(): THREE.CanvasTexture {
   if (cachedWalnutHeadboardTex) return cachedWalnutHeadboardTex;
@@ -189,12 +291,15 @@ export function buildMasterDoubleBedMesh(wTiles: number, hTiles: number): THREE.
   g.add(makeBox(bedW - 0.06, 0.2, bedD - 0.12, mats.sheetCream, 0, 0.36, bedCenterZ + 0.02));
 
   // 3. Rich Deep Plum / Aubergine Duvet draping from front edge of pillows to foot of bed (Photo!)
+  // Grouped inside `Bed_DuvetGroup` so V2.62 Bed Sheet Changing can strip to bare cream mattress & swap crisp linen palettes!
+  const duvetGroup = new THREE.Group();
+  duvetGroup.name = 'Bed_DuvetGroup';
   const duvetStartZ = wallBackZ + 0.56;
   const duvetEndZ = wallBackZ + bedD + 0.02;
   const duvetLen = Math.max(0.8, duvetEndZ - duvetStartZ);
   const duvetCenterZ = (duvetStartZ + duvetEndZ) / 2;
   // Main plush rounded duvet top quilt (top surface at y = 0.54m)
-  g.add(makeBox(bedW + 0.02, 0.16, duvetLen, mats.plumDuvet, 0, 0.46, duvetCenterZ));
+  duvetGroup.add(makeBox(bedW + 0.02, 0.16, duvetLen, mats.plumDuvet, 0, 0.46, duvetCenterZ));
   // Softly rolled duvet turn-down hem tucked neatly against the pillows
   const roll = new THREE.Mesh(
     new THREE.CylinderGeometry(0.065, 0.065, bedW + 0.01, 14),
@@ -203,12 +308,13 @@ export function buildMasterDoubleBedMesh(wTiles: number, hTiles: number): THREE.
   roll.rotation.z = Math.PI / 2;
   roll.position.set(0, 0.475, duvetStartZ + 0.02);
   roll.castShadow = true;
-  g.add(roll);
-  // Draped plum duvet side skirts hanging softly toward the floor on left, right, & foot of bed!
+  duvetGroup.add(roll);
+  // Draped duvet side skirts hanging softly toward the floor on left, right, & foot of bed!
   for (const sx of [-1, 1]) {
-    g.add(makeBox(0.055, 0.36, duvetLen + 0.02, mats.plumDuvet, sx * (bedW / 2 + 0.015), 0.28, duvetCenterZ));
+    duvetGroup.add(makeBox(0.055, 0.36, duvetLen + 0.02, mats.plumDuvet, sx * (bedW / 2 + 0.015), 0.28, duvetCenterZ));
   }
-  g.add(makeBox(bedW + 0.08, 0.36, 0.06, mats.plumShadow, 0, 0.28, duvetEndZ + 0.01));
+  duvetGroup.add(makeBox(bedW + 0.08, 0.36, 0.06, mats.plumShadow, 0, 0.28, duvetEndZ + 0.01));
+  g.add(duvetGroup);
 
   // 4. Two Plump Soft Slate-Blue Pillows side-by-side against the dark leather headboard (Photo!)
   // Centered at wallBackZ + 0.37m (0.46m from back wall edge) with crown at y = 0.61m so Kandy's head cradles cleanly on top!
@@ -235,7 +341,64 @@ export function buildMasterDoubleBedMesh(wTiles: number, hTiles: number): THREE.
     g.add(bulge);
   }
 
+  g.userData.bedDuvetGroup = duvetGroup;
+  g.userData.bedDuvetMat = mats.plumDuvet;
+  g.userData.bedDuvetShadowMat = mats.plumShadow;
+  g.userData.bedPillowMat = mats.slateBluePillow;
+  g.userData.bedDuvetRepeatY = Math.max(1, bedD / 2.0);
+  g.userData.bedSheetPalette = 'plum' as BedSheetPaletteId;
+  g.userData.bedSheetsStripped = false;
+
   return g;
+}
+
+/**
+ * Updates `double_bed` duvet & pillowcase colors (or temporarily hides duvet while stripped for sheet changing!).
+ * Strictly zero geometry rebuilds and zero PointLights.
+ */
+export function updateMasterDoubleBedSheetsMesh(
+  root: THREE.Object3D,
+  paletteId: BedSheetPaletteId,
+  stripped = false
+): void {
+  const target = root.userData.bedDuvetGroup
+    ? root
+    : root.getObjectByName('Bedroom_MasterDoubleBed') ?? root;
+  const duvetGroup = target.userData.bedDuvetGroup as THREE.Group | undefined;
+  const duvetMat = target.userData.bedDuvetMat as THREE.MeshStandardMaterial | undefined;
+  const shadowMat = target.userData.bedDuvetShadowMat as THREE.MeshStandardMaterial | undefined;
+  const pillowMat = target.userData.bedPillowMat as THREE.MeshStandardMaterial | undefined;
+  const spec = BED_SHEET_PALETTES[paletteId] ?? BED_SHEET_PALETTES.plum;
+  if (duvetGroup) {
+    duvetGroup.visible = !stripped;
+  }
+  if (duvetMat) {
+    duvetMat.color.setHex(spec.duvetHex);
+    if (typeof document !== 'undefined') {
+      const targetTex = spec.usePlumTexture
+        ? createPlumDuvetTexture()
+        : createNeutralDuvetTexture();
+      if (targetTex) {
+        const repY = (target.userData.bedDuvetRepeatY as number | undefined) ?? 1.5;
+        targetTex.repeat.set(1, repY);
+        if (duvetMat.map !== targetTex) {
+          duvetMat.map = targetTex;
+          duvetMat.needsUpdate = true;
+        }
+      }
+    }
+  }
+  if (shadowMat) {
+    shadowMat.color.setHex(spec.shadowHex);
+  }
+  if (pillowMat) {
+    // When stripped, bare white ticking pillow inserts peek briefly until fresh pillowcases go on!
+    pillowMat.color.setHex(stripped ? 0xf8fafc : spec.pillowHex);
+  }
+  target.userData.bedSheetPalette = spec.id;
+  target.userData.bedSheetsStripped = stripped;
+  root.userData.bedSheetPalette = spec.id;
+  root.userData.bedSheetsStripped = stripped;
 }
 
 function addWardrobeTopAndBottom(
@@ -532,5 +695,81 @@ export function buildLaundryBundleMesh(): THREE.Group {
   drape.scale.set(1.35, 0.65, 1.0);
   drape.position.set(0.03, 0.135, 0.02);
   g.add(drape);
+  return g;
+}
+
+/**
+ * Held rumpled bundle of stripped bed sheets carried from Double Bed -> Washing Basket (`old_bed_sheets`).
+ */
+export function buildOldBedSheetsMesh(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'Prop_OldBedSheets';
+  const mainMat = new THREE.MeshStandardMaterial({ color: 0x5c2e60, roughness: 0.92 });
+  const accentMat = new THREE.MeshStandardMaterial({ color: 0x7a4280, roughness: 0.9 });
+  const sheetMat = new THREE.MeshStandardMaterial({ color: 0xf1eee9, roughness: 0.9 });
+  // Softly gathered layered duvet & fitted-sheet bundle (zero blocky underside box!)
+  const baseRoll = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.088, 0.28, 12), mainMat);
+  baseRoll.rotation.z = Math.PI / 2;
+  baseRoll.scale.set(1.0, 1.0, 0.88);
+  baseRoll.position.set(0, 0.068, 0);
+  baseRoll.castShadow = true;
+  const topFold = new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.07, 0.25, 12), sheetMat);
+  topFold.rotation.set(0.14, 0.18, Math.PI / 2 - 0.08);
+  topFold.position.set(0.01, 0.132, 0.015);
+  topFold.castShadow = true;
+  const puffLeft = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 8), accentMat);
+  puffLeft.scale.set(1.15, 0.72, 0.92);
+  puffLeft.position.set(-0.085, 0.095, 0.025);
+  const puffRight = new THREE.Mesh(new THREE.SphereGeometry(0.078, 10, 8), mainMat);
+  puffRight.scale.set(1.1, 0.74, 0.95);
+  puffRight.position.set(0.09, 0.085, -0.02);
+  g.add(baseRoll, topFold, puffLeft, puffRight);
+  return g;
+}
+
+/**
+ * Crisp neatly folded fresh bed linens & pillowcases carried from Wardrobe -> Double Bed (`fresh_linens`).
+ */
+export function buildFreshLinensMesh(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'Prop_FreshLinens';
+  const specs: Array<{ color: number; h: number; y: number }> = [
+    { color: 0x7da382, h: 0.068, y: 0.034 },
+    { color: 0xf8fafc, h: 0.052, y: 0.094 },
+    { color: 0x2c4a7a, h: 0.042, y: 0.142 },
+  ];
+  for (const s of specs) {
+    const slab = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, s.h, 0.22),
+      new THREE.MeshStandardMaterial({ color: s.color, roughness: 0.86 })
+    );
+    slab.position.set(0, s.y, 0);
+    slab.castShadow = true;
+    g.add(slab);
+  }
+  return g;
+}
+
+/**
+ * Warm freshly laundered neatly folded clothes & linen stack carried from Washing Machine -> Bedroom 1 Dresser (`folded_clean_laundry`).
+ */
+export function buildFoldedCleanLaundryMesh(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'Prop_FoldedCleanLaundry';
+  const stack: Array<{ color: number; w: number; d: number; y: number }> = [
+    { color: 0xf8fafc, w: 0.27, d: 0.21, y: 0.026 },
+    { color: 0x1e3a5f, w: 0.25, d: 0.19, y: 0.074 },
+    { color: 0xdc2626, w: 0.23, d: 0.18, y: 0.12 },
+    { color: 0xd5ba94, w: 0.21, d: 0.16, y: 0.162 },
+  ];
+  for (const s of stack) {
+    const fold = new THREE.Mesh(
+      new THREE.BoxGeometry(s.w, 0.046, s.d),
+      new THREE.MeshStandardMaterial({ color: s.color, roughness: 0.88 })
+    );
+    fold.position.set(0, s.y, 0);
+    fold.castShadow = true;
+    g.add(fold);
+  }
   return g;
 }

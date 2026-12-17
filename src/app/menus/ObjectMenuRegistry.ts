@@ -2,6 +2,12 @@ import {
   HUMAN_OUTFITS,
   type HumanOutfitId,
 } from '../../config/outfits';
+import {
+  ALL_BED_SHEET_PALETTES,
+  BED_SHEET_PALETTES,
+  type BedSheetPaletteId,
+} from '../../render/models/bedroomSuite';
+import type { WasherVisualPhase } from '../../render/models/fittedKitchen';
 import type { MonitorScreenMode } from '../../render/models/pcPedestalDesk';
 import {
   ALL_SOFA_GAMES,
@@ -39,7 +45,11 @@ export interface ObjectMenuContext {
   triggerWatchTv?(agent: CharacterAgent, channel?: TvChannelKind): void;
   triggerSofaGaming?(agent: CharacterAgent, gameKind?: SofaGameKind): void;
   triggerClothesChange?(agent: CharacterAgent, targetOutfit?: HumanOutfitId): void;
+  triggerChangeBedSheets?(agent: CharacterAgent, targetPalette?: BedSheetPaletteId): void;
+  triggerWashingMachineRun?(agent: CharacterAgent): void;
   dirtyHamperCount?: number;
+  currentBedSheetPalette?: BedSheetPaletteId;
+  washerCyclePhase?: WasherVisualPhase;
 }
 
 export type ObjectMenuHandler = (ctx: ObjectMenuContext) => boolean;
@@ -267,14 +277,40 @@ export function registerModularObjectMenus(registry: ObjectMenuRegistry): void {
       hud,
       queueDirectSlotAction,
       triggerClothesChange,
+      triggerWashingMachineRun,
       dirtyHamperCount = 0,
+      washerCyclePhase = 'idle',
     } = ctx;
     const actions: ObjectMenuAction[] = [];
-    if (activeAgent.species === 'human' && triggerClothesChange) {
-      actions.push({
-        label: `👕 Change Clothes & Toss Old Outfit in Basket`,
-        onClick: () => triggerClothesChange(activeAgent),
-      });
+    if (activeAgent.species === 'human') {
+      if (triggerWashingMachineRun) {
+        if (washerCyclePhase === 'done') {
+          actions.push({
+            label: '🫧 Decant Clean Washing → Bedroom Dresser',
+            onClick: () => triggerWashingMachineRun(activeAgent),
+          });
+        } else if (washerCyclePhase === 'washing' || washerCyclePhase === 'spin') {
+          actions.push({
+            label: '🌀 Kitchen Washing Machine is Spinning...',
+            disabled: true,
+            onClick: () => {},
+          });
+        } else {
+          actions.push({
+            label:
+              dirtyHamperCount > 0
+                ? `🫧 Do Laundry Load in Washing Machine (${dirtyHamperCount} item${dirtyHamperCount === 1 ? '' : 's'})`
+                : '🫧 Run a Quick Laundry Load in Washing Machine',
+            onClick: () => triggerWashingMachineRun(activeAgent),
+          });
+        }
+      }
+      if (triggerClothesChange) {
+        actions.push({
+          label: `👕 Change Clothes & Toss Old Outfit in Basket`,
+          onClick: () => triggerClothesChange(activeAgent),
+        });
+      }
     }
     for (const slot of worldRegistry.resolveSlots(clickedObj, activeAgent.species)) {
       actions.push({
@@ -288,6 +324,94 @@ export function registerModularObjectMenus(registry: ObjectMenuRegistry): void {
         ? `🧺 Washing Basket (${dirtyHamperCount} dirty item${dirtyHamperCount === 1 ? '' : 's'})`
         : '🧺 Washing Basket (Empty)';
     hud.showActionMenu(event.clientX, event.clientY, title, actions);
+    return true;
+  });
+
+  // Bedroom 1 Master Double Bed (`double_bed`): Change Bed Sheets (5 UK linen palettes!) + native Rest / Cat Nap!
+  registry.register('double_bed', (ctx) => {
+    const {
+      event,
+      clickedObj,
+      activeAgent,
+      worldRegistry,
+      hud,
+      queueDirectSlotAction,
+      triggerChangeBedSheets,
+      currentBedSheetPalette = 'plum',
+    } = ctx;
+    const actions: ObjectMenuAction[] = [];
+    if (activeAgent.species === 'human' && triggerChangeBedSheets) {
+      actions.push({
+        label: '🛏️ Change Bed Sheets (Cycle Next Fresh Set)',
+        onClick: () => triggerChangeBedSheets(activeAgent),
+      });
+      for (const pid of ALL_BED_SHEET_PALETTES) {
+        const spec = BED_SHEET_PALETTES[pid];
+        const isCurrent = pid === currentBedSheetPalette;
+        actions.push({
+          label: `${spec.emoji} Put On ${spec.label}${isCurrent ? ' (Current)' : ''}`,
+          disabled: isCurrent,
+          onClick: () => triggerChangeBedSheets(activeAgent, pid),
+        });
+      }
+    }
+    for (const slot of worldRegistry.resolveSlots(clickedObj, activeAgent.species)) {
+      actions.push({
+        label: slot.label,
+        onClick: () => queueDirectSlotAction(activeAgent, slot.objectId, slot.slotId, slot.label),
+      });
+    }
+    if (actions.length === 0) return false;
+    const curSpec = BED_SHEET_PALETTES[currentBedSheetPalette];
+    hud.showActionMenu(
+      event.clientX,
+      event.clientY,
+      `🛏️ Master Double Bed (${curSpec.emoji} ${curSpec.label})`,
+      actions
+    );
+    return true;
+  });
+
+  // Bedroom 1 White & Oak 7-Drawer Chest (`oak_white_dresser`): Put away clean washing + native Tidy/Inspect!
+  registry.register('oak_white_dresser', (ctx) => {
+    const {
+      event,
+      clickedObj,
+      activeAgent,
+      worldRegistry,
+      hud,
+      queueDirectSlotAction,
+      triggerWashingMachineRun,
+      washerCyclePhase = 'idle',
+    } = ctx;
+    const actions: ObjectMenuAction[] = [];
+    if (activeAgent.species === 'human' && triggerWashingMachineRun) {
+      if (washerCyclePhase === 'done') {
+        actions.push({
+          label: '🫧 Collect Clean Washing & Put in Drawers',
+          onClick: () => triggerWashingMachineRun(activeAgent),
+        });
+      } else if (washerCyclePhase === 'washing' || washerCyclePhase === 'spin') {
+        actions.push({
+          label: `🌀 Washing Machine Running (${washerCyclePhase === 'spin' ? 'Spin Dry!' : 'Washing Suds'})`,
+          disabled: true,
+          onClick: () => {},
+        });
+      } else {
+        actions.push({
+          label: '🧺 Start a Washing Machine Load',
+          onClick: () => triggerWashingMachineRun(activeAgent),
+        });
+      }
+    }
+    for (const slot of worldRegistry.resolveSlots(clickedObj, activeAgent.species)) {
+      actions.push({
+        label: slot.label,
+        onClick: () => queueDirectSlotAction(activeAgent, slot.objectId, slot.slotId, slot.label),
+      });
+    }
+    if (actions.length === 0) return false;
+    hud.showActionMenu(event.clientX, event.clientY, '🗄️ White & Oak 7-Drawer Chest', actions);
     return true;
   });
 }

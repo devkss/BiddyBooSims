@@ -161,6 +161,12 @@ export class KandyRoutinesModule {
     if (this.state.wardrobeChangePhase !== 'idle' && this.state.wardrobeChangeAgent === kandy) {
       this.host.teardownClothesChange(grid, allAgents);
     }
+    if (this.state.bedSheetPhase !== 'idle' && this.state.bedSheetAgent === kandy) {
+      this.host.teardownBedSheetChange(callbacks, grid, allAgents);
+    }
+    if (this.state.laundryRunPhase !== 'idle' && this.state.laundryRunAgent === kandy) {
+      this.host.teardownLaundryRun(callbacks, grid, allAgents);
+    }
     if (this.state.raniSwatKandyActive) {
       this.host.releaseRaniSwatRescuer('kandy', agents);
     }

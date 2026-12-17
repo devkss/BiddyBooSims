@@ -694,6 +694,67 @@ export function buildCharacterPillActions(
             }),
         },
         {
+          id: 'kandy:change_bed_sheets',
+          label: '🛏️ Change Bed Sheets (Fresh Bedding)',
+          onClick: () =>
+            submitManualAction({
+              channel: 'kandy',
+              ownerLabel: kandy.displayName,
+              label: '🛏️ Change Bed Sheets',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:change_bed_sheets',
+              canRunNow: () => isAgentFree(kandy) && activityDirector.bedSheetPhase === 'idle',
+              execute: () =>
+                activityDirector.triggerChangeBedSheets(
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks,
+                  undefined,
+                  kandy
+                ),
+              immediateToast: '🛏️ Kandy is heading upstairs to put fresh sheets on the Double Bed!',
+            }),
+        },
+        {
+          id: 'kandy:washing_machine',
+          label:
+            activityDirector.washerCyclePhase === 'done'
+              ? '🫧 Decant Clean Washing → Dresser'
+              : '🫧 Do Laundry (Washing Machine)',
+          onClick: () =>
+            submitManualAction({
+              channel: 'kandy',
+              ownerLabel: kandy.displayName,
+              label:
+                activityDirector.washerCyclePhase === 'done'
+                  ? '🫧 Decant Clean Washing'
+                  : '🫧 Do Laundry (Washing Machine)',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:washing_machine',
+              canRunNow: () =>
+                isAgentFree(kandy) &&
+                activityDirector.laundryRunPhase === 'idle' &&
+                activityDirector.washerCyclePhase !== 'washing' &&
+                activityDirector.washerCyclePhase !== 'spin',
+              execute: () =>
+                activityDirector.triggerWashingMachineRun(
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks,
+                  kandy,
+                  true
+                ),
+              immediateToast:
+                activityDirector.washerCyclePhase === 'done'
+                  ? '🫧 Kandy is heading to decant the clean laundry!'
+                  : '🧺 Kandy is collecting laundry for the Kitchen Washing Machine!',
+            }),
+        },
+        {
           id: 'kandy:chat',
           label: '💬 Spark Household Chat',
           onClick: () => onSparkChat?.(),

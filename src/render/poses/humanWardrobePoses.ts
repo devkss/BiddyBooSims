@@ -79,4 +79,74 @@ export const HUMAN_WARDROBE_POSES: Record<string, HumanPoseEvaluator> = {
     ctx.straightenLeftWrist();
     ctx.straightenRightWrist();
   },
+
+  strip_bed_sheets(ctx) {
+    const { t } = ctx;
+    const tug = Math.sin(t * 4.4);
+    const gather = Math.sin(t * 2.2) * 0.5 + 0.5;
+    ctx.setBoneCharPose('Spine', 0.24 + gather * 0.08, tug * 0.06, 0, 0.92);
+    ctx.setBoneCharPose('Spine1', 0.22 + gather * 0.06, tug * 0.08, 0, 0.92);
+    ctx.setBoneCharPose('Head', 0.3, tug * 0.1, 0, 0.9);
+    // Both arms reach forward over the mattress and pull/gather the duvet corners inward!
+    ctx.setBoneCharPose('LeftArm', -0.95 + tug * 0.24, 0.22, 0.28 - gather * 0.18, 0.95, true);
+    ctx.setBoneCharPose('LeftForeArm', -0.82 - gather * 0.42, -0.22, -0.24, 0.95, true);
+    ctx.setBoneCharPose('RightArm', -0.95 - tug * 0.24, -0.22, -0.28 + gather * 0.18, 0.95, true);
+    ctx.setBoneCharPose('RightForeArm', -0.82 - gather * 0.42, 0.22, 0.24, 0.95, true);
+    ctx.straightenLeftWrist();
+    ctx.straightenRightWrist();
+  },
+
+  make_bed_sheets(ctx) {
+    const { t } = ctx;
+    const cycle = (t % 2.4) / 2.4;
+    // Iconic Sims fresh-duvet billow: symmetric graceful lift-and-waft across the bed -> smooth corners!
+    const billow = cycle < 0.44 ? Math.sin((cycle / 0.44) * Math.PI) : 0;
+    const smoothSweep = cycle >= 0.44 ? Math.sin(((cycle - 0.44) / 0.56) * Math.PI * 2) : 0;
+    ctx.setBoneCharPose('Spine', THREE.MathUtils.lerp(0.2, 0.02, billow), smoothSweep * 0.05, 0, 0.92);
+    ctx.setBoneCharPose('Spine1', THREE.MathUtils.lerp(0.18, 0.0, billow), smoothSweep * 0.06, 0, 0.92);
+    ctx.setBoneCharPose('Head', THREE.MathUtils.lerp(0.24, -0.04, billow), smoothSweep * 0.1, 0, 0.9);
+    ctx.setBoneCharPose('LeftArm', THREE.MathUtils.lerp(-0.82, -1.26, billow), 0.14, 0.22 + smoothSweep * 0.12, 0.95, true);
+    ctx.setBoneCharPose('LeftForeArm', THREE.MathUtils.lerp(-0.98, -0.52, billow), -0.14, -0.14, 0.95, true);
+    ctx.setBoneCharPose('RightArm', THREE.MathUtils.lerp(-0.82, -1.26, billow), -0.14, -0.22 + smoothSweep * 0.12, 0.95, true);
+    ctx.setBoneCharPose('RightForeArm', THREE.MathUtils.lerp(-0.98, -0.52, billow), 0.14, 0.14, 0.95, true);
+    ctx.straightenLeftWrist();
+    ctx.straightenRightWrist();
+  },
+
+  load_unload_washer(ctx) {
+    const { t } = ctx;
+    const reach = Math.sin(t * 3.2) * 0.5 + 0.5;
+    // Grounded half-squat stoop with feet planted flat on the kitchen floor while reaching into the front-loading porthole!
+    ctx.setHipsCharPosition(ctx.restHipsCharPos.x, ctx.restHipsCharPos.y - 0.075, ctx.restHipsCharPos.z - 0.04, 0.92);
+    ctx.setBoneCharPose('LeftUpLeg', -0.52, 0, 0.06, 0.9);
+    ctx.setBoneCharPose('LeftLeg', 0.72, 0, 0, 0.9);
+    ctx.setBoneCharPose('LeftFoot', -0.2, 0, 0, 0.85);
+    ctx.setBoneCharPose('RightUpLeg', -0.52, 0, -0.06, 0.9);
+    ctx.setBoneCharPose('RightLeg', 0.72, 0, 0, 0.9);
+    ctx.setBoneCharPose('RightFoot', -0.2, 0, 0, 0.85);
+    ctx.setBoneCharPose('Spine', 0.36, 0, 0, 0.92);
+    ctx.setBoneCharPose('Spine1', 0.3, 0, 0, 0.92);
+    ctx.setBoneCharPose('Head', 0.18, Math.sin(t * 1.9) * 0.08, 0, 0.9);
+    ctx.setBoneCharPose('LeftArm', -0.64 - reach * 0.26, 0.16, 0.14, 0.95, true);
+    ctx.setBoneCharPose('LeftForeArm', -1.16 + reach * 0.34, -0.14, -0.14, 0.95, true);
+    ctx.setBoneCharPose('RightArm', -0.64 - reach * 0.26, -0.16, -0.14, 0.95, true);
+    ctx.setBoneCharPose('RightForeArm', -1.16 + reach * 0.34, 0.14, 0.14, 0.95, true);
+    ctx.straightenLeftWrist();
+    ctx.straightenRightWrist();
+  },
+
+  put_away_dresser(ctx) {
+    const { t } = ctx;
+    const tuck = Math.sin(t * 3.8);
+    ctx.setBoneCharPose('Spine', 0.14, 0, 0, 0.88);
+    ctx.setBoneCharPose('Spine1', 0.16, tuck * 0.05, 0, 0.88);
+    ctx.setBoneCharPose('Head', 0.22, tuck * 0.1, 0, 0.9);
+    // Open waist-height dresser drawer & place neatly folded clean clothes inside!
+    ctx.setBoneCharPose('LeftArm', -0.68 + tuck * 0.12, 0.18, 0.16, 0.95, true);
+    ctx.setBoneCharPose('LeftForeArm', -1.06 - tuck * 0.14, -0.22, -0.2, 0.95, true);
+    ctx.setBoneCharPose('RightArm', -0.68 - tuck * 0.12, -0.18, -0.16, 0.95, true);
+    ctx.setBoneCharPose('RightForeArm', -1.06 + tuck * 0.14, 0.22, 0.2, 0.95, true);
+    ctx.straightenLeftWrist();
+    ctx.straightenRightWrist();
+  },
 };

@@ -76,6 +76,8 @@ const ROUTINE_CONTROL_LIST: readonly RoutineControlMeta[] = [
   { key: 'sofaGaming', emoji: '🎮', label: 'Sofa Console Gaming (1P / 2P)', who: 'Kandy / Humans', cooldownKey: 'sofaGaming' },
   { key: 'humanQuirks', emoji: '🧔', label: 'Human Micro-Idle Quirks (Beard/Glasses/Cough)', who: 'Kandy / Humans', cooldownKey: 'humanQuirks' },
   { key: 'clothesChange', emoji: '👕', label: 'Wardrobe Clothes Change & Hamper Toss', who: 'Kandy / Humans', cooldownKey: 'clothesChange' },
+  { key: 'bedSheetChange', emoji: '🛏️', label: 'Change Bed Sheets (+Rani Cameo)', who: 'Kandy & Rani', cooldownKey: 'bedSheetChange' },
+  { key: 'washingMachine', emoji: '🫧', label: 'Washing Machine Laundry Loop', who: 'Kandy (+Raja/Billie)', cooldownKey: 'washingMachine' },
   { key: 'setScenes', emoji: '🔨', label: 'Auto Hammer Set Scenes', who: 'All 5 Cast', cooldownKey: 'setScenes' },
   { key: 'ambientChat', emoji: '💬', label: 'Ambient Bio Banter', who: 'Co-Located Cast', cooldownKey: 'ambientChat' },
 ];
@@ -189,6 +191,7 @@ const DURATION_SLIDERS: ReadonlyArray<{
   { key: 'featherPlaySec', label: '🪶 Cat Feather Stick Play Length', min: 3.6, max: 28.8, step: 1.8 },
   { key: 'tvWatchSec', label: '📺 Living Room TV Watch Length', min: 6, max: 45, step: 1.0 },
   { key: 'sofaGamingSec', label: '🎮 Sofa Console Gaming Length', min: 6, max: 45, step: 1.0 },
+  { key: 'washerCycleSec', label: '🫧 Washing Machine Spin Cycle', min: 6, max: 45, step: 1.0 },
 ];
 
 const PROBABILITY_SLIDERS: ReadonlyArray<{

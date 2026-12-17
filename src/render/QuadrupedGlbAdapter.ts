@@ -1696,7 +1696,12 @@ export class QuadrupedGlbAdapter {
       targetClip = wantRun && this.clipActions.has('run') ? 'run' : 'walk';
     } else if (p.scenePose === 'super_fly') {
       targetClip = this.clipActions.has('run') ? 'run' : 'idle';
-    } else if (p.state === 'sitting' && p.scenePose === 'none' && p.catAction === 'none' && this.clipActions.has('sit')) {
+    } else if (
+      p.state === 'sitting' &&
+      p.scenePose === 'none' &&
+      (p.catAction === 'none' || p.catAction === 'watch_washer') &&
+      this.clipActions.has('sit')
+    ) {
       targetClip = 'sit';
     } else if (p.clip === 'eat') {
       targetClip = this.clipActions.has('eat')
@@ -1756,7 +1761,12 @@ export class QuadrupedGlbAdapter {
     let rootLiftY = 0;
     let upsideDown = false;
 
-    if (p.state === 'sitting' && p.scenePose === 'none' && p.catAction === 'none' && targetClip !== 'sit') {
+    if (
+      p.state === 'sitting' &&
+      p.scenePose === 'none' &&
+      (p.catAction === 'none' || p.catAction === 'watch_washer') &&
+      targetClip !== 'sit'
+    ) {
       extraY = -0.045;
       extraPitch = -0.18;
     } else if (p.state === 'napping' && p.scenePose === 'none') {
@@ -2009,6 +2019,24 @@ export class QuadrupedGlbAdapter {
           this.addBoneCharDelta('tailBase', -0.22, flick * 0.24, 0);
           this.addBoneCharDelta('tailTip', 0.08, flick * 0.68, 0);
         }
+      } else if (p.catAction === 'watch_washer') {
+        // V2.62 Raja / Billie hypnotized sitting in front of the Kitchen washing machine porthole!
+        const spinTrack = ct * 4.4;
+        const glassTap =
+          ct % 3.6 > 2.9 ? Math.sin(((ct % 3.6) - 2.9) / 0.7 * Math.PI) : 0;
+        extraY = -0.012;
+        this.addBoneCharDelta('neck', -0.06 + Math.sin(spinTrack) * 0.1, Math.cos(spinTrack) * 0.16, 0);
+        this.addBoneCharDelta(
+          'head',
+          -0.08 + Math.sin(spinTrack) * 0.15,
+          Math.cos(spinTrack) * 0.28,
+          Math.sin(spinTrack * 0.5) * 0.22
+        );
+        if (glassTap > 0.02) {
+          this.addBoneCharDelta('frontLegL', -0.58 * glassTap, 0, 0.08 * glassTap);
+        }
+        this.addBoneCharDelta('tailBase', -0.12, Math.sin(ct * 3.1) * 0.22, 0);
+        this.addBoneCharDelta('tailTip', 0.06, Math.sin(ct * 4.2) * 0.36, 0);
       } else if (p.catAction === 'scold_swat') {
         // V2.57 Queen Rani telling off & swatting Milo (feline slow-motion swat biomechanics):
         // Keep planted paws firmly grounded (small root pitch <= 0.07) and drive coil/whip through spine, head & creamy left paw!

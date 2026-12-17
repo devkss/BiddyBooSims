@@ -493,6 +493,87 @@ export function buildKitchenCookerRunMesh(wTiles: number, hTiles: number): THREE
   return g;
 }
 
+export type WasherVisualPhase = 'idle' | 'washing' | 'spin' | 'done';
+
+export interface WasherVisualState {
+  phase: WasherVisualPhase;
+  doorOpen: boolean;
+  drumAngle: number;
+  hasClothes: boolean;
+}
+
+/**
+ * Updates the articulated front-loading Kitchen Washing Machine on `kitchen_sink_washer_1`
+ * (hinged porthole door pivot, spinning inner drum + tumbled clothes + frothy white soap suds,
+ * glowing status LED & subtle spin vibration — strictly 0 PointLights!).
+ */
+export function updateWashingMachineMesh(
+  root: THREE.Object3D,
+  state: WasherVisualState,
+  elapsed: number,
+  instantSnap = false
+): void {
+  const target = root.userData.washerDoorPivot
+    ? root
+    : root.getObjectByName('FittedKitchen_SinkWasherRun') ?? root;
+  const doorPivot = target.userData.washerDoorPivot as THREE.Group | undefined;
+  const drumSpin = target.userData.washerDrumSpin as THREE.Group | undefined;
+  const clothesGroup = target.userData.washerClothesGroup as THREE.Group | undefined;
+  const sudsRing = target.userData.washerSudsRing as THREE.Mesh | undefined;
+  const statusLedMat = target.userData.washerStatusLedMat as THREE.MeshStandardMaterial | undefined;
+  const chassisGroup = target.userData.washerChassisGroup as THREE.Group | undefined;
+
+  if (doorPivot) {
+    const targetOpen = state.doorOpen ? -1.16 : 0;
+    if (instantSnap) {
+      doorPivot.rotation.y = targetOpen;
+    } else {
+      doorPivot.rotation.y += (targetOpen - doorPivot.rotation.y) * 0.25;
+      if (Math.abs(targetOpen - doorPivot.rotation.y) < 0.01) {
+        doorPivot.rotation.y = targetOpen;
+      }
+    }
+  }
+  if (drumSpin) {
+    drumSpin.rotation.x = state.drumAngle;
+  }
+  if (clothesGroup) {
+    clothesGroup.visible = state.hasClothes || state.phase !== 'idle';
+  }
+  if (sudsRing) {
+    const showSuds = state.phase === 'washing' || state.phase === 'spin';
+    sudsRing.visible = showSuds;
+    if (showSuds) {
+      const pulse = 0.94 + Math.sin(elapsed * 7.5) * 0.06;
+      sudsRing.scale.set(1, pulse, pulse);
+    }
+  }
+  if (statusLedMat) {
+    if (state.phase === 'washing') {
+      statusLedMat.color.setHex(0x38bdf8);
+      statusLedMat.emissive.setHex(0x0ea5e9);
+      statusLedMat.emissiveIntensity = 0.95;
+    } else if (state.phase === 'spin') {
+      statusLedMat.color.setHex(0xfbbf24);
+      statusLedMat.emissive.setHex(0xf59e0b);
+      statusLedMat.emissiveIntensity = 0.75 + Math.abs(Math.sin(elapsed * 9)) * 0.5;
+    } else if (state.phase === 'done') {
+      statusLedMat.color.setHex(0x4ade80);
+      statusLedMat.emissive.setHex(0x22c55e);
+      statusLedMat.emissiveIntensity = 1.0;
+    } else {
+      statusLedMat.color.setHex(0x475569);
+      statusLedMat.emissive.setHex(0x000000);
+      statusLedMat.emissiveIntensity = 0;
+    }
+  }
+  if (chassisGroup) {
+    // Gentle tactile spin vibration (zero Z-fighting, purely subtle!)
+    const vib = state.phase === 'spin' ? 0.005 : state.phase === 'washing' ? 0.0018 : 0;
+    chassisGroup.position.z = vib > 0 ? Math.sin(elapsed * 42) * vib : 0;
+  }
+}
+
 /**
  * Corner + West Wall Fitted Kitchen Run (`X: 0..1, Z: 0..9`, `2 x 10` tiles = `1.0m W x 5.0m D`):
  * - Seamless NW corner dark speckled granite worktop connecting directly to the back-wall cooker run
@@ -563,31 +644,121 @@ export function buildKitchenSinkWasherRunMesh(wTiles: number, hTiles: number): T
   g.add(tapStem, tapSpout);
 
   // 4. White Front-Loading Washing Machine tucked under worktop beside Sink (Photo 2!)
+  // Upgraded in V2.62 with hinged semi-transparent porthole door, spinning stainless drum + tumbled clothes + frothy suds + Status LED (0 PointLights!)
   const washerZ = 1.56;
   const washerW = 0.7; // Z-span (+1.21 .. +1.91)
   const washerD = 0.68; // X-depth
+  const washerChassis = new THREE.Group();
+  washerChassis.name = 'Washer_ChassisGroup';
   // White appliance cabinet
-  g.add(makeBox(washerD, 0.84, washerW, mats.whiteAppliance, counterCenterX, 0.42, washerZ));
-  // Top detergent drawer seam + silver central program dial + sleek LED readout strip
-  g.add(makeBox(0.02, 0.14, 0.2, mats.socketWhite, frontX - 0.03, 0.74, washerZ + 0.2));
+  washerChassis.add(makeBox(washerD, 0.84, washerW, mats.whiteAppliance, counterCenterX, 0.42, washerZ));
+  // Top detergent drawer seam + silver central program dial + sleek LED readout strip + Status LED
+  washerChassis.add(makeBox(0.02, 0.14, 0.2, mats.socketWhite, frontX - 0.03, 0.74, washerZ + 0.2));
   const progDial = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.04, 0.035, 16), mats.chrome);
   progDial.rotation.z = Math.PI / 2;
   progDial.position.set(frontX - 0.01, 0.74, washerZ);
-  g.add(progDial);
-  g.add(makeBox(0.02, 0.055, 0.18, mats.blackGlass, frontX - 0.03, 0.74, washerZ - 0.2));
+  washerChassis.add(progDial);
+  washerChassis.add(makeBox(0.02, 0.055, 0.18, mats.blackGlass, frontX - 0.03, 0.74, washerZ - 0.2));
+  const statusLedMat = new THREE.MeshStandardMaterial({
+    color: 0x475569,
+    emissive: 0x000000,
+    emissiveIntensity: 0,
+    roughness: 0.25,
+  });
+  const statusLed = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.022, 0.065), statusLedMat);
+  statusLed.name = 'Washer_StatusLed';
+  statusLed.position.set(frontX - 0.024, 0.74, washerZ - 0.2);
+  washerChassis.add(statusLed);
 
-  // Glossy black circular front-loader porthole door + silver inner drum!
-  const doorRing = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.045, 24), mats.blackGlass);
-  doorRing.rotation.z = Math.PI / 2;
-  doorRing.position.set(frontX - 0.015, 0.37, washerZ);
+  // Recessed dark stainless inner drum cavity behind the porthole
+  const drumRecess = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.185, 0.185, 0.032, 22),
+    new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.68, roughness: 0.34 })
+  );
+  drumRecess.rotation.z = Math.PI / 2;
+  drumRecess.position.set(frontX - 0.028, 0.37, washerZ);
+  washerChassis.add(drumRecess);
+
+  // Spinning inner drum assembly (`Washer_DrumSpin`) holding paddles, colorful tumbling clothes & white soap suds!
+  const drumSpin = new THREE.Group();
+  drumSpin.name = 'Washer_DrumSpin';
+  drumSpin.position.set(frontX - 0.018, 0.37, washerZ);
+  const paddleMat = mats.chrome;
+  for (let p = 0; p < 3; p++) {
+    const a = (p / 3) * Math.PI * 2;
+    const paddle = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.024, 0.09), paddleMat);
+    paddle.position.set(0, Math.sin(a) * 0.125, Math.cos(a) * 0.125);
+    paddle.rotation.x = -a;
+    drumSpin.add(paddle);
+  }
+  const clothesGroup = new THREE.Group();
+  clothesGroup.name = 'Washer_ClothesGroup';
+  clothesGroup.visible = false;
+  const tumbleSpecs: Array<{ color: number; y: number; z: number; r: number }> = [
+    { color: 0xdc2626, y: 0.055, z: 0.04, r: 0.058 },
+    { color: 0x1e3a5f, y: -0.05, z: -0.045, r: 0.062 },
+    { color: 0xf8fafc, y: 0.035, z: -0.06, r: 0.052 },
+    { color: 0x7da382, y: -0.055, z: 0.055, r: 0.054 },
+  ];
+  for (const ts of tumbleSpecs) {
+    const lump = new THREE.Mesh(
+      new THREE.SphereGeometry(ts.r, 10, 8),
+      new THREE.MeshStandardMaterial({ color: ts.color, roughness: 0.9 })
+    );
+    lump.scale.set(0.45, 1.0, 1.05);
+    lump.position.set(0.002, ts.y, ts.z);
+    clothesGroup.add(lump);
+  }
+  drumSpin.add(clothesGroup);
+
+  const sudsRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.11, 0.032, 8, 16),
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.35,
+      transparent: true,
+      opacity: 0.78,
+    })
+  );
+  sudsRing.name = 'Washer_SudsRing';
+  sudsRing.rotation.y = Math.PI / 2;
+  sudsRing.position.set(0.01, -0.02, 0);
+  sudsRing.visible = false;
+  drumSpin.add(sudsRing);
+  washerChassis.add(drumSpin);
+
+  // Hinged circular porthole door pivot (hinged cleanly on South-left rim so it swings open into the Kitchen!)
+  const doorPivot = new THREE.Group();
+  doorPivot.name = 'Washer_DoorPivot';
+  doorPivot.position.set(frontX - 0.008, 0.37, washerZ + 0.235);
+  const doorRing = new THREE.Mesh(new THREE.TorusGeometry(0.205, 0.038, 12, 24), mats.blackGlass);
+  doorRing.rotation.y = Math.PI / 2;
+  doorRing.position.set(0.01, 0, -0.235);
   doorRing.castShadow = true;
   const drumGlass = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.175, 0.175, 0.052, 20),
-    new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.55, roughness: 0.2 })
+    new THREE.CylinderGeometry(0.178, 0.178, 0.014, 22),
+    new THREE.MeshStandardMaterial({
+      color: 0x94a3b8,
+      metalness: 0.3,
+      roughness: 0.08,
+      transparent: true,
+      opacity: 0.36,
+    })
   );
   drumGlass.rotation.z = Math.PI / 2;
-  drumGlass.position.set(frontX - 0.014, 0.37, washerZ);
-  g.add(doorRing, drumGlass);
+  drumGlass.position.set(0.014, 0, -0.235);
+  const doorHandle = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.09, 0.028), mats.chrome);
+  doorHandle.position.set(0.028, 0.02, -0.44);
+  doorPivot.add(doorRing, drumGlass, doorHandle);
+  washerChassis.add(doorPivot);
+  g.add(washerChassis);
+
+  g.userData.washerDoorPivot = doorPivot;
+  g.userData.washerDrumSpin = drumSpin;
+  g.userData.washerClothesGroup = clothesGroup;
+  g.userData.washerSudsRing = sudsRing;
+  g.userData.washerStatusLedMat = statusLedMat;
+  g.userData.washerChassisGroup = washerChassis;
 
   // 5. Oak End-Slot Cubby & Counter Finish between Washing Machine and South Kitchen Wall
   const endCupZ = 2.18;

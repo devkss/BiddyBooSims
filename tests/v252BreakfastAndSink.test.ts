@@ -448,16 +448,9 @@ describe('Milestone 3 (V2.52) — Kandy Breakfast & Kitchen Sink Dirty-Dish Wash
     // Now Kandy enters the Kitchen autonomously in the afternoon -> automatically washes up & puts away!
     // Silence unrelated auto triggers so this test deterministically isolates Kitchen-entry Wash-Up & lease release!
     updateSimConfig((d) => {
-      d.routines.toilet.enabled = false;
-      d.routines.raniDoor.enabled = false;
-      d.routines.gingerRaid.enabled = false;
-      d.routines.catFlap.enabled = false;
-      d.routines.coffee.enabled = false;
-      d.routines.smoke.enabled = false;
-      d.routines.arcadeGame.enabled = false;
-      d.routines.readingBook.enabled = false;
-      d.routines.laser.enabled = false;
-      d.routines.bellyRoll.enabled = false;
+      for (const k of Object.keys(d.routines) as Array<keyof typeof d.routines>) {
+        if (k !== 'sinkWashUp') d.routines[k].enabled = false;
+      }
     });
     h.agents.kandy.position = { x: 2.8, y: 0, z: 2.5 };
     h.director.zeroAllAutoCooldowns();

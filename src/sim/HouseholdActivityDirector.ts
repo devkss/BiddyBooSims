@@ -27,6 +27,8 @@ import { RaniSwatMiloModule } from './activities/RaniSwatMiloModule';
 import { TvGamingAndQuirksModule } from './activities/TvGamingAndQuirksModule';
 import { WardrobeAndLaundryModule } from './activities/WardrobeAndLaundryModule';
 import type { HumanOutfitId } from '../config/outfits';
+import type { BedSheetPaletteId } from '../render/models/bedroomSuite';
+import type { WasherVisualState } from '../render/models/fittedKitchen';
 import type {
   ArcadeScreenMode,
   SofaGameKind,
@@ -42,10 +44,12 @@ import {
   type ActivityHost,
   type ArcadeGameOptions,
   type ArcadeGamePhase,
+  type BedSheetChangePhase,
   type BellyRubPhase,
   type BillieSecurityWalkPhase,
   type BookGenre,
   type CatFlapPetId,
+  type CatWasherCameoPhase,
   type DirtyLaundryItem,
   type DirtySinkItem,
   type DirtySinkVfxState,
@@ -67,6 +71,7 @@ import {
   type KitchenMealVfxState,
   type KitchenPropItem,
   type KitchenRefugeeState,
+  type LaundryRunPhase,
   type MealKind,
   type MealPhase,
   type MiloGuardPhase,
@@ -81,8 +86,10 @@ import {
   type RajaLaserPhase,
   type RajaTPPhase,
   type RaniMirrorPhase,
+  type RaniSheetCameoPhase,
   type RaniSwatMiloOptions,
   type RaniSwatMiloPhase,
+  type WasherCyclePhase,
   type ReadingBookPhase,
   type SinkWashPhase,
   type SmokeBreakPhase,
@@ -241,6 +248,12 @@ export class HouseholdActivityDirector {
       teardownHumanQuirk: () => this.tvGamingAndQuirks.teardownHumanQuirk(),
       teardownClothesChange: (grid, allAgents) =>
         this.wardrobeAndLaundry.teardownClothesChange(grid, allAgents),
+      teardownBedSheetChange: (callbacks, grid, allAgents) =>
+        this.wardrobeAndLaundry.teardownBedSheetChange(callbacks, grid, allAgents),
+      teardownLaundryRun: (callbacks, grid, allAgents) =>
+        this.wardrobeAndLaundry.teardownLaundryRun(callbacks, grid, allAgents),
+      teardownLaundryCameos: (agents, grid, allAgents) =>
+        this.wardrobeAndLaundry.teardownLaundryCameos(agents, grid, allAgents),
     };
 
     this.doors = new DoorAndIntruderModule(this.state, this.outdoor, host);
@@ -342,9 +355,101 @@ export class HouseholdActivityDirector {
 
   isAgentInWardrobeOrLaundry(agentId: string): boolean {
     return (
-      this.state.wardrobeChangePhase !== 'idle' &&
-      this.state.wardrobeChangeAgent?.id === agentId
+      (this.state.wardrobeChangePhase !== 'idle' &&
+        this.state.wardrobeChangeAgent?.id === agentId) ||
+      (this.state.bedSheetPhase !== 'idle' && this.state.bedSheetAgent?.id === agentId) ||
+      (this.state.laundryRunPhase !== 'idle' && this.state.laundryRunAgent?.id === agentId) ||
+      (this.state.bedSheetRaniCameoPhase !== 'idle' && agentId === 'rani') ||
+      (this.state.washerCatCameoPhase !== 'idle' && this.state.washerCatCameoId === agentId)
     );
+  }
+
+  get bedSheetPhase(): BedSheetChangePhase {
+    return this.state.bedSheetPhase;
+  }
+
+  get bedSheetCurrentPalette(): BedSheetPaletteId {
+    return this.state.bedSheetCurrentPalette;
+  }
+
+  get bedSheetsStripped(): boolean {
+    return this.state.bedSheetsStripped;
+  }
+
+  get bedSheetRaniCameoPhase(): RaniSheetCameoPhase {
+    return this.state.bedSheetRaniCameoPhase;
+  }
+
+  get laundryRunPhase(): LaundryRunPhase {
+    return this.state.laundryRunPhase;
+  }
+
+  get washerCyclePhase(): WasherCyclePhase {
+    return this.state.washerCyclePhase;
+  }
+
+  get washerDoorOpen(): boolean {
+    return this.state.washerDoorOpen;
+  }
+
+  get washerHasClothes(): boolean {
+    return this.state.washerHasClothes;
+  }
+
+  get washerDrumAngle(): number {
+    return this.state.washerDrumAngle;
+  }
+
+  get washerCatCameoPhase(): CatWasherCameoPhase {
+    return this.state.washerCatCameoPhase;
+  }
+
+  get washerVisualState(): WasherVisualState {
+    return this.wardrobeAndLaundry.getWasherVisualState();
+  }
+
+  triggerChangeBedSheets(
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks,
+    targetPalette?: BedSheetPaletteId,
+    actor?: CharacterAgent
+  ): boolean {
+    return this.wardrobeAndLaundry.triggerChangeBedSheets(
+      grid,
+      registry,
+      agents,
+      allAgents,
+      callbacks,
+      targetPalette,
+      actor
+    );
+  }
+
+  triggerWashingMachineRun(
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks,
+    actor?: CharacterAgent,
+    allowEmptyManual = true
+  ): boolean {
+    return this.wardrobeAndLaundry.triggerWashingMachineRun(
+      grid,
+      registry,
+      agents,
+      allAgents,
+      callbacks,
+      actor,
+      allowEmptyManual
+    );
+  }
+
+  resetWasherAndBedVisuals(callbacks?: ActivityCallbacks): void {
+    this.wardrobeAndLaundry.resetWasherAndBedVisuals(callbacks);
   }
 
   triggerClothesChange(
@@ -896,6 +1001,9 @@ export class HouseholdActivityDirector {
     this.tvGamingAndQuirks.teardownSofaGaming(grid, allAgents, true);
     this.tvGamingAndQuirks.teardownHumanQuirk();
     this.wardrobeAndLaundry.teardownClothesChange(grid, allAgents);
+    this.wardrobeAndLaundry.teardownBedSheetChange(callbacks, grid, allAgents);
+    this.wardrobeAndLaundry.teardownLaundryRun(callbacks, grid, allAgents);
+    this.wardrobeAndLaundry.teardownLaundryCameos(agents, grid, allAgents);
     this.state.tvPowerMode = 'sports';
     this.state.pendingRaniDoorOut = null;
     this.state.pendingBilliePraises = [];
@@ -1005,6 +1113,24 @@ export class HouseholdActivityDirector {
       this.state.wardrobeChangeAgent?.id === agentId
     ) {
       this.wardrobeAndLaundry.teardownClothesChange(grid, allAgents);
+    }
+    if (
+      this.state.bedSheetPhase !== 'idle' &&
+      this.state.bedSheetAgent?.id === agentId
+    ) {
+      this.wardrobeAndLaundry.teardownBedSheetChange(callbacks, grid, allAgents);
+    }
+    if (
+      this.state.laundryRunPhase !== 'idle' &&
+      this.state.laundryRunAgent?.id === agentId
+    ) {
+      this.wardrobeAndLaundry.teardownLaundryRun(callbacks, grid, allAgents);
+    }
+    if (
+      (agentId === 'rani' && this.state.bedSheetRaniCameoPhase !== 'idle') ||
+      (this.state.washerCatCameoPhase !== 'idle' && this.state.washerCatCameoId === agentId)
+    ) {
+      this.wardrobeAndLaundry.teardownLaundryCameos(agents, grid, allAgents);
     }
 
     if (agentId === 'kandy') {
@@ -1159,6 +1285,28 @@ export class HouseholdActivityDirector {
       involved.has(this.state.wardrobeChangeAgent.id as SceneParticipantId)
     ) {
       this.wardrobeAndLaundry.teardownClothesChange(grid, allAgents);
+    }
+    if (
+      this.state.bedSheetPhase !== 'idle' &&
+      this.state.bedSheetAgent &&
+      involved.has(this.state.bedSheetAgent.id as SceneParticipantId)
+    ) {
+      this.wardrobeAndLaundry.teardownBedSheetChange(callbacks, grid, allAgents);
+    }
+    if (
+      this.state.laundryRunPhase !== 'idle' &&
+      this.state.laundryRunAgent &&
+      involved.has(this.state.laundryRunAgent.id as SceneParticipantId)
+    ) {
+      this.wardrobeAndLaundry.teardownLaundryRun(callbacks, grid, allAgents);
+    }
+    if (
+      (this.state.bedSheetRaniCameoPhase !== 'idle' && involved.has('rani')) ||
+      (this.state.washerCatCameoPhase !== 'idle' &&
+        this.state.washerCatCameoId &&
+        involved.has(this.state.washerCatCameoId))
+    ) {
+      this.wardrobeAndLaundry.teardownLaundryCameos(agents, grid, allAgents);
     }
 
     if (involved.has('kandy')) {

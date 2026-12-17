@@ -1,6 +1,8 @@
 import type { DirtySinkVfxState, KitchenMealVfxState } from './activities/types';
 import type { FloorIndex, Vec3 } from '../config/houseLayout';
 import type { HumanOutfitId } from '../config/outfits';
+import type { BedSheetPaletteId } from '../render/models/bedroomSuite';
+import type { WasherVisualPhase } from '../render/models/fittedKitchen';
 import type {
   ArcadeScreenMode,
   TvScreenMode,
@@ -146,6 +148,12 @@ export interface ReplayVfxSnapshot {
   arcadeScreenMode?: ArcadeScreenMode;
   pcScreenMode?: MonitorScreenMode;
   hamperFillCount?: number;
+  bedSheetPalette?: BedSheetPaletteId;
+  bedSheetsStripped?: boolean;
+  washerPhase?: WasherVisualPhase;
+  washerDoorOpen?: boolean;
+  washerHasClothes?: boolean;
+  washerDrumAngle?: number;
 }
 
 export interface ReplayFrame {
@@ -463,6 +471,10 @@ export class ReplayRecorder {
       tugRopePosB: lerpOptVec3(va.tugRopePosB, vb.tugRopePosB, t),
       policeLightPos: lerpOptVec3(va.policeLightPos, vb.policeLightPos, t),
       bmwRoofProgress: lerp(va.bmwRoofProgress, vb.bmwRoofProgress, t),
+      washerDrumAngle:
+        va.washerDrumAngle !== undefined && vb.washerDrumAngle !== undefined
+          ? lerpAngle(va.washerDrumAngle, vb.washerDrumAngle, t)
+          : vs.washerDrumAngle,
       miloCowerElapsed:
         va.miloCoweringUnderBlanket &&
         vb.miloCoweringUnderBlanket &&

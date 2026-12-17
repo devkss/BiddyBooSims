@@ -18,7 +18,12 @@ import {
   type GlbOutfitAttachments,
   type PartitionedGlbOutfitMesh,
 } from './CharacterOutfitSystem';
-import { buildLaundryBundleMesh } from './models/bedroomSuite';
+import {
+  buildFoldedCleanLaundryMesh,
+  buildFreshLinensMesh,
+  buildLaundryBundleMesh,
+  buildOldBedSheetsMesh,
+} from './models/bedroomSuite';
 import { loadGltfShared } from './gltfAssetPool';
 import {
   animateHeldCatFeatherWand,
@@ -459,6 +464,9 @@ export class HumanoidGlbAdapter {
   private heldGamepadP1: THREE.Group | null = null;
   private heldGamepadP2: THREE.Group | null = null;
   private heldLaundryBundle: THREE.Group | null = null;
+  private heldOldBedSheets: THREE.Group | null = null;
+  private heldFreshLinens: THREE.Group | null = null;
+  private heldFoldedCleanLaundry: THREE.Group | null = null;
   private readonly cigRestQuat = new THREE.Quaternion().setFromEuler(
     new THREE.Euler(0.35, -0.22, 0.2, 'XYZ')
   );
@@ -1528,15 +1536,43 @@ export class HumanoidGlbAdapter {
       anchor.add(padP2);
       this.heldGamepadP2 = padP2;
 
-      // 11. V2.61 Held Worn/Folded Laundry Bundle (carried to Bedroom 1 Washing Basket & Laundry runs!)
+      // 11. V2.61 Held Worn/Folded Laundry Bundle (centered horizontally between both cradling forearms!)
       const laundry = buildLaundryBundleMesh();
       laundry.name = 'GlbKandy_LaundryBundle';
-      laundry.position.set(0.015, 0.045, 0.042);
-      laundry.rotation.set(0.14, 0.15, 0);
+      laundry.position.set(0.085, 0.025, 0.068);
+      laundry.rotation.set(-0.24, 0.18, 0.12);
       laundry.scale.setScalar(0.92);
       laundry.visible = false;
       anchor.add(laundry);
       this.heldLaundryBundle = laundry;
+
+      // V2.62 Held Stripped Old Bed Sheets, Fresh Linens & Warm Folded Clean Laundry Stack!
+      const oldSheets = buildOldBedSheetsMesh();
+      oldSheets.name = 'GlbKandy_OldBedSheets';
+      oldSheets.position.set(0.085, 0.022, 0.072);
+      oldSheets.rotation.set(-0.2, 0.12, 0.08);
+      oldSheets.scale.setScalar(0.92);
+      oldSheets.visible = false;
+      anchor.add(oldSheets);
+      this.heldOldBedSheets = oldSheets;
+
+      const freshLinens = buildFreshLinensMesh();
+      freshLinens.name = 'GlbKandy_FreshLinens';
+      freshLinens.position.set(0.085, 0.022, 0.072);
+      freshLinens.rotation.set(-0.24, 0.16, 0.1);
+      freshLinens.scale.setScalar(0.9);
+      freshLinens.visible = false;
+      anchor.add(freshLinens);
+      this.heldFreshLinens = freshLinens;
+
+      const foldedClean = buildFoldedCleanLaundryMesh();
+      foldedClean.name = 'GlbKandy_FoldedCleanLaundry';
+      foldedClean.position.set(0.085, 0.022, 0.072);
+      foldedClean.rotation.set(-0.24, 0.16, 0.1);
+      foldedClean.scale.setScalar(0.9);
+      foldedClean.visible = false;
+      anchor.add(foldedClean);
+      this.heldFoldedCleanLaundry = foldedClean;
     }
 
     // ---- LEFT HAND PROP (Toilet Paper during toilet_wipe) ----
@@ -2427,6 +2463,15 @@ export class HumanoidGlbAdapter {
     if (this.heldLaundryBundle) {
       this.heldLaundryBundle.visible = p.carriedItem === 'laundry_bundle';
     }
+    if (this.heldOldBedSheets) {
+      this.heldOldBedSheets.visible = p.carriedItem === 'old_bed_sheets';
+    }
+    if (this.heldFreshLinens) {
+      this.heldFreshLinens.visible = p.carriedItem === 'fresh_linens';
+    }
+    if (this.heldFoldedCleanLaundry) {
+      this.heldFoldedCleanLaundry.visible = p.carriedItem === 'folded_clean_laundry';
+    }
     if (this.heldLeftVrHeadset) {
       this.heldLeftVrHeadset.visible = vrHeadsetCarried;
     }
@@ -2531,7 +2576,10 @@ export class HumanoidGlbAdapter {
           p.carriedItem === 'vr_gear' ||
           p.carriedItem === 'vr_controllers' ||
           p.carriedItem === 'feather_wand' ||
-          p.carriedItem === 'laundry_bundle')
+          p.carriedItem === 'laundry_bundle' ||
+          p.carriedItem === 'old_bed_sheets' ||
+          p.carriedItem === 'fresh_linens' ||
+          p.carriedItem === 'folded_clean_laundry')
       ) {
         this.setBoneCharPose('RightArm', -0.34, 0.06, -0.1, carryWeight, true);
         this.setBoneCharPose('RightForeArm', -1.32, 0.08, 0, carryWeight, true);
@@ -2540,7 +2588,11 @@ export class HumanoidGlbAdapter {
           p.carriedItem === 'lunch_and_coffee_ham' ||
           p.carriedItem === 'lunch_and_coffee_cheese' ||
           p.carriedItem === 'vr_gear' ||
-          p.carriedItem === 'vr_controllers'
+          p.carriedItem === 'vr_controllers' ||
+          p.carriedItem === 'laundry_bundle' ||
+          p.carriedItem === 'old_bed_sheets' ||
+          p.carriedItem === 'fresh_linens' ||
+          p.carriedItem === 'folded_clean_laundry'
         ) {
           this.setBoneCharPose('LeftArm', -0.34, -0.06, 0.1, carryWeight, true);
           this.setBoneCharPose('LeftForeArm', -1.26, -0.08, 0, carryWeight, true);

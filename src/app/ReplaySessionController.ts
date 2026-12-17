@@ -10,7 +10,11 @@ import {
   buildCatFeatherWandMesh,
   setMiloBlanketMode,
 } from '../render/models/householdProps';
-import { updateWashingBasketFillMesh } from '../render/models/bedroomSuite';
+import {
+  updateMasterDoubleBedSheetsMesh,
+  updateWashingBasketFillMesh,
+} from '../render/models/bedroomSuite';
+import { updateWashingMachineMesh } from '../render/models/fittedKitchen';
 import type { BuildModeTool } from '../render/BuildModeTool';
 import type { AnimatedScreenController } from '../render/screens/AnimatedScreenController';
 import type { ActorRegistry } from '../sim/ActorRegistry';
@@ -441,10 +445,28 @@ export class ReplaySessionController {
       this.deps.screenController.setPcMode(vfx.pcScreenMode ?? 'screensaver');
     }
     const basketFill = vfx.hamperFillCount ?? 0;
+    const sheetPalette = vfx.bedSheetPalette ?? 'plum';
+    const sheetsStripped = Boolean(vfx.bedSheetsStripped);
+    const washerState = {
+      phase: vfx.washerPhase ?? ('idle' as const),
+      doorOpen: Boolean(vfx.washerDoorOpen),
+      hasClothes: Boolean(vfx.washerHasClothes),
+      drumAngle: vfx.washerDrumAngle ?? 0,
+    };
     for (const obj of worldRegistry.getAll()) {
+      const mesh = furnitureMeshes.get(obj.instanceId);
+      if (!mesh) continue;
       if (obj.def.defId === 'washing_basket') {
-        const mesh = furnitureMeshes.get(obj.instanceId);
-        if (mesh) updateWashingBasketFillMesh(mesh, basketFill);
+        updateWashingBasketFillMesh(mesh, basketFill);
+      } else if (obj.def.defId === 'double_bed') {
+        updateMasterDoubleBedSheetsMesh(mesh, sheetPalette, sheetsStripped);
+      } else if (obj.def.defId === 'kitchen_sink_washer_run') {
+        updateWashingMachineMesh(
+          mesh,
+          washerState,
+          isLiveRestore ? 0 : this.replayTimeSec,
+          isLiveRestore || true
+        );
       }
     }
     dollhouse.setPoliceLightState(vfx.policeLightActive, vfx.policeLightPos);
@@ -727,6 +749,13 @@ export class ReplaySessionController {
         tvScreenMode: liveVfxState.tvScreenMode,
         tvTwoPlayer: liveVfxState.tvTwoPlayer,
         arcadeScreenMode: liveVfxState.arcadeScreenMode,
+        hamperFillCount: liveVfxState.hamperFillCount,
+        bedSheetPalette: liveVfxState.bedSheetPalette,
+        bedSheetsStripped: liveVfxState.bedSheetsStripped,
+        washerPhase: liveVfxState.washerPhase,
+        washerDoorOpen: liveVfxState.washerDoorOpen,
+        washerHasClothes: liveVfxState.washerHasClothes,
+        washerDrumAngle: liveVfxState.washerDrumAngle,
       },
     };
   }

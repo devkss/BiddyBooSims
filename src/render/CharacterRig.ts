@@ -10,7 +10,12 @@ import {
 import { getHumanOutfitSpec, type HumanOutfitId } from '../config/outfits';
 import type { AgentActivityState } from '../sim/CharacterAgent';
 import { updateSimsPrivacyBlurGroup } from './CharacterOutfitSystem';
-import { buildLaundryBundleMesh } from './models/bedroomSuite';
+import {
+  buildFoldedCleanLaundryMesh,
+  buildFreshLinensMesh,
+  buildLaundryBundleMesh,
+  buildOldBedSheetsMesh,
+} from './models/bedroomSuite';
 import type { ClassicRigRefs } from './classic/ClassicCharacterBuilders';
 import { getSparkleTexture, stdMat } from './classic/classicMaterials';
 import { getSharedGltfLoader } from './gltfAssetPool';
@@ -107,7 +112,10 @@ export type CarriedPropKind =
   | 'feather_wand'
   | 'gamepad_p1'
   | 'gamepad_p2'
-  | 'laundry_bundle';
+  | 'laundry_bundle'
+  | 'old_bed_sheets'
+  | 'fresh_linens'
+  | 'folded_clean_laundry';
 export type KandyRoutineAction =
   | 'none'
   | 'pull_trousers_down'
@@ -153,7 +161,11 @@ export type KandyRoutineAction =
   | 'sofa_game_poker'
   | 'browse_wardrobe'
   | 'change_clothes_spin'
-  | 'toss_hamper';
+  | 'toss_hamper'
+  | 'strip_bed_sheets'
+  | 'make_bed_sheets'
+  | 'load_unload_washer'
+  | 'put_away_dresser';
 export type MiloRoutineAction =
   | 'none'
   | 'teddy_hump'
@@ -183,7 +195,8 @@ export type CatRoutineAction =
   | 'affection_nuzzle'
   | 'tug_pull'
   | 'feather_pounce'
-  | 'feather_disdain';
+  | 'feather_disdain'
+  | 'watch_washer';
 export type MjolnirMode = 'none' | 'carry' | 'raise';
 export type CostumeKind =
   | 'normal'
@@ -232,6 +245,10 @@ export const ALL_KANDY_ACTIONS: readonly KandyRoutineAction[] = [
   'browse_wardrobe',
   'change_clothes_spin',
   'toss_hamper',
+  'strip_bed_sheets',
+  'make_bed_sheets',
+  'load_unload_washer',
+  'put_away_dresser',
   'groom_beard',
   'scratch_head',
   'clean_glasses',
@@ -287,6 +304,7 @@ export const ALL_CAT_ACTIONS: readonly CatRoutineAction[] = [
   'tug_pull',
   'feather_pounce',
   'feather_disdain',
+  'watch_washer',
 ];
 
 export const ALL_MILO_ACTIONS: readonly MiloRoutineAction[] = [
@@ -307,6 +325,9 @@ export const ALL_MILO_ACTIONS: readonly MiloRoutineAction[] = [
 export const ALL_CARRIED_PROPS: readonly CarriedPropKind[] = [
   'none',
   'laundry_bundle',
+  'old_bed_sheets',
+  'fresh_linens',
+  'folded_clean_laundry',
   'gamepad_p1',
   'gamepad_p2',
   'feather_wand',
@@ -521,6 +542,9 @@ export class CharacterRig {
   private kandyClassicGamepadP1: THREE.Group | null = null;
   private kandyClassicGamepadP2: THREE.Group | null = null;
   private kandyClassicLaundryBundle: THREE.Group | null = null;
+  private kandyClassicOldBedSheets: THREE.Group | null = null;
+  private kandyClassicFreshLinens: THREE.Group | null = null;
+  private kandyClassicFoldedLaundry: THREE.Group | null = null;
   private kandyTopMat: THREE.MeshStandardMaterial | null = null;
   private kandyTopAccentMat: THREE.MeshStandardMaterial | null = null;
   private kandyBottomMat: THREE.MeshStandardMaterial | null = null;
@@ -1153,6 +1177,42 @@ export class CharacterRig {
     }
     if (this.kandyClassicLaundryBundle) {
       this.kandyClassicLaundryBundle.visible = wantLaundry;
+    }
+    const wantOldSheets = this.carriedItem === 'old_bed_sheets';
+    if (this.kandyArmLFore && wantOldSheets && !this.kandyClassicOldBedSheets) {
+      const os = buildOldBedSheetsMesh();
+      os.name = 'ClassicKandy_OldBedSheets';
+      os.position.set(0.06, -0.2, 0.14);
+      os.scale.setScalar(0.92);
+      this.kandyArmLFore.add(os);
+      this.kandyClassicOldBedSheets = os;
+    }
+    if (this.kandyClassicOldBedSheets) {
+      this.kandyClassicOldBedSheets.visible = wantOldSheets;
+    }
+    const wantFreshLinens = this.carriedItem === 'fresh_linens';
+    if (this.kandyArmLFore && wantFreshLinens && !this.kandyClassicFreshLinens) {
+      const fl = buildFreshLinensMesh();
+      fl.name = 'ClassicKandy_FreshLinens';
+      fl.position.set(0.06, -0.2, 0.14);
+      fl.scale.setScalar(0.92);
+      this.kandyArmLFore.add(fl);
+      this.kandyClassicFreshLinens = fl;
+    }
+    if (this.kandyClassicFreshLinens) {
+      this.kandyClassicFreshLinens.visible = wantFreshLinens;
+    }
+    const wantFoldedClean = this.carriedItem === 'folded_clean_laundry';
+    if (this.kandyArmLFore && wantFoldedClean && !this.kandyClassicFoldedLaundry) {
+      const fc = buildFoldedCleanLaundryMesh();
+      fc.name = 'ClassicKandy_FoldedCleanLaundry';
+      fc.position.set(0.06, -0.2, 0.14);
+      fc.scale.setScalar(0.92);
+      this.kandyArmLFore.add(fc);
+      this.kandyClassicFoldedLaundry = fc;
+    }
+    if (this.kandyClassicFoldedLaundry) {
+      this.kandyClassicFoldedLaundry.visible = wantFoldedClean;
     }
 
     if (this.kandyHead && classicVrWorn && !this.kandyWornVrHeadset) {
@@ -2711,13 +2771,54 @@ export class CharacterRig {
           this.kandyArmLFore.rotation.set(-0.85 * lean, 0, 0.16 * lean);
           this.kandyArmRUpper.rotation.set(-0.68 * lean, 0, 0.12 * lean);
           this.kandyArmRFore.rotation.set(-0.85 * lean, 0, -0.16 * lean);
+        } else if (this.kandyAction === 'strip_bed_sheets') {
+          const tug = Math.sin(t * 4.4);
+          if (this.kandyTorso) this.kandyTorso.rotation.set(0.32, tug * 0.08, 0);
+          if (this.kandyHead) this.kandyHead.rotation.set(0.28, tug * 0.1, 0);
+          this.kandyArmLUpper.rotation.set(-0.92 + tug * 0.22, 0, -0.2);
+          this.kandyArmLFore.rotation.set(-0.86, 0, 0.2);
+          this.kandyArmRUpper.rotation.set(-0.92 - tug * 0.22, 0, 0.2);
+          this.kandyArmRFore.rotation.set(-0.86, 0, -0.2);
+        } else if (this.kandyAction === 'make_bed_sheets') {
+          const cycle = (t % 2.4) / 2.4;
+          const billow = cycle < 0.42 ? Math.sin((cycle / 0.42) * Math.PI) : 0;
+          if (this.kandyTorso) this.kandyTorso.rotation.set(THREE.MathUtils.lerp(0.26, -0.05, billow), 0, 0);
+          if (this.kandyHead) this.kandyHead.rotation.set(THREE.MathUtils.lerp(0.25, -0.08, billow), 0, 0);
+          this.kandyArmLUpper.rotation.set(THREE.MathUtils.lerp(-0.88, -1.72, billow), 0, -0.3);
+          this.kandyArmLFore.rotation.set(THREE.MathUtils.lerp(-0.85, -0.35, billow), 0, 0.15);
+          this.kandyArmRUpper.rotation.set(THREE.MathUtils.lerp(-0.88, -1.72, billow), 0, 0.3);
+          this.kandyArmRFore.rotation.set(THREE.MathUtils.lerp(-0.85, -0.35, billow), 0, -0.15);
+        } else if (this.kandyAction === 'load_unload_washer') {
+          const reach = Math.sin(t * 3.4) * 0.5 + 0.5;
+          if (this.kandyHips) this.kandyHips.position.y = 0.66;
+          if (this.kandyLegLThigh) this.kandyLegLThigh.rotation.set(-0.9, 0, 0);
+          if (this.kandyLegLShin) this.kandyLegLShin.rotation.set(1.2, 0, 0);
+          if (this.kandyLegRThigh) this.kandyLegRThigh.rotation.set(-0.9, 0, 0);
+          if (this.kandyLegRShin) this.kandyLegRShin.rotation.set(1.2, 0, 0);
+          if (this.kandyTorso) this.kandyTorso.rotation.set(0.45, 0, 0);
+          if (this.kandyHead) this.kandyHead.rotation.set(0.2, 0, 0);
+          this.kandyArmLUpper.rotation.set(-0.78 - reach * 0.25, 0, -0.14);
+          this.kandyArmLFore.rotation.set(-0.82 + reach * 0.3, 0, 0.16);
+          this.kandyArmRUpper.rotation.set(-0.78 - reach * 0.25, 0, 0.14);
+          this.kandyArmRFore.rotation.set(-0.82 + reach * 0.3, 0, -0.16);
+        } else if (this.kandyAction === 'put_away_dresser') {
+          const tuck = Math.sin(t * 3.8);
+          if (this.kandyTorso) this.kandyTorso.rotation.set(0.22, tuck * 0.05, 0);
+          if (this.kandyHead) this.kandyHead.rotation.set(0.2, tuck * 0.08, 0);
+          this.kandyArmLUpper.rotation.set(-0.68 + tuck * 0.1, 0, -0.16);
+          this.kandyArmLFore.rotation.set(-0.95, 0, 0.18);
+          this.kandyArmRUpper.rotation.set(-0.68 - tuck * 0.1, 0, 0.16);
+          this.kandyArmRFore.rotation.set(-0.95, 0, -0.18);
         } else if (
           this.carriedItem === 'comic_book' ||
           this.carriedItem === 'it_manual' ||
           this.carriedItem === 'sport_book' ||
           this.carriedItem === 'smartphone' ||
           this.carriedItem === 'feather_wand' ||
-          this.carriedItem === 'laundry_bundle'
+          this.carriedItem === 'laundry_bundle' ||
+          this.carriedItem === 'old_bed_sheets' ||
+          this.carriedItem === 'fresh_linens' ||
+          this.carriedItem === 'folded_clean_laundry'
         ) {
           this.kandyArmLUpper.rotation.set(-0.36, -0.06, 0.1);
           this.kandyArmLFore.rotation.set(-0.56, 0, -0.08);
@@ -3121,6 +3222,20 @@ export class CharacterRig {
         this.quadHead.rotation.set(0.1, yank * 0.3, yank * 0.15);
         if (this.quadLegFL) this.quadLegFL.rotation.set(-0.42, 0, 0.12);
         if (this.quadLegFR) this.quadLegFR.rotation.set(-0.42, 0, -0.12);
+      } else if (this.catAction === 'watch_washer') {
+        // Mesmerized cat sitting transfixed watching the Kitchen washing machine's spinning drum!
+        const spinTrack = ct * 4.2;
+        this.quadBody.position.y -= 0.04;
+        this.quadBody.rotation.set(-0.22, 0, 0);
+        this.quadHead.rotation.set(
+          -0.06 + Math.sin(spinTrack) * 0.14,
+          Math.cos(spinTrack) * 0.24,
+          Math.sin(spinTrack * 0.5) * 0.18
+        );
+        const glassTap = ct % 3.6 > 2.9 ? Math.sin(((ct % 3.6) - 2.9) / 0.7 * Math.PI) : 0;
+        if (this.quadLegFL) this.quadLegFL.rotation.set(-0.55 * glassTap, 0, 0);
+        if (this.quadLegBL) this.quadLegBL.rotation.set(-0.78, 0, 0);
+        if (this.quadLegBR) this.quadLegBR.rotation.set(-0.78, 0, 0);
       }
     }
 
@@ -3821,7 +3936,10 @@ export class CharacterRig {
           item === 'feather_wand' ||
           item === 'gamepad_p1' ||
           item === 'gamepad_p2' ||
-          item === 'laundry_bundle')) ||
+          item === 'laundry_bundle' ||
+          item === 'old_bed_sheets' ||
+          item === 'fresh_linens' ||
+          item === 'folded_clean_laundry')) ||
       (this.characterId === 'milo' && item === 'feather_wand') ||
       (this.descriptor.capabilities.hasBespokeKandyRoutines &&
         (item === 'kettle' ||

@@ -74,6 +74,18 @@ export default defineConfig({
           if (norm.includes('/src/render/models/')) {
             return 'furniture-models';
           }
+          if (norm.includes('/src/render/vfx/')) {
+            return 'vfx';
+          }
+          if (norm.includes('/src/audio/')) {
+            return 'audio';
+          }
+          if (norm.includes('/src/dialogue/') || norm.includes('/src/data/')) {
+            return 'dialogue-data';
+          }
+          if (norm.includes('/src/sim/activities/') || norm.includes('/src/sim/scenes/')) {
+            return 'sim-directors';
+          }
           return undefined;
         },
       },

@@ -42,6 +42,8 @@ import {
   buildMetaQuestHeadsetMesh,
   buildSmartphoneMesh,
 } from './models/gamingTechProps';
+import { applyHumanActionPose, type HumanPoseContext } from './poses';
+import { evaluateHumanLayeredIdle } from './poses/layeredIdle';
 
 export type StandardHumanoidBoneName =
   | 'Hips'
@@ -209,6 +211,8 @@ export interface HumanoidUpdateState {
   isStartled: boolean;
   isInAwe: boolean;
   trousersDown: boolean;
+  /** Optional relative peer look-at yaw in radians (-0.42..+0.42) from LayeredIdleSystem. */
+  lookAtYaw?: number;
   /** Snap smoothed blends & clip transitions immediately (used for paused Replay scrubbing & Live resume). */
   instantSnap?: boolean;
 }
@@ -459,6 +463,53 @@ export class HumanoidGlbAdapter {
   private smoothMouthSmile = 0.14;
   private sitBlend = 0;
   private napBlend = 0;
+  private actionBlend = 0;
+  private lastPoseAction: KandyRoutineAction = 'none';
+  private lastActivePoseElapsed = 0;
+  private smoothLookAtYaw = 0;
+  private cachedMeshCount = 0;
+  private cachedTriCount = 0;
+
+  // Mutable zero-allocation backing state for modular `applyHumanActionPose` evaluators
+  private poseStateAction: KandyRoutineAction = 'none';
+  private poseStateT = 0;
+  private poseStateElapsed = 0;
+  private poseStateActivity: AgentActivityState = 'idle';
+  private poseStateTargetClip = 'idle';
+  private poseStateCarriedItem: CarriedPropKind = 'none';
+  private poseStateLunchSipBeat = false;
+  private poseStateBlendScale = 1;
+  private readonly poseCtx: HumanPoseContext = {
+    get action() {
+      return 'none' as KandyRoutineAction;
+    },
+    get t() {
+      return 0;
+    },
+    get elapsed() {
+      return 0;
+    },
+    get state() {
+      return 'idle' as AgentActivityState;
+    },
+    get targetClip() {
+      return 'idle';
+    },
+    get carriedItem() {
+      return 'none' as CarriedPropKind;
+    },
+    get lunchSipBeat() {
+      return false;
+    },
+    get restHipsCharPos() {
+      return _tmpVecB;
+    },
+    setBoneCharPose: () => {},
+    addBoneCharDelta: () => {},
+    setHipsCharPosition: () => {},
+    straightenLeftWrist: () => {},
+    straightenRightWrist: () => {},
+  };
 
   private constructor(
     modelRoot: THREE.Object3D,
@@ -490,6 +541,15 @@ export class HumanoidGlbAdapter {
     // Enable shadows, prevent skinned frustum culling, collect morph targets & tune PBR materials
     this.modelRoot.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
+        this.cachedMeshCount++;
+        const geom = obj.geometry;
+        if (geom) {
+          this.cachedTriCount += geom.index
+            ? Math.round(geom.index.count / 3)
+            : geom.attributes.position
+              ? Math.round(geom.attributes.position.count / 3)
+              : 0;
+        }
         obj.castShadow = true;
         obj.receiveShadow = true;
         obj.frustumCulled = false;
@@ -600,6 +660,63 @@ export class HumanoidGlbAdapter {
     if (startAction) {
       startAction.play();
     }
+
+    // Bind zero-allocation reusable HumanPoseContext delegates to `this`
+    const self = this;
+    Object.defineProperties(this.poseCtx, {
+      action: { get: () => self.poseStateAction },
+      t: { get: () => self.poseStateT },
+      elapsed: { get: () => self.poseStateElapsed },
+      state: { get: () => self.poseStateActivity },
+      targetClip: { get: () => self.poseStateTargetClip },
+      carriedItem: { get: () => self.poseStateCarriedItem },
+      lunchSipBeat: { get: () => self.poseStateLunchSipBeat },
+      restHipsCharPos: { get: () => self.restHipsCharPos },
+    });
+    this.poseCtx.setBoneCharPose = (boneName, rx, ry, rz, weight = 1, isArm = false) => {
+      self.setBoneCharPose(
+        boneName as StandardHumanoidBoneName,
+        rx,
+        ry,
+        rz,
+        weight * self.poseStateBlendScale,
+        isArm
+      );
+    };
+    this.poseCtx.addBoneCharDelta = (boneName, dx, dy, dz) => {
+      const b = self.poseStateBlendScale;
+      self.addBoneCharDelta(boneName as StandardHumanoidBoneName, dx * b, dy * b, dz * b);
+    };
+    this.poseCtx.setHipsCharPosition = (x, y, z, weight = 1) => {
+      self.setHipsCharPosition(x, y, z, weight * self.poseStateBlendScale);
+    };
+    this.poseCtx.straightenLeftWrist = () => self.straightenLeftWrist(self.poseStateBlendScale);
+    this.poseCtx.straightenRightWrist = () => self.straightenRightWrist(self.poseStateBlendScale);
+  }
+
+  /** Returns the live skinned skeleton root for the Admin Rig & Action Inspector's SkeletonHelper. */
+  getSkeletonRoot(): THREE.Object3D {
+    return this.modelRoot;
+  }
+
+  /** Live telemetry snapshot for the Admin Rig & Action Inspector. */
+  getDebugInfo(): {
+    activeClip: string;
+    clipTime: number;
+    clipDuration: number;
+    actionBlend: number;
+    meshCount: number;
+    triangleCount: number;
+  } {
+    const act = this.clipActions.get(this.activeClipKey);
+    return {
+      activeClip: this.activeClipKey,
+      clipTime: act ? act.time : 0,
+      clipDuration: act ? act.getClip().duration : 0,
+      actionBlend: this.actionBlend,
+      meshCount: this.cachedMeshCount,
+      triangleCount: this.cachedTriCount,
+    };
   }
 
   private computeHangingArmReference(
@@ -1771,21 +1888,23 @@ export class HumanoidGlbAdapter {
     bone.quaternion.copy(parentCharQuat.invert().multiply(currentCharQuat));
   }
 
-  private straightenRightWrist(): void {
+  private straightenRightWrist(weight = 1): void {
     const rightHand = this.bones.RightHand;
-    if (!rightHand) return;
+    if (!rightHand || weight <= 0.001) return;
     const rest = this.restLocalQuat.get(rightHand);
     if (rest) {
-      rightHand.quaternion.copy(rest);
+      if (weight >= 0.999) rightHand.quaternion.copy(rest);
+      else rightHand.quaternion.slerp(rest, weight);
     }
   }
 
-  private straightenLeftWrist(): void {
+  private straightenLeftWrist(weight = 1): void {
     const leftHand = this.bones.LeftHand;
-    if (!leftHand) return;
+    if (!leftHand || weight <= 0.001) return;
     const rest = this.restLocalQuat.get(leftHand);
     if (rest) {
-      leftHand.quaternion.copy(rest);
+      if (weight >= 0.999) leftHand.quaternion.copy(rest);
+      else leftHand.quaternion.slerp(rest, weight);
     }
   }
 
@@ -2228,879 +2347,99 @@ export class HumanoidGlbAdapter {
         p.carriedItem === 'feather_wand' || p.kandyAction === 'feather_tease';
     }
 
-    if (p.scenePose === 'none' && p.mjolnirMode === 'none' && !p.isSmoking) {
-      const t = p.kandyActionElapsed;
-      if (p.kandyAction === 'pull_trousers_down' || p.kandyAction === 'pull_trousers_up') {
-        const prog = Math.min(1, t / 0.78);
-        const w = p.kandyAction === 'pull_trousers_down' ? prog : 1 - prog;
-        this.addBoneCharDelta('Spine1', 0.14 + w * 0.2, 0, 0);
-        this.setBoneCharPose('LeftArm', -0.32 - w * 0.35, 0, -0.1, 1, true);
-        this.setBoneCharPose('RightArm', -0.32 - w * 0.35, 0, 0.1, 1, true);
-        this.setBoneCharPose('LeftForeArm', -0.58 - w * 0.3, 0, -0.12, 1, true);
-        this.setBoneCharPose('RightForeArm', -0.58 - w * 0.3, 0, 0.12, 1, true);
-      } else if (p.kandyAction === 'toilet_sit') {
-        // Upright relaxed seated toilet pose (~3-5 deg, completely overriding sit-mocap forward slump!)
-        // with both hands resting calmly forward over upper thighs/lap (matching Sims 1-3 reference!)
-        this.setBoneCharPose('Spine', 0.02, 0, 0, 0.96);
-        this.setBoneCharPose('Spine1', 0.03 + Math.sin(t * 1.5) * 0.015, 0, 0, 0.96);
-        this.setBoneCharPose('Spine2', 0.02, 0, 0, 0.96);
-        this.setBoneCharPose('Neck', 0.03, 0, 0, 0.94);
-        this.setBoneCharPose(
-          'Head',
-          0.08 + Math.sin(t * 1.1) * 0.03,
-          Math.sin(t * 0.85) * 0.14,
-          0,
-          0.95
-        );
-        this.setBoneCharPose('LeftShoulder', 0, 0, 0, 0.85);
-        this.setBoneCharPose('RightShoulder', 0, 0, 0, 0.85);
-        this.setBoneCharPose('LeftArm', -0.26, 0, 0.06, 0.95, true);
-        this.setBoneCharPose('LeftForeArm', -0.95, 0, -0.18, 0.95, true);
-        this.setBoneCharPose('RightArm', -0.26, 0, -0.06, 0.95, true);
-        this.setBoneCharPose('RightForeArm', -0.95, 0, 0.18, 0.95, true);
-        this.straightenLeftWrist();
-        this.straightenRightWrist();
-      } else if (p.kandyAction === 'toilet_wipe') {
-        const prog = Math.min(1, t / 1.55);
-        if (prog < 0.42) {
-          // Phase 1: gentle upright reach to side for toilet paper while right hand rests calmly on thigh!
-          const r = Math.sin((prog / 0.42) * Math.PI * 0.5);
-          this.setBoneCharPose('Spine', 0.03, 0.06 * r, 0, 0.95);
-          this.setBoneCharPose('Spine1', 0.04, 0.12 * r, 0.02 * r, 0.95);
-          this.setBoneCharPose('Spine2', 0.03, 0.08 * r, 0, 0.95);
-          this.setBoneCharPose('Neck', 0.03, 0.08 * r, 0, 0.94);
-          this.setBoneCharPose('Head', 0.07, 0.18 * r, 0, 0.94);
-          this.setBoneCharPose('LeftShoulder', 0, 0, 0, 0.85);
-          this.setBoneCharPose('RightShoulder', 0, 0, 0, 0.85);
-          this.setBoneCharPose('LeftArm', -0.22 * r, 0, 0.42 * r, 1, true);
-          this.setBoneCharPose('LeftForeArm', -0.78 * r, 0, 0.18 * r, 1, true);
-          this.setBoneCharPose('RightArm', -0.26, 0, -0.06, 0.95, true);
-          this.setBoneCharPose('RightForeArm', -0.95, 0, 0.18, 0.95, true);
-          this.straightenLeftWrist();
-          this.straightenRightWrist();
-        } else {
-          // Phase 2: tidy discreet seated hip/lap wipe (TP hand stays tucked near hip z<=0.20m clear of radiator,
-          // while right hand stays calmly resting on right thigh — NEVER raised toward mouth/chin!)
-          const sweep = Math.sin(((prog - 0.42) / 0.58) * Math.PI * 2);
-          this.setBoneCharPose('Spine', 0.05, -0.04, 0, 0.95);
-          this.setBoneCharPose('Spine1', 0.07, -0.05, -0.02, 0.95);
-          this.setBoneCharPose('Spine2', 0.05, -0.04, -0.02, 0.95);
-          this.setBoneCharPose('Neck', 0.04, 0, 0, 0.94);
-          this.setBoneCharPose('Head', 0.1, 0.05, 0, 0.94);
-          this.setBoneCharPose('LeftShoulder', 0, 0, 0, 0.85);
-          this.setBoneCharPose('RightShoulder', 0, 0, 0, 0.85);
-          this.setBoneCharPose('LeftArm', -0.2 + sweep * 0.06, 0, -0.04, 1, true);
-          this.setBoneCharPose('LeftForeArm', -0.55 + sweep * 0.1, 0, -0.45, 1, true);
-          this.setBoneCharPose('RightArm', -0.26, 0, -0.06, 0.95, true);
-          this.setBoneCharPose('RightForeArm', -0.95, 0, 0.18, 0.95, true);
-          this.straightenLeftWrist();
-          this.straightenRightWrist();
+    // 6. Modular Routine Action Poses with Smooth Entry/Exit Blending (`actionBlend`)!
+    const poseGateOpen = p.scenePose === 'none' && p.mjolnirMode === 'none' && !p.isSmoking;
+    const blendK = snap ? 1 : 1 - Math.exp(-12 * p.dt);
+    if (poseGateOpen && p.kandyAction !== 'none') {
+      if (p.kandyAction !== this.lastPoseAction) {
+        const enteringFromNone = this.lastPoseAction === 'none';
+        this.lastPoseAction = p.kandyAction;
+        // Only ramp up from 0 when entering from neutral; chained actions (e.g. phone_pull_out -> phone_doom_scroll,
+        // toilet_sit -> toilet_wipe, vr_put_on -> vr_play) keep full weight without dipping back to base clip!
+        if (enteringFromNone) {
+          this.actionBlend = snap ? 1 : Math.max(this.actionBlend, 0.08);
+        } else if (snap) {
+          this.actionBlend = 1;
         }
-      } else if (p.kandyAction === 'toilet_flush') {
-        const press = Math.sin(Math.min(1, t / 0.9) * Math.PI);
-        this.addBoneCharDelta('Spine1', 0.12 * press, 0, 0);
-        this.setBoneCharPose('RightArm', -0.86 * press, 0, -0.08, press, true);
-        this.setBoneCharPose('RightForeArm', -1.2 * press, 0, 0, press, true);
-      } else if (p.kandyAction === 'toilet_pee') {
-        this.addBoneCharDelta('Spine1', 0.05 + Math.sin(t * 2.2) * 0.02, 0, 0);
-        this.addBoneCharDelta('Head', 0.14, Math.sin(t * 0.9) * 0.08, 0);
-        this.setBoneCharPose('LeftArm', -0.32, 0, -0.1, 1, true);
-        this.setBoneCharPose('RightArm', -0.32, 0, 0.1, 1, true);
-        this.setBoneCharPose('LeftForeArm', -0.88, -0.22, -0.22, 1, true);
-        this.setBoneCharPose('RightForeArm', -0.88, 0.22, 0.22, 1, true);
-      } else if (p.kandyAction === 'wash_hands') {
-        this.addBoneCharDelta('Spine1', 0.14, 0, 0);
-        this.addBoneCharDelta('Head', 0.2, 0, 0);
-        const scrub = t < 0.32 ? 0 : Math.sin(t * 16.0);
-        this.setBoneCharPose('LeftArm', -0.72 + scrub * 0.08, 0, -0.18, 1, true);
-        this.setBoneCharPose('RightArm', -0.72 - scrub * 0.08, 0, 0.18, 1, true);
-        this.setBoneCharPose('LeftForeArm', -1.35 - scrub * 0.14, -0.24, -0.25, 1, true);
-        this.setBoneCharPose('RightForeArm', -1.35 + scrub * 0.14, 0.24, 0.25, 1, true);
-      } else if (p.kandyAction === 'fill_kettle') {
-        this.addBoneCharDelta('Spine1', 0.1, 0, 0);
-        this.addBoneCharDelta('Head', 0.16, 0, 0);
-        this.setBoneCharPose('RightArm', -0.82, 0.08, -0.06, 1, true);
-        this.setBoneCharPose('RightForeArm', -1.22, 0.06, 0, 1, true);
-        const tapReach = t < 0.35 ? Math.sin((t / 0.35) * Math.PI) : 0;
-        this.setBoneCharPose('LeftArm', -0.42 - tapReach * 0.5, 0, 0.08, 1, true);
-        this.setBoneCharPose('LeftForeArm', -0.92 - tapReach * 0.35, 0, 0, 1, true);
-      } else if (
-        p.kandyAction === 'drink_coffee' &&
-        targetClip !== 'stand_drink' &&
-        targetClip !== 'sit_drink'
-      ) {
-        const SIP_CYCLE = 2.5;
-        const phase = (t % SIP_CYCLE) / SIP_CYCLE;
-        const smooth = (x: number) => x * x * (3 - 2 * x);
-        let lift = 0;
-        if (phase < 0.34) lift = smooth(phase / 0.34);
-        else if (phase < 0.54) lift = 1;
-        else if (phase < 0.86) lift = 1 - smooth((phase - 0.54) / 0.32);
+      }
+      this.actionBlend += (1 - this.actionBlend) * blendK;
+      if (this.actionBlend > 0.994) this.actionBlend = 1;
+      this.lastActivePoseElapsed = p.kandyActionElapsed;
+    } else {
+      this.actionBlend += (0 - this.actionBlend) * blendK;
+      if (this.actionBlend < 0.01) {
+        this.actionBlend = 0;
+        this.lastPoseAction = 'none';
+      }
+    }
 
-        const restUpperX = p.state === 'sitting' ? -0.34 : -0.26;
-        const restForeX = p.state === 'sitting' ? -1.18 : -1.05;
-        this.setBoneCharPose(
-          'RightArm',
-          THREE.MathUtils.lerp(restUpperX, -1.12, lift),
-          THREE.MathUtils.lerp(0, 0.22, lift),
-          THREE.MathUtils.lerp(-0.12, 0.18, lift),
-          1,
-          true
-        );
-        this.setBoneCharPose(
-          'RightForeArm',
-          THREE.MathUtils.lerp(restForeX, -2.25, lift),
-          THREE.MathUtils.lerp(0.08, 0.34, lift),
-          THREE.MathUtils.lerp(0, 0.3, lift),
-          1,
-          true
-        );
-        if (lift > 0.05) {
-          this.addBoneCharDelta('Head', -0.09 * lift, 0, 0);
-        }
-      } else if (p.kandyAction === 'spray_bottle') {
-        const pump = Math.sin(t * 16.0) * 0.08;
-        this.addBoneCharDelta('Spine1', 0.12, 0, 0);
-        this.addBoneCharDelta('Head', 0.22, 0, 0);
-        this.setBoneCharPose('RightArm', -0.92 + pump, 0.08, -0.06, 1, true);
-        this.setBoneCharPose('RightForeArm', -1.25 - pump * 0.5, 0.04, 0, 1, true);
-      } else if (p.kandyAction === 'laser_pointer') {
-        this.addBoneCharDelta('Spine1', 0.08, 0, 0);
-        this.addBoneCharDelta('Head', 0.16, Math.sin(t * 2.2) * 0.22, 0);
-        this.setBoneCharPose(
-          'RightArm',
-          -0.84 + Math.sin(t * 2.1) * 0.14,
-          Math.sin(t * 2.6) * 0.32,
-          -0.08,
-          1,
-          true
-        );
-        this.setBoneCharPose(
-          'RightForeArm',
-          -1.15 + Math.cos(t * 2.8) * 0.12,
-          Math.sin(t * 2.6) * 0.38,
-          0,
-          1,
-          true
-        );
-      } else if (p.kandyAction === 'feather_tease') {
-        // V2.58 Cat Feather Stick Tease: nimble wrist-flick figure-8 sweep -> low trembling bait ->
-        // EXPLOSIVE last-second high upward-back snatch-away right as the cat leaps through empty air!
-        const { teaseSweep, baitAmt, whipAwayAmt } = evaluateFeatherPlayCycle(t);
-        const figure8Lift = Math.cos(t * 9.8) * 0.07 * (1 - baitAmt) * (1 - whipAwayAmt);
-        const baitJitter = Math.sin(t * 18.0) * 0.09 * baitAmt;
+    if (poseGateOpen) {
+      let ranModularPose = false;
+      if (this.lastPoseAction !== 'none' && this.actionBlend > 0.01) {
+        this.poseStateAction = this.lastPoseAction;
+        this.poseStateT =
+          p.kandyAction === this.lastPoseAction ? p.kandyActionElapsed : this.lastActivePoseElapsed;
+        this.poseStateElapsed = p.elapsed;
+        this.poseStateActivity = p.state;
+        this.poseStateTargetClip = targetClip;
+        this.poseStateCarriedItem = p.carriedItem;
+        this.poseStateLunchSipBeat = lunchSipBeat;
+        this.poseStateBlendScale = this.actionBlend;
+        ranModularPose = applyHumanActionPose(this.lastPoseAction, this.poseCtx);
+      }
 
-        // Playful relaxed forward lean -> amused lean-back chuckle on whip-away!
-        this.setBoneCharPose('Spine', 0.07 - whipAwayAmt * 0.06, teaseSweep * 0.04, 0, 0.92);
-        this.setBoneCharPose('Spine1', 0.12 - whipAwayAmt * 0.09, teaseSweep * 0.06, 0, 0.92);
-        this.setBoneCharPose('Neck', 0.08 - whipAwayAmt * 0.08, teaseSweep * 0.06, 0, 0.92);
-        this.setBoneCharPose(
-          'Head',
-          0.26 - whipAwayAmt * 0.24,
-          teaseSweep * 0.14 + whipAwayAmt * 0.1,
-          -whipAwayAmt * 0.06,
-          0.95
-        );
-        // Relaxed left arm at hip/side for natural balance
-        this.setBoneCharPose('LeftArm', -0.18, 0, 0.14, 0.9, true);
-        this.setBoneCharPose('LeftForeArm', -0.46, -0.06, 0.08, 0.9, true);
+      // Smoothly cross-blend into carried-item hold as an action fades out (zero snap when exiting eat/drink/read/phone!)
+      const carryWeight =
+        p.kandyAction === 'none'
+          ? ranModularPose
+            ? Math.max(0, 1 - this.actionBlend)
+            : 1
+          : ranModularPose
+            ? 0
+            : 1;
 
-        // Right arm: steady teasing shoulder + nimble wrist-flick sweep -> low bait dip -> crisp chest/chin-level whip-away!
-        // (Keeps both Kandy's face AND the soaring wand/feathers cleanly framed just above the leaping cat's paws!)
-        const baseArmX = THREE.MathUtils.lerp(-0.66, -0.52, baitAmt);
-        const baseForeX = THREE.MathUtils.lerp(-1.14, -0.88, baitAmt);
-        const rArmX = THREE.MathUtils.lerp(baseArmX + figure8Lift, -1.16, whipAwayAmt);
-        const rArmY = teaseSweep * 0.24 * (1 - whipAwayAmt * 0.5) + whipAwayAmt * 0.24;
-        const rArmZ = THREE.MathUtils.lerp(-0.12, -0.26, whipAwayAmt);
-        const rForeX = THREE.MathUtils.lerp(baseForeX - figure8Lift * 1.4, -1.78, whipAwayAmt);
-        const rForeY =
-          (teaseSweep * 0.44 + baitJitter) * (1 - whipAwayAmt * 0.4) + whipAwayAmt * 0.34;
-
-        this.setBoneCharPose('RightArm', rArmX, rArmY, rArmZ, 1, true);
-        this.setBoneCharPose('RightForeArm', rForeX, rForeY, -whipAwayAmt * 0.1, 1, true);
-        this.straightenRightWrist();
-      } else if (p.kandyAction === 'clean_tp') {
-        const sweep = Math.sin(t * 9.5);
-        this.addBoneCharDelta('Spine1', 0.36 + Math.abs(sweep) * 0.08, 0, 0);
-        this.addBoneCharDelta('Head', 0.22, sweep * 0.12, 0);
-        this.setBoneCharPose('LeftArm', -0.82 + sweep * 0.18, 0, -0.14, 1, true);
-        this.setBoneCharPose('RightArm', -0.82 - sweep * 0.18, 0, 0.14, 1, true);
-        this.setBoneCharPose('LeftForeArm', -1.12, -0.16, -0.15, 1, true);
-        this.setBoneCharPose('RightForeArm', -1.12, 0.16, 0.15, 1, true);
-      } else if (p.kandyAction === 'belly_rub') {
-        // Kneeling warmly beside a belly-up pet (front shoe & knee flush on floor, hands reaching right down to tummy!)
-        const rub = Math.sin(t * 14.0);
-        const sway = Math.sin(t * 3.8);
-        this.setHipsCharPosition(0, 0.56, 0, 1);
-        this.setBoneCharPose('Spine', 0.56, sway * 0.04, 0, 1);
-        this.setBoneCharPose('Spine1', 0.66, sway * 0.05, 0, 1);
-        this.setBoneCharPose('Head', 0.44, sway * 0.08, 0, 1);
-        this.setBoneCharPose('LeftUpLeg', -1.32, 0, 0.16, 1);
-        this.setBoneCharPose('LeftLeg', 0.04, 0, 0, 1);
-        this.setBoneCharPose('RightUpLeg', 0.34, 0, -0.14, 1);
-        this.setBoneCharPose('RightLeg', 1.62, 0, 0, 1);
-        this.setBoneCharPose('LeftArm', -0.24 + rub * 0.1, 0.14, -0.14, 1, true);
-        this.setBoneCharPose('RightArm', -0.24 - rub * 0.1, -0.14, 0.14, 1, true);
-        this.setBoneCharPose('LeftForeArm', -0.34 - rub * 0.14, -0.18, -0.12, 1, true);
-        this.setBoneCharPose('RightForeArm', -0.34 + rub * 0.14, 0.18, 0.12, 1, true);
-      } else if (p.kandyAction === 'comfort_milo') {
-        // V2.57 Grounded single-knee kneel beside Milo's trembling plaid blanket:
-        // Character-space FK (matching belly_rub/superhero_knee): Left thigh horizontal (-1.40),
-        // Left shin VERTICAL DOWN (0.04) with flat sneaker on y = 0, Right knee grounded on floor
-        // (RightUpLeg 0.34, RightLeg 1.62), warm forward lean so Right palm reaches straight down
-        // onto the top of Milo's plaid dome (~0.21m height) for slow soothing 1.6s ease-in-out pats!
-        const patCycle = (t % 1.6) / 1.6;
-        const ease = (u: number) => (u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2);
-        const patPress =
-          patCycle < 0.45
-            ? ease(patCycle / 0.45)
-            : patCycle < 0.58
-              ? 1.0
-              : 1.0 - ease((patCycle - 0.58) / 0.42);
-        const warmSway = Math.sin(t * 2.1);
-
-        // Grounded kneeling pelvis (y = 0.50m -> right knee rests flush on oak floor;
-        // LeftUpLeg = -1.64 lifts left knee ~9cm so full Adidas sneaker & white sole sit flat ON y = 0!)
-        this.setHipsCharPosition(0, 0.5, 0, 1);
-        this.setBoneCharPose('Spine', 0.94 + patPress * 0.06, warmSway * 0.025, 0, 1);
-        this.setBoneCharPose('Spine1', 1.02 + patPress * 0.06, warmSway * 0.035, 0, 1);
-        this.setBoneCharPose('Spine2', 0.96 + patPress * 0.05, warmSway * 0.025, 0, 1);
-        this.setBoneCharPose('Neck', 0.42 + patPress * 0.03, warmSway * 0.03, 0, 1);
-        this.setBoneCharPose('Head', 0.52 + patPress * 0.04, warmSway * 0.05, warmSway * 0.03, 1);
-        // Grounded single-knee kneel: Left thigh pitched slightly above horizontal (-1.64) + Left shin vertical (0.04) -> sneaker sole flush on y = 0!
-        this.setBoneCharPose('LeftUpLeg', -1.64, 0, 0.22, 1);
-        this.setBoneCharPose('LeftLeg', 0.04, 0, 0, 1);
-        this.setBoneCharPose('LeftFoot', 0.0, 0, 0, 1);
-        this.setBoneCharPose('RightUpLeg', 0.32, 0, -0.14, 1);
-        this.setBoneCharPose('RightLeg', 1.62, 0, 0, 1);
-        // Left arm rests calmly braced down on Kandy's raised left knee for natural kneeling balance
-        this.setBoneCharPose('LeftShoulder', 0, 0, 0, 0.85);
-        this.setBoneCharPose('RightShoulder', 0, 0, 0, 0.85);
-        this.setBoneCharPose('LeftArm', -0.22, 0.06, 0.06, 1, true);
-        this.setBoneCharPose('LeftForeArm', -0.52, -0.06, -0.04, 1, true);
-        // Right arm reaches warmly forward & down right onto the crown of Milo's plaid dome (hover -> gentle pat contact!)
-        this.setBoneCharPose(
-          'RightArm',
-          THREE.MathUtils.lerp(-0.42, -0.54, patPress),
-          -0.06,
-          0.22,
-          1,
-          true
-        );
-        this.setBoneCharPose(
-          'RightForeArm',
-          THREE.MathUtils.lerp(-0.84, -0.26, patPress),
-          0.08,
-          0.12,
-          1,
-          true
-        );
-        this.straightenLeftWrist();
-        this.straightenRightWrist();
-      } else if (p.kandyAction === 'play_arcade') {
-        // Focused 2-hand joystick & button-mashing stance facing the arcade control deck!
-        const stick = Math.sin(t * 11.5);
-        const mash = Math.sin(t * 22.0);
-        this.addBoneCharDelta('Spine1', 0.11 + Math.sin(t * 3.8) * 0.03, Math.sin(t * 2.6) * 0.04, 0);
-        this.addBoneCharDelta('Head', 0.08, Math.sin(t * 3.1) * 0.07, 0);
-        this.setBoneCharPose('LeftArm', -0.68 + stick * 0.06, 0.12, -0.14, 1, true);
-        this.setBoneCharPose('LeftForeArm', -1.24 + stick * 0.12, -0.14, -0.18, 1, true);
-        this.setBoneCharPose('RightArm', -0.66 - mash * 0.04, -0.12, 0.14, 1, true);
-        this.setBoneCharPose('RightForeArm', -1.22 + mash * 0.09, 0.14, 0.18, 1, true);
-      } else if (p.kandyAction === 'arcade_cheer') {
-        // Both arms fist-pumping high celebrating a NEW HIGH SCORE!
-        const pump = Math.sin(t * 10.5);
-        this.addBoneCharDelta('Spine1', -0.08, 0, 0);
-        this.addBoneCharDelta('Head', -0.12 + pump * 0.05, Math.sin(t * 4.0) * 0.08, 0);
-        this.setBoneCharPose('LeftArm', -2.55 + pump * 0.16, 0.12, -0.26, 1, true);
-        this.setBoneCharPose('LeftForeArm', -2.85 + pump * 0.22, 0, -0.18, 1, true);
-        this.setBoneCharPose('RightArm', -2.55 - pump * 0.16, -0.12, 0.26, 1, true);
-        this.setBoneCharPose('RightForeArm', -2.85 - pump * 0.22, 0, 0.18, 1, true);
-      } else if (p.kandyAction === 'arcade_moan') {
-        // Slumped shoulders & slow head shake groaning on Game Over!
-        const shake = Math.sin(t * 7.2);
-        this.addBoneCharDelta('Spine1', 0.22, 0, 0);
-        this.addBoneCharDelta('Head', 0.24, shake * 0.28, 0);
-        this.setBoneCharPose('LeftArm', -0.45, 0.1, -0.12, 1, true);
-        this.setBoneCharPose('LeftForeArm', -1.12, -0.1, -0.1, 1, true);
-        this.setBoneCharPose('RightArm', -1.32, -0.16, 0.22, 1, true);
-        this.setBoneCharPose('RightForeArm', -2.12, 0.18, 0.16, 1, true);
-      } else if (p.kandyAction === 'read_book') {
-        // Seated cozy Sims-4 reading posture: upright torso FIRST, Left hand holds open book rock-steady centered
-        // in front of chest (pages angled up toward eyes!), while Right hand cradles bottom-right & sweeps smoothly
-        // right-to-left every 3.8s in exact lockstep with the turning page!
-        const cycle = t % 3.8;
-        const flip = cycle < 0.65 ? Math.sin((cycle / 0.65) * Math.PI) : 0;
-        this.setBoneCharPose('Spine', 0.03, 0, 0, 0.95);
-        this.setBoneCharPose('Spine1', 0.05, 0, 0, 0.95);
-        this.setBoneCharPose('Spine2', 0.04, 0, 0, 0.95);
-        this.setBoneCharPose('Neck', 0.12, 0, 0, 0.94);
-        this.setBoneCharPose(
-          'Head',
-          0.28 + Math.sin(t * 1.1) * 0.03,
-          Math.sin(t * 0.85) * 0.06,
-          0,
-          0.95
-        );
-        this.setBoneCharPose('LeftShoulder', 0, 0, 0, 0.9);
-        this.setBoneCharPose('RightShoulder', 0, 0, 0, 0.9);
-        // Steady left hand cradling centered open book
-        this.setBoneCharPose('LeftArm', -0.42, 0, 0.06, 1, true);
-        this.setBoneCharPose('LeftForeArm', -1.68, 0, -0.34, 1, true);
-        // Right hand cradles bottom-right edge & sweeps cleanly across the V-trough to turn page
-        this.setBoneCharPose(
-          'RightArm',
-          THREE.MathUtils.lerp(-0.42, -0.52, flip),
-          0,
-          THREE.MathUtils.lerp(-0.06, 0.08, flip),
-          1,
-          true
-        );
-        this.setBoneCharPose(
-          'RightForeArm',
-          THREE.MathUtils.lerp(-1.68, -1.86, flip),
-          0,
-          THREE.MathUtils.lerp(0.34, 0.62, flip),
-          1,
-          true
-        );
-        this.straightenLeftWrist();
-        this.straightenRightWrist();
-      } else if (p.kandyAction === 'reach_high_cupboard') {
-        // Reaching gracefully up to head-height oak wall cupboard for cereal box, bowl, or plate!
-        const lift = Math.sin(Math.min(1, t / 0.65) * Math.PI * 0.5);
-        this.addBoneCharDelta('Spine1', -0.06 * lift, 0, 0);
-        this.addBoneCharDelta('Head', -0.24 * lift, 0, 0);
-        this.setBoneCharPose('RightArm', -0.4 - lift * 1.85, -0.06, 0.14, 1, true);
-        this.setBoneCharPose('RightForeArm', -0.65 - lift * 0.25, 0.06, 0.08, 1, true);
-      } else if (p.kandyAction === 'reach_low_cupboard') {
-        // Bending neatly toward floor-level oak base cupboard for frying pan!
-        const bend = Math.sin(Math.min(1, t / 0.6) * Math.PI * 0.5);
-        this.addBoneCharDelta('Spine1', 0.44 * bend, 0, 0);
-        this.addBoneCharDelta('Head', 0.26 * bend, 0, 0);
-        this.setBoneCharPose('RightArm', -0.78 * bend, 0, 0.08, 1, true);
-        this.setBoneCharPose('RightForeArm', -0.42 * bend, 0, 0, 1, true);
-        this.setBoneCharPose('LeftArm', -0.32 * bend, 0, -0.14, 1, true);
-      } else if (p.kandyAction === 'cook_hob') {
-        // Standing at stove gently stirring/shaking sausages & eggs in frying pan!
-        const stir = Math.sin(t * 6.4);
-        this.addBoneCharDelta('Spine1', 0.12, 0, 0);
-        this.addBoneCharDelta('Head', 0.24, Math.sin(t * 1.4) * 0.06, 0);
-        this.setBoneCharPose('RightArm', -0.64 + stir * 0.07, -0.12, 0.12, 1, true);
-        this.setBoneCharPose('RightForeArm', -1.2 + stir * 0.14, 0.14, 0.1, 1, true);
-        this.setBoneCharPose('LeftArm', -0.52, 0.14, -0.14, 1, true);
-        this.setBoneCharPose('LeftForeArm', -1.08, -0.12, -0.1, 1, true);
-      } else if (p.kandyAction === 'eat_meal') {
-        // Sims-4 seated eating cycle (3.2s): Left hand holds Cereal Bowl or Breakfast Plate DEAD-CENTER
-        // & strictly level right in front of Kandy; Right hand dips Silver Spoon/Fork into the center of
-        // the dish, tucks elbow cleanly, lifts straight to center lips, then lowers to chew!
-        const EAT_CYCLE = 3.2;
-        const phase = (t % EAT_CYCLE) / EAT_CYCLE;
-        const smooth = (x: number) => x * x * (3 - 2 * x);
-        let lift = 0;
-        let scoopDip = 0;
-        let chewNod = 0;
-        if (phase < 0.28) {
-          scoopDip = Math.sin((phase / 0.28) * Math.PI);
-        } else if (phase < 0.44) {
-          lift = smooth((phase - 0.28) / 0.16);
-        } else if (phase < 0.58) {
-          lift = 1;
-        } else if (phase < 0.76) {
-          lift = 1 - smooth((phase - 0.58) / 0.18);
-        } else {
-          chewNod = Math.sin(((phase - 0.76) / 0.24) * Math.PI * 4) * 0.035;
-        }
-
-        // 1) Upright relaxed seated spine FIRST + gentle downward gaze on scoop, upright on bite!
-        this.setBoneCharPose('Spine', 0.03, 0, 0, 0.95);
-        this.setBoneCharPose('Spine1', 0.04 + (1 - lift) * 0.03, 0, 0, 0.95);
-        this.setBoneCharPose('Spine2', 0.03, 0, 0, 0.95);
-        this.setBoneCharPose('Neck', 0.04 + (1 - lift) * 0.04, 0, 0, 0.94);
-        this.setBoneCharPose(
-          'Head',
-          0.08 + (1 - lift) * 0.14 + chewNod,
-          Math.sin(t * 0.85) * 0.04,
-          0,
-          0.95
-        );
-        this.setBoneCharPose('LeftShoulder', 0, 0, 0, 0.9);
-        this.setBoneCharPose('RightShoulder', 0, 0, 0, 0.9);
-
-        // 2) Left arm holds bowl/plate rock-steady dead-center & level in front of chest/lap
-        this.setBoneCharPose('LeftArm', -0.34, 0, 0.04, 1, true);
-        this.setBoneCharPose('LeftForeArm', -1.52, 0, -0.58, 1, true);
-        this.straightenLeftWrist();
-
-        // 3) Right arm scoops from center of dish and lifts silver spoon/fork straight to center lips
-        this.setBoneCharPose(
-          'RightArm',
-          THREE.MathUtils.lerp(-0.45, -0.85, lift),
-          0,
-          THREE.MathUtils.lerp(-0.2, 0.0, lift),
-          1,
-          true
-        );
-        this.setBoneCharPose(
-          'RightForeArm',
-          THREE.MathUtils.lerp(-1.6 + scoopDip * 0.08, -3.05, lift),
-          0,
-          THREE.MathUtils.lerp(0.55, 0.4, lift),
-          1,
-          true
-        );
-        this.straightenRightWrist();
-      } else if (p.kandyAction === 'eat_lunch') {
-        // Seated Lunch at Round Oak Pedestal Table (6.4s 2-beat cycle):
-        // Beat 1 (0..3.2s): right hand lifts triangular ham/cheese sandwich straight to center lips & chews;
-        // Beat 2 (3.2..6.4s): right hand lifts steaming coffee mug for a relaxed midday sip!
-        const BEAT = 3.2;
-        const beatLocal = t % BEAT;
-        const phase = beatLocal / BEAT;
-        const smooth = (x: number) => x * x * (3 - 2 * x);
-        let lift = 0;
-        let chewNod = 0;
-        if (phase >= 0.16 && phase < 0.36) {
-          lift = smooth((phase - 0.16) / 0.2);
-        } else if (phase >= 0.36 && phase < 0.56) {
-          lift = 1;
-        } else if (phase >= 0.56 && phase < 0.76) {
-          lift = 1 - smooth((phase - 0.56) / 0.2);
-        } else if (phase >= 0.76) {
-          chewNod = Math.sin(((phase - 0.76) / 0.24) * Math.PI * 4) * 0.032;
-        }
-
-        // Upright seated dining posture FIRST
-        this.setBoneCharPose('Spine', 0.03, 0, 0, 0.95);
-        this.setBoneCharPose('Spine1', 0.04 + (1 - lift) * 0.03, 0, 0, 0.95);
-        this.setBoneCharPose('Spine2', 0.02, 0, 0, 0.95);
-        this.setBoneCharPose('Neck', 0.03 + (1 - lift) * 0.04, 0, 0, 0.94);
-        this.setBoneCharPose(
-          'Head',
-          (lunchSipBeat ? -0.05 * lift : 0.05) + (1 - lift) * 0.12 + chewNod,
-          Math.sin(t * 0.75) * 0.05,
-          0,
-          0.95
-        );
-        this.setBoneCharPose('LeftShoulder', 0, 0, 0, 0.9);
-        this.setBoneCharPose('RightShoulder', 0, 0, 0, 0.9);
-
-        // Left arm rests comfortably by oak tabletop edge
-        this.setBoneCharPose('LeftArm', -0.36, 0, 0.08, 1, true);
-        this.setBoneCharPose('LeftForeArm', -1.24, 0, -0.26, 1, true);
-        this.straightenLeftWrist();
-
-        // Right arm raises sandwich half (Beat 1) OR upright steaming coffee mug matching drink_coffee calibration (Beat 2)!
-        if (lunchSipBeat) {
-          this.setBoneCharPose(
-            'RightArm',
-            THREE.MathUtils.lerp(-0.42, -1.12, lift),
-            THREE.MathUtils.lerp(0, 0.22, lift),
-            THREE.MathUtils.lerp(-0.14, 0.18, lift),
-            1,
-            true
-          );
-          this.setBoneCharPose(
-            'RightForeArm',
-            THREE.MathUtils.lerp(-1.22, -2.25, lift),
-            THREE.MathUtils.lerp(0.08, 0.34, lift),
-            THREE.MathUtils.lerp(0, 0.3, lift),
-            1,
-            true
-          );
-        } else {
-          this.setBoneCharPose(
-            'RightArm',
-            THREE.MathUtils.lerp(-0.46, -0.85, lift),
-            0,
-            THREE.MathUtils.lerp(-0.18, 0.0, lift),
-            1,
-            true
-          );
-          this.setBoneCharPose(
-            'RightForeArm',
-            THREE.MathUtils.lerp(-1.42, -3.05, lift),
-            0,
-            THREE.MathUtils.lerp(0.32, 0.4, lift),
-            1,
-            true
-          );
-        }
-        this.straightenRightWrist();
-      } else if (p.kandyAction === 'wash_dishes') {
-        // Standing over kitchen sink scrubbing dishes briskly under running tap!
-        const scrub = Math.sin(t * 10.5);
-        this.addBoneCharDelta('Spine1', 0.18, 0, 0);
-        this.addBoneCharDelta('Head', 0.28, scrub * 0.04, 0);
-        this.setBoneCharPose('LeftArm', -0.68 + scrub * 0.08, 0.16, -0.16, 1, true);
-        this.setBoneCharPose('LeftForeArm', -1.16 - scrub * 0.14, -0.18, -0.14, 1, true);
-        this.setBoneCharPose('RightArm', -0.68 - scrub * 0.08, -0.16, 0.16, 1, true);
-        this.setBoneCharPose('RightForeArm', -1.16 + scrub * 0.14, 0.18, 0.14, 1, true);
-      } else if (p.kandyAction === 'phone_pull_out' || p.kandyAction === 'phone_put_away') {
-        // Biomechanically accurate right trouser pocket extraction (1.1s) / stowing (1.0s)!
-        const dur = p.kandyAction === 'phone_pull_out' ? 1.1 : 1.0;
-        const raw = THREE.MathUtils.clamp(t / dur, 0, 1);
-        const prog = p.kandyAction === 'phone_pull_out' ? raw : 1 - raw;
-        const smooth = (x: number) => x * x * (3 - 2 * x);
-        const seated = p.state === 'sitting';
-
-        if (seated) {
-          // Keep seated torso relaxed & upright (never hunched over knees!) and keep left hand cleanly above left thigh!
-          this.setBoneCharPose('Spine', 0.04, 0, 0, 0.94);
-          this.setBoneCharPose('Spine1', 0.06, -0.04 * (1 - prog), -0.03 * (1 - prog), 0.94);
-          this.setBoneCharPose('Spine2', 0.04, 0, 0, 0.94);
-          this.setBoneCharPose('LeftShoulder', 0, 0, 0, 0.85);
-          this.setBoneCharPose('RightShoulder', 0, 0, 0, 0.85);
-          const leftRaise = prog > 0.55 ? smooth((prog - 0.55) / 0.45) : 0;
-          this.setBoneCharPose('LeftArm', THREE.MathUtils.lerp(-0.34, -0.44, leftRaise), THREE.MathUtils.lerp(0, -0.1, leftRaise), THREE.MathUtils.lerp(0.12, -0.06, leftRaise), 0.95, true);
-          this.setBoneCharPose('LeftForeArm', THREE.MathUtils.lerp(-1.18, -1.82, leftRaise), THREE.MathUtils.lerp(0, -0.22, leftRaise), THREE.MathUtils.lerp(-0.18, -0.24, leftRaise), 0.95, true);
-          this.straightenLeftWrist();
-        }
-
-        if (prog < 0.35) {
-          // Anticipation & smooth reach right to the side trouser hip pocket (never down by shins!)
-          const r = smooth(prog / 0.35);
-          if (!seated) {
-            this.addBoneCharDelta('Spine1', 0.04 * r, -0.05 * r, -0.04 * r);
-            this.addBoneCharDelta('Head', 0.12 * r, -0.1 * r, 0);
-          } else {
-            this.setBoneCharPose('Neck', 0.06 * r, -0.06 * r, 0, 0.94);
-            this.setBoneCharPose('Head', 0.1 * r, -0.1 * r, 0, 0.94);
-          }
-          this.setBoneCharPose(
-            'RightArm',
-            THREE.MathUtils.lerp(seated ? -0.24 : -0.08, seated ? -0.14 : 0.14, r),
-            0,
-            THREE.MathUtils.lerp(-0.1, -0.22, r),
-            1,
-            true
-          );
-          this.setBoneCharPose(
-            'RightForeArm',
-            THREE.MathUtils.lerp(seated ? -0.82 : -0.24, seated ? -0.62 : -0.62, r),
-            0,
-            THREE.MathUtils.lerp(0.06, 0.18, r),
-            1,
-            true
-          );
-        } else if (prog < 0.6) {
-          // Extraction tug clearing pocket lip smoothly upward
-          const e = smooth((prog - 0.35) / 0.25);
-          if (!seated) {
-            this.addBoneCharDelta('Spine1', THREE.MathUtils.lerp(0.04, 0.06, e), THREE.MathUtils.lerp(-0.05, 0, e), THREE.MathUtils.lerp(-0.04, 0, e));
-            this.addBoneCharDelta('Head', THREE.MathUtils.lerp(0.12, 0.2, e), THREE.MathUtils.lerp(-0.1, 0, e), 0);
-          } else {
-            this.setBoneCharPose('Neck', THREE.MathUtils.lerp(0.06, 0.12, e), THREE.MathUtils.lerp(-0.06, 0, e), 0, 0.94);
-            this.setBoneCharPose('Head', THREE.MathUtils.lerp(0.1, 0.18, e), THREE.MathUtils.lerp(-0.1, 0, e), 0, 0.94);
-          }
-          this.setBoneCharPose('RightArm', THREE.MathUtils.lerp(seated ? -0.14 : 0.14, -0.34, e), 0, THREE.MathUtils.lerp(-0.22, -0.1, e), 1, true);
-          this.setBoneCharPose('RightForeArm', THREE.MathUtils.lerp(-0.62, -1.36, e), THREE.MathUtils.lerp(0, 0.16, e), THREE.MathUtils.lerp(0.18, 0.22, e), 1, true);
-        } else {
-          // Smooth curved arc up to chest viewing height with natural text-neck gaze!
-          const l = smooth((prog - 0.6) / 0.4);
-          if (!seated) {
-            this.addBoneCharDelta('Spine1', 0.06 + 0.02 * l, 0, 0);
-            this.addBoneCharDelta('Neck', 0.14 * l, 0, 0);
-            this.addBoneCharDelta('Head', 0.2 + 0.12 * l, 0, 0);
-          } else {
-            this.setBoneCharPose('Neck', THREE.MathUtils.lerp(0.12, 0.19, l), 0, 0, 0.94);
-            this.setBoneCharPose('Head', THREE.MathUtils.lerp(0.18, 0.24, l), 0, 0, 0.95);
-          }
-          this.setBoneCharPose('RightArm', THREE.MathUtils.lerp(-0.34, seated ? -0.52 : -0.46, l), THREE.MathUtils.lerp(0, 0.12, l), THREE.MathUtils.lerp(-0.1, 0.08, l), 1, true);
-          this.setBoneCharPose('RightForeArm', THREE.MathUtils.lerp(-1.36, seated ? -2.08 : -1.96, l), THREE.MathUtils.lerp(0.16, 0.26, l), THREE.MathUtils.lerp(0.22, 0.28, l), 1, true);
-        }
-        this.straightenRightWrist();
-      } else if (p.kandyAction === 'phone_doom_scroll') {
-        // Real human smartphone doom-scrolling (seated relaxed slouch OR walking stabilized chest-hold + road glances!)
-        const seated = p.state === 'sitting';
-        const walking = p.state === 'walking';
-        // Rhythmic thumb-flick scroll cycle every 1.95s + slow reading posture micro-sway every 5.2s
-        const scrollCycle = (t % 1.95) / 1.95;
-        const thumbFlick =
-          scrollCycle >= 0.72 && scrollCycle < 0.9
-            ? Math.sin(((scrollCycle - 0.72) / 0.18) * Math.PI)
-            : 0;
-        // Occasional amused nod or subtle head-shake at Man Utd scores / AI news (~every 6.5s)
-        const reactCycle = (t % 6.5) / 6.5;
-        const headReactionYaw =
-          reactCycle >= 0.65 && reactCycle < 0.88
-            ? Math.sin(((reactCycle - 0.65) / 0.23) * Math.PI * 3) * 0.09
-            : Math.sin(t * 0.7) * 0.025;
-        // While strolling, briefly glance up every ~4.6s to check path ahead!
-        const glanceCycle = (t % 4.6) / 4.6;
-        const walkGlanceUp =
-          walking && glanceCycle >= 0.78 && glanceCycle < 0.94
-            ? Math.sin(((glanceCycle - 0.78) / 0.16) * Math.PI)
-            : 0;
-        const microSway = Math.sin(t * 1.15);
-
-        if (seated) {
-          // Relaxed seated kyphotic reading posture (~36° combined neck/head tilt onto screen!)
-          this.setBoneCharPose('Spine', 0.06 + microSway * 0.015, 0, microSway * 0.015, 0.94);
-          this.setBoneCharPose('Spine1', 0.09 + microSway * 0.015, 0, 0, 0.94);
-          this.setBoneCharPose('Spine2', 0.05, 0, 0, 0.94);
-          this.setBoneCharPose('Neck', 0.19, 0, 0, 0.94);
-          this.setBoneCharPose('Head', 0.24 + thumbFlick * 0.025, headReactionYaw, 0.02 * microSway, 0.95);
-          this.setBoneCharPose('LeftShoulder', 0, 0, 0, 0.85);
-          this.setBoneCharPose('RightShoulder', 0, 0, 0, 0.85);
-          // Tighter seated elbows (~80°), left hand gently supporting bottom-left corner while right thumb flicks!
-          this.setBoneCharPose('RightArm', -0.52 + microSway * 0.02, 0.12, 0.08, 1, true);
-          this.setBoneCharPose('RightForeArm', -2.08 + thumbFlick * 0.09, 0.26, 0.28 + thumbFlick * 0.05, 1, true);
-          this.setBoneCharPose('LeftArm', -0.44 - microSway * 0.015, -0.1, -0.06, 0.96, true);
-          this.setBoneCharPose('LeftForeArm', -1.82 + thumbFlick * 0.02, -0.22, -0.24, 0.96, true);
-          this.straightenLeftWrist();
-          this.straightenRightWrist();
-        } else {
-          // Strolling/standing idle doom-scroll: right arm locked steady in front of chest (no arm swing!),
-          // slightly steeper 42° downward gaze with periodic quick look-ahead glances while walking!
-          this.addBoneCharDelta('Spine1', 0.07, 0, 0);
-          this.setBoneCharPose('Neck', 0.21 - walkGlanceUp * 0.12, 0, 0, 0.9);
-          this.setBoneCharPose('Head', 0.27 - walkGlanceUp * 0.22 + thumbFlick * 0.02, headReactionYaw, 0, 0.92);
-          this.setBoneCharPose('RightShoulder', 0, 0, 0, 0.85);
-          this.setBoneCharPose('RightArm', -0.46 + microSway * 0.02, 0.12, 0.08, 1, true);
-          this.setBoneCharPose('RightForeArm', -1.96 + thumbFlick * 0.09, 0.24, 0.26 + thumbFlick * 0.05, 1, true);
-          // Dampen left arm slightly while walking so gait looks absorbed in phone
-          if (walking) {
-            this.setBoneCharPose('LeftArm', -0.14 + Math.sin(t * 4.2) * 0.08, 0, 0.08, 0.55, true);
-            this.setBoneCharPose('LeftForeArm', -0.42, 0, 0, 0.55, true);
-          } else {
-            this.setBoneCharPose('LeftArm', -0.34, -0.08, -0.04, 0.9, true);
-            this.setBoneCharPose('LeftForeArm', -1.58, -0.18, -0.2, 0.9, true);
-            this.straightenLeftWrist();
-          }
-          this.straightenRightWrist();
-        }
-      } else if (p.kandyAction === 'vr_put_on' || p.kandyAction === 'vr_take_off') {
-        // Putting on (2.4s) / taking off (2.1s) the Meta Quest 3 VR headset cleanly over head & straps!
-        const isPutOn = p.kandyAction === 'vr_put_on';
-        const dur = isPutOn ? 2.4 : 2.1;
-        const raw = THREE.MathUtils.clamp(t / dur, 0, 1);
-        const prog = isPutOn ? raw : 1 - raw;
-        const smooth = (x: number) => x * x * (3 - 2 * x);
-
-        if (prog < 0.48) {
-          // Lift Meta Quest headset in a wide forward arc (well clear of chin & beard!) while head tilts slightly back!
-          const a = smooth(prog / 0.48);
-          this.addBoneCharDelta('Spine1', -0.04 * a, 0, 0);
-          this.setBoneCharPose('Head', -0.16 * a, 0, 0, 0.9);
-          this.setBoneCharPose('LeftArm', THREE.MathUtils.lerp(-0.48, -1.36, a), 0, THREE.MathUtils.lerp(0.04, 0.34, a), 1, true);
-          this.setBoneCharPose('LeftForeArm', THREE.MathUtils.lerp(-1.18, -1.98, a), 0, THREE.MathUtils.lerp(-0.08, -0.26, a), 1, true);
-          this.setBoneCharPose('RightArm', THREE.MathUtils.lerp(-0.48, -1.36, a), 0, THREE.MathUtils.lerp(-0.04, -0.34, a), 1, true);
-          this.setBoneCharPose('RightForeArm', THREE.MathUtils.lerp(-1.18, -1.98, a), 0, THREE.MathUtils.lerp(0.08, 0.26, a), 1, true);
-        } else if (prog < 0.72) {
-          // Settle visor onto face & smooth side arms / rear elastic strap!
-          const s = smooth((prog - 0.48) / 0.24);
-          const settle = Math.sin(s * Math.PI);
-          this.setBoneCharPose('Head', THREE.MathUtils.lerp(-0.16, 0.04, s), 0, 0, 0.92);
-          this.setBoneCharPose('LeftArm', -1.36 - settle * 0.08, 0, 0.38, 1, true);
-          this.setBoneCharPose('LeftForeArm', -1.98 - settle * 0.36, 0, -0.32, 1, true);
-          this.setBoneCharPose('RightArm', -1.36 - settle * 0.08, 0, -0.38, 1, true);
-          this.setBoneCharPose('RightForeArm', -1.98 - settle * 0.36, 0, 0.32, 1, true);
-        } else {
-          // Drop both hands smoothly into VR Ready Box holding left & right Meta Quest Touch controllers!
-          const d = smooth((prog - 0.72) / 0.28);
-          this.setBoneCharPose('Head', THREE.MathUtils.lerp(0.04, 0.0, d), Math.sin(d * Math.PI) * 0.14, 0, 0.9);
-          this.setBoneCharPose('LeftArm', THREE.MathUtils.lerp(-1.36, -0.58, d), 0, THREE.MathUtils.lerp(0.38, 0.14, d), 1, true);
-          this.setBoneCharPose('LeftForeArm', THREE.MathUtils.lerp(-1.98, -1.58, d), 0, THREE.MathUtils.lerp(-0.32, -0.06, d), 1, true);
-          this.setBoneCharPose('RightArm', THREE.MathUtils.lerp(-1.36, -0.58, d), 0, THREE.MathUtils.lerp(-0.38, -0.14, d), 1, true);
-          this.setBoneCharPose('RightForeArm', THREE.MathUtils.lerp(-1.98, -1.58, d), 0, THREE.MathUtils.lerp(0.32, 0.06, d), 1, true);
-        }
-        this.straightenLeftWrist();
-        this.straightenRightWrist();
-      } else if (p.kandyAction === 'vr_play') {
-        // Joyful, biomechanically-grounded 12s 3-move Meta Quest VR gameplay choreography:
-        // Move 1 (0.0-4.5s): Beat-Saber dual rhythm slashing w/ kinetic spine twist & knee bounce
-        // Move 2 (4.5-8.0s): 3D virtual world scanning, right-hand aim/trigger + left-hand virtual grab
-        // Move 3 (8.0-12.0s): Obstacle crouch-duck squat, lateral dodge & double-controller fist pump!
-        const cycle = t % 12.0;
-        const smooth = (x: number) => x * x * (3 - 2 * x);
-
-        let hipDrop = 0.04;
-        let hipSwayX = 0;
-        let kneeFlex = 0.22;
-        let torsoPitch = 0.06;
-        let torsoYaw = 0;
-        let torsoRoll = 0;
-        let headPitch = 0;
-        let headYaw = 0;
-        let lArmX = -0.6;
-        let lArmZ = 0.14;
-        let lForeX = -1.6;
-        let lForeZ = -0.08;
-        let rArmX = -0.6;
-        let rArmZ = -0.14;
-        let rForeX = -1.6;
-        let rForeZ = 0.08;
-
-        if (cycle < 4.5) {
-          // Move 1: Crisp alternating Beat-Saber diagonal slashes (high-to-low alternating rhythm!)
-          const beat = cycle * 3.6;
-          const rSwing = Math.sin(beat);
-          const lSwing = Math.sin(beat + Math.PI);
-          const bounce = Math.abs(Math.sin(beat));
-          hipSwayX = Math.sin(beat * 0.5) * 0.045;
-          kneeFlex = 0.24 + bounce * 0.14;
-          torsoPitch = 0.09;
-          torsoYaw = (rSwing - lSwing) * 0.14;
-          torsoRoll = Math.sin(beat * 0.5) * 0.06;
-          headPitch = -0.04 + Math.sin(beat * 0.5) * 0.05;
-          headYaw = torsoYaw * 0.9;
-
-          rArmX = -0.95 - rSwing * 0.68;
-          rArmZ = -0.26 - Math.max(0, rSwing) * 0.24;
-          rForeX = -1.45 - rSwing * 0.72;
-          rForeZ = 0.16 - rSwing * 0.22;
-
-          lArmX = -0.95 - lSwing * 0.68;
-          lArmZ = 0.26 + Math.max(0, lSwing) * 0.24;
-          lForeX = -1.45 - lSwing * 0.72;
-          lForeZ = -0.16 + lSwing * 0.22;
-        } else if (cycle < 8.0) {
-          // Move 2: Scanning virtual 3D scene + right-hand target aiming (double recoil!) + left-hand virtual grab
-          const u = (cycle - 4.5) / 3.5;
-          const scanYaw = Math.sin(u * Math.PI * 2.0) * 0.42;
-          const scanPitch = -0.14 * Math.sin(u * Math.PI);
-          const recoil =
-            (u > 0.28 && u < 0.38) || (u > 0.62 && u < 0.72)
-              ? Math.sin((((u > 0.5 ? u - 0.62 : u - 0.28) / 0.1)) * Math.PI)
-              : 0;
-          const leftReach = Math.sin(Math.min(1, Math.max(0, (u - 0.15) / 0.7)) * Math.PI);
-
-          hipSwayX = scanYaw * 0.07;
-          kneeFlex = 0.18;
-          torsoPitch = 0.05;
-          torsoYaw = scanYaw * 0.48;
-          headYaw = scanYaw * 0.95;
-          headPitch = scanPitch;
-
-          // Right arm extended steadily forward aiming Touch controller + crisp trigger recoil!
-          rArmX = -1.38 - recoil * 0.14;
-          rArmZ = -0.08 + scanYaw * 0.18;
-          rForeX = -1.52 - recoil * 0.2;
-          rForeZ = 0.06;
-
-          // Left arm reaches forward & slightly up to press/pull virtual holographic UI!
-          lArmX = THREE.MathUtils.lerp(-0.58, -1.24, leftReach);
-          lArmZ = THREE.MathUtils.lerp(0.16, 0.22, leftReach);
-          lForeX = THREE.MathUtils.lerp(-1.62, -1.78, leftReach);
-          lForeZ = -0.14;
-        } else {
-          // Move 3: Incoming VR wall dodge! Athletic crouch-squat + side lean -> victory double fist-pump!
-          const u = (cycle - 8.0) / 4.0;
-          if (u < 0.68) {
-            const duckPhase = u / 0.68;
-            const duck =
-              duckPhase < 0.25
-                ? smooth(duckPhase / 0.25)
-                : duckPhase < 0.72
-                  ? 1
-                  : 1 - smooth((duckPhase - 0.72) / 0.28);
-            const dodgeLean = Math.sin(duckPhase * Math.PI) * 0.16;
-            hipSwayX = dodgeLean * 0.45;
-            kneeFlex = 0.22 + duck * 0.85;
-            torsoPitch = 0.06 + duck * 0.28;
-            torsoRoll = dodgeLean;
-            torsoYaw = -dodgeLean * 0.5;
-            headPitch = -0.18 * duck; // Look forward-up under the virtual wall!
-            headYaw = dodgeLean * 0.8;
-
-            // Both controller hands raised in protective guard close to chest/temples
-            lArmX = THREE.MathUtils.lerp(-0.62, -1.12, duck);
-            lArmZ = THREE.MathUtils.lerp(0.16, 0.26, duck);
-            lForeX = THREE.MathUtils.lerp(-1.6, -2.32, duck);
-            lForeZ = -0.22;
-            rArmX = THREE.MathUtils.lerp(-0.62, -1.12, duck);
-            rArmZ = THREE.MathUtils.lerp(-0.16, -0.26, duck);
-            rForeX = THREE.MathUtils.lerp(-1.6, -2.32, duck);
-            rForeZ = 0.22;
-          } else {
-            // Victory pop-up & wide double Touch-controller fist pump (strictly clear of Quest visor!)
-            const v = (u - 0.68) / 0.32;
-            const pump = Math.sin(v * Math.PI * 2.0) * 0.5 + 0.5;
-            const rise = Math.sin(v * Math.PI);
-            kneeFlex = 0.12;
-            torsoPitch = -0.04 * rise;
-            headPitch = -0.12 * rise;
-            lArmX = -1.55 - pump * 0.38;
-            lArmZ = 0.52;
-            lForeX = -1.85 - pump * 0.32;
-            lForeZ = -0.04;
-            rArmX = -1.55 - pump * 0.38;
-            rArmZ = -0.52;
-            rForeX = -1.85 - pump * 0.32;
-            rForeZ = 0.04;
-          }
-        }
-
-        // Compute exact geometric pelvis drop from thigh/shin flexion so sneaker soles NEVER sink into the floor!
-        const thighAng = kneeFlex * 0.68;
-        const shinAng = kneeFlex * 0.58;
-        hipDrop = Math.min(0.165, 0.39 * (1 - Math.cos(thighAng)) + 0.39 * (1 - Math.cos(shinAng)));
-
-        // Apply athletic VR pelvis drop, knee flexion, spine kinetic chain, head scan & dual controllers!
-        this.setHipsCharPosition(
-          this.restHipsCharPos.x + hipSwayX,
-          this.restHipsCharPos.y - hipDrop,
-          this.restHipsCharPos.z,
-          1
-        );
-        this.setBoneCharPose('LeftUpLeg', -thighAng, 0, 0.08, 0.92);
-        this.setBoneCharPose('LeftLeg', thighAng + shinAng, 0, 0, 0.92);
-        this.setBoneCharPose('RightUpLeg', -thighAng, 0, -0.08, 0.92);
-        this.setBoneCharPose('RightLeg', thighAng + shinAng, 0, 0, 0.92);
-        this.setBoneCharPose('Spine', torsoPitch * 0.45, torsoYaw * 0.4, torsoRoll * 0.45, 0.94);
-        this.setBoneCharPose('Spine1', torsoPitch * 0.55, torsoYaw * 0.6, torsoRoll * 0.55, 0.94);
-        this.setBoneCharPose('Spine2', torsoPitch * 0.25, torsoYaw * 0.35, 0, 0.92);
-        this.setBoneCharPose('Neck', headPitch * 0.35, headYaw * 0.35, 0, 0.94);
-        this.setBoneCharPose('Head', headPitch, headYaw, torsoRoll * 0.3, 0.96);
-        this.setBoneCharPose('LeftShoulder', 0, 0, 0, 0.85);
-        this.setBoneCharPose('RightShoulder', 0, 0, 0, 0.85);
-        this.setBoneCharPose('LeftArm', lArmX, 0, lArmZ, 1, true);
-        this.setBoneCharPose('LeftForeArm', lForeX, 0, lForeZ, 1, true);
-        this.setBoneCharPose('RightArm', rArmX, 0, rArmZ, 1, true);
-        this.setBoneCharPose('RightForeArm', rForeX, 0, rForeZ, 1, true);
-        this.straightenLeftWrist();
-        this.straightenRightWrist();
-      } else if (
-        p.carriedItem === 'comic_book' ||
-        p.carriedItem === 'it_manual' ||
-        p.carriedItem === 'sport_book'
+      if (
+        carryWeight > 0.01 &&
+        (p.carriedItem === 'comic_book' ||
+          p.carriedItem === 'it_manual' ||
+          p.carriedItem === 'sport_book')
       ) {
         // Carried open/closed book rides cleanly in Left hand while walking
-        this.setBoneCharPose('LeftArm', -0.34, -0.06, 0.1, 1, true);
-        this.setBoneCharPose('LeftForeArm', -1.26, -0.08, 0, 1, true);
-        this.straightenLeftWrist();
+        this.setBoneCharPose('LeftArm', -0.34, -0.06, 0.1, carryWeight, true);
+        this.setBoneCharPose('LeftForeArm', -1.26, -0.08, 0, carryWeight, true);
+        this.straightenLeftWrist(carryWeight);
       } else if (
-        p.carriedItem === 'kettle' ||
-        p.carriedItem === 'coffee_mug' ||
-        p.carriedItem === 'spray_bottle' ||
-        p.carriedItem === 'laser_pointer' ||
-        p.carriedItem === 'milk_jug' ||
-        p.carriedItem === 'cereal_box' ||
-        p.carriedItem === 'cereal_bowl' ||
-        p.carriedItem === 'milk_and_bowl' ||
-        p.carriedItem === 'eggs_and_sausages' ||
-        p.carriedItem === 'frying_pan' ||
-        p.carriedItem === 'breakfast_plate' ||
-        p.carriedItem === 'ham_pack' ||
-        p.carriedItem === 'cheese_block' ||
-        p.carriedItem === 'bread_loaf' ||
-        p.carriedItem === 'lunch_plate_ham' ||
-        p.carriedItem === 'lunch_plate_cheese' ||
-        p.carriedItem === 'lunch_and_coffee_ham' ||
-        p.carriedItem === 'lunch_and_coffee_cheese' ||
-        p.carriedItem === 'chicken_and_veg' ||
-        p.carriedItem === 'roast_tray_cooked' ||
-        p.carriedItem === 'clean_roast_tray' ||
-        p.carriedItem === 'dinner_plate' ||
-        p.carriedItem === 'clean_dish' ||
-        p.carriedItem === 'smartphone' ||
-        p.carriedItem === 'vr_gear' ||
-        p.carriedItem === 'vr_controllers' ||
-        p.carriedItem === 'feather_wand'
+        carryWeight > 0.01 &&
+        (p.carriedItem === 'kettle' ||
+          p.carriedItem === 'coffee_mug' ||
+          p.carriedItem === 'spray_bottle' ||
+          p.carriedItem === 'laser_pointer' ||
+          p.carriedItem === 'milk_jug' ||
+          p.carriedItem === 'cereal_box' ||
+          p.carriedItem === 'cereal_bowl' ||
+          p.carriedItem === 'milk_and_bowl' ||
+          p.carriedItem === 'eggs_and_sausages' ||
+          p.carriedItem === 'frying_pan' ||
+          p.carriedItem === 'breakfast_plate' ||
+          p.carriedItem === 'ham_pack' ||
+          p.carriedItem === 'cheese_block' ||
+          p.carriedItem === 'bread_loaf' ||
+          p.carriedItem === 'lunch_plate_ham' ||
+          p.carriedItem === 'lunch_plate_cheese' ||
+          p.carriedItem === 'lunch_and_coffee_ham' ||
+          p.carriedItem === 'lunch_and_coffee_cheese' ||
+          p.carriedItem === 'chicken_and_veg' ||
+          p.carriedItem === 'roast_tray_cooked' ||
+          p.carriedItem === 'clean_roast_tray' ||
+          p.carriedItem === 'dinner_plate' ||
+          p.carriedItem === 'clean_dish' ||
+          p.carriedItem === 'smartphone' ||
+          p.carriedItem === 'vr_gear' ||
+          p.carriedItem === 'vr_controllers' ||
+          p.carriedItem === 'feather_wand')
       ) {
-        this.setBoneCharPose('RightArm', -0.34, 0.06, -0.1, 1, true);
-        this.setBoneCharPose('RightForeArm', -1.32, 0.08, 0, 1, true);
+        this.setBoneCharPose('RightArm', -0.34, 0.06, -0.1, carryWeight, true);
+        this.setBoneCharPose('RightForeArm', -1.32, 0.08, 0, carryWeight, true);
         if (
           p.carriedItem === 'milk_and_bowl' ||
           p.carriedItem === 'lunch_and_coffee_ham' ||
@@ -3108,34 +2447,37 @@ export class HumanoidGlbAdapter {
           p.carriedItem === 'vr_gear' ||
           p.carriedItem === 'vr_controllers'
         ) {
-          this.setBoneCharPose('LeftArm', -0.34, -0.06, 0.1, 1, true);
-          this.setBoneCharPose('LeftForeArm', -1.26, -0.08, 0, 1, true);
-          this.straightenLeftWrist();
+          this.setBoneCharPose('LeftArm', -0.34, -0.06, 0.1, carryWeight, true);
+          this.setBoneCharPose('LeftForeArm', -1.26, -0.08, 0, carryWeight, true);
+          this.straightenLeftWrist(carryWeight);
         }
-        this.straightenRightWrist();
+        this.straightenRightWrist(carryWeight);
       }
     }
 
-    // Keep right wrist steady during active handheld-prop actions too
-    if (
-      p.mjolnirMode !== 'none' ||
-      p.kandyAction === 'drink_coffee' ||
-      p.kandyAction === 'fill_kettle' ||
-      p.kandyAction === 'spray_bottle' ||
-      p.kandyAction === 'laser_pointer' ||
-      p.kandyAction === 'feather_tease' ||
-      p.kandyAction === 'eat_meal' ||
-      p.kandyAction === 'eat_lunch' ||
-      p.kandyAction === 'reach_high_cupboard' ||
-      p.kandyAction === 'reach_low_cupboard' ||
-      p.kandyAction === 'phone_pull_out' ||
-      p.kandyAction === 'phone_doom_scroll' ||
-      p.kandyAction === 'phone_put_away' ||
-      p.kandyAction === 'vr_put_on' ||
-      p.kandyAction === 'vr_play' ||
-      p.kandyAction === 'vr_take_off'
+    // Keep right wrist steady during active handheld-prop actions too (scaled cleanly by actionBlend!)
+    if (p.mjolnirMode !== 'none') {
+      this.straightenRightWrist(1);
+    } else if (
+      this.actionBlend > 0.01 &&
+      (p.kandyAction === 'drink_coffee' ||
+        p.kandyAction === 'fill_kettle' ||
+        p.kandyAction === 'spray_bottle' ||
+        p.kandyAction === 'laser_pointer' ||
+        p.kandyAction === 'feather_tease' ||
+        p.kandyAction === 'eat_meal' ||
+        p.kandyAction === 'eat_lunch' ||
+        p.kandyAction === 'reach_high_cupboard' ||
+        p.kandyAction === 'reach_low_cupboard' ||
+        p.kandyAction === 'phone_pull_out' ||
+        p.kandyAction === 'phone_doom_scroll' ||
+        p.kandyAction === 'phone_put_away' ||
+        p.kandyAction === 'vr_put_on' ||
+        p.kandyAction === 'vr_play' ||
+        p.kandyAction === 'vr_take_off' ||
+        p.kandyAction === 'pc_typing')
     ) {
-      this.straightenRightWrist();
+      this.straightenRightWrist(this.actionBlend);
     }
 
     // 6b. Toilet Trousers-Down toggle on 3D Avaturn Kandy (hoodie stays on, jeans swap to modest boxers + bunched ankle cuffs!)
@@ -3323,6 +2665,25 @@ export class HumanoidGlbAdapter {
       this.setBoneCharPose('RightArm', -1.35, 0, -0.42, 1, true);
       this.setBoneCharPose('LeftForeArm', -2.25, 0, 0.25, 1, true);
       this.setBoneCharPose('RightForeArm', -2.25, 0, -0.25, 1, true);
+    }
+
+    // 8b. V2.59 Layered Micro-Idle Breathing, Subtle Weight Sway & Room-Aware Peer Look-At!
+    const lookK = snap ? 1 : 1 - Math.exp(-6.5 * p.dt);
+    const targetLook = p.lookAtYaw ?? 0;
+    this.smoothLookAtYaw += (targetLook - this.smoothLookAtYaw) * lookK;
+    const humanIdle = evaluateHumanLayeredIdle(
+      p.elapsed,
+      p.state,
+      p.kandyAction,
+      this.smoothLookAtYaw,
+      p.isSmoking,
+      p.scenePose
+    );
+    if (humanIdle.enabled) {
+      this.addBoneCharDelta('Spine1', humanIdle.breatheSpineX, 0, humanIdle.swaySpineZ);
+      this.addBoneCharDelta('Spine2', humanIdle.breatheSpineX * 0.6, 0, 0);
+      this.addBoneCharDelta('Neck', 0, humanIdle.neckYaw, 0);
+      this.addBoneCharDelta('Head', humanIdle.headPitch, humanIdle.headYaw, 0);
     }
 
     // 9. Expressive Facial Blendshapes (mouthOpen / mouthSmile)

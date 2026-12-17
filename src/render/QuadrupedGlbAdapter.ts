@@ -17,6 +17,7 @@ import {
 } from './models/householdProps';
 import { loadGltfShared } from './gltfAssetPool';
 import { computeAncestorLocalQuat } from './HumanoidGlbAdapter';
+import { evaluateQuadrupedLayeredIdle } from './poses/layeredIdle';
 import { markSharedObject3D, markSharedTexture } from './resourceManager';
 
 const _tmpHeadLocal = new THREE.Vector3();
@@ -185,6 +186,8 @@ export interface QuadrupedUpdateState {
   isSuperdog?: boolean;
   isSecurityMode?: boolean;
   isLaserEyes?: boolean;
+  /** Optional relative peer look-at yaw in radians (-0.45..+0.45) from LayeredIdleSystem. */
+  lookAtYaw?: number;
   /** Snap smoothed blends & clip transitions immediately (paused Replay scrub / Live resume). */
   instantSnap?: boolean;
 }
@@ -335,6 +338,9 @@ export class QuadrupedGlbAdapter {
 
   private basePivotY = 0;
   private basePivotZ = 0;
+  private smoothLookAtYaw = 0;
+  private cachedMeshCount = 0;
+  private cachedTriCount = 0;
   private readonly extraScale: number;
   private readonly isFullCostumeModel: boolean;
   private readonly loaderRef: GLTFLoader;
@@ -1563,6 +1569,46 @@ export class QuadrupedGlbAdapter {
     this.root.visible = visible;
   }
 
+  /** Returns the live skinned skeleton root for the Admin Rig & Action Inspector's SkeletonHelper. */
+  getSkeletonRoot(): THREE.Object3D {
+    return this.modelRoot;
+  }
+
+  /** Live telemetry snapshot for the Admin Rig & Action Inspector. */
+  getDebugInfo(): {
+    activeClip: string;
+    clipTime: number;
+    clipDuration: number;
+    actionBlend: number;
+    meshCount: number;
+    triangleCount: number;
+  } {
+    if (this.cachedMeshCount === 0) {
+      this.modelRoot.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          this.cachedMeshCount++;
+          const geom = obj.geometry;
+          if (geom) {
+            this.cachedTriCount += geom.index
+              ? Math.round(geom.index.count / 3)
+              : geom.attributes.position
+                ? Math.round(geom.attributes.position.count / 3)
+                : 0;
+          }
+        }
+      });
+    }
+    const act = this.clipActions.get(this.activeClipKey);
+    return {
+      activeClip: this.activeClipKey,
+      clipTime: act ? act.time : 0,
+      clipDuration: act ? act.getClip().duration : 0,
+      actionBlend: 1,
+      meshCount: this.cachedMeshCount,
+      triangleCount: this.cachedTriCount,
+    };
+  }
+
   getHeadWorldPosition(out = new THREE.Vector3()): THREE.Vector3 {
     if (this.bones.head) {
       this.headTopSocket.updateWorldMatrix(true, false);
@@ -2299,6 +2345,32 @@ export class QuadrupedGlbAdapter {
     }
     if (this.miloLaserEyeGlow) {
       this.miloLaserEyeGlow.visible = Boolean(p.isLaserEyes);
+    }
+
+    // 7b. V2.59 Layered Micro-Idle & Room-Aware Peer Look-At for 3D GLB Pets
+    const lookK = snap ? 1 : 1 - Math.exp(-6.5 * p.dt);
+    const targetLook = p.lookAtYaw ?? 0;
+    this.smoothLookAtYaw += (targetLook - this.smoothLookAtYaw) * lookK;
+    const activePetAction = this.characterId === 'milo' ? p.miloAction : p.catAction;
+    const quadIdle = evaluateQuadrupedLayeredIdle(
+      p.elapsed,
+      p.state,
+      activePetAction,
+      this.smoothLookAtYaw,
+      p.scenePose,
+      this.characterId === 'milo' ? 'dog' : 'cat'
+    );
+    if (quadIdle.enabled) {
+      if (this.bones.spine) this.addBoneCharDelta('spine', quadIdle.breathePitch, 0, 0);
+      if (this.bones.head) {
+        this.addBoneCharDelta('head', 0, quadIdle.headYaw, quadIdle.headTiltZ);
+      }
+      if (this.bones.tailBase) {
+        this.addBoneCharDelta('tailBase', quadIdle.tailCurlX * 0.5, quadIdle.tailWagY, 0);
+      }
+      if (this.bones.tailTip) {
+        this.addBoneCharDelta('tailTip', quadIdle.tailCurlX, quadIdle.tailWagY * 0.65, 0);
+      }
     }
 
     // 8. V2.58 Milo Mouth-Held Cat Feather Stick Toy + Live Articulated Gravity Whip-String Physics!

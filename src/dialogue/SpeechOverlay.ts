@@ -265,6 +265,15 @@ export class SpeechOverlay {
     }
   }
 
+  /** Returns the most recently shown live speaker ID (used by V2.59 room look-at glances). */
+  getPrimaryActiveSpeakerId(): string | null {
+    let last: string | null = null;
+    for (const id of this.activeBubbles.keys()) {
+      last = id;
+    }
+    return last;
+  }
+
   /** Captures all currently visible live speech bubbles for the 60s DVR replay buffer. */
   getActiveBubbleSnapshots(): ReplayBubbleSnapshot[] {
     const out: ReplayBubbleSnapshot[] = [];

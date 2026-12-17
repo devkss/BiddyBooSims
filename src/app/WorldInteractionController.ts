@@ -12,6 +12,7 @@ import type { CharacterRig, HouseholdCharacterId } from '../render/CharacterRig'
 import type { DollhouseScene } from '../render/DollhouseScene';
 import type { FurnitureCutawayController } from '../render/FurnitureCutaway';
 import type { BuildModeTool } from '../render/BuildModeTool';
+import type { MonitorScreenMode } from '../render/models/pcPedestalDesk';
 import type { CharacterAgent } from '../sim/CharacterAgent';
 import type {
   ActivityAgents,
@@ -27,6 +28,7 @@ import type { PlacedObject, WorldRegistry } from '../sim/WorldRegistry';
 import type { HudController } from '../ui/HudController';
 import { buildCharacterPillActions } from './CharacterPillActions';
 import type { ManualActionQueue, QueuedManualAction } from './ManualActionQueue';
+import { ObjectMenuRegistry, registerModularObjectMenus } from './menus/ObjectMenuRegistry';
 import type { ReplaySessionController } from './ReplaySessionController';
 
 export interface WorldInteractionDeps {
@@ -58,6 +60,9 @@ export interface WorldInteractionDeps {
   closeAdminOverlay?: () => void;
   isSimStudioOpen?: () => boolean;
   closeSimStudio?: () => void;
+  isRigInspectorOpen?: () => boolean;
+  closeRigInspector?: () => void;
+  setPcMonitorMode?: (mode: MonitorScreenMode) => void;
   onCanvasPointerDown?: () => void;
   getWeather?: () => WeatherKind;
   getTimeOfDay?: () => TimeOfDay;
@@ -184,9 +189,11 @@ export class WorldInteractionController {
   private readonly pointerNDC = new THREE.Vector2();
   private readonly gestureTracker = new PointerGestureTracker();
   private readonly abortController = new AbortController();
+  private readonly menuRegistry = new ObjectMenuRegistry();
 
   constructor(deps: WorldInteractionDeps) {
     this.deps = deps;
+    registerModularObjectMenus(this.menuRegistry);
     this.bindEvents();
   }
 
@@ -1649,6 +1656,22 @@ export class WorldInteractionController {
       return true;
     }
 
+    // 1b. Modular per-defId object menus (V2.59+: PC Desk, upcoming TV/Wardrobe/Laundry/Gym/Parcels!)
+    if (
+      this.menuRegistry.tryOpen({
+        event: e,
+        clickedObj,
+        activeAgent,
+        worldRegistry,
+        hud,
+        queueDirectSlotAction: (agent, objectId, slotId, label) =>
+          this.queueDirectSlotAction(agent, objectId, slotId, label),
+        setPcMonitorMode: this.deps.setPcMonitorMode,
+      })
+    ) {
+      return true;
+    }
+
     // 2. Upstairs Toilet as Kandy -> Random / Poo / Pee
     if (clickedObj.def.defId === 'toilet' && activeAgent.id === 'kandy') {
       const queueToilet = (mode: 'random' | 'poo' | 'pee', label: string) => {
@@ -2388,6 +2411,13 @@ export class WorldInteractionController {
     } = this.deps;
 
     const key = e.key.toLowerCase();
+    if (key === 'escape' && this.deps.isRigInspectorOpen?.()) {
+      this.deps.closeRigInspector?.();
+      return;
+    }
+    if (this.deps.isRigInspectorOpen?.()) {
+      return;
+    }
     if (key === 'escape' && this.deps.isAdminOverlayOpen?.()) {
       this.deps.closeAdminOverlay?.();
       return;

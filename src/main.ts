@@ -40,6 +40,7 @@ import { disposeObject3D } from './render/resourceManager';
 import { ActorRegistry } from './sim/ActorRegistry';
 import { AgentLeaseManager } from './sim/AgentLeaseManager';
 import { CharacterAgent } from './sim/CharacterAgent';
+import { isHumanSeatedAtNearbyPcDesk } from './sim/pcDeskHelper';
 import { classifyChatActivity, discoverChatCandidates } from './sim/ChatDiscovery';
 import {
   HouseholdActivityDirector,
@@ -71,8 +72,11 @@ import {
   classifyViewportLayout,
   getMobileGpuProfile,
 } from './ui/MobileViewportController';
+import type { RigInspectorController } from './ui/RigInspectorController';
 import type { SimStudioController } from './ui/SimStudioController';
 import type { WallCutawayMode } from './render/WallCutaway';
+import type { DeskMonitorScreenHandle, MonitorScreenMode } from './render/models/pcPedestalDesk';
+import { computeRoomLookAtYaw, type PeerLookCandidate } from './render/poses/layeredIdle';
 
 // ---------- 1. Renderer & Scene Bootstrap ----------
 const versionEl = document.getElementById('app-version');
@@ -1173,6 +1177,47 @@ let simStudio: SimStudioController | null = null;
 let simStudioPromise: Promise<SimStudioController> | null = null;
 let adminModal: AdminModalController | null = null;
 let adminModalPromise: Promise<AdminModalController> | null = null;
+let rigInspector: RigInspectorController | null = null;
+let rigInspectorPromise: Promise<RigInspectorController> | null = null;
+let manualPcMonitorMode: MonitorScreenMode | null = null;
+let manualPcMonitorOverrideTimer = 0;
+
+function getLivePcMonitorHandle(): DeskMonitorScreenHandle | null {
+  const pcObj = worldRegistry.getAll().find((o) => o.def.defId === 'pc_pedestal_desk');
+  if (!pcObj) return null;
+  const mesh = furnitureMeshes.get(pcObj.instanceId);
+  const handle = mesh?.userData?.monitorScreen as DeskMonitorScreenHandle | undefined;
+  return handle ?? null;
+}
+
+function setPcMonitorModeFromUser(mode: MonitorScreenMode): void {
+  manualPcMonitorMode = mode;
+  manualPcMonitorOverrideTimer = 45;
+  const handle = getLivePcMonitorHandle();
+  if (handle) {
+    handle.targetFps = 6;
+    handle.setMode(mode);
+  }
+}
+
+function ensureRigInspectorLoaded(): Promise<RigInspectorController> {
+  if (rigInspector) return Promise.resolve(rigInspector);
+  if (!rigInspectorPromise) {
+    rigInspectorPromise = import('./ui/RigInspectorController')
+      .then(({ RigInspectorController }) => {
+        rigInspector = new RigInspectorController({
+          onOpenChanged: () => adminModal?.refreshBuildModeState(),
+          onToast: (msg) => hud.showToast(msg),
+        });
+        return rigInspector;
+      })
+      .catch((err) => {
+        rigInspectorPromise = null;
+        throw err;
+      });
+  }
+  return rigInspectorPromise;
+}
 
 function ensureSimStudioLoaded(): Promise<SimStudioController> {
   if (simStudio) return Promise.resolve(simStudio);
@@ -1210,9 +1255,15 @@ function ensureAdminModalLoaded(): Promise<AdminModalController> {
               .then((studio) => studio.open(tab))
               .catch(() => hud.showToast('❌ Could not load SIM Studio right now.'));
           },
+          onOpenRigInspector: () => {
+            void ensureRigInspectorLoaded()
+              .then((inspector) => inspector.open(selectedAgentId))
+              .catch(() => hud.showToast('❌ Could not load Rig & Action Inspector right now.'));
+          },
           onToast: (msg) => hud.showToast(msg),
           isBuildModeActive: () => buildTool.active,
           isSimStudioOpen: () => Boolean(simStudio?.isActiveOrMinimized),
+          isRigInspectorOpen: () => Boolean(rigInspector?.isOpen),
           skipAdminButtonBind: true,
         });
         return adminModal;
@@ -1349,6 +1400,9 @@ worldInteraction = new WorldInteractionController({
   closeAdminOverlay: () => adminModal?.close(),
   isSimStudioOpen: () => Boolean(simStudio?.isOpen),
   closeSimStudio: () => simStudio?.close(),
+  isRigInspectorOpen: () => Boolean(rigInspector?.isOpen),
+  closeRigInspector: () => rigInspector?.close(),
+  setPcMonitorMode: setPcMonitorModeFromUser,
   onCanvasPointerDown: () => {
     mobileViewport?.dismissFloatingDrawers();
   },
@@ -1509,6 +1563,18 @@ function stepLiveSimulation(dt: number, syncVisuals: boolean, snapLive = false):
   propManager.update(dt, worldRegistry);
 
   const activePeers = activityDirector.isGingerVisible ? [...agents, gingerAgent] : agents;
+  const activeSpeakerId = syncVisuals ? speechOverlay.getPrimaryActiveSpeakerId() : null;
+  const lookCandidates: PeerLookCandidate[] = syncVisuals
+    ? activePeers.map((peer) => ({
+        id: peer.id,
+        floor: peer.floor,
+        room: peer.currentRoom,
+        position: peer.position,
+        isOutdoors: peer.isOutdoors,
+        isTalking: peer.state === 'talking' || peer.id === activeSpeakerId,
+        speed: peer.speed,
+      }))
+    : [];
   for (const agent of agents) {
     agent.update(
       dt,
@@ -1532,10 +1598,11 @@ function stepLiveSimulation(dt: number, syncVisuals: boolean, snapLive = false):
         agent.id === 'milo' &&
         ((agent.state === 'napping' && agent.getActiveSlot()?.defId === 'milo_blanket') ||
           agent.miloAction === 'blanket_cower');
+      const seatedAtPcDesk = isHumanSeatedAtNearbyPcDesk(agent, worldRegistry);
       rig.setCarriedItem(agent.carriedItem);
       rig.setSmoking(agent.isSmoking);
       rig.setKandyTrousersDown(agent.kandyTrousersDown);
-      rig.setKandyAction(agent.kandyAction);
+      rig.setKandyAction(seatedAtPcDesk ? 'pc_typing' : agent.kandyAction);
       rig.setMiloAction(agent.miloAction);
       rig.setCatAction(agent.catAction);
       rig.setCostume(agent.costume !== 'normal' ? agent.costume : agent.isThor ? 'thor' : 'normal');
@@ -1548,6 +1615,19 @@ function stepLiveSimulation(dt: number, syncVisuals: boolean, snapLive = false):
       rig.setInAwe(agent.isInAwe);
       rig.setSecurityMode(agent.isSecurityMode);
       rig.setTuckedUnderBlanket(isMiloUnderBlanket);
+      rig.setLookAtYaw(
+        agent.isOutdoors
+          ? 0
+          : computeRoomLookAtYaw(
+              agent.id,
+              agent.floor,
+              agent.currentRoom,
+              agent.position,
+              agent.yaw,
+              lookCandidates,
+              activeSpeakerId
+            )
+      );
       rig.syncAndUpdate(
         dt,
         agent.position,
@@ -1720,8 +1800,8 @@ function animate(): void {
   requestAnimationFrame(animate);
   const rawDt = Math.min(clock.getDelta(), 0.05);
 
-  // Pause simulation & GPU rendering cleanly while a touch phone/tablet is held upright in Portrait or WebGL context is lost!
-  if (mobileViewport.isPortraitBlocked || webglContextGuard.isContextLost()) {
+  // Pause simulation & GPU rendering cleanly while Portrait-blocked, WebGL context lost, or Admin Rig Inspector is open!
+  if (mobileViewport.isPortraitBlocked || webglContextGuard.isContextLost() || rigInspector?.isOpen) {
     return;
   }
 
@@ -1762,6 +1842,34 @@ function animate(): void {
   }
 
   const dt = rawDt;
+
+  // V2.59 Quick Win: Wire the Pedestal PC Desk's live 6Hz procedural monitor screen (0 extra PointLights!)
+  const pcMonitor = getLivePcMonitorHandle();
+  if (pcMonitor) {
+    pcMonitor.targetFps = 6;
+    const screenDt = simCfg.global.paused ? 0 : dt;
+    if (manualPcMonitorOverrideTimer > 0 && screenDt > 0) {
+      manualPcMonitorOverrideTimer = Math.max(0, manualPcMonitorOverrideTimer - screenDt);
+      if (manualPcMonitorOverrideTimer <= 0) manualPcMonitorMode = null;
+    }
+    let desiredMode: MonitorScreenMode = manualPcMonitorMode ?? 'screensaver';
+    if (!manualPcMonitorMode) {
+      const liveCast = actorRegistry.getActiveAgents();
+      const humanAtPc = liveCast.some(
+        (a) =>
+          isHumanSeatedAtNearbyPcDesk(a, worldRegistry) ||
+          (a.species === 'human' && a.getActiveSlot()?.defId === 'pc_pedestal_desk')
+      );
+      const catAtPc = liveCast.some(
+        (a) => a.species === 'cat' && a.getActiveSlot()?.defId === 'pc_pedestal_desk'
+      );
+      desiredMode = humanAtPc ? 'code_scroll' : catAtPc ? 'pong_live' : 'screensaver';
+    }
+    if (pcMonitor.mode !== desiredMode) {
+      pcMonitor.setMode(desiredMode);
+    }
+    pcMonitor.update(screenDt);
+  }
 
   // Sync pooled Police Halo strobe light for Officer Billie (always-visible light pool -> zero shader stalls!)
   const policeLightOn = billieAgent.isSecurityMode && billieAgent.costume !== 'security_commander';

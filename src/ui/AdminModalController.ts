@@ -9,9 +9,11 @@ export type SimStudioTab = 'controls' | 'harness';
 export interface AdminModalHandlers {
   onLaunchBuildMode: () => void;
   onOpenSimStudio: (tab: SimStudioTab) => void;
+  onOpenRigInspector?: () => void;
   onToast: (message: string) => void;
   isBuildModeActive: () => boolean;
   isSimStudioOpen: () => boolean;
+  isRigInspectorOpen?: () => boolean;
   /** Set true when the caller already owns the `#btn-admin` click listener (lazy-load wrapper). */
   skipAdminButtonBind?: boolean;
 }
@@ -35,6 +37,7 @@ export class AdminModalController {
   private readonly buildBtn = document.getElementById('btn-admin-build') as HTMLButtonElement | null;
   private readonly simControlsBtn = document.getElementById('btn-admin-sim-controls') as HTMLButtonElement | null;
   private readonly testHarnessBtn = document.getElementById('btn-admin-test-harness') as HTMLButtonElement | null;
+  private readonly rigInspectorBtn = document.getElementById('btn-admin-rig-inspector') as HTMLButtonElement | null;
   private readonly lockBtn = document.getElementById('btn-admin-lock') as HTMLButtonElement | null;
   private readonly closeBtns = document.querySelectorAll<HTMLButtonElement>('[data-admin-close]');
 
@@ -59,15 +62,18 @@ export class AdminModalController {
     if (!this.adminBtn) return;
     const buildActive = this.handlers.isBuildModeActive();
     const studioActive = this.handlers.isSimStudioOpen();
-    this.adminBtn.classList.toggle('active', buildActive || studioActive);
+    const inspectorActive = Boolean(this.handlers.isRigInspectorOpen?.());
+    this.adminBtn.classList.toggle('active', buildActive || studioActive || inspectorActive);
     this.adminBtn.classList.toggle('unlocked', this.unlocked);
     this.adminBtn.textContent = buildActive
       ? '🛠️ Admin (Build ON)'
-      : studioActive
-        ? '🎛️ Admin (Studio ON)'
-        : this.unlocked
-          ? '🔓 Admin'
-          : '🔐 Admin';
+      : inspectorActive
+        ? '🎬 Admin (Inspector ON)'
+        : studioActive
+          ? '🎛️ Admin (Studio ON)'
+          : this.unlocked
+            ? '🔓 Admin'
+            : '🔐 Admin';
     if (this.buildBtn) {
       const sub = this.buildBtn.querySelector('.admin-option-badge');
       if (sub) {
@@ -77,6 +83,7 @@ export class AdminModalController {
     }
     this.simControlsBtn?.classList.toggle('active-card', studioActive);
     this.testHarnessBtn?.classList.toggle('active-card', studioActive);
+    this.rigInspectorBtn?.classList.toggle('active-card', inspectorActive);
   }
 
   refreshBuildModeState(): void {
@@ -224,6 +231,12 @@ export class AdminModalController {
     this.testHarnessBtn?.addEventListener('click', () => {
       this.close();
       this.handlers.onOpenSimStudio('harness');
+      this.syncAdminButtonUI();
+    });
+
+    this.rigInspectorBtn?.addEventListener('click', () => {
+      this.close();
+      this.handlers.onOpenRigInspector?.();
       this.syncAdminButtonUI();
     });
 

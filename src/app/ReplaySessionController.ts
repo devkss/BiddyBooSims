@@ -13,6 +13,7 @@ import {
 import type { BuildModeTool } from '../render/BuildModeTool';
 import type { ActorRegistry } from '../sim/ActorRegistry';
 import type { CharacterAgent } from '../sim/CharacterAgent';
+import { isHumanSeatedAtNearbyPcDesk } from '../sim/pcDeskHelper';
 import type { HouseholdActivityDirector } from '../sim/HouseholdActivityDirector';
 import type { PetBehaviorDirector } from '../sim/PetBehaviorDirector';
 import type {
@@ -378,6 +379,7 @@ export class ReplaySessionController {
     rig.setSecurityMode(snap.isSecurityMode);
     rig.setTuckedUnderBlanket(snap.isTuckedUnderBlanket);
     rig.setLaserEyes(snap.laserEyes);
+    rig.setLookAtYaw?.(0);
     rig.syncAndUpdate(
       dtAnim,
       snap.position,
@@ -559,6 +561,9 @@ export class ReplaySessionController {
       const rigForSnap =
         this.deps.actorRegistry?.get(agent.id)?.rig ??
         this.deps.rigs.get(agent.id as HouseholdCharacterId);
+      const effectiveKandyAction = isHumanSeatedAtNearbyPcDesk(agent, this.deps.worldRegistry)
+        ? 'pc_typing'
+        : agent.kandyAction;
       return {
         id: agent.id as ReplayAgentSnapshot['id'],
         visible,
@@ -574,7 +579,7 @@ export class ReplaySessionController {
         carriedItem: agent.carriedItem,
         isSmoking: agent.isSmoking,
         kandyTrousersDown: agent.kandyTrousersDown,
-        kandyAction: agent.kandyAction,
+        kandyAction: effectiveKandyAction,
         ...(agent.species === 'human' && rigForSnap?.getKandyActionElapsed
           ? { kandyActionElapsed: rigForSnap.getKandyActionElapsed() }
           : {}),

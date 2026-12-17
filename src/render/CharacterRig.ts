@@ -11,6 +11,7 @@ import type { AgentActivityState } from '../sim/CharacterAgent';
 import type { ClassicRigRefs } from './classic/ClassicCharacterBuilders';
 import { getSparkleTexture, stdMat } from './classic/classicMaterials';
 import { getSharedGltfLoader } from './gltfAssetPool';
+import { disposeObject3D } from './resourceManager';
 import {
   animateHeldCatFeatherWand,
   buildCoffeeMugMesh,
@@ -28,6 +29,10 @@ import {
   buildMetaQuestHeadsetMesh,
   buildSmartphoneMesh,
 } from './models/gamingTechProps';
+import {
+  evaluateHumanLayeredIdle,
+  evaluateQuadrupedLayeredIdle,
+} from './poses/layeredIdle';
 import {
   buildBreadLoafMesh,
   buildBreakfastPlateMesh,
@@ -126,7 +131,8 @@ export type KandyRoutineAction =
   | 'vr_put_on'
   | 'vr_play'
   | 'vr_take_off'
-  | 'feather_tease';
+  | 'feather_tease'
+  | 'pc_typing';
 export type MiloRoutineAction =
   | 'none'
   | 'teddy_hump'
@@ -181,6 +187,165 @@ export type ScenePose =
   | 'thor_hover_spin'
   | 'extend_paw'
   | 'kiss_paw';
+
+/** Canonical option arrays shared by the Admin Rig & Action Inspector (zero duplicated drift!). */
+export const ALL_ACTIVITY_STATES: readonly AgentActivityState[] = [
+  'idle',
+  'walking',
+  'climbing_up',
+  'climbing_down',
+  'sitting',
+  'napping',
+  'eating',
+  'standing_use',
+  'talking',
+];
+
+export const ALL_KANDY_ACTIONS: readonly KandyRoutineAction[] = [
+  'none',
+  'pc_typing',
+  'pull_trousers_down',
+  'toilet_sit',
+  'toilet_wipe',
+  'pull_trousers_up',
+  'toilet_flush',
+  'toilet_pee',
+  'wash_hands',
+  'fill_kettle',
+  'drink_coffee',
+  'spray_bottle',
+  'laser_pointer',
+  'clean_tp',
+  'belly_rub',
+  'comfort_milo',
+  'play_arcade',
+  'arcade_cheer',
+  'arcade_moan',
+  'read_book',
+  'reach_high_cupboard',
+  'reach_low_cupboard',
+  'cook_hob',
+  'eat_meal',
+  'eat_lunch',
+  'wash_dishes',
+  'phone_pull_out',
+  'phone_doom_scroll',
+  'phone_put_away',
+  'vr_put_on',
+  'vr_play',
+  'vr_take_off',
+  'feather_tease',
+];
+
+export const ALL_CAT_ACTIONS: readonly CatRoutineAction[] = [
+  'none',
+  'tp_bat',
+  'tp_pounce',
+  'laser_crouch',
+  'paw_swipe',
+  'scold_swat',
+  'protect_milo',
+  'warn_rani',
+  'mirror_admire',
+  'mirror_pee',
+  'belly_roll',
+  'belly_roll_bliss',
+  'affection_nuzzle',
+  'tug_pull',
+  'feather_pounce',
+  'feather_disdain',
+];
+
+export const ALL_MILO_ACTIONS: readonly MiloRoutineAction[] = [
+  'none',
+  'teddy_hump',
+  'happy_prance',
+  'belly_roll',
+  'belly_roll_bliss',
+  'affection_nuzzle',
+  'tug_pull',
+  'tug_dragged_upside_down',
+  'sulk',
+  'swat_recoil',
+  'blanket_cower',
+  'feather_tease',
+];
+
+export const ALL_CARRIED_PROPS: readonly CarriedPropKind[] = [
+  'none',
+  'feather_wand',
+  'smartphone',
+  'vr_gear',
+  'vr_controllers',
+  'comic_book',
+  'it_manual',
+  'sport_book',
+  'coffee_mug',
+  'kettle',
+  'spray_bottle',
+  'laser_pointer',
+  'milk_jug',
+  'cereal_box',
+  'cereal_bowl',
+  'milk_and_bowl',
+  'eggs_and_sausages',
+  'frying_pan',
+  'breakfast_plate',
+  'ham_pack',
+  'cheese_block',
+  'bread_loaf',
+  'lunch_plate_ham',
+  'lunch_plate_cheese',
+  'lunch_and_coffee_ham',
+  'lunch_and_coffee_cheese',
+  'chicken_and_veg',
+  'roast_tray_cooked',
+  'clean_roast_tray',
+  'dinner_plate',
+  'clean_dish',
+  'milo_blanket',
+  'milo_ball',
+  'milo_teddy',
+  'milo_tug_rope',
+];
+
+export const ALL_SCENE_POSES: readonly ScenePose[] = [
+  'none',
+  'bipedal_touch',
+  'bow',
+  'bow_and_toss',
+  'salute',
+  'speed_run',
+  'super_fly',
+  'look_up',
+  'superhero_knee',
+  'thor_crouch',
+  'thor_flight',
+  'thor_hover_spin',
+  'extend_paw',
+  'kiss_paw',
+];
+
+export const ALL_COSTUMES: readonly CostumeKind[] = [
+  'normal',
+  'thor',
+  'greek_goddess',
+  'toasted_crisp',
+  'speedster',
+  'security_commander',
+  'superdog',
+];
+
+export interface RigInspectorDebugInfo {
+  mode: '3d_glb' | 'classic';
+  activeClip: string;
+  clipTime: number;
+  clipDuration: number;
+  actionBlend: number;
+  actionElapsed: number;
+  meshCount: number;
+  triangleCount: number;
+}
 
 export interface BuiltClassicRigResult {
   mesh: THREE.Group;
@@ -390,6 +555,16 @@ export class CharacterRig {
   onSmokeExhale?: () => void;
 
   private elapsed = 0;
+  private disposed = false;
+  private targetLookAtYaw = 0;
+  private smoothLookAtYaw = 0;
+  private lastLayeredHumanTorsoX = 0;
+  private lastLayeredHumanTorsoZ = 0;
+  private lastLayeredHumanHeadX = 0;
+  private lastLayeredHumanHeadY = 0;
+  private lastLayeredQuadBodyX = 0;
+  private lastLayeredQuadHeadY = 0;
+  private lastLayeredQuadHeadZ = 0;
   private baseGlbRequested = false;
   private costumeGlbRequested = false;
 
@@ -436,7 +611,7 @@ export class CharacterRig {
    * and mounts the articulated procedural rig on demand when Classic Cast is enabled or a GLB fails.
    */
   ensureClassicRigLoaded(): Promise<void> {
-    if (this.classicVisualMesh) return Promise.resolve();
+    if (this.disposed || this.classicVisualMesh) return Promise.resolve();
     if (syncClassicBuilder) {
       this.mountClassicRig(syncClassicBuilder(this.characterId));
       return Promise.resolve();
@@ -444,13 +619,16 @@ export class CharacterRig {
     if (!this.classicRigPromise) {
       this.classicRigPromise = import('./classic/ClassicCharacterBuilders')
         .then((mod) => {
+          if (this.disposed) return;
           if (!this.classicVisualMesh) {
             this.mountClassicRig(mod.buildClassicCharacter(this.characterId));
           }
         })
         .catch((err) => {
           this.classicRigPromise = null;
-          console.warn(`[CharacterRig] Failed to lazy-load Classic rig for ${this.characterId}:`, err);
+          if (!this.disposed) {
+            console.warn(`[CharacterRig] Failed to lazy-load Classic rig for ${this.characterId}:`, err);
+          }
         });
     }
     return this.classicRigPromise;
@@ -1002,7 +1180,7 @@ export class CharacterRig {
    * when a Set Scene gathers or when `setCostume(...)` activates a hero costume!
    */
   ensureBaseGlbLoaded(): void {
-    if (this.baseGlbRequested) return;
+    if (this.disposed || this.baseGlbRequested) return;
     if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
     const entry = CHARACTER_ASSET_MANIFEST[this.characterId];
     if (!entry?.glbUrl) {
@@ -1024,6 +1202,10 @@ export class CharacterRig {
         clipMap: entry.clipMap,
       })
         .then((adapter) => {
+          if (this.disposed) {
+            disposeObject3D(adapter.root);
+            return;
+          }
           this.glbAdapter = adapter;
           this.rigContainer.add(adapter.root);
           this.syncGlbPilotVisibility();
@@ -1031,6 +1213,7 @@ export class CharacterRig {
         })
         .catch((err) => {
           this.baseGlbRequested = false;
+          if (this.disposed) return;
           console.warn('[CharacterRig] Humanoid GLB pilot load failed; falling back to Classic rig:', err);
           void this.ensureClassicRigLoaded();
         });
@@ -1045,6 +1228,10 @@ export class CharacterRig {
       targetHeight: targetPetHeight,
     })
       .then((adapter) => {
+        if (this.disposed) {
+          disposeObject3D(adapter.root);
+          return;
+        }
         this.quadGlbAdapter = adapter;
         this.rigContainer.add(adapter.root);
         this.syncGlbPilotVisibility();
@@ -1052,6 +1239,7 @@ export class CharacterRig {
       })
       .catch((err) => {
         this.baseGlbRequested = false;
+        if (this.disposed) return;
         console.warn(`[CharacterRig] Quadruped GLB load failed for ${this.characterId}; falling back to Classic rig:`, err);
         void this.ensureClassicRigLoaded();
       });
@@ -1064,7 +1252,7 @@ export class CharacterRig {
    * costume is ready before transformation without bloating cold startup!
    */
   preloadCostumeGlb(): void {
-    if (this.costumeGlbRequested) return;
+    if (this.disposed || this.costumeGlbRequested) return;
     if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
     const entry = CHARACTER_ASSET_MANIFEST[this.characterId];
     if (!entry) return;
@@ -1081,13 +1269,19 @@ export class CharacterRig {
         clipMap: entry.clipMap,
       })
         .then((thorAdapter) => {
+          if (this.disposed) {
+            disposeObject3D(thorAdapter.root);
+            return;
+          }
           this.thorGlbAdapter = thorAdapter;
           this.rigContainer.add(thorAdapter.root);
           this.syncGlbPilotVisibility();
         })
         .catch((err) => {
           this.costumeGlbRequested = false;
-          console.warn('[CharacterRig] 3D Thor Kandy GLB load failed; using standard Thor overlay:', err);
+          if (!this.disposed) {
+            console.warn('[CharacterRig] 3D Thor Kandy GLB load failed; using standard Thor overlay:', err);
+          }
         });
       return;
     }
@@ -1102,13 +1296,19 @@ export class CharacterRig {
         isFullCostumeModel: true,
       })
         .then((costumeAdapter) => {
+          if (this.disposed) {
+            disposeObject3D(costumeAdapter.root);
+            return;
+          }
           this.costumeQuadGlbAdapter = costumeAdapter;
           this.rigContainer.add(costumeAdapter.root);
           this.syncGlbPilotVisibility();
         })
         .catch((err) => {
           this.costumeGlbRequested = false;
-          console.warn(`[CharacterRig] Costume Quadruped GLB load failed for ${this.characterId}; using overlay:`, err);
+          if (!this.disposed) {
+            console.warn(`[CharacterRig] Costume Quadruped GLB load failed for ${this.characterId}; using overlay:`, err);
+          }
         });
     }
   }
@@ -1371,6 +1571,10 @@ export class CharacterRig {
         this.haloSpinRate += (targetSpinRate - this.haloSpinRate) * spinSmooth;
       }
     } else {
+      // Remove previous frame's additive layered-idle offsets BEFORE `mixer.update` so sparse
+      // Classic clips (which omit `k_head`/`k_torso`/`quadHead`/`quadBody` tracks) never drift!
+      this.clearPreviousClassicLayeredOffsets();
+
       const clipChanged = this.playClip(desiredClip, instantSnap ? 0 : 0.22);
 
       const activeAction = this.actions.get(this.currentClip);
@@ -1532,13 +1736,16 @@ export class CharacterRig {
         0.34 + this.tiaraActivity * 0.28 + shimmerPeak * 0.62;
     }
 
-    // Reset Kandy's head on clips that don't keyframe k_head ('sit', 'walk', 'climb')
-    // so smoking exhales or Thor upward gazes NEVER accumulate or leave his head tilted back!
+    // Smoothly damp Classic Kandy's head back toward neutral on clips that don't keyframe k_head
+    // ('sit', 'walk', 'climb') — eliminates abrupt head snaps when leaving smoke / look_up / actions!
     if (
       this.kandyHead &&
       (this.currentClip === 'sit' || this.currentClip === 'walk' || this.currentClip === 'climb')
     ) {
-      this.kandyHead.rotation.set(0, 0, 0);
+      const headK = instantSnap ? 1 : 1 - Math.exp(-10 * dt);
+      this.kandyHead.rotation.x += (0 - this.kandyHead.rotation.x) * headK;
+      this.kandyHead.rotation.y += (0 - this.kandyHead.rotation.y) * headK;
+      this.kandyHead.rotation.z += (0 - this.kandyHead.rotation.z) * headK;
     }
 
     // 3. Classic Kandy Animated Smoking Arm (uses shared smokePhase/smokeLiftAmt computed above!)
@@ -2175,6 +2382,34 @@ export class CharacterRig {
           );
           this.kandyArmRUpper.rotation.set(-0.18, 0, -0.14);
           this.kandyArmRFore.rotation.set(-0.36, 0, 0);
+        } else if (this.kandyAction === 'pc_typing') {
+          // V2.59 Classic Seated PC Keyboard Typing + Periodic Mouse Glide!
+          const cycle = t % 4.2;
+          const mousePhase = cycle >= 2.9 ? Math.sin(((cycle - 2.9) / 1.3) * Math.PI) : 0;
+          const typeActive = 1 - mousePhase;
+          const keyL = Math.sin(t * 14.5) * 0.08 * typeActive;
+          const keyR = Math.sin(t * 16.8 + 1.3) * 0.08 * typeActive;
+          const mouseSweep = Math.sin(t * 5.2) * 0.1 * mousePhase;
+          if (this.kandyTorso) {
+            this.kandyTorso.rotation.set(0.06 + Math.sin(t * 1.4) * 0.015, 0, 0);
+          }
+          if (this.kandyHead) {
+            this.kandyHead.rotation.set(
+              0.08 + Math.sin(t * 0.9) * 0.025,
+              Math.sin(t * 1.15) * 0.08,
+              0
+            );
+          }
+          // Anatomical left arm (`kandyArmRUpper`, +X) on keyboard, right arm (`kandyArmLUpper`, -X) typing / mousing!
+          // Note: positive Z on +X (`kandyArmRUpper`) and negative Z on -X (`kandyArmLUpper`) abduct slightly outward.
+          this.kandyArmRUpper.rotation.set(-0.56 + keyL * 0.4, 0, 0.06);
+          this.kandyArmRFore.rotation.set(-0.92 + keyL, 0, 0.12);
+          this.kandyArmLUpper.rotation.set(
+            -0.56 + keyR * 0.4,
+            -mousePhase * 0.12 + mouseSweep,
+            -0.06 - mousePhase * 0.06
+          );
+          this.kandyArmLFore.rotation.set(-0.92 + keyR, -mouseSweep * 0.7, -0.12);
         } else if (
           this.carriedItem === 'comic_book' ||
           this.carriedItem === 'it_manual' ||
@@ -2852,6 +3087,52 @@ export class CharacterRig {
         }
       }
     }
+    // 4d. V2.59 Classic Rig Layered Micro-Idle & Room-Aware Peer Look-At
+    const classicLookK = instantSnap ? 1 : 1 - Math.exp(-6.5 * dt);
+    this.smoothLookAtYaw += (this.targetLookAtYaw - this.smoothLookAtYaw) * classicLookK;
+    if (this.isHumanoid) {
+      const hIdle = evaluateHumanLayeredIdle(
+        this.elapsed,
+        state,
+        this.kandyAction,
+        this.smoothLookAtYaw,
+        this.isSmoking,
+        this.scenePose
+      );
+      if (hIdle.enabled) {
+        if (this.kandyTorso) {
+          this.kandyTorso.rotation.x += hIdle.breatheSpineX;
+          this.kandyTorso.rotation.z += hIdle.swaySpineZ;
+          this.lastLayeredHumanTorsoX = hIdle.breatheSpineX;
+          this.lastLayeredHumanTorsoZ = hIdle.swaySpineZ;
+        }
+        if (this.kandyHead) {
+          const dHeadY = hIdle.headYaw + hIdle.neckYaw * 0.6;
+          this.kandyHead.rotation.y += dHeadY;
+          this.kandyHead.rotation.x += hIdle.headPitch;
+          this.lastLayeredHumanHeadY = dHeadY;
+          this.lastLayeredHumanHeadX = hIdle.headPitch;
+        }
+      }
+    } else if (this.quadBody && this.quadHead) {
+      const activePetAction = this.characterId === 'milo' ? this.miloAction : this.catAction;
+      const qIdle = evaluateQuadrupedLayeredIdle(
+        this.elapsed,
+        state,
+        activePetAction,
+        this.smoothLookAtYaw,
+        this.scenePose,
+        this.characterId === 'milo' ? 'dog' : 'cat'
+      );
+      if (qIdle.enabled) {
+        this.quadBody.rotation.x += qIdle.breathePitch;
+        this.quadHead.rotation.y += qIdle.headYaw;
+        this.quadHead.rotation.z += qIdle.headTiltZ;
+        this.lastLayeredQuadBodyX = qIdle.breathePitch;
+        this.lastLayeredQuadHeadY = qIdle.headYaw;
+        this.lastLayeredQuadHeadZ = qIdle.headTiltZ;
+      }
+    }
     } // end if (!glbActive) Classic procedural rig animation block
 
     // 5. Gently bob carried item while walking & apply expressive emotion offsets (Angry / Startled / Awe / Tucked)!
@@ -2896,6 +3177,10 @@ export class CharacterRig {
     this.rigContainer.rotation.z = rigRotZ + this.smoothedRoll;
 
     // 5b. Sync active skinned 3D GLB adapter (everyday Kandy, sculpted 3D Thor Kandy, or 3D Queen Rani!)
+    if (glbActive) {
+      const glbLookK = instantSnap ? 1 : 1 - Math.exp(-6.5 * dt);
+      this.smoothLookAtYaw += (this.targetLookAtYaw - this.smoothLookAtYaw) * glbLookK;
+    }
     const activeHumanoid = this.activeHumanoidAdapter;
     if (activeHumanoid && this.glbPilotEnabled) {
       activeHumanoid.update({
@@ -2920,6 +3205,7 @@ export class CharacterRig {
         isStartled: this.isStartled,
         isInAwe: this.isInAwe,
         trousersDown: this.kandyTrousersDown,
+        lookAtYaw: this.smoothLookAtYaw,
         instantSnap,
       });
     } else if (this.activeQuadGlbAdapter && this.glbPilotEnabled) {
@@ -2945,6 +3231,7 @@ export class CharacterRig {
         isSuperdog: this.isSuperdog,
         isSecurityMode: this.isSecurityMode,
         isLaserEyes: this.isLaserEyes,
+        lookAtYaw: this.smoothLookAtYaw,
         instantSnap,
       });
 
@@ -3483,8 +3770,64 @@ export class CharacterRig {
       if (this.kandyLegRShin) this.kandyLegRShin.rotation.set(0, 0, 0);
       if (this.quadBody) this.quadBody.rotation.set(0, 0, 0);
       if (this.quadHead) this.quadHead.rotation.set(0, 0, 0);
+      this.lastLayeredHumanTorsoX = 0;
+      this.lastLayeredHumanTorsoZ = 0;
+      this.lastLayeredHumanHeadX = 0;
+      this.lastLayeredHumanHeadY = 0;
+      this.lastLayeredQuadBodyX = 0;
+      this.lastLayeredQuadHeadY = 0;
+      this.lastLayeredQuadHeadZ = 0;
     }
     this.scenePose = pose;
+  }
+
+  private clearPreviousClassicLayeredOffsets(): void {
+    if (this.kandyTorso) {
+      this.kandyTorso.rotation.x -= this.lastLayeredHumanTorsoX;
+      this.kandyTorso.rotation.z -= this.lastLayeredHumanTorsoZ;
+    }
+    if (this.kandyHead) {
+      this.kandyHead.rotation.x -= this.lastLayeredHumanHeadX;
+      this.kandyHead.rotation.y -= this.lastLayeredHumanHeadY;
+    }
+    if (this.quadBody) {
+      this.quadBody.rotation.x -= this.lastLayeredQuadBodyX;
+    }
+    if (this.quadHead) {
+      this.quadHead.rotation.y -= this.lastLayeredQuadHeadY;
+      this.quadHead.rotation.z -= this.lastLayeredQuadHeadZ;
+    }
+    this.lastLayeredHumanTorsoX = 0;
+    this.lastLayeredHumanTorsoZ = 0;
+    this.lastLayeredHumanHeadX = 0;
+    this.lastLayeredHumanHeadY = 0;
+    this.lastLayeredQuadBodyX = 0;
+    this.lastLayeredQuadHeadY = 0;
+    this.lastLayeredQuadHeadZ = 0;
+  }
+
+  /**
+   * Marks this rig disposed, stops its Classic AnimationMixer, and frees GPU meshes/materials.
+   * Any in-flight async GLB or Classic rig imports resolving later will self-dispose cleanly.
+   */
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.onGlbPilotReady = undefined;
+    this.onSmokeExhale = undefined;
+    this.mixer?.stopAllAction();
+    this.mixer = null;
+    this.actions.clear();
+    disposeObject3D(this.root);
+    this.glbAdapter = null;
+    this.thorGlbAdapter = null;
+    this.quadGlbAdapter = null;
+    this.costumeQuadGlbAdapter = null;
+    this.classicVisualMesh = null;
+  }
+
+  get isDisposed(): boolean {
+    return this.disposed;
   }
 
   setTargetScale(scale: number): void {
@@ -3531,6 +3874,74 @@ export class CharacterRig {
 
   getHaloSpinRate(): number {
     return this.haloSpinRate;
+  }
+
+  setLookAtYaw(yaw: number): void {
+    this.targetLookAtYaw = Math.max(-0.45, Math.min(0.45, yaw));
+  }
+
+  /** Returns the active skinned GLB root (or null in Classic mode) for `THREE.SkeletonHelper`. */
+  getSkeletonHelperTarget(): THREE.Object3D | null {
+    if (this.isGlbPilotActive && this.activeHumanoidAdapter) {
+      return this.activeHumanoidAdapter.getSkeletonRoot();
+    }
+    if (this.isGlbPilotActive && this.activeQuadGlbAdapter) {
+      return this.activeQuadGlbAdapter.getSkeletonRoot();
+    }
+    return null;
+  }
+
+  /** Live telemetry snapshot for the Admin Rig & Action Inspector. */
+  getInspectorDebugInfo(): RigInspectorDebugInfo {
+    const actionElapsed =
+      this.descriptor.species === 'human'
+        ? this.kandyActionElapsed
+        : this.characterId === 'milo'
+          ? this.miloActionElapsed
+          : this.catActionElapsed;
+    if (this.isGlbPilotActive && this.activeHumanoidAdapter) {
+      const d = this.activeHumanoidAdapter.getDebugInfo();
+      return {
+        mode: '3d_glb',
+        ...d,
+        actionElapsed,
+      };
+    }
+    if (this.isGlbPilotActive && this.activeQuadGlbAdapter) {
+      const d = this.activeQuadGlbAdapter.getDebugInfo();
+      return {
+        mode: '3d_glb',
+        ...d,
+        actionElapsed,
+      };
+    }
+    let meshCount = 0;
+    let triangleCount = 0;
+    const classicRoot = this.classicVisualMesh ?? this.rigContainer;
+    classicRoot.traverse((obj: THREE.Object3D) => {
+      if (obj instanceof THREE.Mesh && obj.visible) {
+        meshCount++;
+        const geom = obj.geometry;
+        if (geom) {
+          triangleCount += geom.index
+            ? Math.round(geom.index.count / 3)
+            : geom.attributes.position
+              ? Math.round(geom.attributes.position.count / 3)
+              : 0;
+        }
+      }
+    });
+    const act = this.actions.get(this.currentClip);
+    return {
+      mode: 'classic',
+      activeClip: this.currentClip,
+      clipTime: act ? act.time : 0,
+      clipDuration: act ? act.getClip().duration : 0,
+      actionBlend: 1,
+      actionElapsed,
+      meshCount,
+      triangleCount,
+    };
   }
 
   setTuckedUnderBlanket(active: boolean): void {

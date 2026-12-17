@@ -406,7 +406,7 @@ describe('V2.58 Milestone 4 — Cat Feather Stick Toy & Last-Second Whip-Away Pl
     expect(cfg.durations.featherPlaySec).toBeGreaterThanOrEqual(7);
     expect(cfg.probabilities.featherRaniAcceptKandy).toBeGreaterThan(0);
     expect(cfg.probabilities.featherRaniAcceptKandy).toBeLessThan(1);
-    expect(APP_VERSION).toBe('V2.58');
+    expect(APP_VERSION).toMatch(/^V2\.\d+$/);
   });
 
   it('Pro Review Regressions (#1-#4): excludes play_feather_wand from plain autonomy, blocks wall-clip/mid-air jump lock, rejects remote pickup, and honors max 28.8s featherPlaySec', () => {

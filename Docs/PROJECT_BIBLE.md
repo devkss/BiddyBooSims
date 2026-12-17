@@ -1,7 +1,7 @@
-# BiddyBooSims 3D — Master Project Bible (Living Edition — V2.63)
+# BiddyBooSims 3D — Master Project Bible (Living Edition — V2.64)
 
 > [!NOTE]
-> **Living Document Status (`V2.63`)**: Phases 0, 1, 2, Phase 4, the **Phase 3 Human Visitors Foundation**, ALL **4 Milestones of the Living House Expansion (`V2.50`–`V2.53`)**, **V2.54**–**V2.58**, **V2.59 (M1 — Rig Inspector & Foundations)**, **V2.60 (M2 — Human Quirks & Animated TV/Arcade/PC Screens)**, **V2.61 (M3 — Bigger Wardrobe & Washing Basket)**, **V2.62 (M4 — Change Bed Sheets w/ 5 UK Palettes + Animated Kitchen Washing Machine Laundry Loop)**, and **V2.63 (M5 — Upstairs Bathroom Hygiene: Wash Face, Brush Teeth w/ Held Toothbrush & Over-Bath Hot Shower w/ 36-tile Sims Pixel Privacy Blur, Falling Spray & Rising Steam VFX)** are **built and tested (`41` Vitest suites)**.
+> **Living Document Status (`V2.64`)**: Phases 0, 1, 2, Phase 4, the **Phase 3 Human Visitors Foundation**, ALL **4 Milestones of the Living House Expansion (`V2.50`–`V2.53`)**, **V2.54**–**V2.58**, **V2.59 (M1 — Rig Inspector & Foundations)**, **V2.60 (M2 — Human Quirks & Animated TV/Arcade/PC Screens)**, **V2.61 (M3 — Bigger Wardrobe & Washing Basket)**, **V2.62 (M4 — Change Bed Sheets w/ 5 UK Palettes + Animated Kitchen Washing Machine Laundry Loop)**, **V2.63 (M5 — Upstairs Bathroom Hygiene: Wash Face, Brush Teeth & Over-Bath Hot Shower w/ 36-tile Sims Pixel Privacy Blur, Spray & Steam VFX)**, and **V2.64 (M6 — Bedroom 2 Spare Room Furnishings: Oak Small Single Bed, non-blocking Pilates Mat & Dumbbells/Kettlebell Rack + Full Chained Gym Routine → Post-Workout Shower w/ Milo/Raja Pilates Cameo)** are **built and tested (`42` Vitest suites)**.
 > **Phase 3 (Live Human Visitor Arrivals & Paired Visits)** is next — all structural registries, parametric 3D rigs, sparse replay, sleep bubbles, and chat discovery seams are now live and verified; see Section 3 for the locked-in visitor canon & rules, and see [BEHAVIORS_AND_SCENES.md](BEHAVIORS_AND_SCENES.md) or the interactive **`guide.html`** visual infographic for the complete trigger-by-trigger reference.
 
 ---
@@ -10,7 +10,7 @@
 
 ### Origin & Evolution
 - **Classic Edition (`www.biddyboo.co.uk` — safely parked at `V1.24` in `BiddyBooCoUK`)**: Started as a 2D Saturday-morning cartoon cutaway screensaver and grew into a beloved living-house sim.
-- **3D Dollhouse Edition (`BiddyBooSims`, currently `V2.63`)**: A clean-slate **Vite + TypeScript + Three.js (`0.174`)** 3D *Sims*-inspired living dollhouse focused tightly on Kandy's real-life 2-floor home, pets, and upcoming visitors — deploying 100% statically to GitHub Pages.
+- **3D Dollhouse Edition (`BiddyBooSims`, currently `V2.64`)**: A clean-slate **Vite + TypeScript + Three.js (`0.174`)** 3D *Sims*-inspired living dollhouse focused tightly on Kandy's real-life 2-floor home, pets, and upcoming visitors — deploying 100% statically to GitHub Pages.
 
 ### Implemented Technical Pillars
 1. **2-Floor L-Shaped 3D Cutaway Dollhouse (`12.5m × 7.0m`, `0.5m` Tile Grid)**:
@@ -146,7 +146,7 @@ Keep every character's exact visual identity, markings, accessories, scale, and 
 - **Bathroom (`bathroom`, Left Wing)**: Striped tile floor & ceramic wall tiles, **Bathroom Sink & Enchanted Magic Mirror**, **Bathtub w/ glass shower screen**, **Toilet** (with South-wall toilet roll holder for Raja's TP prank!), and **Bathroom Radiator / Towel Rail**.
 - **Upstairs Landing (`landing`)**: Widened `2.0m` landing connecting stairs cleanly to Bathroom, Bedroom 1, and Bedroom 2 with zero stair-exit deadlocks.
 - **Master Bedroom (`bedroom_1`, East)**: Carpeted master suite with **Plum Double Bed**, **White Open & Closed Alcove Wardrobes**, **Oak & White Dresser**, **Woven Washing Basket (`washing_basket_1` at `(17, 3)` with live dirty-laundry mound)**, and **Raja & Billie's Night Cat Beds** (plus open floor space for Milo's nighttime blanket!).
-- **Bedroom 2 (`bedroom_2`, South-Center)**: Spare upstairs bedroom ready for Build Mode furnishing & guest bedrooms.
+- **Bedroom 2 (`bedroom_2`, South-Center)**: Furnished spare guest bedroom & home gym featuring the **Oak Small Single Bed (`small_single_bed_1` at `(10, 6)`)**, non-blocking **Teal Pilates Exercise Mat (`pilates_mat_1` at `(13, 9)`)**, and **Dumbbells & Kettlebell Rack (`gym_weights_rack_1` at `(16, 10)`)**.
 
 ---
 
@@ -155,7 +155,7 @@ Keep every character's exact visual identity, markings, accessories, scale, and 
 | Phase | Scope | Status |
 | :--- | :--- | :--- |
 | **Phase 0** | 2-floor cutaway shell, A\* multi-floor nav, Build/Move Mode, starter rigs | ✅ **Complete** |
-| **Phase 1** | Full 2-floor furnishing (42 default objects + 13 tabletop props), Catalog, persistent LayoutStorage migrations | ✅ **Complete** |
-| **Phase 2** | Full 5-star 3D GLB Cast + Ginger Intruder, 5 Hero Costume GLBs, 5 Thor's Hammer Set Scenes, 15+ Household & Outdoor Routines | ✅ **Complete (`V2.37`)** |
-| **Phase 4 (Core Polish & Hardening)** | UK Clock/Weather, Web Audio SoundEngine, 60s 3D DVR Instant Replay & Clickable Log, Manual Action Queue, Fixed 4-Light + Meshopt + Instanced Perf, Mobile/Tablet Landscape Side-Rails & PWA, `AgentLeaseManager` & Stair-Safe Teardowns, Admin Gate, Priority Rules Guide & Live SIM Studio / Test Harness | ✅ **Complete (`V2.48`)** |
+| **Phase 1** | Full 2-floor furnishing (49 default objects + 13 tabletop props), Catalog, persistent LayoutStorage migrations | ✅ **Complete** |
+| **Phase 2** | Full 5-star 3D GLB Cast + Ginger Intruder, 5 Hero Costume GLBs, 5 Thor's Hammer Set Scenes, 36+ Household & Outdoor Routines | ✅ **Complete (`V2.37`)** |
+| **Phase 4 (Core Polish & Pre-Visitors Living Household)** | UK Clock/Weather, Web Audio SoundEngine, 60s 3D DVR Instant Replay & Clickable Log, Manual Action Queue, Fixed 4-Light + Meshopt + Instanced Perf, Mobile/Tablet Landscape Side-Rails & PWA, `AgentLeaseManager` & Stair-Safe Teardowns, Admin Gate, Rig & Action Inspector, 11-Outfit Wardrobe & Laundry Loop, Bathroom Hygiene & Over-Bath Shower, Bedroom 2 Spare Room & Gym Routine, Priority Rules Guide & Live SIM Studio / Test Harness | ✅ **Complete (`V2.64`)** |
 | **Phase 3** | Composable 3D Human Visitors (`Max, Suky, Lacey, Gavin, Maggie, Hope`), 4 Planned Multi-Visitor Pairs, Live Overlapping Drop-Ins & Kitchen Disco | 🔜 **Next Milestone** |

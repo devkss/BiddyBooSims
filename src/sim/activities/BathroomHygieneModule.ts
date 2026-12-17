@@ -482,13 +482,23 @@ export class BathroomHygieneModule {
     const person = s.showerAgent;
     callbacks.setShowerVFX?.(false);
     if (person) {
-      // Bulletproof invariant: NEVER leave anyone bare, privacy-blurred, or stranded inside the bathtub!
+      // Bulletproof invariant: NEVER leave anyone bare, privacy-blurred, or stranded in gym_shorts on interrupted post-gym shower!
       person.privacyBlur = false;
-      if (person.outfit === 'shower_bare') {
-        person.outfit =
-          s.showerPreviousOutfit && s.showerPreviousOutfit !== 'shower_bare'
+      if (
+        person.outfit === 'shower_bare' ||
+        (s.showerPostGym && person.outfit === 'gym_shorts')
+      ) {
+        const safePrev =
+          s.showerPreviousOutfit &&
+          s.showerPreviousOutfit !== 'shower_bare' &&
+          s.showerPreviousOutfit !== 'gym_shorts'
             ? s.showerPreviousOutfit
-            : 'default_hoodie_jeans';
+            : s.gymPreviousOutfit &&
+                s.gymPreviousOutfit !== 'shower_bare' &&
+                s.gymPreviousOutfit !== 'gym_shorts'
+              ? s.gymPreviousOutfit
+              : 'default_hoodie_jeans';
+        person.outfit = safePrev;
       }
       if (
         s.showerReturnPos &&

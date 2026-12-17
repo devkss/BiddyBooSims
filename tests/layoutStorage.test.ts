@@ -32,11 +32,11 @@ describe('LayoutStorage persistence and declarative migrations', () => {
   it('persists added, moved, and deleted furniture across new sessions/tabs via LayoutStorage', () => {
     const { storage: mockStorage, store } = createMockStorage();
 
-    // Session 1: user adds a Cat Tree & Double Bed (in Bedroom 2), moves Sofa & Radiator, AND deletes the Living Room armchair!
+    // Session 1: user adds a Cat Tree & Bedside Table (in Bedroom 2 open corner), moves Sofa & Radiator, AND deletes the Living Room armchair!
     const grid1 = new NavGrid();
     const world1 = new WorldRegistry(grid1, true);
     expect(world1.placeNew('cat_tree_custom_1', 'cat_tree', 0, 22, 11, 0).valid).toBe(true);
-    expect(world1.placeNew('double_bed_custom_2', 'double_bed', 1, 11, 7, 0).valid).toBe(true);
+    expect(world1.placeNew('bedside_custom_2', 'bedside_table', 1, 10, 11, 0).valid).toBe(true);
     expect(world1.moveObject('bathroom_radiator_1', 1, 5, 9, 180).valid).toBe(true);
     expect(world1.moveObject('navy_sofa_1', 0, 14, 5, 0).valid).toBe(true);
     expect(world1.removeObject('navy_armchair_1').valid).toBe(true);
@@ -52,13 +52,13 @@ describe('LayoutStorage persistence and declarative migrations', () => {
     const world2 = new WorldRegistry(grid2, true, restored);
 
     expect(world2.get('cat_tree_custom_1')).toBeDefined();
-    expect(world2.get('double_bed_custom_2')).toBeDefined();
+    expect(world2.get('bedside_custom_2')).toBeDefined();
     expect(world2.get('bathroom_radiator_1')?.x).toBe(5);
     expect(world2.get('navy_sofa_1')?.x).toBe(14);
     expect(world2.get('navy_sofa_1')?.z).toBe(5);
     expect(world2.get('navy_armchair_1')).toBeUndefined(); // Deletion persisted!
     expect(grid2.isWalkable(0, 11, 10)).toBe(true); // Old armchair footprint is now walkable!
-    expect(grid2.isWalkable(1, 11, 7)).toBe(false); // Newly added Double Bed blocks its tiles!
+    expect(grid2.isWalkable(1, 10, 11)).toBe(false); // Newly added Bedside Table blocks its tiles!
 
     // Corrupted JSON falls back cleanly to null (defaults), and clearSavedLayout resets cleanly
     mockStorage.setItem(LAYOUT_STORAGE_KEY, '{corrupt json');

@@ -18,6 +18,7 @@ import { BillieSecurityWalkModule } from './activities/BillieSecurityWalkModule'
 import { DoorAndIntruderModule } from './activities/DoorAndIntruderModule';
 import { FeatherWandModule } from './activities/FeatherWandModule';
 import { GardenLivingModule } from './activities/GardenLivingModule';
+import { GymRoutineModule } from './activities/GymRoutineModule';
 import { KandyRoutinesModule } from './activities/KandyRoutinesModule';
 import { MealAndKitchenModule } from './activities/MealAndKitchenModule';
 import { MiloAndTidyModule } from './activities/MiloAndTidyModule';
@@ -102,6 +103,8 @@ import {
   type BathroomSinkHygieneMode,
   type BathroomSinkHygienePhase,
   type ShowerRoutinePhase,
+  type GymRoutinePhase,
+  type GymPetCameoPhase,
 } from './activities/types';
 import type { CharacterAgent } from './CharacterAgent';
 import type { NavGrid } from './NavGrid';
@@ -164,6 +167,8 @@ export type {
   BathroomSinkHygieneMode,
   BathroomSinkHygienePhase,
   ShowerRoutinePhase,
+  GymRoutinePhase,
+  GymPetCameoPhase,
 };
 
 /**
@@ -191,6 +196,7 @@ export class HouseholdActivityDirector {
   private readonly tvGamingAndQuirks: TvGamingAndQuirksModule;
   private readonly wardrobeAndLaundry: WardrobeAndLaundryModule;
   private readonly bathroomHygiene: BathroomHygieneModule;
+  private readonly gymRoutine: GymRoutineModule;
   private lastRegistry: WorldRegistry | null = null;
 
   constructor(leases: AgentLeaseManager = new AgentLeaseManager()) {
@@ -266,6 +272,21 @@ export class HouseholdActivityDirector {
         this.bathroomHygiene.teardownSinkHygiene(callbacks, grid, allAgents),
       teardownShowerRoutine: (callbacks, grid, allAgents) =>
         this.bathroomHygiene.teardownShowerRoutine(callbacks, grid, allAgents),
+      teardownGymRoutine: (agents, callbacks, grid, allAgents) =>
+        this.gymRoutine.teardownGymRoutine(agents, callbacks, grid, allAgents, true),
+      triggerShowerRoutine: (grid, registry, agents, allAgents, callbacks, opts) =>
+        this.bathroomHygiene.triggerShowerRoutine(grid, registry, agents, allAgents, callbacks, opts),
+      triggerClothesChange: (grid, registry, agents, allAgents, callbacks, targetOutfit, actor, timeOfDay) =>
+        this.wardrobeAndLaundry.triggerClothesChange(
+          grid,
+          registry,
+          agents,
+          allAgents,
+          callbacks,
+          targetOutfit,
+          actor,
+          timeOfDay
+        ),
       addDirtyLaundryItem: (item, callbacks) =>
         this.wardrobeAndLaundry.addDirtyLaundryItem(item, callbacks),
     };
@@ -285,6 +306,7 @@ export class HouseholdActivityDirector {
     this.tvGamingAndQuirks = new TvGamingAndQuirksModule(this.state);
     this.wardrobeAndLaundry = new WardrobeAndLaundryModule(this.state);
     this.bathroomHygiene = new BathroomHygieneModule(this.state, host);
+    this.gymRoutine = new GymRoutineModule(this.state, host);
   }
 
   get leases(): AgentLeaseManager {
@@ -477,6 +499,35 @@ export class HouseholdActivityDirector {
       callbacks,
       opts
     );
+  }
+
+  // ==================== V2.64 BEDROOM 2 SPARE ROOM HOME GYM ROUTINE ====================
+
+  get gymPhase(): GymRoutinePhase {
+    return this.state.gymPhase;
+  }
+
+  get gymRackDumbbellsOn(): boolean {
+    return this.state.gymRackDumbbellsOn;
+  }
+
+  get gymRackKettlebellOn(): boolean {
+    return this.state.gymRackKettlebellOn;
+  }
+
+  isAgentInGymRoutine(agentId: string): boolean {
+    return this.gymRoutine.isAgentInGymRoutine(agentId);
+  }
+
+  triggerGymRoutine(
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks,
+    opts?: { actor?: CharacterAgent; force?: boolean }
+  ): boolean {
+    return this.gymRoutine.triggerGymRoutine(grid, registry, agents, allAgents, callbacks, opts);
   }
 
   triggerChangeBedSheets(
@@ -1077,6 +1128,7 @@ export class HouseholdActivityDirector {
     this.wardrobeAndLaundry.teardownLaundryCameos(agents, grid, allAgents);
     this.bathroomHygiene.teardownSinkHygiene(callbacks, grid, allAgents);
     this.bathroomHygiene.teardownShowerRoutine(callbacks, grid, allAgents);
+    this.gymRoutine.teardownGymRoutine(agents, callbacks, grid, allAgents, true);
     this.state.tvPowerMode = 'sports';
     this.state.pendingRaniDoorOut = null;
     this.state.pendingBilliePraises = [];
@@ -1220,6 +1272,12 @@ export class HouseholdActivityDirector {
       !this.bathroomHygiene.isAgentInShowerPrivacy(agentId)
     ) {
       this.bathroomHygiene.teardownShowerRoutine(callbacks, grid, allAgents);
+    }
+    if (this.state.gymPhase !== 'idle' && this.state.gymAgent?.id === agentId) {
+      this.gymRoutine.teardownGymRoutine(agents, callbacks, grid, allAgents, true);
+    }
+    if (this.state.gymPetCameoPhase !== 'idle' && this.state.gymPetCameoId === agentId) {
+      this.gymRoutine.releasePetCameo(agents, grid, allAgents);
     }
 
     if (agentId === 'kandy') {
@@ -1410,6 +1468,20 @@ export class HouseholdActivityDirector {
       involved.has(this.state.showerAgent.id as SceneParticipantId)
     ) {
       this.bathroomHygiene.teardownShowerRoutine(callbacks, grid, allAgents);
+    }
+    if (
+      this.state.gymPhase !== 'idle' &&
+      this.state.gymAgent &&
+      involved.has(this.state.gymAgent.id as SceneParticipantId)
+    ) {
+      this.gymRoutine.teardownGymRoutine(agents, callbacks, grid, allAgents, true);
+    }
+    if (
+      this.state.gymPetCameoPhase !== 'idle' &&
+      this.state.gymPetCameoId &&
+      involved.has(this.state.gymPetCameoId)
+    ) {
+      this.gymRoutine.releasePetCameo(agents, grid, allAgents);
     }
 
     if (involved.has('kandy')) {
@@ -2421,6 +2493,16 @@ export class HouseholdActivityDirector {
       allowAuto
     );
     this.bathroomHygiene.update(
+      dt,
+      grid,
+      registry,
+      agents,
+      allAgents,
+      allowAuto,
+      timeOfDay,
+      callbacks
+    );
+    this.gymRoutine.update(
       dt,
       grid,
       registry,

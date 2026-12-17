@@ -50,6 +50,7 @@ export interface ObjectMenuContext {
   triggerWashingMachineRun?(agent: CharacterAgent): void;
   triggerBathroomSinkHygiene?(agent: CharacterAgent, mode: BathroomSinkHygieneMode): void;
   triggerShowerRoutine?(agent: CharacterAgent): void;
+  triggerGymRoutine?(agent: CharacterAgent): void;
   dirtyHamperCount?: number;
   currentBedSheetPalette?: BedSheetPaletteId;
   washerCyclePhase?: WasherVisualPhase;
@@ -467,6 +468,64 @@ export function registerModularObjectMenus(registry: ObjectMenuRegistry): void {
       {
         label: '🚿 Take a Hot Shower (Pixel Blur + Fresh Clothes)',
         onClick: () => triggerShowerRoutine(activeAgent),
+      },
+    ]);
+    return true;
+  });
+
+  // 9. V2.64 Bedroom 2 Oak Small Single Bed (`small_single_bed`): Human guest nap or cat snooze!
+  registry.register('small_single_bed', (ctx) => {
+    const { event, clickedObj, activeAgent, worldRegistry, hud, queueDirectSlotAction } = ctx;
+    const actions: ObjectMenuAction[] = [];
+    for (const slot of worldRegistry.resolveSlots(clickedObj, activeAgent.species)) {
+      actions.push({
+        label: activeAgent.species === 'human' ? `🛏️ ${slot.label}` : `🐾 ${slot.label}`,
+        onClick: () => queueDirectSlotAction(activeAgent, slot.objectId, slot.slotId, slot.label),
+      });
+    }
+    if (actions.length === 0) return false;
+    hud.showActionMenu(event.clientX, event.clientY, '🛏️ Oak Small Single Bed', actions);
+    return true;
+  });
+
+  // 10. V2.64 Bedroom 2 Pilates Exercise Mat (`pilates_mat`): Full Chained Gym Routine + Pet Mat Lounge!
+  registry.register('pilates_mat', (ctx) => {
+    const {
+      event,
+      clickedObj,
+      activeAgent,
+      worldRegistry,
+      hud,
+      queueDirectSlotAction,
+      triggerGymRoutine,
+    } = ctx;
+    const actions: ObjectMenuAction[] = [];
+    if (activeAgent.species === 'human' && triggerGymRoutine) {
+      actions.push({
+        label: `🧘 ${activeAgent.displayName}: Full Gym Routine (Shorts → Pilates → Weights → Shower)`,
+        onClick: () => triggerGymRoutine(activeAgent),
+      });
+    }
+    for (const slot of worldRegistry.resolveSlots(clickedObj, activeAgent.species)) {
+      if (activeAgent.species === 'human' && slot.slotId === 'do_pilates') continue;
+      actions.push({
+        label: `🐾 ${slot.label}`,
+        onClick: () => queueDirectSlotAction(activeAgent, slot.objectId, slot.slotId, slot.label),
+      });
+    }
+    if (actions.length === 0) return false;
+    hud.showActionMenu(event.clientX, event.clientY, '🧘 Pilates Exercise Mat', actions);
+    return true;
+  });
+
+  // 11. V2.64 Bedroom 2 Dumbbells & Kettlebell Rack (`gym_weights_rack`): Full Chained Gym Routine!
+  registry.register('gym_weights_rack', (ctx) => {
+    const { event, activeAgent, hud, triggerGymRoutine } = ctx;
+    if (activeAgent.species !== 'human' || !triggerGymRoutine) return false;
+    hud.showActionMenu(event.clientX, event.clientY, '🏋️ Dumbbells & Kettlebell Rack', [
+      {
+        label: `🏋️ ${activeAgent.displayName}: Full Gym Routine (Shorts → Pilates → Dumbbells & Kettlebell → Shower)`,
+        onClick: () => triggerGymRoutine(activeAgent),
       },
     ]);
     return true;

@@ -196,8 +196,18 @@ export const CHARACTER_RULES_DATA: readonly CharacterRulesGroup[] = [
         frequency: 'Start 165s • Repeat 220s (daytime/evening) + Bathtub / Pill Click (+Post-Gym auto-chain)',
         duration: 'Spin-blur -> 7.5s hot shower spray & rising steam -> Spin-change into fresh outfit -> Hamper toss',
         interruptedBy: 'Uninterruptible privacy lock inside tub (Rani Door & casual routines wait!); Build Mode / Set Scenes safely restore outfit, clear blur & step onto bathmat.',
-        blocksOrTriggers: 'Stands inside bathtub under 1.94m chrome shower head with dense 36-tile Sims Pixel Privacy Blur, falling spray & rising steam (0 PointLights), shower singing, & drops worn clothes in Washing Basket.',
+        blocksOrTriggers: 'Stands inside bathtub under 2.16m chrome shower head with dense 36-tile Sims Pixel Privacy Blur, falling spray & rising steam (0 PointLights), shower singing, & drops worn clothes in Washing Basket.',
         simKnobs: 'Routine Enable • Cooldown (220s) • Shower Duration (7.5s)',
+      },
+      {
+        name: '🏋️ Bedroom 2 Spare Room Gym Routine → Post-Workout Shower',
+        tierKey: 'tier-routine',
+        tierLabel: '🎭 Tier 4',
+        frequency: 'Start 195s • Repeat 240s (morning/afternoon) + Pilates Mat / Weights Rack / Pill Click',
+        duration: 'Gym Shorts spin -> 6.0s Pilates (+Milo/Raja cameo!) -> 5.5s Dumbbells -> 5.5s Kettlebell -> Auto Post-Gym Shower',
+        interruptedBy: 'Tier 1–3, Build Mode, Set Scenes (always restores rack weights, mat height & pet cameo!)',
+        blocksOrTriggers: 'Uses Bedroom 1 Wardrobe, Bedroom 2 non-blocking Pilates Mat & Weights Rack (toggles rack dumbbells/kettlebell live & in Replay), then chains directly into Over-Bath Hot Shower (`postGym: true`) + hamper toss!',
+        simKnobs: 'Routine Enable • Cooldown (240s) • Pilates Sec (6.0s) • Weights Sec (5.5s)',
       },
       {
         name: '📚 White & Oak Bookshelf (Resumable Reading)',
@@ -616,6 +626,15 @@ export const SHARED_OBJECT_RULES: readonly SharedObjectRule[] = [
       'Changing sheets never strips the bed underneath a napping cat and always restores bedding if interrupted. Loading the Kitchen front-loader spins the drum asynchronously while Kandy stays free and Raja/Billie watches hypnotized; cycle chime cues decant to Bedroom 1 Dresser.',
     conflictGuard: 'Pre-load interruptions restore scooped items back to Washing Basket; synced across Build Mode, Reset Layout & 60s DVR Replay.',
   },
+  {
+    icon: '🏋️',
+    objectName: 'Bedroom 2 Pilates Mat, Weights Rack & Small Single Bed',
+    defIds: 'pilates_mat / gym_weights_rack / small_single_bed',
+    users: 'Kandy & Future Human Visitors (Gym Routine & Guest Nap) ↔ Milo & Raja (Pilates Cameo / Cat Nap)',
+    interactionEffect:
+      'Pilates Mat is non-blocking (`nonBlockingFloorProp: true`) so Bedroom 2 stays open-roaming. Lifting Dumbbells or Kettlebell hides them off the rack in real time & 60s DVR Replay, then chains directly into the Over-Bath Hot Shower (`postGym: true`) and Bedroom 1 Washing Basket!',
+    conflictGuard: 'Any interruption immediately restores rack props, resets mat elevation, releases pet cameo cleanly, and falls back to Wardrobe spin-change if Bathtub is removed.',
+  },
 ];
 
 export const MASTER_MATRIX_ROWS: readonly MasterMatrixRow[] = [
@@ -1014,5 +1033,16 @@ export const MASTER_MATRIX_ROWS: readonly MasterMatrixRow[] = [
     interruptedBy: 'Uninterruptible inside tub (Rani waits!); Build Mode/Set Scenes restore clothes & floor position',
     blocksOrEffects: 'Dense 36-tile Sims Pixel Privacy Blur, falling water spray + rising steam (0 PointLights), shower singing & worn clothes dropped in Washing Basket',
     sharedObject: 'Upstairs Bathtub & Bedroom 1 Washing Basket',
+  },
+  {
+    behavior: '🏋️ Bedroom 2 Spare Room Gym → Post-Workout Shower',
+    characters: 'Kandy (+Milo/Raja Cameo, Humans)',
+    tierKey: 'tier-routine',
+    tierLabel: '🎭 Tier 4',
+    freq: '195s / 240s (daytime) + Mat / Rack / Pill',
+    duration: '6.0s Pilates • 5.5s Dumbbells • 5.5s Kettlebell -> Shower',
+    interruptedBy: 'Tier 1–3, Build Mode, Set Scenes (always restores rack weights & pet cameo)',
+    blocksOrEffects: 'Changes into bare-chested Gym Shorts, runs Pilates (+pet mat cameo!), lifts rack Dumbbells & Kettlebell, then auto-chains into Over-Bath Hot Shower & hamper toss',
+    sharedObject: 'Bedroom 2 Pilates Mat, Weights Rack & Upstairs Bathtub',
   },
 ];

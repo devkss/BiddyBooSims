@@ -77,6 +77,9 @@ const HUMAN_PRECISION_ACTIONS = new Set([
   'wash_face',
   'brush_teeth',
   'take_shower',
+  'pilates_exercise',
+  'dumbbell_curls',
+  'kettlebell_swings',
 ]);
 
 const QUADRUPED_LOCKED_ACTIONS = new Set([

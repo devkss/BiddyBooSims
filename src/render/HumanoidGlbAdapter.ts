@@ -25,6 +25,7 @@ import {
   buildOldBedSheetsMesh,
 } from './models/bedroomSuite';
 import { buildToothbrushMesh } from './models/bathroomSuite';
+import { buildDumbbellsPropMesh, buildKettlebellPropMesh } from './models/spareRoomGym';
 import { loadGltfShared } from './gltfAssetPool';
 import {
   animateHeldCatFeatherWand,
@@ -469,6 +470,9 @@ export class HumanoidGlbAdapter {
   private heldFreshLinens: THREE.Group | null = null;
   private heldFoldedCleanLaundry: THREE.Group | null = null;
   private heldToothbrush: THREE.Group | null = null;
+  private heldDumbbellRight: THREE.Group | null = null;
+  private heldDumbbellLeft: THREE.Group | null = null;
+  private heldKettlebell: THREE.Group | null = null;
   private readonly cigRestQuat = new THREE.Quaternion().setFromEuler(
     new THREE.Euler(0.35, -0.22, 0.2, 'XYZ')
   );
@@ -1584,6 +1588,21 @@ export class HumanoidGlbAdapter {
       toothbrush.visible = false;
       anchor.add(toothbrush);
       this.heldToothbrush = toothbrush;
+
+      // V2.64 Right-hand Hex Dumbbell & Two-Handed Cast-Iron Kettlebell!
+      const dbRight = buildDumbbellsPropMesh();
+      dbRight.name = 'GlbKandy_DumbbellRight';
+      dbRight.position.set(0.0, -0.008, 0.02);
+      dbRight.visible = false;
+      anchor.add(dbRight);
+      this.heldDumbbellRight = dbRight;
+
+      const kb = buildKettlebellPropMesh();
+      kb.name = 'GlbKandy_Kettlebell';
+      kb.position.set(-0.048, -0.012, 0.028);
+      kb.visible = false;
+      anchor.add(kb);
+      this.heldKettlebell = kb;
     }
 
     // ---- LEFT HAND PROP (Toilet Paper during toilet_wipe) ----
@@ -1707,6 +1726,14 @@ export class HumanoidGlbAdapter {
       heldGlasses.visible = false;
       leftAnchor.add(heldGlasses);
       this.heldGlassesProp = heldGlasses;
+
+      // V2.64 Left-hand Hex Dumbbell paired with Right-hand Dumbbell during `dumbbell_curls`!
+      const dbLeft = buildDumbbellsPropMesh();
+      dbLeft.name = 'GlbKandy_DumbbellLeft';
+      dbLeft.position.set(0.0, -0.008, 0.02);
+      dbLeft.visible = false;
+      leftAnchor.add(dbLeft);
+      this.heldDumbbellLeft = dbLeft;
     }
 
     // ---- SKIN-MATCHED UNDERWEAR, BARE 3D LEGS & BUNCHED ANKLE TROUSER CUFFS (Toilet Trousers-Down on 3D Avaturn Kandy!) ----
@@ -2073,6 +2100,12 @@ export class HumanoidGlbAdapter {
       } else {
         targetClip = 'idle';
       }
+    } else if (
+      p.kandyAction === 'pilates_exercise' ||
+      p.kandyAction === 'dumbbell_curls' ||
+      p.kandyAction === 'kettlebell_swings'
+    ) {
+      targetClip = 'idle';
     } else if (isMoving) {
       targetClip =
         p.playBoost && this.clipActions.has('run') && p.state === 'walking' ? 'run' : 'walk';
@@ -2487,6 +2520,18 @@ export class HumanoidGlbAdapter {
       this.heldToothbrush.visible =
         p.carriedItem === 'toothbrush' || p.kandyAction === 'brush_teeth';
     }
+    const showDumbbells =
+      p.carriedItem === 'dumbbells' || p.kandyAction === 'dumbbell_curls';
+    if (this.heldDumbbellRight) {
+      this.heldDumbbellRight.visible = showDumbbells;
+    }
+    if (this.heldDumbbellLeft) {
+      this.heldDumbbellLeft.visible = showDumbbells;
+    }
+    if (this.heldKettlebell) {
+      this.heldKettlebell.visible =
+        p.carriedItem === 'kettlebell' || p.kandyAction === 'kettlebell_swings';
+    }
     if (this.heldLeftVrHeadset) {
       this.heldLeftVrHeadset.visible = vrHeadsetCarried;
     }
@@ -2595,7 +2640,9 @@ export class HumanoidGlbAdapter {
           p.carriedItem === 'old_bed_sheets' ||
           p.carriedItem === 'fresh_linens' ||
           p.carriedItem === 'folded_clean_laundry' ||
-          p.carriedItem === 'toothbrush')
+          p.carriedItem === 'toothbrush' ||
+          p.carriedItem === 'dumbbells' ||
+          p.carriedItem === 'kettlebell')
       ) {
         this.setBoneCharPose('RightArm', -0.34, 0.06, -0.1, carryWeight, true);
         this.setBoneCharPose('RightForeArm', -1.32, 0.08, 0, carryWeight, true);
@@ -2608,7 +2655,9 @@ export class HumanoidGlbAdapter {
           p.carriedItem === 'laundry_bundle' ||
           p.carriedItem === 'old_bed_sheets' ||
           p.carriedItem === 'fresh_linens' ||
-          p.carriedItem === 'folded_clean_laundry'
+          p.carriedItem === 'folded_clean_laundry' ||
+          p.carriedItem === 'dumbbells' ||
+          p.carriedItem === 'kettlebell'
         ) {
           this.setBoneCharPose('LeftArm', -0.34, -0.06, 0.1, carryWeight, true);
           this.setBoneCharPose('LeftForeArm', -1.26, -0.08, 0, carryWeight, true);

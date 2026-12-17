@@ -793,6 +793,18 @@ const BEHAVIORS_DATA: readonly BehaviorCardData[] = [
     specialRule:
       'Uninterruptible privacy lock inside the tub (Rani Door & Toilet wait politely!); Build Mode or Set Scenes ALWAYS clear blur, restore normal clothes, and return Kandy cleanly onto the bathmat.',
   },
+  {
+    id: 'spare_room_gym_routine',
+    icon: '🏋️',
+    title: 'Bedroom 2 Spare Room Home Gym Routine → Post-Workout Shower',
+    category: 'Kandy Routine',
+    actors: ['kandy', 'milo', 'raja'],
+    description:
+      'Bedroom 2 is furnished with an Oak Small Single Bed, non-blocking Teal Pilates Exercise Mat, and Matte-Black Dumbbells & Kettlebell Rack! Humans spin-change at the Bedroom 1 Wardrobe into bare-chested Gym Shorts, hit the Pilates Mat for supine Hundred leg extensions & Glute Bridges (with Milo or Raja trotting over to "help" on the mat!), lift twin hex Dumbbells (bicep curls & shoulder presses) and swing the 16kg Kettlebell, then automatically chain straight into an Over-Bath Hot Shower, fresh normal clothes, and sweaty gym kit tossed in the Washing Basket!',
+    manualTrigger: 'Click the Pilates Mat or Dumbbells & Kettlebell Rack in Bedroom 2, right-click Kandy’s pill → Spare Room Gym & Shower Routine, or SIM Studio Test Harness.',
+    specialRule:
+      'Lifting Dumbbells or Kettlebell hides them from the rack in real time & 60s DVR Replay and ALWAYS restores them on interruption; if the Bathtub is removed in Build Mode, Kandy smoothly spin-changes back into fresh normal clothes at the Wardrobe.',
+  },
 ];
 
 const VISITORS_DATA: readonly VisitorPreviewData[] = [

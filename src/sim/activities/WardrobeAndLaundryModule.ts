@@ -500,6 +500,15 @@ export class WardrobeAndLaundryModule {
     const s = this.state;
     const person = s.wardrobeChangeAgent;
     if (person) {
+      // Never strand an actor bare-chested in gym_shorts if a post-gym wardrobe fallback is preempted!
+      if (!s.wardrobeChangeSwapped && person.outfit === 'gym_shorts') {
+        person.outfit =
+          s.wardrobeChangeTargetOutfit &&
+          s.wardrobeChangeTargetOutfit !== 'gym_shorts' &&
+          s.wardrobeChangeTargetOutfit !== 'shower_bare'
+            ? s.wardrobeChangeTargetOutfit
+            : 'default_hoodie_jeans';
+      }
       if (
         person.kandyAction === 'browse_wardrobe' ||
         person.kandyAction === 'change_clothes_spin' ||

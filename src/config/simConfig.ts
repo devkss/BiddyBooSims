@@ -49,6 +49,7 @@ export type RoutineKey =
   | 'washingMachine'
   | 'bathroomSinkHygiene'
   | 'showerRoutine'
+  | 'gymRoutine'
   | 'setScenes'
   | 'ambientChat';
 
@@ -113,6 +114,8 @@ export interface RoutineDurationConfig {
   sofaGamingSec: number;
   washerCycleSec: number;
   showerSec: number;
+  gymPilatesSec: number;
+  gymWeightsSec: number;
 }
 
 export interface RoutineProbabilityConfig {
@@ -250,6 +253,7 @@ export function createDefaultSimConfig(): SimConfig {
       washingMachine: { enabled: true, cooldownSec: 95 },
       bathroomSinkHygiene: { enabled: true, cooldownSec: 155 },
       showerRoutine: { enabled: true, cooldownSec: 220 },
+      gymRoutine: { enabled: true, cooldownSec: 240 },
       setScenes: { enabled: true, cooldownSec: 115 },
       ambientChat: { enabled: true, cooldownSec: 20 },
     },
@@ -292,6 +296,8 @@ export function createDefaultSimConfig(): SimConfig {
       sofaGamingSec: 18.0,
       washerCycleSec: 18.0,
       showerSec: 7.5,
+      gymPilatesSec: 6.0,
+      gymWeightsSec: 5.5,
     },
     probabilities: {
       toiletPooChance: 0.5,
@@ -521,6 +527,8 @@ export function sanitizeSimConfig(raw: unknown): SimConfig {
     sofaGamingSec: readNum(dur, 'sofaGamingSec', def.durations.sofaGamingSec, 6.0, 45.0),
     washerCycleSec: readNum(dur, 'washerCycleSec', def.durations.washerCycleSec, 6.0, 45.0),
     showerSec: readNum(dur, 'showerSec', def.durations.showerSec, 3.0, 25.0),
+    gymPilatesSec: readNum(dur, 'gymPilatesSec', def.durations.gymPilatesSec, 1.5, 25.0),
+    gymWeightsSec: readNum(dur, 'gymWeightsSec', def.durations.gymWeightsSec, 1.5, 25.0),
   };
 
   cfg.probabilities = {

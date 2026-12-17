@@ -85,7 +85,9 @@ export type SoundEffectId =
   | 'washer_chime'
   | 'brush_teeth'
   | 'face_splash'
-  | 'shower_spray';
+  | 'shower_spray'
+  | 'gym_weights_clink'
+  | 'gym_exhale';
 
 const MIN_INTERVAL_MS: Partial<Record<SoundEffectId, number>> = {
   meow_rani: 650,
@@ -591,6 +593,12 @@ export class SoundEngine {
         break;
       case 'shower_spray':
         this.synthShowerSpray(ctx, t);
+        break;
+      case 'gym_weights_clink':
+        this.synthGymWeightsClink(ctx, t);
+        break;
+      case 'gym_exhale':
+        this.synthGymExhale(ctx, t);
         break;
     }
   }
@@ -2273,5 +2281,42 @@ export class SoundEngine {
     noise.connect(bp).connect(g).connect(this.getOutputNode(ctx));
     noise.start(t);
     noise.stop(t + 2.15);
+  }
+
+  /** Crisp cast-iron dumbbell / kettlebell rack clink (`gym_weights_clink`). */
+  private synthGymWeightsClink(ctx: AudioContext, t: number): void {
+    const freqs = [410, 625, 1180];
+    freqs.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      osc.type = i === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.86, t + 0.16);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime((0.065 / (i + 1)) * this.masterGain, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+      osc.connect(g).connect(this.getOutputNode(ctx));
+      osc.start(t);
+      osc.stop(t + 0.2);
+    });
+  }
+
+  /** Short rhythmic athletic workout exhale puff (`gym_exhale`). */
+  private synthGymExhale(ctx: AudioContext, t: number): void {
+    if (!this.noiseBuffer) return;
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(920, t);
+    bp.frequency.exponentialRampToValueAtTime(480, t + 0.24);
+    bp.Q.setValueAtTime(1.4, t);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.065 * this.masterGain, t + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
+    noise.connect(bp).connect(g).connect(this.getOutputNode(ctx));
+    noise.start(t);
+    noise.stop(t + 0.28);
   }
 }

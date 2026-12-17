@@ -64,4 +64,9 @@ export const INITIAL_PLACEMENTS: InitialPlacement[] = [
   { instanceId: 'white_closed_wardrobe_1', defId: 'white_closed_wardrobe', floor: 1, x: 23, z: 13, rotation: 180 },
   // V2.61 Bedroom 1 Woven Washing Basket (Pick C: flush against West divider wall just inside Bedroom 1 door!)
   { instanceId: 'washing_basket_1', defId: 'washing_basket', floor: 1, x: 17, z: 3, rotation: 270 },
+
+  // Upstairs — Bedroom 2 Spare Room & Home Gym (V2.64: Small Single Bed, non-blocking Pilates Mat, & Weights Rack!)
+  { instanceId: 'small_single_bed_1', defId: 'small_single_bed', floor: 1, x: 10, z: 6, rotation: 0 },
+  { instanceId: 'pilates_mat_1', defId: 'pilates_mat', floor: 1, x: 13, z: 9, rotation: 0 },
+  { instanceId: 'gym_weights_rack_1', defId: 'gym_weights_rack', floor: 1, x: 16, z: 10, rotation: 90 },
 ];

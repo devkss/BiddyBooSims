@@ -15,6 +15,7 @@ import {
   updateWashingBasketFillMesh,
 } from '../render/models/bedroomSuite';
 import { updateWashingMachineMesh } from '../render/models/fittedKitchen';
+import { updateGymWeightsRackMesh } from '../render/models/spareRoomGym';
 import type { BuildModeTool } from '../render/BuildModeTool';
 import type { AnimatedScreenController } from '../render/screens/AnimatedScreenController';
 import type { ActorRegistry } from '../sim/ActorRegistry';
@@ -467,6 +468,12 @@ export class ReplaySessionController {
           isLiveRestore ? 0 : this.replayTimeSec,
           isLiveRestore || true
         );
+      } else if (obj.def.defId === 'gym_weights_rack') {
+        updateGymWeightsRackMesh(
+          mesh,
+          vfx.gymRackDumbbellsOn ?? true,
+          vfx.gymRackKettlebellOn ?? true
+        );
       }
     }
     dollhouse.setPoliceLightState(vfx.policeLightActive, vfx.policeLightPos);
@@ -757,6 +764,8 @@ export class ReplaySessionController {
         washerDoorOpen: liveVfxState.washerDoorOpen,
         washerHasClothes: liveVfxState.washerHasClothes,
         washerDrumAngle: liveVfxState.washerDrumAngle,
+        gymRackDumbbellsOn: liveVfxState.gymRackDumbbellsOn ?? true,
+        gymRackKettlebellOn: liveVfxState.gymRackKettlebellOn ?? true,
       },
     };
   }

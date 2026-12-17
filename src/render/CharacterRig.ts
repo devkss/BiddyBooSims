@@ -17,6 +17,7 @@ import {
   buildOldBedSheetsMesh,
 } from './models/bedroomSuite';
 import { buildToothbrushMesh } from './models/bathroomSuite';
+import { buildDumbbellsPropMesh, buildKettlebellPropMesh } from './models/spareRoomGym';
 import type { ClassicRigRefs } from './classic/ClassicCharacterBuilders';
 import { getSparkleTexture, stdMat } from './classic/classicMaterials';
 import { getSharedGltfLoader } from './gltfAssetPool';
@@ -117,7 +118,9 @@ export type CarriedPropKind =
   | 'old_bed_sheets'
   | 'fresh_linens'
   | 'folded_clean_laundry'
-  | 'toothbrush';
+  | 'toothbrush'
+  | 'dumbbells'
+  | 'kettlebell';
 export type KandyRoutineAction =
   | 'none'
   | 'pull_trousers_down'
@@ -170,7 +173,10 @@ export type KandyRoutineAction =
   | 'put_away_dresser'
   | 'wash_face'
   | 'brush_teeth'
-  | 'take_shower';
+  | 'take_shower'
+  | 'pilates_exercise'
+  | 'dumbbell_curls'
+  | 'kettlebell_swings';
 export type MiloRoutineAction =
   | 'none'
   | 'teddy_hump'
@@ -257,6 +263,9 @@ export const ALL_KANDY_ACTIONS: readonly KandyRoutineAction[] = [
   'wash_face',
   'brush_teeth',
   'take_shower',
+  'pilates_exercise',
+  'dumbbell_curls',
+  'kettlebell_swings',
   'groom_beard',
   'scratch_head',
   'clean_glasses',
@@ -337,6 +346,8 @@ export const ALL_CARRIED_PROPS: readonly CarriedPropKind[] = [
   'fresh_linens',
   'folded_clean_laundry',
   'toothbrush',
+  'dumbbells',
+  'kettlebell',
   'gamepad_p1',
   'gamepad_p2',
   'feather_wand',
@@ -555,6 +566,9 @@ export class CharacterRig {
   private kandyClassicFreshLinens: THREE.Group | null = null;
   private kandyClassicFoldedLaundry: THREE.Group | null = null;
   private kandyClassicToothbrush: THREE.Group | null = null;
+  private kandyClassicDumbbellRight: THREE.Group | null = null;
+  private kandyClassicDumbbellLeft: THREE.Group | null = null;
+  private kandyClassicKettlebell: THREE.Group | null = null;
   private kandyTopMat: THREE.MeshStandardMaterial | null = null;
   private kandyTopAccentMat: THREE.MeshStandardMaterial | null = null;
   private kandyBottomMat: THREE.MeshStandardMaterial | null = null;
@@ -1235,6 +1249,40 @@ export class CharacterRig {
     }
     if (this.kandyClassicToothbrush) {
       this.kandyClassicToothbrush.visible = wantToothbrush;
+    }
+    const wantDumbbells =
+      this.carriedItem === 'dumbbells' || this.kandyAction === 'dumbbell_curls';
+    if (this.kandyArmLFore && wantDumbbells && !this.kandyClassicDumbbellRight) {
+      const dbR = buildDumbbellsPropMesh();
+      dbR.name = 'ClassicKandy_DumbbellRight';
+      dbR.position.set(0.0, -0.245, 0.02);
+      this.kandyArmLFore.add(dbR);
+      this.kandyClassicDumbbellRight = dbR;
+    }
+    if (this.kandyArmRFore && wantDumbbells && !this.kandyClassicDumbbellLeft) {
+      const dbL = buildDumbbellsPropMesh();
+      dbL.name = 'ClassicKandy_DumbbellLeft';
+      dbL.position.set(0.0, -0.245, 0.02);
+      this.kandyArmRFore.add(dbL);
+      this.kandyClassicDumbbellLeft = dbL;
+    }
+    if (this.kandyClassicDumbbellRight) {
+      this.kandyClassicDumbbellRight.visible = wantDumbbells;
+    }
+    if (this.kandyClassicDumbbellLeft) {
+      this.kandyClassicDumbbellLeft.visible = wantDumbbells;
+    }
+    const wantKettlebell =
+      this.carriedItem === 'kettlebell' || this.kandyAction === 'kettlebell_swings';
+    if (this.kandyArmLFore && wantKettlebell && !this.kandyClassicKettlebell) {
+      const kb = buildKettlebellPropMesh();
+      kb.name = 'ClassicKandy_Kettlebell';
+      kb.position.set(0.06, -0.245, 0.03);
+      this.kandyArmLFore.add(kb);
+      this.kandyClassicKettlebell = kb;
+    }
+    if (this.kandyClassicKettlebell) {
+      this.kandyClassicKettlebell.visible = wantKettlebell;
     }
 
     if (this.kandyHead && classicVrWorn && !this.kandyWornVrHeadset) {
@@ -2869,6 +2917,92 @@ export class CharacterRig {
             this.kandyArmRUpper.rotation.set(-0.82 - lather * 0.12, 0, 0.2);
             this.kandyArmRFore.rotation.set(-1.35 - lather * 0.18, 0, -0.32);
           }
+        } else if (this.kandyAction === 'pilates_exercise') {
+          const cycle = t % 7.2;
+          if (cycle < 3.6) {
+            const pulse = Math.sin(t * 11.5);
+            const alt = Math.sin(t * 2.9);
+            const lExt = alt * 0.5 + 0.5;
+            const rExt = 1 - lExt;
+            if (this.kandyHips) {
+              this.kandyHips.position.set(0, 0.16, 0);
+              this.kandyHips.rotation.set(-1.52, 0, 0);
+            }
+            if (this.kandyTorso) this.kandyTorso.rotation.set(0.32, 0, 0);
+            if (this.kandyHead) this.kandyHead.rotation.set(0.28, 0, 0);
+            this.kandyArmLUpper.rotation.set(0.18 + pulse * 0.1, 0, -0.14);
+            this.kandyArmLFore.rotation.set(-0.08, 0, 0);
+            this.kandyArmRUpper.rotation.set(0.18 + pulse * 0.1, 0, 0.14);
+            this.kandyArmRFore.rotation.set(-0.08, 0, 0);
+            if (this.kandyLegLThigh) this.kandyLegLThigh.rotation.set(THREE.MathUtils.lerp(-1.4, -0.75, lExt), 0, 0);
+            if (this.kandyLegLShin) this.kandyLegLShin.rotation.set(THREE.MathUtils.lerp(1.4, 0.08, lExt), 0, 0);
+            if (this.kandyLegRThigh) this.kandyLegRThigh.rotation.set(THREE.MathUtils.lerp(-1.4, -0.75, rExt), 0, 0);
+            if (this.kandyLegRShin) this.kandyLegRShin.rotation.set(THREE.MathUtils.lerp(1.4, 0.08, rExt), 0, 0);
+          } else {
+            const bridge = Math.sin(((cycle - 3.6) / 3.6) * Math.PI * 2) * 0.5 + 0.5;
+            if (this.kandyHips) {
+              this.kandyHips.position.set(0, 0.16 + bridge * 0.2, 0.04);
+              this.kandyHips.rotation.set(-1.52 + bridge * 0.22, 0, 0);
+            }
+            if (this.kandyTorso) this.kandyTorso.rotation.set(-bridge * 0.16, 0, 0);
+            if (this.kandyHead) this.kandyHead.rotation.set(0.1, 0, 0);
+            this.kandyArmLUpper.rotation.set(0.02, 0, -0.18);
+            this.kandyArmLFore.rotation.set(0, 0, 0);
+            this.kandyArmRUpper.rotation.set(0.02, 0, 0.18);
+            this.kandyArmRFore.rotation.set(0, 0, 0);
+            if (this.kandyLegLThigh) this.kandyLegLThigh.rotation.set(-0.92 + bridge * 0.3, 0, 0);
+            if (this.kandyLegLShin) this.kandyLegLShin.rotation.set(1.6 - bridge * 0.2, 0, 0);
+            if (this.kandyLegRThigh) this.kandyLegRThigh.rotation.set(-0.92 + bridge * 0.3, 0, 0);
+            if (this.kandyLegRShin) this.kandyLegRShin.rotation.set(1.6 - bridge * 0.2, 0, 0);
+          }
+        } else if (this.kandyAction === 'dumbbell_curls') {
+          const cycle = t % 5.6;
+          if (this.kandyHips) {
+            this.kandyHips.position.set(0, 0.88, 0);
+            this.kandyHips.rotation.set(0, 0, 0);
+          }
+          if (this.kandyLegLThigh) this.kandyLegLThigh.rotation.set(-0.06, 0, 0.06);
+          if (this.kandyLegLShin) this.kandyLegLShin.rotation.set(0.08, 0, 0);
+          if (this.kandyLegRThigh) this.kandyLegRThigh.rotation.set(-0.06, 0, -0.06);
+          if (this.kandyLegRShin) this.kandyLegRShin.rotation.set(0.08, 0, 0);
+          if (cycle < 3.4) {
+            const wave = Math.sin(t * 3.0);
+            const rCurl = Math.max(0, wave);
+            const lCurl = Math.max(0, -wave);
+            if (this.kandyTorso) this.kandyTorso.rotation.set(-0.02, (rCurl - lCurl) * 0.04, 0);
+            if (this.kandyHead) this.kandyHead.rotation.set(0.04, (rCurl - lCurl) * 0.08, 0);
+            this.kandyArmLUpper.rotation.set(-0.16 - rCurl * 0.2, 0, -0.2);
+            this.kandyArmLFore.rotation.set(-0.35 - rCurl * 1.95, 0, 0.04);
+            this.kandyArmRUpper.rotation.set(-0.16 - lCurl * 0.2, 0, 0.2);
+            this.kandyArmRFore.rotation.set(-0.35 - lCurl * 1.95, 0, -0.04);
+          } else {
+            const press = Math.sin(((cycle - 3.4) / 2.2) * Math.PI);
+            if (this.kandyTorso) this.kandyTorso.rotation.set(-0.05 * press, 0, 0);
+            if (this.kandyHead) this.kandyHead.rotation.set(-0.02 - press * 0.08, 0, 0);
+            this.kandyArmLUpper.rotation.set(THREE.MathUtils.lerp(-1.1, -2.75, press), 0, THREE.MathUtils.lerp(-0.5, -0.25, press));
+            this.kandyArmLFore.rotation.set(THREE.MathUtils.lerp(-1.35, -0.15, press), 0, 0);
+            this.kandyArmRUpper.rotation.set(THREE.MathUtils.lerp(-1.1, -2.75, press), 0, THREE.MathUtils.lerp(0.5, 0.25, press));
+            this.kandyArmRFore.rotation.set(THREE.MathUtils.lerp(-1.35, -0.15, press), 0, 0);
+          }
+        } else if (this.kandyAction === 'kettlebell_swings') {
+          const u = (t % 1.55) / 1.55;
+          const swing = 0.5 - 0.5 * Math.cos(u * Math.PI * 2);
+          const hinge = 1 - swing;
+          if (this.kandyHips) {
+            this.kandyHips.position.set(0, 0.88 - hinge * 0.1, -hinge * 0.05);
+            this.kandyHips.rotation.set(0, 0, 0);
+          }
+          if (this.kandyLegLThigh) this.kandyLegLThigh.rotation.set(-0.55 * hinge, 0, 0);
+          if (this.kandyLegLShin) this.kandyLegLShin.rotation.set(0.65 * hinge, 0, 0);
+          if (this.kandyLegRThigh) this.kandyLegRThigh.rotation.set(-0.55 * hinge, 0, 0);
+          if (this.kandyLegRShin) this.kandyLegRShin.rotation.set(0.65 * hinge, 0, 0);
+          if (this.kandyTorso) this.kandyTorso.rotation.set(THREE.MathUtils.lerp(0.52, -0.04, swing), 0, 0);
+          if (this.kandyHead) this.kandyHead.rotation.set(THREE.MathUtils.lerp(-0.22, 0, swing), 0, 0);
+          const armX = THREE.MathUtils.lerp(-0.26, -1.46, swing);
+          this.kandyArmLUpper.rotation.set(armX, 0, 0.18);
+          this.kandyArmLFore.rotation.set(-0.08, 0, 0.12);
+          this.kandyArmRUpper.rotation.set(armX, 0, -0.18);
+          this.kandyArmRFore.rotation.set(-0.08, 0, -0.12);
         } else if (
           this.carriedItem === 'comic_book' ||
           this.carriedItem === 'it_manual' ||
@@ -2879,10 +3013,16 @@ export class CharacterRig {
           this.carriedItem === 'old_bed_sheets' ||
           this.carriedItem === 'fresh_linens' ||
           this.carriedItem === 'folded_clean_laundry' ||
-          this.carriedItem === 'toothbrush'
+          this.carriedItem === 'toothbrush' ||
+          this.carriedItem === 'dumbbells' ||
+          this.carriedItem === 'kettlebell'
         ) {
           this.kandyArmLUpper.rotation.set(-0.36, -0.06, 0.1);
           this.kandyArmLFore.rotation.set(-0.56, 0, -0.08);
+          if (this.carriedItem === 'dumbbells') {
+            this.kandyArmRUpper.rotation.set(-0.36, 0.06, -0.1);
+            this.kandyArmRFore.rotation.set(-0.56, 0, 0.08);
+          }
           if (this.kandyHeldSmartphone) {
             this.kandyHeldSmartphone.quaternion.identity();
           }
@@ -4001,7 +4141,9 @@ export class CharacterRig {
           item === 'old_bed_sheets' ||
           item === 'fresh_linens' ||
           item === 'folded_clean_laundry' ||
-          item === 'toothbrush')) ||
+          item === 'toothbrush' ||
+          item === 'dumbbells' ||
+          item === 'kettlebell')) ||
       (this.characterId === 'milo' && item === 'feather_wand') ||
       (this.descriptor.capabilities.hasBespokeKandyRoutines &&
         (item === 'kettle' ||
@@ -4084,20 +4226,30 @@ export class CharacterRig {
     const useVisitorPalette = !isBespokeKandy && this.outfit === 'default_hoodie_jeans';
     const pal = this.descriptor.classicPalette;
 
+    // Parametric Classic visitors lack Kandy's toggleable bare-torso sub-meshes, so render a clean athletic gym kit on gym_shorts instead of skin-colored long sleeves!
+    const visitorGymKit = !isBespokeKandy && spec.topKind === 'bare_chest' && !spec.requiresPrivacyBlur;
     if (this.kandyTopMat) {
-      this.kandyTopMat.color.setHex(useVisitorPalette && pal ? pal.topHex : spec.topHex);
+      this.kandyTopMat.color.setHex(
+        visitorGymKit ? 0x334155 : useVisitorPalette && pal ? pal.topHex : spec.topHex
+      );
       this.kandyTopMat.roughness = spec.topKind === 'man_utd_shirt' ? 0.62 : 0.88;
     }
     if (this.kandyTopAccentMat) {
       this.kandyTopAccentMat.color.setHex(
-        useVisitorPalette && pal ? (pal.topAccentHex ?? pal.topHex) : spec.topAccentHex
+        visitorGymKit
+          ? 0x475569
+          : useVisitorPalette && pal
+            ? (pal.topAccentHex ?? pal.topHex)
+            : spec.topAccentHex
       );
     }
     if (this.kandyBottomMat) {
       this.kandyBottomMat.color.setHex(useVisitorPalette && pal ? pal.bottomHex : spec.bottomHex);
     }
     if (this.kandyShoeMat) {
-      this.kandyShoeMat.color.setHex(useVisitorPalette && pal ? pal.shoeHex : spec.footwearHex);
+      this.kandyShoeMat.color.setHex(
+        visitorGymKit ? 0x1e293b : useVisitorPalette && pal ? pal.shoeHex : spec.footwearHex
+      );
     }
 
     if (this.kandyClassicPrivacyBlur) {
@@ -4174,8 +4326,17 @@ export class CharacterRig {
 
   setKandyAction(action: KandyRoutineAction): void {
     if (this.kandyAction === action) return;
-    if (this.kandyAction !== 'none' && action === 'none' && this.kandyHead) {
-      this.kandyHead.rotation.set(0, 0, 0);
+    if (this.kandyAction !== 'none') {
+      if (this.kandyHead) this.kandyHead.rotation.set(0, 0, 0);
+      if (this.kandyHips) {
+        this.kandyHips.position.set(0, 0.88, 0);
+        this.kandyHips.rotation.set(0, 0, 0);
+      }
+      if (this.kandyTorso) this.kandyTorso.rotation.set(0, 0, 0);
+      if (this.kandyLegLThigh) this.kandyLegLThigh.rotation.set(0, 0, 0);
+      if (this.kandyLegLShin) this.kandyLegLShin.rotation.set(0, 0, 0);
+      if (this.kandyLegRThigh) this.kandyLegRThigh.rotation.set(0, 0, 0);
+      if (this.kandyLegRShin) this.kandyLegRShin.rotation.set(0, 0, 0);
     }
     this.kandyAction = action;
     this.kandyActionElapsed = 0;

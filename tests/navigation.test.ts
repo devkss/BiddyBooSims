@@ -248,9 +248,12 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     // Reject placing a second wall-mounted item directly overlapping an existing wall-mounted item!
     expect(world.placeNew('pegboard_overlap', 'maker_pegboard', 0, 24, 11, 90).valid).toBe(false);
 
-    expect(world.getAll().filter((o) => o.floor === 1).length).toBe(11);
-    // V2.61: 46 default furnishings (45 + Bedroom 1 woven washing_basket_1 at User Pick C (17, 3))
-    expect(world.getAll().length).toBe(46);
+    expect(world.get('small_single_bed_1')).toMatchObject({ floor: 1, x: 10, z: 6, rotation: 0 });
+    expect(world.get('pilates_mat_1')).toMatchObject({ floor: 1, x: 13, z: 9, rotation: 0 });
+    expect(world.get('gym_weights_rack_1')).toMatchObject({ floor: 1, x: 16, z: 10, rotation: 90 });
+    expect(world.getAll().filter((o) => o.floor === 1).length).toBe(14);
+    // V2.64: 49 default furnishings (46 + Bedroom 2 Small Single Bed, Pilates Mat & Weights Rack!)
+    expect(world.getAll().length).toBe(49);
 
     expect(world.resolveSlots(world.get('kitchen_cooker_1')!, 'human').length).toBeGreaterThanOrEqual(1);
     expect(world.resolveSlots(world.get('kitchen_sink_washer_1')!, 'human').length).toBeGreaterThanOrEqual(2);
@@ -1290,8 +1293,8 @@ describe('2-Floor L-Shaped NavGrid, Multi-Floor A*, Continuous Wall Collision & 
     expect(world.placeNew('wardrobe_backwards', 'white_closed_wardrobe', 1, 24, 5, 270).valid).toBe(true);
     expect(world.resolveSlots(world.get('wardrobe_backwards')!).length).toBe(0);
 
-    // 4. Backwards Dresser facing West INTO an interior dividing wall (Bedroom 2 West wall X=10, Z=7..9) -> ZERO slots!
-    expect(world.placeNew('dresser_into_wall', 'oak_white_dresser', 1, 10, 7, 90).valid).toBe(true);
+    // 4. Backwards Dresser facing West INTO an interior dividing wall (Bedroom 1 West divider X=17, Z=4..6) -> ZERO slots!
+    expect(world.placeNew('dresser_into_wall', 'oak_white_dresser', 1, 17, 4, 90).valid).toBe(true);
     expect(world.resolveSlots(world.get('dresser_into_wall')!).length).toBe(0);
 
     // 5. Backwards Sofa placed along South Living Room wall (West of chimney breast) facing South (180°) -> ZERO slots!

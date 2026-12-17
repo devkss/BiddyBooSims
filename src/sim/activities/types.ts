@@ -157,6 +157,8 @@ export interface ActivityCallbacks {
     tubCenter?: { x: number; y: number; z: number },
     rotationDeg?: number
   ) => void;
+  /** V2.64 Optional callback to toggle Bedroom 2 Gym Weights Rack dumbbells & kettlebell props while lifted */
+  setGymRackPropsVisible?: (dumbbellsOnRack: boolean, kettlebellOnRack: boolean) => void;
 }
 
 export type DoorServicePhase =
@@ -563,6 +565,18 @@ export type ShowerRoutinePhase =
   | 'exiting_tub'
   | 'to_hamper'
   | 'tossing_hamper';
+
+export type GymRoutinePhase =
+  | 'idle'
+  | 'to_wardrobe'
+  | 'changing_to_shorts'
+  | 'to_pilates_mat'
+  | 'pilates'
+  | 'to_weights_rack'
+  | 'dumbbell_curls'
+  | 'kettlebell_swings';
+
+export type GymPetCameoPhase = 'idle' | 'approaching' | 'helping';
 
 export type ExteriorDoorKind = 'front' | 'back';
 
@@ -1241,6 +1255,23 @@ export class ActivityState {
   showerReturnPos: { x: number; y: number; z: number } | null = null;
   showerCooldown = 165;
 
+  // V2.64 Bedroom 2 Spare Room Home Gym Routine & Pet Pilates Mat Cameo!
+  gymPhase: GymRoutinePhase = 'idle';
+  gymAgent: CharacterAgent | null = null;
+  gymPreviousOutfit: HumanOutfitId = 'default_hoodie_jeans';
+  gymTimer = 0;
+  gymHardTimeout = 0;
+  gymSfxTimer = 0;
+  gymShortsSwapped = false;
+  gymMatReturnPos: { x: number; y: number; z: number } | null = null;
+  gymRackDumbbellsOn = true;
+  gymRackKettlebellOn = true;
+  gymCooldown = 195;
+  gymPetCameoPhase: GymPetCameoPhase = 'idle';
+  gymPetCameoId: 'milo' | 'raja' | null = null;
+  gymPetCameoTimer = 0;
+  gymPetCameoSpoken = false;
+
   /** Returns true if `agentId` is currently holding/waving or playing with the Cat Feather Stick Toy. */
   isAgentInFeatherWand(agentId: string): boolean {
     return (
@@ -1325,6 +1356,7 @@ export class ActivityState {
     this.laundryRunCooldown = Math.max(this.laundryRunCooldown, b + 16.0);
     this.sinkHygieneCooldown = Math.max(this.sinkHygieneCooldown, b + 16.5);
     this.showerCooldown = Math.max(this.showerCooldown, b + 17.0);
+    this.gymCooldown = Math.max(this.gymCooldown, b + 17.5);
   }
 
   getAutoCooldownSnapshot(): Record<string, number> {
@@ -1364,6 +1396,7 @@ export class ActivityState {
       washingMachine: this.laundryRunCooldown,
       bathroomSinkHygiene: this.sinkHygieneCooldown,
       showerRoutine: this.showerCooldown,
+      gymRoutine: this.gymCooldown,
     };
   }
 
@@ -1404,6 +1437,7 @@ export class ActivityState {
     this.laundryRunCooldown = 0;
     this.sinkHygieneCooldown = 0;
     this.showerCooldown = 0;
+    this.gymCooldown = 0;
   }
 
   /** Live phase snapshot for every household routine (powers Test Harness live monitor). */
@@ -1512,6 +1546,10 @@ export class ActivityState {
       showerRoutine:
         this.showerPhase !== 'idle'
           ? `${this.showerPhase}${this.showerPostGym ? '(post_gym)' : ''}`
+          : 'idle',
+      gymRoutine:
+        this.gymPhase !== 'idle'
+          ? `${this.gymPhase}${this.gymPetCameoPhase !== 'idle' ? `+${this.gymPetCameoId}` : ''}`
           : 'idle',
     };
   }
@@ -1658,5 +1696,29 @@ export interface ActivityHost {
     grid?: NavGrid,
     allAgents?: readonly CharacterAgent[]
   ): void;
+  teardownGymRoutine(
+    agents: ActivityAgents,
+    callbacks?: ActivityCallbacks,
+    grid?: NavGrid,
+    allAgents?: readonly CharacterAgent[]
+  ): void;
+  triggerShowerRoutine(
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks,
+    opts?: { actor?: CharacterAgent; postGym?: boolean }
+  ): boolean;
+  triggerClothesChange(
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks,
+    targetOutfit?: HumanOutfitId,
+    actor?: CharacterAgent,
+    timeOfDay?: 'morning' | 'afternoon' | 'evening' | 'night'
+  ): boolean;
   addDirtyLaundryItem(item: DirtyLaundryItem, callbacks: ActivityCallbacks): void;
 }

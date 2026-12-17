@@ -66,6 +66,11 @@ import {
 import { buildOakWhiteDresserMesh } from './models/oakWhiteDresser';
 import { buildWickerRainbowDrawerMesh } from './models/wickerRainbowDrawer';
 import { buildWroughtIronCoffeeTableMesh } from './models/wroughtIronCoffeeTable';
+import {
+  buildGymWeightsRackMesh,
+  buildPilatesMatMesh,
+  buildSmallSingleBedMesh,
+} from './models/spareRoomGym';
 import { disableMicroPropShadows, disposeObject3D, markSharedObject3D } from './resourceManager';
 
 function mat(color: number, roughness = 0.72, metalness = 0.04): THREE.MeshStandardMaterial {
@@ -327,6 +332,21 @@ export function buildStylizedFurnitureMesh(
 
     case 'washing_basket': {
       g.add(buildWashingBasketMesh());
+      break;
+    }
+
+    case 'small_single_bed': {
+      g.add(buildSmallSingleBedMesh(wTiles, hTiles));
+      break;
+    }
+
+    case 'pilates_mat': {
+      g.add(buildPilatesMatMesh(wTiles, hTiles));
+      break;
+    }
+
+    case 'gym_weights_rack': {
+      g.add(buildGymWeightsRackMesh(wTiles, hTiles));
       break;
     }
 

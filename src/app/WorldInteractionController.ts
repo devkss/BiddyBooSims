@@ -565,6 +565,7 @@ export class WorldInteractionController {
             Boolean(activityDirector.isAgentInTvOrGamingOrQuirk?.(id)) ||
             Boolean(activityDirector.isAgentInWardrobeOrLaundry?.(id)) ||
             Boolean(activityDirector.isAgentInBathroomHygiene?.(id)) ||
+            Boolean(activityDirector.isAgentInGymRoutine?.(id)) ||
             activityDirector.isAgentInInterruptibleGardenApproach(id)) &&
           !setSceneDirector.isFullCastScene &&
           !setSceneDirector.isParticipant(id) &&
@@ -1715,6 +1716,7 @@ export class WorldInteractionController {
         triggerBathroomSinkHygiene: (agent, mode) =>
           this.submitBathroomSinkHygieneAction(agent, mode),
         triggerShowerRoutine: (agent) => this.submitShowerAction(agent),
+        triggerGymRoutine: (agent) => this.submitGymRoutineAction(agent),
         dirtyHamperCount: activityDirector.dirtyHamperItems?.length ?? 0,
         currentBedSheetPalette: activityDirector.bedSheetCurrentPalette ?? 'plum',
         washerCyclePhase: activityDirector.washerCyclePhase ?? 'idle',
@@ -2685,6 +2687,32 @@ export class WorldInteractionController {
           { actor: agent }
         ),
       immediateToast: `🚿 ${agent.displayName} is heading upstairs for a hot over-bath shower!`,
+    });
+  }
+
+  private submitGymRoutineAction(agent: CharacterAgent): void {
+    const { navGrid, worldRegistry, activityAgents, agents, activityDirector, activityCallbacks } =
+      this.deps;
+    this.submitManualAction({
+      channel: agent.id as HouseholdCharacterId,
+      ownerLabel: agent.displayName,
+      label: '🏋️ Spare Room Gym & Shower Routine',
+      agentIds: [agent.id as HouseholdCharacterId],
+      dedupeKey: `${agent.id}:spare_room_gym`,
+      canRunNow: () =>
+        this.isAgentFreeForManualCommand(agent) &&
+        activityDirector.gymPhase === 'idle' &&
+        activityDirector.showerPhase === 'idle',
+      execute: () =>
+        activityDirector.triggerGymRoutine(
+          navGrid,
+          worldRegistry,
+          activityAgents,
+          agents,
+          activityCallbacks,
+          { actor: agent, force: true }
+        ),
+      immediateToast: `🏋️ ${agent.displayName} is changing into gym shorts for a Bedroom 2 Pilates & Weights session!`,
     });
   }
 

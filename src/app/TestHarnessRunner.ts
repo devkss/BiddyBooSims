@@ -58,7 +58,8 @@ export type HarnessScenarioId =
   | 'bed_sheets_change'
   | 'washing_machine_loop'
   | 'bathroom_freshen_up'
-  | 'over_bath_shower';
+  | 'over_bath_shower'
+  | 'spare_room_gym_routine';
 
 export interface HarnessScenarioMeta {
   id: HarnessScenarioId;
@@ -258,7 +259,15 @@ export const HARNESS_SCENARIOS: readonly HarnessScenarioMeta[] = [
     title: 'Over-Bath Hot Shower (Pixel Blur)',
     tag: 'Bathroom',
     description:
-      'Stages Kandy upstairs in the Bathroom to step inside the tub beneath the 1.94m shower head with dense 36-tile Sims Pixel Blur, sparkling spray, warm rising steam, shower singing & fresh clothes!',
+      'Stages Kandy upstairs in the Bathroom to step inside the tub beneath the 2.16m shower head with dense 36-tile Sims Pixel Blur, sparkling spray, warm rising steam, shower singing & fresh clothes!',
+  },
+  {
+    id: 'spare_room_gym_routine',
+    emoji: '🏋️',
+    title: 'Spare Room Gym → Post-Workout Shower',
+    tag: 'Bedroom 2',
+    description:
+      'Stages Kandy upstairs with Milo & Raja in Bedroom 2: spin-changes into Gym Shorts, hits the Pilates Mat (with pet mat cameo!), lifts Dumbbells & Kettlebell, then auto-chains straight into an Over-Bath Hot Shower!',
   },
 ];
 
@@ -296,7 +305,7 @@ const ROOM_ANCHOR_TILES: Record<HarnessRoomKey, TileCoord[]> = {
     { floor: 1, x: 16, z: 9 },
     { floor: 1, x: 15, z: 10 },
     { floor: 1, x: 13, z: 10 },
-    { floor: 1, x: 17, z: 10 },
+    { floor: 1, x: 12, z: 11 },
   ],
   landing: [
     { floor: 1, x: 12, z: 4 },
@@ -1030,6 +1039,28 @@ export class TestHarnessRunner {
         d.showToast('🚿 Kandy is stepping into the over-bath shower — watch the spray, steam & Sims pixel blur!');
         return ok;
       }
+
+      case 'spare_room_gym_routine': {
+        d.setFloorMode('upstairs');
+        d.setTimeMode('morning');
+        place(kandy, { floor: 1, x: 18, z: 5 });
+        place(milo, { floor: 1, x: 12, z: 11 });
+        place(raja, { floor: 1, x: 15, z: 8 });
+        const ok = d.activityDirector.triggerGymRoutine(
+          d.navGrid,
+          d.worldRegistry,
+          d.activityAgents,
+          d.agents,
+          d.activityCallbacks,
+          { actor: kandy, force: true }
+        );
+        d.focusCharacter('kandy');
+        recordSimTrace('harness', '🏋️ Scenario: Spare Room Gym Routine → Post-Workout Shower');
+        d.showToast(
+          '🏋️ Kandy is changing into gym shorts for Pilates (with Milo!), Dumbbells, Kettlebell & a Post-Workout Shower!'
+        );
+        return ok;
+      }
     }
   }
 
@@ -1460,6 +1491,16 @@ export class TestHarnessRunner {
           d.activityAgents,
           d.agents,
           d.activityCallbacks
+        );
+        break;
+      case 'gymRoutine':
+        ok = d.activityDirector.triggerGymRoutine(
+          d.navGrid,
+          d.worldRegistry,
+          d.activityAgents,
+          d.agents,
+          d.activityCallbacks,
+          { actor: kandy, force: true }
         );
         break;
       case 'ambientChat':

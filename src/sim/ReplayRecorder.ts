@@ -157,6 +157,8 @@ export interface ReplayVfxSnapshot {
   showerVfxActive?: boolean;
   showerVfxPos?: Vec3;
   showerVfxRot?: number;
+  gymRackDumbbellsOn?: boolean;
+  gymRackKettlebellOn?: boolean;
 }
 
 export interface ReplayFrame {

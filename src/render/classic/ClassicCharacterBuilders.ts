@@ -1284,6 +1284,7 @@ class ClassicCharacterBuilder {
     // Build smooth keyframed AnimationClips for THREE.AnimationMixer
     const idleClip = new THREE.AnimationClip('idle', 2.4, [
       posTrack('k_hips', [0, 1.2, 2.4], [[0, 0.88, 0], [0, 0.90, 0], [0, 0.88, 0]]),
+      quatTrack('k_hips', [0, 2.4], [[0, 0, 0], [0, 0, 0]]),
       quatTrack('k_torso', [0, 1.2, 2.4], [[0, 0, 0], [0.02, 0.03, 0], [0, 0, 0]]),
       quatTrack('k_head', [0, 0.8, 1.6, 2.4], [[0, 0, 0], [0.02, 0.09, 0], [0.01, -0.07, 0], [0, 0, 0]]),
       quatTrack('k_armL_upper', [0, 1.2, 2.4], [[0.04, 0, 0.08], [0.08, 0, 0.11], [0.04, 0, 0.08]]),

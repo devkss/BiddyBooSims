@@ -1472,7 +1472,9 @@ export class CharacterAgent {
           slot.slotId === 'play_arcade_p2' ||
           slot.slotId === 'read_comic' ||
           slot.slotId === 'read_it_manual' ||
-          slot.slotId === 'read_sport_book'
+          slot.slotId === 'read_sport_book' ||
+          slot.slotId === 'do_pilates' ||
+          slot.slotId === 'lift_weights'
         ) {
           continue;
         }

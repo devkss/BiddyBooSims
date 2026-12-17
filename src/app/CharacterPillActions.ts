@@ -812,6 +812,33 @@ export function buildCharacterPillActions(
             }),
         },
         {
+          id: 'kandy:spare_room_gym',
+          label: '🏋️ Spare Room Gym & Shower Routine',
+          onClick: () =>
+            submitManualAction({
+              channel: 'kandy',
+              ownerLabel: kandy.displayName,
+              label: '🏋️ Spare Room Gym & Shower Routine',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:spare_room_gym',
+              canRunNow: () =>
+                isAgentFree(kandy) &&
+                activityDirector.gymPhase === 'idle' &&
+                activityDirector.showerPhase === 'idle',
+              execute: () =>
+                activityDirector.triggerGymRoutine(
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks,
+                  { actor: kandy, force: true }
+                ),
+              immediateToast:
+                '🏋️ Kandy is changing into gym shorts for Pilates, Dumbbells, Kettlebell & a Post-Workout Shower!',
+            }),
+        },
+        {
           id: 'kandy:chat',
           label: '💬 Spark Household Chat',
           onClick: () => onSparkChat?.(),

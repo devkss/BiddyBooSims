@@ -1,4 +1,5 @@
 import { HUMAN_BATHROOM_POSES } from './humanBathroomPoses';
+import { HUMAN_GYM_POSES } from './humanGymPoses';
 import { HUMAN_KITCHEN_POSES } from './humanKitchenPoses';
 import { HUMAN_LEISURE_POSES } from './humanLeisurePoses';
 import {
@@ -18,6 +19,7 @@ export { isGlassesInHandDuringClean };
  */
 export const HUMAN_ACTION_POSES: Readonly<Partial<Record<string, HumanPoseEvaluator>>> = {
   ...HUMAN_BATHROOM_POSES,
+  ...HUMAN_GYM_POSES,
   ...HUMAN_KITCHEN_POSES,
   ...HUMAN_LEISURE_POSES,
   ...HUMAN_QUIRK_AND_GAMING_POSES,

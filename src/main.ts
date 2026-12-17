@@ -45,6 +45,7 @@ import {
   updateWashingMachineMesh,
   type WasherVisualState,
 } from './render/models/fittedKitchen';
+import { updateGymWeightsRackMesh } from './render/models/spareRoomGym';
 import { disposeObject3D } from './render/resourceManager';
 import { ActorRegistry } from './sim/ActorRegistry';
 import { AgentLeaseManager } from './sim/AgentLeaseManager';
@@ -176,6 +177,8 @@ let liveWasherState: WasherVisualState = {
   hasClothes: false,
 };
 let washerVisualClockSec = 0;
+let liveGymRackDumbbellsOn = true;
+let liveGymRackKettlebellOn = true;
 
 function applyWashingBasketFill(): void {
   for (const placed of worldRegistry.getAll()) {
@@ -204,6 +207,17 @@ function applyWashingMachineVisual(elapsed: number, instantSnap = false): void {
   }
 }
 
+function applyGymWeightsRackVisual(): void {
+  for (const placed of worldRegistry.getAll()) {
+    if (placed.def.defId === 'gym_weights_rack') {
+      const mesh = furnitureMeshes.get(placed.instanceId);
+      if (mesh) {
+        updateGymWeightsRackMesh(mesh, liveGymRackDumbbellsOn, liveGymRackKettlebellOn);
+      }
+    }
+  }
+}
+
 function rebuildAllFurnitureMeshes(): void {
   furnitureCutaway.clear();
   for (const mesh of furnitureMeshes.values()) {
@@ -220,6 +234,7 @@ function rebuildAllFurnitureMeshes(): void {
   applyWashingBasketFill();
   applyBedSheetsVisual();
   applyWashingMachineVisual(washerVisualClockSec, true);
+  applyGymWeightsRackVisual();
 }
 
 rebuildAllFurnitureMeshes();
@@ -391,6 +406,8 @@ const liveVfxState: ReplayVfxSnapshot = {
   washerHasClothes: false,
   washerDrumAngle: 0,
   showerVfxActive: false,
+  gymRackDumbbellsOn: true,
+  gymRackKettlebellOn: true,
 };
 for (const sceneDef of HAMMER_SCENES) {
   setSceneDirector.registerScene(sceneDef);
@@ -612,6 +629,13 @@ const activityCallbacks: ActivityCallbacks = {
     liveVfxState.washerHasClothes = state.hasClothes;
     liveVfxState.washerDrumAngle = state.drumAngle;
     applyWashingMachineVisual(washerVisualClockSec);
+  },
+  setGymRackPropsVisible: (dumbbellsOnRack, kettlebellOnRack) => {
+    liveGymRackDumbbellsOn = dumbbellsOnRack;
+    liveGymRackKettlebellOn = kettlebellOnRack;
+    liveVfxState.gymRackDumbbellsOn = dumbbellsOnRack;
+    liveVfxState.gymRackKettlebellOn = kettlebellOnRack;
+    applyGymWeightsRackVisual();
   },
 };
 
@@ -1213,6 +1237,7 @@ const buildTool = new BuildModeTool(dollhouse.scene, worldRegistry, furnitureMes
       applyWashingBasketFill();
       applyBedSheetsVisual();
       applyWashingMachineVisual(washerVisualClockSec);
+      applyGymWeightsRackVisual();
       refreshCatalogPlacedCounts();
       hud.showToast(
         isNew

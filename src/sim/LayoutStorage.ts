@@ -206,6 +206,21 @@ const DEFAULT_MIGRATIONS: ReadonlyArray<DefaultPlacementMigration> = [
     placement: { instanceId: 'washing_basket_1', defId: 'washing_basket', floor: 1, x: 17, z: 3, rotation: 270 },
     skipIfDefExistsOnFloor: true,
   },
+  {
+    id: 'v2.64_bedroom2_small_single_bed',
+    placement: { instanceId: 'small_single_bed_1', defId: 'small_single_bed', floor: 1, x: 10, z: 6, rotation: 0 },
+    skipIfDefExistsOnFloor: true,
+  },
+  {
+    id: 'v2.64_bedroom2_pilates_mat',
+    placement: { instanceId: 'pilates_mat_1', defId: 'pilates_mat', floor: 1, x: 13, z: 9, rotation: 0 },
+    skipIfDefExistsOnFloor: true,
+  },
+  {
+    id: 'v2.64_bedroom2_gym_weights_rack',
+    placement: { instanceId: 'gym_weights_rack_1', defId: 'gym_weights_rack', floor: 1, x: 16, z: 10, rotation: 90 },
+    skipIfDefExistsOnFloor: true,
+  },
 ];
 
 /**

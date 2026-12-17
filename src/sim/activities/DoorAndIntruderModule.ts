@@ -192,6 +192,10 @@ export class DoorAndIntruderModule {
       this.host.teardownShowerRoutine(callbacks, grid, allAgents);
       recordSimTrace('interrupt', '👑 Rani Door preempted Kandy Shower walk');
     }
+    if (this.state.gymPhase !== 'idle' && this.state.gymAgent?.id === 'kandy') {
+      this.host.teardownGymRoutine(agents, callbacks, grid, allAgents);
+      recordSimTrace('interrupt', '👑 Rani Door preempted Kandy Spare Room Gym');
+    }
     if (this.state.raniSwatKandyActive) {
       this.host.releaseRaniSwatRescuer('kandy', agents);
       recordSimTrace('interrupt', '👑 Rani Door preempted Kandy comforting Milo');

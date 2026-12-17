@@ -280,6 +280,7 @@ export class WallCutawaySystem {
   private doorTargets: Record<'front' | 'back', number> = { front: 0, back: 0 };
   private catFlapPivot: THREE.Group | null = null;
   private catFlapTarget = 0;
+  private wallTvScreenMesh: THREE.Mesh | null = null;
   readonly exteriorDoorPickTargets: THREE.Object3D[] = [];
   mode: WallCutawayMode = 'auto';
 
@@ -864,6 +865,8 @@ export class WallCutawaySystem {
       );
       screen.name = 'LivingRoomTV_Screen';
       screen.position.z = 0.025;
+      screen.userData = { ...screen.userData, wallTvClickable: true };
+      this.wallTvScreenMesh = screen;
       tvGroup.add(screen);
       northLiving.fullGroup.add(tvGroup);
 
@@ -953,6 +956,10 @@ export class WallCutawaySystem {
       part.fullGroup.visible = showFull;
       part.cutawayGroup.visible = !showFull;
     }
+  }
+
+  getWallTvScreenMesh(): THREE.Mesh | null {
+    return this.wallTvScreenMesh;
   }
 
   setFloorVisibility(showFloor0: boolean, showFloor1: boolean): void {

@@ -352,6 +352,77 @@ export function buildCharacterPillActions(
             }),
         },
         {
+          id: 'kandy:watch_tv',
+          label: '📺 Watch TV on Sofa',
+          onClick: () =>
+            submitManualAction({
+              channel: 'kandy',
+              ownerLabel: kandy.displayName,
+              label: '📺 Watch TV on Sofa',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:watch_tv',
+              canRunNow: () =>
+                isAgentFree(kandy) &&
+                activityDirector.tvWatchPhase === 'idle' &&
+                activityDirector.sofaGamingPhase === 'idle',
+              execute: () =>
+                activityDirector.triggerWatchTv(
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks
+                ),
+              immediateToast: '📺 Kandy is heading to the Navy Sofa to put the telly on!',
+            }),
+        },
+        {
+          id: 'kandy:sofa_gaming',
+          label: '🎮 Play Sofa Video Game',
+          onClick: () =>
+            submitManualAction({
+              channel: 'kandy',
+              ownerLabel: kandy.displayName,
+              label: '🎮 Play Sofa Video Game',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:sofa_gaming',
+              canRunNow: () =>
+                isAgentFree(kandy) &&
+                activityDirector.sofaGamingPhase === 'idle' &&
+                activityDirector.tvWatchPhase === 'idle',
+              execute: () =>
+                activityDirector.triggerSofaGaming(
+                  navGrid,
+                  worldRegistry,
+                  activityAgents,
+                  agents,
+                  activityCallbacks
+                ),
+              immediateToast: '🎮 Kandy is grabbing the wireless controller for Sofa Console Gaming!',
+            }),
+        },
+        {
+          id: 'kandy:clean_glasses',
+          label: '👓 Clean Glasses / Idle Quirk',
+          onClick: () =>
+            submitManualAction({
+              channel: 'kandy',
+              ownerLabel: kandy.displayName,
+              label: '👓 Clean Glasses',
+              agentIds: ['kandy'],
+              dedupeKey: 'kandy:quirk:clean_glasses',
+              canRunNow: () => isAgentFree(kandy) && activityDirector.humanQuirkPhase === 'idle',
+              execute: () =>
+                activityDirector.triggerHumanQuirk(
+                  worldRegistry,
+                  activityAgents,
+                  activityCallbacks,
+                  'clean_glasses'
+                ),
+              immediateToast: '👓 Kandy takes off his glasses for a quick lens polish!',
+            }),
+        },
+        {
           id: 'kandy:breakfast:random',
           label: '🍳 Make Breakfast (50/50)',
           onClick: () =>

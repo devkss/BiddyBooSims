@@ -146,6 +146,18 @@ export class KandyRoutinesModule {
     if (this.state.vrPhase !== 'idle') {
       this.host.teardownVrGameplay(agents);
     }
+    if (this.state.tvWatchPhase !== 'idle' && this.state.tvWatchAgent === kandy) {
+      this.host.teardownTvWatch(grid, allAgents, true);
+    }
+    if (
+      this.state.sofaGamingPhase !== 'idle' &&
+      (this.state.sofaGamingPlayer1 === kandy || this.state.sofaGamingPlayer2 === kandy)
+    ) {
+      this.host.teardownSofaGaming(grid, allAgents, true);
+    }
+    if (this.state.humanQuirkPhase !== 'idle' && this.state.humanQuirkAgent === kandy) {
+      this.host.teardownHumanQuirk();
+    }
     if (this.state.raniSwatKandyActive) {
       this.host.releaseRaniSwatRescuer('kandy', agents);
     }

@@ -1,4 +1,12 @@
 import type { MonitorScreenMode } from '../../render/models/pcPedestalDesk';
+import {
+  ALL_SOFA_GAMES,
+  ALL_TV_CHANNELS,
+  TV_MODE_LABELS,
+  type SofaGameKind,
+  type TvChannelKind,
+  type TvScreenMode,
+} from '../../render/screens/AnimatedScreenController';
 import type { CharacterAgent } from '../../sim/CharacterAgent';
 import { findNearbyPcOfficeChair } from '../../sim/pcDeskHelper';
 import type { PlacedObject, WorldRegistry } from '../../sim/WorldRegistry';
@@ -23,6 +31,9 @@ export interface ObjectMenuContext {
     label: string
   ): void;
   setPcMonitorMode?(mode: MonitorScreenMode): void;
+  setWallTvMode?(mode: TvScreenMode): void;
+  triggerWatchTv?(agent: CharacterAgent, channel?: TvChannelKind): void;
+  triggerSofaGaming?(agent: CharacterAgent, gameKind?: SofaGameKind): void;
 }
 
 export type ObjectMenuHandler = (ctx: ObjectMenuContext) => boolean;
@@ -134,4 +145,105 @@ export function registerModularObjectMenus(registry: ObjectMenuRegistry): void {
     hud.showActionMenu(event.clientX, event.clientY, '🖥️ PC Pedestal Desk & Monitor', actions);
     return true;
   });
+
+  // Living Room Navy Leather Sofa: native sit/cat-nap slots + Watch TV (5 channels) + Sofa Video Gaming!
+  registry.register('navy_sofa', (ctx) => {
+    const {
+      event,
+      clickedObj,
+      activeAgent,
+      worldRegistry,
+      hud,
+      queueDirectSlotAction,
+      triggerWatchTv,
+      triggerSofaGaming,
+    } = ctx;
+    const actions: ObjectMenuAction[] = [];
+
+    if (activeAgent.species === 'human') {
+      if (triggerWatchTv) {
+        actions.push({
+          label: `📺 ${activeAgent.displayName}: Watch TV (Random Channel)`,
+          onClick: () => triggerWatchTv(activeAgent),
+        });
+      }
+      if (triggerSofaGaming) {
+        for (const game of ALL_SOFA_GAMES) {
+          actions.push({
+            label: `🎮 ${activeAgent.displayName}: Play ${TV_MODE_LABELS[game].replace(' (Console)', '')}`,
+            onClick: () => triggerSofaGaming(activeAgent, game),
+          });
+        }
+      }
+    }
+
+    for (const slot of worldRegistry.resolveSlots(clickedObj, activeAgent.species)) {
+      actions.push({
+        label: slot.label,
+        onClick: () => queueDirectSlotAction(activeAgent, slot.objectId, slot.slotId, slot.label),
+      });
+    }
+
+    if (actions.length === 0) return false;
+    hud.showActionMenu(event.clientX, event.clientY, '🛋️ Navy Leather Sofa', actions);
+    return true;
+  });
+}
+
+/**
+ * Opens the interactive Living Room Wall TV & Console menu when clicking `LivingRoomTV_Screen` in 3D.
+ */
+export function openWallTvActionMenu(opts: {
+  event: MouseEvent;
+  activeAgent: CharacterAgent;
+  hud: HudController;
+  currentTvMode: TvScreenMode;
+  setWallTvMode: (mode: TvScreenMode) => void;
+  triggerWatchTv: (agent: CharacterAgent, channel?: TvChannelKind) => void;
+  triggerSofaGaming: (agent: CharacterAgent, gameKind?: SofaGameKind) => void;
+}): void {
+  const { event, activeAgent, hud, currentTvMode, setWallTvMode, triggerWatchTv, triggerSofaGaming } =
+    opts;
+  const actions: ObjectMenuAction[] = [];
+
+  if (activeAgent.species === 'human') {
+    for (const ch of ALL_TV_CHANNELS) {
+      actions.push({
+        label: `📺 ${activeAgent.displayName}: Watch ${TV_MODE_LABELS[ch]}`,
+        onClick: () => triggerWatchTv(activeAgent, ch),
+      });
+    }
+    for (const game of ALL_SOFA_GAMES) {
+      actions.push({
+        label: `🎮 ${activeAgent.displayName}: Play ${TV_MODE_LABELS[game].replace(' (Console)', '')}`,
+        onClick: () => triggerSofaGaming(activeAgent, game),
+      });
+    }
+  } else {
+    for (const ch of ALL_TV_CHANNELS) {
+      actions.push({
+        label: `📡 Switch TV → ${TV_MODE_LABELS[ch]}`,
+        onClick: () => {
+          setWallTvMode(ch);
+          hud.showToast(`📺 TV tuned to ${TV_MODE_LABELS[ch]}!`);
+        },
+      });
+    }
+  }
+
+  actions.push({
+    label: currentTvMode === 'off' ? '🔌 Turn TV On (Sports HD)' : '🔌 Turn TV Off (Standby)',
+    onClick: () => {
+      const next: TvScreenMode = currentTvMode === 'off' ? 'sports' : 'off';
+      setWallTvMode(next);
+      hud.showToast(next === 'off' ? '📺 Wall TV switched to Standby.' : '📺 Wall TV powered ON!');
+    },
+  });
+
+  hud.showActionMenu(
+    event.clientX,
+    event.clientY,
+    `📺 Living Room Wall TV (${TV_MODE_LABELS[currentTvMode]})`,
+    actions
+  );
 }

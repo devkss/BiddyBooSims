@@ -13,6 +13,12 @@ import type { DollhouseScene } from '../render/DollhouseScene';
 import type { FurnitureCutawayController } from '../render/FurnitureCutaway';
 import type { BuildModeTool } from '../render/BuildModeTool';
 import type { MonitorScreenMode } from '../render/models/pcPedestalDesk';
+import {
+  TV_MODE_LABELS,
+  type SofaGameKind,
+  type TvChannelKind,
+  type TvScreenMode,
+} from '../render/screens/AnimatedScreenController';
 import type { CharacterAgent } from '../sim/CharacterAgent';
 import type {
   ActivityAgents,
@@ -28,7 +34,11 @@ import type { PlacedObject, WorldRegistry } from '../sim/WorldRegistry';
 import type { HudController } from '../ui/HudController';
 import { buildCharacterPillActions } from './CharacterPillActions';
 import type { ManualActionQueue, QueuedManualAction } from './ManualActionQueue';
-import { ObjectMenuRegistry, registerModularObjectMenus } from './menus/ObjectMenuRegistry';
+import {
+  ObjectMenuRegistry,
+  openWallTvActionMenu,
+  registerModularObjectMenus,
+} from './menus/ObjectMenuRegistry';
 import type { ReplaySessionController } from './ReplaySessionController';
 
 export interface WorldInteractionDeps {
@@ -70,7 +80,7 @@ export interface WorldInteractionDeps {
 }
 
 export interface RankedRaycastHit<T = unknown> {
-  kind: 'rani_outside' | 'bmw' | 'patio_seat' | 'door' | 'pet' | 'furniture';
+  kind: 'rani_outside' | 'bmw' | 'patio_seat' | 'door' | 'pet' | 'furniture' | 'wall_tv';
   distance: number;
   payload: T;
 }
@@ -98,7 +108,10 @@ export function pickNearestRaycastHit(
   for (let i = 0; i < candidates.length; i++) {
     const c = candidates[i];
     if (
-      (c.kind === 'bmw' || c.kind === 'rani_outside' || c.kind === 'patio_seat') &&
+      (c.kind === 'bmw' ||
+        c.kind === 'rani_outside' ||
+        c.kind === 'patio_seat' ||
+        c.kind === 'wall_tv') &&
       c.distance > maxExteriorDistance
     ) {
       continue;
@@ -545,6 +558,7 @@ export class WorldInteractionController {
           (activityDirector.isAgentInArcadeOrReading(id) ||
             activityDirector.isAgentInMealOrWash(id) ||
             activityDirector.isAgentInPhoneOrVr(id) ||
+            Boolean(activityDirector.isAgentInTvOrGamingOrQuirk?.(id)) ||
             activityDirector.isAgentInInterruptibleGardenApproach(id)) &&
           !setSceneDirector.isFullCastScene &&
           !setSceneDirector.isParticipant(id) &&
@@ -1039,6 +1053,10 @@ export class WorldInteractionController {
     if (furnitureHit) {
       candidates.push({ kind: 'furniture', distance: furnitureHit.distance, payload: furnitureHit.obj });
     }
+    const tvHit = this.raycastWallTv();
+    if (tvHit) {
+      candidates.push({ kind: 'wall_tv', distance: tvHit.distance, payload: true });
+    }
 
     const floorHit = this.raycastFloor();
     const maxExteriorDistance = Math.min(
@@ -1046,6 +1064,20 @@ export class WorldInteractionController {
       this.raycastOpaqueWallDistance()
     );
     const nearest = pickNearestRaycastHit(candidates, maxExteriorDistance);
+
+    if (nearest?.kind === 'wall_tv') {
+      openWallTvActionMenu({
+        event: e,
+        activeAgent,
+        hud,
+        currentTvMode: activityDirector.tvPowerMode,
+        setWallTvMode: (mode: TvScreenMode) =>
+          activityDirector.setWallTvMode(mode, activityCallbacks),
+        triggerWatchTv: (agent, channel) => this.submitWatchTvAction(agent, channel),
+        triggerSofaGaming: (agent, game) => this.submitSofaGamingAction(agent, game),
+      });
+      return;
+    }
 
     if (nearest?.kind === 'rani_outside') {
       const doorLabel = activityDirector.activeRaniDoor === 'back' ? 'Back Door' : 'Front Door';
@@ -1667,6 +1699,10 @@ export class WorldInteractionController {
         queueDirectSlotAction: (agent, objectId, slotId, label) =>
           this.queueDirectSlotAction(agent, objectId, slotId, label),
         setPcMonitorMode: this.deps.setPcMonitorMode,
+        setWallTvMode: (mode: TvScreenMode) =>
+          activityDirector.setWallTvMode(mode, activityCallbacks),
+        triggerWatchTv: (agent, channel) => this.submitWatchTvAction(agent, channel),
+        triggerSofaGaming: (agent, game) => this.submitSofaGamingAction(agent, game),
       })
     ) {
       return true;
@@ -2395,6 +2431,71 @@ export class WorldInteractionController {
     void propManager;
     void dollhouse;
     return false;
+  }
+
+  private raycastWallTv(): { distance: number } | null {
+    const tvMesh = this.deps.dollhouse.getWallTvScreenMesh?.();
+    if (!tvMesh || !isSubtreeVisible(tvMesh)) return null;
+    this.raycaster.setFromCamera(this.pointerNDC, this.deps.cameraRig.camera);
+    const hits = this.raycaster.intersectObject(tvMesh, false);
+    if (hits.length === 0) return null;
+    return { distance: hits[0].distance };
+  }
+
+  private submitWatchTvAction(agent: CharacterAgent, channel?: TvChannelKind): void {
+    const { navGrid, worldRegistry, activityAgents, agents, activityDirector, activityCallbacks } =
+      this.deps;
+    const chLabel = channel ? TV_MODE_LABELS[channel] : 'TV';
+    this.submitManualAction({
+      channel: agent.id as HouseholdCharacterId,
+      ownerLabel: agent.displayName,
+      label: `📺 Watch ${chLabel}`,
+      agentIds: [agent.id as HouseholdCharacterId],
+      dedupeKey: `${agent.id}:watch_tv:${channel ?? 'random'}`,
+      canRunNow: () =>
+        this.isAgentFreeForManualCommand(agent) &&
+        activityDirector.tvWatchPhase === 'idle' &&
+        activityDirector.sofaGamingPhase === 'idle',
+      execute: () =>
+        activityDirector.triggerWatchTv(
+          navGrid,
+          worldRegistry,
+          activityAgents,
+          agents,
+          activityCallbacks,
+          channel,
+          agent
+        ),
+      immediateToast: `📺 ${agent.displayName} is heading to the Navy Sofa to watch ${chLabel}!`,
+    });
+  }
+
+  private submitSofaGamingAction(agent: CharacterAgent, gameKind?: SofaGameKind): void {
+    const { navGrid, worldRegistry, activityAgents, agents, activityDirector, activityCallbacks } =
+      this.deps;
+    const gLabel = gameKind ? TV_MODE_LABELS[gameKind].replace(' (Console)', '') : 'Console Game';
+    this.submitManualAction({
+      channel: agent.id as HouseholdCharacterId,
+      ownerLabel: agent.displayName,
+      label: `🎮 Play ${gLabel}`,
+      agentIds: [agent.id as HouseholdCharacterId],
+      dedupeKey: `${agent.id}:sofa_gaming:${gameKind ?? 'random'}`,
+      canRunNow: () =>
+        this.isAgentFreeForManualCommand(agent) &&
+        activityDirector.sofaGamingPhase === 'idle' &&
+        activityDirector.tvWatchPhase === 'idle',
+      execute: () =>
+        activityDirector.triggerSofaGaming(
+          navGrid,
+          worldRegistry,
+          activityAgents,
+          agents,
+          activityCallbacks,
+          gameKind,
+          agent
+        ),
+      immediateToast: `🎮 ${agent.displayName} is grabbing a controller for ${gLabel}!`,
+    });
   }
 
   private handleKeyDown(e: KeyboardEvent): void {

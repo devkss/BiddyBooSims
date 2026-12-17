@@ -72,6 +72,9 @@ const ROUTINE_CONTROL_LIST: readonly RoutineControlMeta[] = [
   { key: 'vrGameplay', emoji: '🥽', label: 'Kandy Meta Quest VR Play', who: 'Kandy', cooldownKey: 'vrGameplay' },
   { key: 'raniSwatMilo', emoji: '👑', label: 'Rani Swats Milo & Rescue (8am–10pm)', who: 'Rani, Milo & Rescuers', cooldownKey: 'raniSwatMilo' },
   { key: 'featherWand', emoji: '🪶', label: 'Cat Feather Stick Tease & Pounce', who: 'Kandy/Milo + Cats', cooldownKey: 'featherWand' },
+  { key: 'tvWatch', emoji: '📺', label: 'Living Room TV Watching (5 Channels)', who: 'Kandy / Humans', cooldownKey: 'tvWatch' },
+  { key: 'sofaGaming', emoji: '🎮', label: 'Sofa Console Gaming (1P / 2P)', who: 'Kandy / Humans', cooldownKey: 'sofaGaming' },
+  { key: 'humanQuirks', emoji: '🧔', label: 'Human Micro-Idle Quirks (Beard/Glasses/Cough)', who: 'Kandy / Humans', cooldownKey: 'humanQuirks' },
   { key: 'setScenes', emoji: '🔨', label: 'Auto Hammer Set Scenes', who: 'All 5 Cast', cooldownKey: 'setScenes' },
   { key: 'ambientChat', emoji: '💬', label: 'Ambient Bio Banter', who: 'Co-Located Cast', cooldownKey: 'ambientChat' },
 ];
@@ -183,6 +186,8 @@ const DURATION_SLIDERS: ReadonlyArray<{
   { key: 'vrPlaySec', label: '🥽 Kandy Meta Quest VR Play', min: 6, max: 40, step: 1.0 },
   { key: 'miloCowerSec', label: '🛏️ Milo Under-Blanket Cower', min: 4, max: 30, step: 0.5 },
   { key: 'featherPlaySec', label: '🪶 Cat Feather Stick Play Length', min: 3.6, max: 28.8, step: 1.8 },
+  { key: 'tvWatchSec', label: '📺 Living Room TV Watch Length', min: 6, max: 45, step: 1.0 },
+  { key: 'sofaGamingSec', label: '🎮 Sofa Console Gaming Length', min: 6, max: 45, step: 1.0 },
 ];
 
 const PROBABILITY_SLIDERS: ReadonlyArray<{

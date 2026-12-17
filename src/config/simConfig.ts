@@ -41,6 +41,9 @@ export type RoutineKey =
   | 'vrGameplay'
   | 'raniSwatMilo'
   | 'featherWand'
+  | 'tvWatch'
+  | 'sofaGaming'
+  | 'humanQuirks'
   | 'setScenes'
   | 'ambientChat';
 
@@ -101,6 +104,8 @@ export interface RoutineDurationConfig {
   vrPlaySec: number;
   miloCowerSec: number;
   featherPlaySec: number;
+  tvWatchSec: number;
+  sofaGamingSec: number;
 }
 
 export interface RoutineProbabilityConfig {
@@ -230,6 +235,9 @@ export function createDefaultSimConfig(): SimConfig {
       vrGameplay: { enabled: true, cooldownSec: 145 },
       raniSwatMilo: { enabled: true, cooldownSec: 84 },
       featherWand: { enabled: true, cooldownSec: 72 },
+      tvWatch: { enabled: true, cooldownSec: 68 },
+      sofaGaming: { enabled: true, cooldownSec: 86 },
+      humanQuirks: { enabled: true, cooldownSec: 28 },
       setScenes: { enabled: true, cooldownSec: 115 },
       ambientChat: { enabled: true, cooldownSec: 20 },
     },
@@ -268,6 +276,8 @@ export function createDefaultSimConfig(): SimConfig {
       vrPlaySec: 16.0,
       miloCowerSec: 11.5,
       featherPlaySec: 10.8,
+      tvWatchSec: 18.0,
+      sofaGamingSec: 18.0,
     },
     probabilities: {
       toiletPooChance: 0.5,
@@ -493,6 +503,8 @@ export function sanitizeSimConfig(raw: unknown): SimConfig {
     vrPlaySec: readNum(dur, 'vrPlaySec', def.durations.vrPlaySec, 6.0, 40.0),
     miloCowerSec: readNum(dur, 'miloCowerSec', def.durations.miloCowerSec, 4.0, 30.0),
     featherPlaySec: readNum(dur, 'featherPlaySec', def.durations.featherPlaySec, 3.6, 28.8),
+    tvWatchSec: readNum(dur, 'tvWatchSec', def.durations.tvWatchSec, 6.0, 45.0),
+    sofaGamingSec: readNum(dur, 'sofaGamingSec', def.durations.sofaGamingSec, 6.0, 45.0),
   };
 
   cfg.probabilities = {

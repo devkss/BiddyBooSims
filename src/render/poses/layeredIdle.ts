@@ -58,6 +58,15 @@ const HUMAN_PRECISION_ACTIONS = new Set([
   'reach_high_cupboard',
   'reach_low_cupboard',
   'pc_typing',
+  'groom_beard',
+  'scratch_head',
+  'clean_glasses',
+  'scratch_bum',
+  'cough',
+  'watch_tv',
+  'sofa_game_racing',
+  'sofa_game_fps',
+  'sofa_game_poker',
 ]);
 
 const QUADRUPED_LOCKED_ACTIONS = new Set([

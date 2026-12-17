@@ -76,7 +76,9 @@ export type SoundEffectId =
   | 'liquid_pour'
   | 'pan_sizzle'
   | 'cutlery_clink'
-  | 'dish_wash';
+  | 'dish_wash'
+  | 'cough'
+  | 'tv_click';
 
 const MIN_INTERVAL_MS: Partial<Record<SoundEffectId, number>> = {
   meow_rani: 650,
@@ -555,6 +557,12 @@ export class SoundEngine {
         break;
       case 'dish_wash':
         this.synthDishWash(ctx, t);
+        break;
+      case 'cough':
+        this.synthCough(ctx, t);
+        break;
+      case 'tv_click':
+        this.synthTvClick(ctx, t);
         break;
     }
   }
@@ -2039,5 +2047,42 @@ export class SoundEngine {
       noise.stop(nt + 0.22);
     }
     this.synthCutleryClink(ctx, t + 0.42);
+  }
+
+  /** Realistic soft double throat-cough burst for Kandy's occasional cough micro-idle. */
+  private synthCough(ctx: AudioContext, t: number): void {
+    if (!this.noiseBuffer) return;
+    for (const offset of [0, 0.34]) {
+      const nt = t + offset;
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(520, nt);
+      bp.frequency.exponentialRampToValueAtTime(240, nt + 0.14);
+      bp.Q.setValueAtTime(2.2, nt);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, nt);
+      g.gain.linearRampToValueAtTime(0.11 * this.masterGain, nt + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, nt + 0.16);
+      noise.connect(bp).connect(g).connect(this.getOutputNode(ctx));
+      noise.start(nt);
+      noise.stop(nt + 0.18);
+    }
+  }
+
+  /** Crisp soft TV remote button click / channel zap chirp. */
+  private synthTvClick(ctx: AudioContext, t: number): void {
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(980, t);
+    osc.frequency.exponentialRampToValueAtTime(1420, t + 0.045);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.055 * this.masterGain, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.055);
+    osc.connect(g).connect(this.getOutputNode(ctx));
+    osc.start(t);
+    osc.stop(t + 0.06);
   }
 }

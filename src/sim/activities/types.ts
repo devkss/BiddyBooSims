@@ -16,6 +16,11 @@ import type {
   MirrorGiggleWitnessId,
 } from '../../dialogue/routineComments';
 import type { CarriedPropKind } from '../../render/CharacterRig';
+import type {
+  SofaGameKind,
+  TvChannelKind,
+  TvScreenMode,
+} from '../../render/screens/AnimatedScreenController';
 import { AgentLeaseManager } from '../AgentLeaseManager';
 import type { OutdoorSeatId } from './OutdoorWorldGraph';
 import type { CharacterAgent } from '../CharacterAgent';
@@ -276,6 +281,15 @@ export type OutdoorGardenChasePhase =
   | 'pushing_in';
 
 export type PhoneScrollPhase = 'idle' | 'pull_out' | 'scrolling' | 'put_away';
+export type TvWatchPhase = 'idle' | 'to_sofa' | 'watching';
+export type SofaGamingPhase = 'idle' | 'to_sofa' | 'playing';
+export type HumanQuirkKind =
+  | 'groom_beard'
+  | 'scratch_head'
+  | 'clean_glasses'
+  | 'scratch_bum'
+  | 'cough';
+export type HumanQuirkPhase = 'idle' | 'performing';
 export type PhoneScrollMode = 'auto' | 'sit' | 'stroll';
 export type PhoneScrollTopic =
   | 'ai_news'
@@ -1063,6 +1077,34 @@ export class ActivityState {
   featherWandLastRoundBanter = -1;
   featherWandHardTimeout = 0;
   featherWandPreferredCatId: FeatherWandCatId | null = null;
+
+  // V2.60 Living Room Wall TV Channels, 2P-Ready Sofa Console Gaming & Human Micro-Idle Quirks!
+  tvPowerMode: TvScreenMode = 'sports';
+  tvWatchPhase: TvWatchPhase = 'idle';
+  tvWatchChannel: TvChannelKind = 'sports';
+  tvWatchTimer = 0;
+  tvWatchHardTimeout = 0;
+  tvWatchCooldown = 46;
+  tvWatchChatterTimer = 0;
+  tvWatchAgent: CharacterAgent | null = null;
+  tvWatchPetReacted = false;
+
+  sofaGamingPhase: SofaGamingPhase = 'idle';
+  sofaGamingKind: SofaGameKind = 'game_racing';
+  sofaGamingTimer = 0;
+  sofaGamingHardTimeout = 0;
+  sofaGamingCooldown = 62;
+  sofaGamingChatterTimer = 0;
+  sofaGamingPlayer1: CharacterAgent | null = null;
+  sofaGamingPlayer2: CharacterAgent | null = null;
+  sofaGamingPetReacted = false;
+
+  humanQuirkPhase: HumanQuirkPhase = 'idle';
+  humanQuirkKind: HumanQuirkKind | null = null;
+  humanQuirkAgent: CharacterAgent | null = null;
+  humanQuirkTimer = 0;
+  humanQuirkCooldown = 22;
+  humanQuirkSoundPlayed = false;
   featherWandForceRaniAccept: boolean | undefined = undefined;
 
   /** Returns true if `agentId` is currently holding/waving or playing with the Cat Feather Stick Toy. */
@@ -1141,6 +1183,9 @@ export class ActivityState {
     this.vrCooldown = Math.max(this.vrCooldown, b + 12.6);
     this.raniSwatCooldown = Math.max(this.raniSwatCooldown, b + 13.0);
     this.featherWandCooldown = Math.max(this.featherWandCooldown, b + 13.5);
+    this.tvWatchCooldown = Math.max(this.tvWatchCooldown, b + 14.0);
+    this.sofaGamingCooldown = Math.max(this.sofaGamingCooldown, b + 14.5);
+    this.humanQuirkCooldown = Math.max(this.humanQuirkCooldown, b + 4.5);
   }
 
   getAutoCooldownSnapshot(): Record<string, number> {
@@ -1172,6 +1217,9 @@ export class ActivityState {
       vrGameplay: this.vrCooldown,
       raniSwatMilo: this.raniSwatCooldown,
       featherWand: this.featherWandCooldown,
+      tvWatch: this.tvWatchCooldown,
+      sofaGaming: this.sofaGamingCooldown,
+      humanQuirks: this.humanQuirkCooldown,
     };
   }
 
@@ -1204,6 +1252,9 @@ export class ActivityState {
     this.vrCooldown = 0;
     this.raniSwatCooldown = 0;
     this.featherWandCooldown = 0;
+    this.tvWatchCooldown = 0;
+    this.sofaGamingCooldown = 0;
+    this.humanQuirkCooldown = 0;
   }
 
   /** Live phase snapshot for every household routine (powers Test Harness live monitor). */
@@ -1274,6 +1325,18 @@ export class ActivityState {
       featherWand:
         this.featherWandPhase !== 'idle'
           ? `${this.featherWandPhase}(${this.featherWandHolderId ?? '?'}->${this.featherWandCatId ?? '?'})`
+          : 'idle',
+      tvWatch:
+        this.tvWatchPhase !== 'idle'
+          ? `${this.tvWatchPhase}(${this.tvWatchChannel})`
+          : 'idle',
+      sofaGaming:
+        this.sofaGamingPhase !== 'idle'
+          ? `${this.sofaGamingPhase}(${this.sofaGamingKind}${this.sofaGamingPlayer2 ? ':2P' : ':1P'})`
+          : 'idle',
+      humanQuirks:
+        this.humanQuirkPhase !== 'idle'
+          ? `${this.humanQuirkPhase}(${this.humanQuirkKind ?? '?'})`
           : 'idle',
     };
   }
@@ -1387,4 +1450,11 @@ export interface ActivityHost {
     callbacks?: ActivityCallbacks,
     grid?: NavGrid
   ): void;
+  teardownTvWatch(grid?: NavGrid, allAgents?: readonly CharacterAgent[], vacateSeat?: boolean): void;
+  teardownSofaGaming(
+    grid?: NavGrid,
+    allAgents?: readonly CharacterAgent[],
+    vacateSeat?: boolean
+  ): void;
+  teardownHumanQuirk(): void;
 }

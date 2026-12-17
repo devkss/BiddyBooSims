@@ -200,6 +200,9 @@ export class RaniSwatMiloModule {
     if (s.arcadePhase !== 'idle' && (s.arcadePlayer1 === kandy || s.arcadePlayer2 === kandy)) return false;
     if (s.readingPhase !== 'idle' && s.readingAgent === kandy) return false;
     if (s.phoneScrollPhase !== 'idle' || s.vrPhase !== 'idle') return false;
+    if (s.tvWatchPhase !== 'idle' && s.tvWatchAgent === kandy) return false;
+    if (s.sofaGamingPhase !== 'idle' && (s.sofaGamingPlayer1 === kandy || s.sofaGamingPlayer2 === kandy)) return false;
+    if (s.humanQuirkPhase !== 'idle' && s.humanQuirkAgent === kandy) return false;
     if (s.rajaTpPhase === 'kandy_to_mess' || s.rajaTpPhase === 'kandy_cleaning') return false;
     if (s.bellyPhase !== 'idle' && s.bellyHelperId === 'kandy') return false;
     if (s.guardPhase !== 'idle' && s.guardThief?.id === 'kandy') return false;

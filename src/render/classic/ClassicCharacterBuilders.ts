@@ -1030,6 +1030,9 @@ class ClassicCharacterBuilder {
       bridge.position.set(0, 0.228, 0.136);
       glassesGroup.add(bridge);
       head.add(glassesGroup);
+      if (palette.glasses === 'rect') {
+        this.kandyClassicGlassesGroup = glassesGroup;
+      }
     }
 
     // Articulated Arms

@@ -38,11 +38,17 @@ import {
 } from './models/breakfastAndSinkProps';
 import { buildMjolnirHandheldMesh } from './models/marvelCollectorFurniture';
 import {
+  buildGameControllerMesh,
+  buildHandheldGlassesMesh,
   buildMetaQuestControllerMesh,
   buildMetaQuestHeadsetMesh,
   buildSmartphoneMesh,
 } from './models/gamingTechProps';
-import { applyHumanActionPose, type HumanPoseContext } from './poses';
+import {
+  applyHumanActionPose,
+  isGlassesInHandDuringClean,
+  type HumanPoseContext,
+} from './poses';
 import { evaluateHumanLayeredIdle } from './poses/layeredIdle';
 
 export type StandardHumanoidBoneName =
@@ -435,6 +441,9 @@ export class HumanoidGlbAdapter {
   private heldLeftVrCtrl: THREE.Group | null = null;
   private heldRightVrCtrl: THREE.Group | null = null;
   private heldFeatherWand: THREE.Group | null = null;
+  private heldGlassesProp: THREE.Group | null = null;
+  private heldGamepadP1: THREE.Group | null = null;
+  private heldGamepadP2: THREE.Group | null = null;
   private readonly cigRestQuat = new THREE.Quaternion().setFromEuler(
     new THREE.Euler(0.35, -0.22, 0.2, 'XYZ')
   );
@@ -447,6 +456,7 @@ export class HumanoidGlbAdapter {
   private thorCapePivot: THREE.Group | null = null;
   private thorHeadGroup: THREE.Group | null = null;
   private headwearMeshes: THREE.Object3D[] = [];
+  private builtInGlassesMeshes: THREE.Object3D[] = [];
   private hasBuiltInGlasses = false;
   private readonly showDefaultGlasses: boolean;
   private glassesGroup: THREE.Group | null = null;
@@ -559,6 +569,7 @@ export class HumanoidGlbAdapter {
         }
         if (obj.name.toLowerCase().includes('glasses')) {
           this.hasBuiltInGlasses = true;
+          this.builtInGlassesMeshes.push(obj);
         }
         if (
           !this.isFullCostumeModel &&
@@ -1468,6 +1479,25 @@ export class HumanoidGlbAdapter {
       featherWand.visible = false;
       anchor.add(featherWand);
       this.heldFeatherWand = featherWand;
+
+      // 10. V2.60 Held Wireless Console Game Controllers (P1 White/Cyan & P2 Midnight/Amber for 2P Sofa Gaming!)
+      const padP1 = buildGameControllerMesh('white');
+      padP1.name = 'GlbKandy_GamepadP1';
+      padP1.position.set(0.056, 0.012, 0.036);
+      padP1.rotation.set(-0.28, Math.PI, -0.38);
+      padP1.scale.setScalar(1.06);
+      padP1.visible = false;
+      anchor.add(padP1);
+      this.heldGamepadP1 = padP1;
+
+      const padP2 = buildGameControllerMesh('midnight');
+      padP2.name = 'GlbKandy_GamepadP2';
+      padP2.position.set(0.056, 0.012, 0.036);
+      padP2.rotation.set(-0.28, Math.PI, -0.38);
+      padP2.scale.setScalar(1.06);
+      padP2.visible = false;
+      anchor.add(padP2);
+      this.heldGamepadP2 = padP2;
     }
 
     // ---- LEFT HAND PROP (Toilet Paper during toilet_wipe) ----
@@ -1582,6 +1612,15 @@ export class HumanoidGlbAdapter {
       leftVrCtrl.visible = false;
       leftAnchor.add(leftVrCtrl);
       this.heldLeftVrCtrl = leftVrCtrl;
+
+      // V2.60 Held Eyeglasses prop shown in LeftHand while wiping lenses during `clean_glasses`!
+      const heldGlasses = buildHandheldGlassesMesh();
+      heldGlasses.name = 'GlbKandy_HeldGlassesClean';
+      heldGlasses.position.set(-0.048, 0.018, 0.042);
+      heldGlasses.rotation.set(0.28, 0.16, -0.1);
+      heldGlasses.visible = false;
+      leftAnchor.add(heldGlasses);
+      this.heldGlassesProp = heldGlasses;
     }
 
     // ---- SKIN-MATCHED UNDERWEAR, BARE 3D LEGS & BUNCHED ANKLE TROUSER CUFFS (Toilet Trousers-Down on 3D Avaturn Kandy!) ----
@@ -2323,15 +2362,38 @@ export class HumanoidGlbAdapter {
       (p.kandyAction === 'vr_take_off' && p.kandyActionElapsed < 0.35) ||
       (p.kandyAction === 'none' &&
         (p.carriedItem === 'vr_controllers' || p.carriedItem === 'vr_gear'));
+    const glassesInHand =
+      p.kandyAction === 'clean_glasses' &&
+      !vrHeadsetWorn &&
+      !p.isThorCostume &&
+      isGlassesInHandDuringClean(p.kandyActionElapsed);
     if (this.wornVrHeadset) {
       this.wornVrHeadset.visible = vrHeadsetWorn && !p.isThorCostume;
+    }
+    for (const gm of this.builtInGlassesMeshes) {
+      gm.visible = !vrHeadsetWorn && !glassesInHand && !p.isThorCostume;
     }
     if (this.glassesGroup) {
       this.glassesGroup.visible =
         this.showDefaultGlasses &&
         !this.hasBuiltInGlasses &&
         !this.isFullCostumeModel &&
-        !vrHeadsetWorn;
+        !vrHeadsetWorn &&
+        !glassesInHand;
+    }
+    if (this.heldGlassesProp) {
+      this.heldGlassesProp.visible = glassesInHand;
+    }
+    const isSofaGameAction =
+      p.kandyAction === 'sofa_game_racing' ||
+      p.kandyAction === 'sofa_game_fps' ||
+      p.kandyAction === 'sofa_game_poker';
+    if (this.heldGamepadP1) {
+      this.heldGamepadP1.visible =
+        p.carriedItem === 'gamepad_p1' || (isSofaGameAction && p.carriedItem !== 'gamepad_p2');
+    }
+    if (this.heldGamepadP2) {
+      this.heldGamepadP2.visible = p.carriedItem === 'gamepad_p2';
     }
     if (this.heldLeftVrHeadset) {
       this.heldLeftVrHeadset.visible = vrHeadsetCarried;

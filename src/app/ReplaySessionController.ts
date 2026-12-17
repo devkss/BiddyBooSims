@@ -11,6 +11,7 @@ import {
   setMiloBlanketMode,
 } from '../render/models/householdProps';
 import type { BuildModeTool } from '../render/BuildModeTool';
+import type { AnimatedScreenController } from '../render/screens/AnimatedScreenController';
 import type { ActorRegistry } from '../sim/ActorRegistry';
 import type { CharacterAgent } from '../sim/CharacterAgent';
 import { isHumanSeatedAtNearbyPcDesk } from '../sim/pcDeskHelper';
@@ -51,6 +52,7 @@ export interface ReplaySessionDeps {
   agentsById: Record<HouseholdCharacterId, CharacterAgent>;
   gingerAgent: CharacterAgent;
   actorRegistry?: ActorRegistry;
+  screenController?: AnimatedScreenController;
   liveVfxState: ReplayVfxSnapshot;
 }
 
@@ -262,6 +264,7 @@ export class ReplaySessionController {
 
     cameraRig.update(dt);
     dollhouse.update(this.playingReplay ? dt * this.playbackRate : 0, cameraRig.camera);
+    this.deps.screenController?.update(this.playingReplay ? dt * this.playbackRate : 0);
     const replayCutawayProps = propManager.getAll?.().map((p) => {
       const snap = frame?.props.find((s) => s.id === p.id);
       return snap
@@ -424,6 +427,14 @@ export class ReplaySessionController {
       }
     );
     dollhouse.setDirtySinkVFX(vfx.dirtySinkVfx ?? { items: [], washing: false });
+    if (this.deps.screenController) {
+      this.deps.screenController.setTvMode(
+        vfx.tvScreenMode ?? 'sports',
+        Boolean(vfx.tvTwoPlayer)
+      );
+      this.deps.screenController.setArcadeMode(vfx.arcadeScreenMode ?? 'attract');
+      this.deps.screenController.setPcMode(vfx.pcScreenMode ?? 'screensaver');
+    }
     dollhouse.setPoliceLightState(vfx.policeLightActive, vfx.policeLightPos);
     if (!isLiveRestore) {
       dollhouse.setBmwRoofReplayPose(vfx.bmwRoofProgress);
@@ -561,9 +572,12 @@ export class ReplaySessionController {
       const rigForSnap =
         this.deps.actorRegistry?.get(agent.id)?.rig ??
         this.deps.rigs.get(agent.id as HouseholdCharacterId);
-      const effectiveKandyAction = isHumanSeatedAtNearbyPcDesk(agent, this.deps.worldRegistry)
-        ? 'pc_typing'
-        : agent.kandyAction;
+      const effectiveKandyAction =
+        agent.kandyAction !== 'none'
+          ? agent.kandyAction
+          : isHumanSeatedAtNearbyPcDesk(agent, this.deps.worldRegistry)
+            ? 'pc_typing'
+            : 'none';
       return {
         id: agent.id as ReplayAgentSnapshot['id'],
         visible,
@@ -695,6 +709,9 @@ export class ReplaySessionController {
             }
           : undefined,
         bmwRoofProgress: this.deps.dollhouse.getBmwRoofProgress(),
+        tvScreenMode: liveVfxState.tvScreenMode,
+        tvTwoPlayer: liveVfxState.tvTwoPlayer,
+        arcadeScreenMode: liveVfxState.arcadeScreenMode,
       },
     };
   }

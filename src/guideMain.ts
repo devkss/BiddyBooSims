@@ -429,7 +429,40 @@ const BEHAVIORS_DATA: readonly BehaviorCardData[] = [
     description:
       'Step up to the East Wall 2-player upright arcade cabinet (solo or side-by-side with another human), work the joysticks & buttons, and celebrate New High Scores with arms-up cheers or groan on Game Over!',
     manualTrigger: 'Click the East Wall Arcade Machine (1P or 2P) or right-click Kandy pill → Play Arcade Machine.',
-    specialRule: 'CRT screen intentionally left dark/blank until the dedicated TV, Monitor & Arcade screen pass.',
+    specialRule: 'V2.60 live 6Hz CRT screen cycles Attract Mode, active Pixel Space-Shooter gameplay, flashing NEW HIGH SCORE, and GAME OVER with 0 added PointLights!',
+  },
+  {
+    id: 'watch_live_tv',
+    icon: '📺',
+    title: 'Living Room Live TV (5 Channels)',
+    category: 'Kandy Routine',
+    actors: ['kandy', 'rani', 'raja', 'billie', 'milo'],
+    description:
+      'Relax on the Navy Sofa or Armchair switching the North Wall TV across 5 live 6Hz animated channels — Sports (Man Utd match!), Breaking News, Films, TV Series, and Comedy — complete with channel-click SFX and live pet reactions!',
+    manualTrigger: 'Click the North Wall TV directly, click the Navy Sofa, or right-click Kandy’s pill → Watch TV.',
+    specialRule: 'Works for Kandy and future human visitors; synced live into the 60s 3D DVR Instant Replay buffer!',
+  },
+  {
+    id: 'sofa_console_gaming',
+    icon: '🎮',
+    title: 'Sofa Console Video Gaming (1P / 2P)',
+    category: 'Kandy Routine',
+    actors: ['kandy', 'rani', 'raja', 'billie', 'milo'],
+    description:
+      'Pick up the white/cyan P1 wireless controller (and midnight/amber P2 controller when visitors join!) to play Car Racing (lean steering!), Call of Duty FPS (focused aim & recoil!), or Poker Night (card peek & fist-pump!) live on the Living Room Wall TV!',
+    manualTrigger: 'Click the North Wall TV or Navy Sofa, or right-click Kandy’s pill → Play Video Games.',
+    specialRule: 'Engineered from day one for 2-player side-by-side Sofa co-op/versus with a P1/P2 split HUD!',
+  },
+  {
+    id: 'human_micro_quirks',
+    icon: '🧔',
+    title: 'Human Micro-Idle Quirks (Beard, Head, Glasses, Bum, Cough)',
+    category: 'Kandy Routine',
+    actors: ['kandy'],
+    description:
+      'Between routines (or seated at the PC Desk!), Kandy naturally strokes his beard while thinking, scratches his head, lifts his real 3D glasses OFF his face to polish both lenses and inspect them before slipping them back on, sneaks a cheeky discreet bum scratch with guilty left-right glances, or coughs into his bent hand!',
+    manualTrigger: 'Autonomous when standing idle or seated at the PC Desk, or right-click Kandy’s pill → Quick Quirk.',
+    specialRule: 'Respects character traits automatically — beard grooming only triggers on bearded humans, and Gavin’s dark shades never come off!',
   },
   {
     id: 'resumable_reading',

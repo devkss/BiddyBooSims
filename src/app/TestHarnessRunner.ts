@@ -1274,6 +1274,31 @@ export class TestHarnessRunner {
             { allowNapping: true }
           );
         break;
+      case 'tvWatch':
+        ok = d.activityDirector.triggerWatchTv(
+          d.navGrid,
+          d.worldRegistry,
+          d.activityAgents,
+          d.agents,
+          d.activityCallbacks
+        );
+        break;
+      case 'sofaGaming':
+        ok = d.activityDirector.triggerSofaGaming(
+          d.navGrid,
+          d.worldRegistry,
+          d.activityAgents,
+          d.agents,
+          d.activityCallbacks
+        );
+        break;
+      case 'humanQuirks':
+        ok = d.activityDirector.triggerHumanQuirk(
+          d.worldRegistry,
+          d.activityAgents,
+          d.activityCallbacks
+        );
+        break;
       case 'ambientChat':
         ok = d.triggerChat();
         break;

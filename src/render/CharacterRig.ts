@@ -25,10 +25,13 @@ import {
 } from './models/householdProps';
 import { buildOpenBookMesh, type BookGenre } from './models/arcadeAndBookshelf';
 import {
+  buildGameControllerMesh,
+  buildHandheldGlassesMesh,
   buildMetaQuestControllerMesh,
   buildMetaQuestHeadsetMesh,
   buildSmartphoneMesh,
 } from './models/gamingTechProps';
+import { isGlassesInHandDuringClean } from './poses';
 import {
   evaluateHumanLayeredIdle,
   evaluateQuadrupedLayeredIdle,
@@ -98,7 +101,9 @@ export type CarriedPropKind =
   | 'smartphone'
   | 'vr_gear'
   | 'vr_controllers'
-  | 'feather_wand';
+  | 'feather_wand'
+  | 'gamepad_p1'
+  | 'gamepad_p2';
 export type KandyRoutineAction =
   | 'none'
   | 'pull_trousers_down'
@@ -132,7 +137,16 @@ export type KandyRoutineAction =
   | 'vr_play'
   | 'vr_take_off'
   | 'feather_tease'
-  | 'pc_typing';
+  | 'pc_typing'
+  | 'groom_beard'
+  | 'scratch_head'
+  | 'clean_glasses'
+  | 'scratch_bum'
+  | 'cough'
+  | 'watch_tv'
+  | 'sofa_game_racing'
+  | 'sofa_game_fps'
+  | 'sofa_game_poker';
 export type MiloRoutineAction =
   | 'none'
   | 'teddy_hump'
@@ -204,6 +218,15 @@ export const ALL_ACTIVITY_STATES: readonly AgentActivityState[] = [
 export const ALL_KANDY_ACTIONS: readonly KandyRoutineAction[] = [
   'none',
   'pc_typing',
+  'watch_tv',
+  'sofa_game_racing',
+  'sofa_game_fps',
+  'sofa_game_poker',
+  'groom_beard',
+  'scratch_head',
+  'clean_glasses',
+  'scratch_bum',
+  'cough',
   'pull_trousers_down',
   'toilet_sit',
   'toilet_wipe',
@@ -273,6 +296,8 @@ export const ALL_MILO_ACTIONS: readonly MiloRoutineAction[] = [
 
 export const ALL_CARRIED_PROPS: readonly CarriedPropKind[] = [
   'none',
+  'gamepad_p1',
+  'gamepad_p2',
   'feather_wand',
   'smartphone',
   'vr_gear',
@@ -480,6 +505,9 @@ export class CharacterRig {
   private kandyHeldLeftVrCtrl: THREE.Group | null = null;
   private kandyHeldRightVrCtrl: THREE.Group | null = null;
   private kandyHeldFeatherWand: THREE.Group | null = null;
+  private kandyClassicHeldGlasses: THREE.Group | null = null;
+  private kandyClassicGamepadP1: THREE.Group | null = null;
+  private kandyClassicGamepadP2: THREE.Group | null = null;
   private miloClassicHeldFeatherWand: THREE.Group | null = null;
   private readonly classicCigRestQuat = new THREE.Quaternion().setFromEuler(
     new THREE.Euler(1.374, 0.321, -0.019, 'XYZ')
@@ -1027,8 +1055,57 @@ export class CharacterRig {
       (this.kandyAction === 'none' &&
         (this.carriedItem === 'vr_controllers' || this.carriedItem === 'vr_gear'));
 
+    const classicGlassesInHand =
+      this.kandyAction === 'clean_glasses' &&
+      !classicVrWorn &&
+      !this.isThorCostume &&
+      isGlassesInHandDuringClean(this.kandyActionElapsed);
     if (this.kandyClassicGlassesGroup) {
-      this.kandyClassicGlassesGroup.visible = !classicVrWorn && !this.isThorCostume;
+      this.kandyClassicGlassesGroup.visible =
+        !classicVrWorn && !classicGlassesInHand && !this.isThorCostume;
+    }
+    if (this.kandyArmRFore && classicGlassesInHand && !this.kandyClassicHeldGlasses) {
+      const heldG = buildHandheldGlassesMesh();
+      heldG.name = 'ClassicKandy_HeldGlassesClean';
+      heldG.position.set(-0.04, -0.25, 0.045);
+      heldG.scale.setScalar(1.35);
+      this.kandyArmRFore.add(heldG);
+      this.kandyClassicHeldGlasses = heldG;
+    }
+    if (this.kandyClassicHeldGlasses) {
+      this.kandyClassicHeldGlasses.visible = classicGlassesInHand;
+    }
+    const classicSofaGaming =
+      this.kandyAction === 'sofa_game_racing' ||
+      this.kandyAction === 'sofa_game_fps' ||
+      this.kandyAction === 'sofa_game_poker';
+    const wantPadP1 =
+      this.carriedItem === 'gamepad_p1' ||
+      (classicSofaGaming && this.carriedItem !== 'gamepad_p2');
+    const wantPadP2 = this.carriedItem === 'gamepad_p2';
+    if (this.kandyArmLFore && wantPadP1 && !this.kandyClassicGamepadP1) {
+      const p1 = buildGameControllerMesh('white');
+      p1.name = 'ClassicKandy_GamepadP1';
+      p1.position.set(0.08, -0.24, 0.06);
+      p1.rotation.set(Math.PI / 2 - 0.18, Math.PI, 0);
+      p1.scale.setScalar(1.12);
+      this.kandyArmLFore.add(p1);
+      this.kandyClassicGamepadP1 = p1;
+    }
+    if (this.kandyClassicGamepadP1) {
+      this.kandyClassicGamepadP1.visible = wantPadP1;
+    }
+    if (this.kandyArmLFore && wantPadP2 && !this.kandyClassicGamepadP2) {
+      const p2 = buildGameControllerMesh('midnight');
+      p2.name = 'ClassicKandy_GamepadP2';
+      p2.position.set(0.08, -0.24, 0.06);
+      p2.rotation.set(Math.PI / 2 - 0.18, Math.PI, 0);
+      p2.scale.setScalar(1.12);
+      this.kandyArmLFore.add(p2);
+      this.kandyClassicGamepadP2 = p2;
+    }
+    if (this.kandyClassicGamepadP2) {
+      this.kandyClassicGamepadP2.visible = wantPadP2;
     }
 
     if (this.kandyHead && classicVrWorn && !this.kandyWornVrHeadset) {
@@ -2410,6 +2487,136 @@ export class CharacterRig {
             -0.06 - mousePhase * 0.06
           );
           this.kandyArmLFore.rotation.set(-0.92 + keyR, -mouseSweep * 0.7, -0.12);
+        } else if (this.kandyAction === 'groom_beard') {
+          const u = (t % 4.2) / 4.2;
+          const lift = u < 0.16 ? u / 0.16 : u < 0.82 ? 1 : (1 - u) / 0.18;
+          const stroke = u >= 0.16 && u < 0.82 ? Math.sin(((u - 0.16) / 0.66) * Math.PI * 5) : 0;
+          if (this.kandyHead) {
+            this.kandyHead.rotation.set(0.1 * lift, -0.08 * lift, -0.06 * lift);
+          }
+          // Anatomical right arm (`kandyArmLUpper`, -X) strokes chin/beard thoughtfully
+          this.kandyArmLUpper.rotation.set(-1.12 * lift, 0, -0.26 * lift);
+          this.kandyArmLFore.rotation.set((-1.55 + stroke * 0.18) * lift, 0, 0.36 * lift);
+        } else if (this.kandyAction === 'scratch_head') {
+          const u = (t % 3.4) / 3.4;
+          const lift = u < 0.18 ? u / 0.18 : u < 0.8 ? 1 : (1 - u) / 0.2;
+          const rub = u >= 0.18 && u < 0.8 ? Math.sin(t * 16) : 0;
+          if (this.kandyHead) {
+            this.kandyHead.rotation.set(0.06 * lift, 0.1 * lift, (-0.14 + rub * 0.03) * lift);
+          }
+          this.kandyArmLUpper.rotation.set((-1.85 + rub * 0.06) * lift, 0, -0.58 * lift);
+          this.kandyArmLFore.rotation.set((-1.65 + rub * 0.12) * lift, 0, 0.56 * lift);
+        } else if (this.kandyAction === 'clean_glasses') {
+          const u = (t % 5.6) / 5.6;
+          if (u < 0.18) {
+            const a = Math.sin(Math.min(1, Math.max(0, u / 0.18)) * Math.PI * 0.5);
+            this.kandyArmLUpper.rotation.set(-1.45 * a, 0, -0.34 * a);
+            this.kandyArmLFore.rotation.set(-1.42 * a, 0, 0.34 * a);
+            this.kandyArmRUpper.rotation.set(-1.45 * a, 0, 0.34 * a);
+            this.kandyArmRFore.rotation.set(-1.42 * a, 0, -0.34 * a);
+          } else if (u < 0.64) {
+            const settle = Math.min(1, (u - 0.18) / 0.08);
+            const wipe = Math.sin(t * 14.5) * 0.18;
+            if (this.kandyHead) this.kandyHead.rotation.set(0.28 * settle, 0, 0);
+            this.kandyArmRUpper.rotation.set(
+              THREE.MathUtils.lerp(-1.45, -0.62, settle),
+              0,
+              THREE.MathUtils.lerp(0.34, 0.16, settle)
+            );
+            this.kandyArmRFore.rotation.set(
+              THREE.MathUtils.lerp(-1.42, -1.05, settle),
+              0,
+              THREE.MathUtils.lerp(-0.34, -0.32, settle)
+            );
+            this.kandyArmLUpper.rotation.set(
+              THREE.MathUtils.lerp(-1.45, -0.62 + wipe * 0.4, settle),
+              0,
+              THREE.MathUtils.lerp(-0.34, -0.16, settle)
+            );
+            this.kandyArmLFore.rotation.set(
+              THREE.MathUtils.lerp(-1.42, -1.08 + wipe, settle),
+              0,
+              THREE.MathUtils.lerp(0.34, 0.38, settle)
+            );
+          } else if (u < 0.8) {
+            const raise = Math.min(1, (u - 0.64) / 0.07);
+            if (this.kandyHead) this.kandyHead.rotation.set(THREE.MathUtils.lerp(0.28, -0.08, raise), Math.sin(t * 4) * 0.14, 0);
+            this.kandyArmRUpper.rotation.set(THREE.MathUtils.lerp(-0.62, -1.05, raise), 0, THREE.MathUtils.lerp(0.16, 0.12, raise));
+            this.kandyArmRFore.rotation.set(THREE.MathUtils.lerp(-1.05, -1.25, raise), 0, THREE.MathUtils.lerp(-0.32, -0.22, raise));
+            this.kandyArmLUpper.rotation.set(THREE.MathUtils.lerp(-0.62, -0.28, raise), 0, THREE.MathUtils.lerp(-0.16, -0.08, raise));
+            this.kandyArmLFore.rotation.set(THREE.MathUtils.lerp(-1.08, -0.52, raise), 0, THREE.MathUtils.lerp(0.38, 0.08, raise));
+          } else {
+            const p = (u - 0.8) / 0.2;
+            if (p < 0.38) {
+              const up = Math.sin((p / 0.38) * Math.PI * 0.5);
+              this.kandyArmRUpper.rotation.set(THREE.MathUtils.lerp(-1.05, -1.45, up), 0, THREE.MathUtils.lerp(0.12, 0.34, up));
+              this.kandyArmRFore.rotation.set(THREE.MathUtils.lerp(-1.25, -1.42, up), 0, THREE.MathUtils.lerp(-0.22, -0.34, up));
+              this.kandyArmLUpper.rotation.set(THREE.MathUtils.lerp(-0.28, -1.45, up), 0, THREE.MathUtils.lerp(-0.08, -0.34, up));
+              this.kandyArmLFore.rotation.set(THREE.MathUtils.lerp(-0.52, -1.42, up), 0, THREE.MathUtils.lerp(0.08, 0.34, up));
+            } else {
+              const down = Math.min(1, (p - 0.38) / 0.62);
+              const hold = Math.cos(down * Math.PI * 0.5);
+              this.kandyArmRUpper.rotation.set(-1.45 * hold, 0, 0.34 * hold);
+              this.kandyArmRFore.rotation.set(-1.42 * hold, 0, -0.34 * hold);
+              this.kandyArmLUpper.rotation.set(-1.45 * hold, 0, -0.34 * hold);
+              this.kandyArmLFore.rotation.set(-1.42 * hold, 0, 0.34 * hold);
+            }
+          }
+        } else if (this.kandyAction === 'scratch_bum') {
+          const u = (t % 3.2) / 3.2;
+          const reach = u < 0.2 ? u / 0.2 : u < 0.78 ? 1 : (1 - u) / 0.22;
+          const wiggle = u >= 0.22 && u < 0.76 ? Math.sin(t * 20) : 0;
+          const glance =
+            u < 0.28 ? Math.sin((u / 0.28) * Math.PI) * 0.42 : u < 0.62 ? -Math.sin(((u - 0.28) / 0.34) * Math.PI) * 0.42 : 0;
+          if (this.kandyTorso) this.kandyTorso.rotation.set(0.05 * reach, -0.1 * reach, 0);
+          if (this.kandyHead) this.kandyHead.rotation.set(0.04 * reach, glance, 0);
+          this.kandyArmLUpper.rotation.set((0.55 + wiggle * 0.08) * reach, 0, 0.18 * reach);
+          this.kandyArmLFore.rotation.set((-0.62 + wiggle * 0.16) * reach, 0, 0.28 * reach);
+        } else if (this.kandyAction === 'cough') {
+          const u = (t % 2.6) / 2.6;
+          const lift = u < 0.16 ? u / 0.16 : u < 0.78 ? 1 : (1 - u) / 0.22;
+          const j1 = Math.exp(-Math.pow((u - 0.28) / 0.065, 2));
+          const j2 = Math.exp(-Math.pow((u - 0.56) / 0.075, 2));
+          const jolt = Math.max(j1, j2 * 0.9);
+          if (this.kandyTorso) this.kandyTorso.rotation.set(jolt * 0.22, -0.05 * lift, 0);
+          if (this.kandyHead) this.kandyHead.rotation.set(jolt * 0.2, -0.12 * lift, 0);
+          this.kandyArmLUpper.rotation.set((-1.15 + jolt * 0.15) * lift, 0, -0.24 * lift);
+          this.kandyArmLFore.rotation.set((-1.55 + jolt * 0.12) * lift, 0, 0.44 * lift);
+        } else if (this.kandyAction === 'watch_tv') {
+          const cycle = t % 6.0;
+          const remoteLift = cycle >= 4.2 && cycle < 5.2 ? Math.sin(((cycle - 4.2) / 1.0) * Math.PI) : 0;
+          if (this.kandyTorso) this.kandyTorso.rotation.set(-0.05, 0, Math.sin(t * 0.7) * 0.025);
+          if (this.kandyHead) this.kandyHead.rotation.set(-0.02, Math.sin(t * 0.65) * 0.09, 0);
+          this.kandyArmRUpper.rotation.set(-0.28, 0, 0.14);
+          this.kandyArmRFore.rotation.set(-0.72, 0, -0.12);
+          this.kandyArmLUpper.rotation.set(THREE.MathUtils.lerp(-0.28, -0.88, remoteLift), 0, -0.1);
+          this.kandyArmLFore.rotation.set(THREE.MathUtils.lerp(-0.74, -1.12, remoteLift), 0, 0.14);
+        } else if (this.kandyAction === 'sofa_game_racing') {
+          const steer = Math.sin(t * 1.65);
+          if (this.kandyTorso) this.kandyTorso.rotation.set(0.14, steer * 0.09, steer * 0.16);
+          if (this.kandyHead) this.kandyHead.rotation.set(-0.04, steer * 0.12, steer * 0.14);
+          this.kandyArmLUpper.rotation.set(-0.62 + steer * 0.14, 0, -0.12);
+          this.kandyArmLFore.rotation.set(-1.12 + steer * 0.16, 0, 0.34);
+          this.kandyArmRUpper.rotation.set(-0.62 - steer * 0.14, 0, 0.12);
+          this.kandyArmRFore.rotation.set(-1.12 - steer * 0.16, 0, -0.34);
+        } else if (this.kandyAction === 'sofa_game_fps') {
+          const aim = Math.sin(t * 2.8) * 0.08;
+          const jitter = Math.sin(t * 24) * 0.04;
+          if (this.kandyTorso) this.kandyTorso.rotation.set(0.22, aim * 0.5, 0);
+          if (this.kandyHead) this.kandyHead.rotation.set(-0.14, aim, 0);
+          this.kandyArmLUpper.rotation.set(-0.72 + jitter, 0, -0.14);
+          this.kandyArmLFore.rotation.set(-1.18 + jitter, 0, 0.38);
+          this.kandyArmRUpper.rotation.set(-0.72 - jitter, 0, 0.14);
+          this.kandyArmRFore.rotation.set(-1.18 - jitter, 0, -0.38);
+        } else if (this.kandyAction === 'sofa_game_poker') {
+          const cycle = t % 6.4;
+          const push = cycle >= 4.4 && cycle < 5.6 ? Math.sin(((cycle - 4.4) / 1.2) * Math.PI) : 0;
+          if (this.kandyTorso) this.kandyTorso.rotation.set(THREE.MathUtils.lerp(-0.06, 0.15, push), 0, 0);
+          if (this.kandyHead) this.kandyHead.rotation.set(0, Math.sin(t * 1.05) * 0.14, 0);
+          this.kandyArmLUpper.rotation.set(THREE.MathUtils.lerp(-0.46, -0.68, push), 0, -0.12);
+          this.kandyArmLFore.rotation.set(-1.08, 0, 0.34);
+          this.kandyArmRUpper.rotation.set(THREE.MathUtils.lerp(-0.46, -0.68, push), 0, 0.12);
+          this.kandyArmRFore.rotation.set(-1.08, 0, -0.34);
         } else if (
           this.carriedItem === 'comic_book' ||
           this.carriedItem === 'it_manual' ||
@@ -3497,7 +3704,9 @@ export class CharacterRig {
           item === 'smartphone' ||
           item === 'vr_gear' ||
           item === 'vr_controllers' ||
-          item === 'feather_wand')) ||
+          item === 'feather_wand' ||
+          item === 'gamepad_p1' ||
+          item === 'gamepad_p2')) ||
       (this.characterId === 'milo' && item === 'feather_wand') ||
       (this.descriptor.capabilities.hasBespokeKandyRoutines &&
         (item === 'kettle' ||

@@ -211,6 +211,20 @@ export function buildArcadeMachineMesh(): THREE.Group {
   monitorHousing.rotation.x = -0.18; // Classic gentle upward CRT tilt!
   addBox(monitorHousing, 0.82, 0.54, 0.05, bezelMat, 0, 0, 0);
   addBox(monitorHousing, 0.68, 0.43, 0.025, blankCrtMat, 0, 0.01, 0.022, 'Arcade_BlankCrtScreen');
+  // Live 6 Hz animated CRT surface overlay (hidden until AnimatedScreenController attaches in runtime!)
+  const liveCrtMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    emissive: 0xffffff,
+    emissiveIntensity: 0,
+    roughness: 0.24,
+    metalness: 0.06,
+  });
+  const liveCrtPlane = new THREE.Mesh(new THREE.PlaneGeometry(0.66, 0.41), liveCrtMat);
+  liveCrtPlane.name = 'Arcade_LiveCrtScreen';
+  liveCrtPlane.position.set(0, 0.01, 0.036);
+  liveCrtPlane.visible = false;
+  monitorHousing.add(liveCrtPlane);
+  g.userData.arcadeScreenMesh = liveCrtPlane;
   // Subtle bezel lip strips
   addBox(monitorHousing, 0.72, 0.016, 0.032, cyanTrimMat, 0, -0.22, 0.022);
   addBox(monitorHousing, 0.72, 0.016, 0.032, goldTrimMat, 0, 0.24, 0.022);

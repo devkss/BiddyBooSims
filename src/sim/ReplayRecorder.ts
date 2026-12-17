@@ -1,6 +1,11 @@
 import type { DirtySinkVfxState, KitchenMealVfxState } from './activities/types';
 import type { FloorIndex, Vec3 } from '../config/houseLayout';
 import type {
+  ArcadeScreenMode,
+  TvScreenMode,
+} from '../render/screens/AnimatedScreenController';
+import type { MonitorScreenMode } from '../render/models/pcPedestalDesk';
+import type {
   CarriedPropKind,
   CatRoutineAction,
   CharacterRigId,
@@ -133,6 +138,10 @@ export interface ReplayVfxSnapshot {
   parkedBookRot?: number;
   kitchenMealVfx?: KitchenMealVfxState;
   dirtySinkVfx?: DirtySinkVfxState;
+  tvScreenMode?: TvScreenMode;
+  tvTwoPlayer?: boolean;
+  arcadeScreenMode?: ArcadeScreenMode;
+  pcScreenMode?: MonitorScreenMode;
 }
 
 export interface ReplayFrame {

@@ -532,3 +532,32 @@ export function buildSmartphoneMesh(): THREE.Group {
 
   return g;
 }
+
+/**
+ * Handheld Rectangular Eyeglasses prop held by Kandy (or any bespectacled human)
+ * while wiping lenses during the `clean_glasses` micro-idle quirk (`0` PointLights!).
+ * Origin sits cleanly at the left temple / hinge pinch point so LeftHand grips the frame naturally.
+ */
+export function buildHandheldGlassesMesh(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'Prop_HandheldGlasses';
+  const frameMat = stdMat(0x181512, 0.26, 0.28);
+  const lensMat = new THREE.MeshStandardMaterial({
+    color: 0xe0f2fe,
+    transparent: true,
+    opacity: 0.34,
+    roughness: 0.08,
+    metalness: 0.14,
+  });
+  for (const side of [-1, 1] as const) {
+    addBox(g, 0.054, 0.006, 0.007, frameMat, side * 0.034, 0.017, 0);
+    addBox(g, 0.054, 0.006, 0.007, frameMat, side * 0.034, -0.017, 0);
+    addBox(g, 0.006, 0.038, 0.007, frameMat, side * 0.06, 0, 0);
+    addBox(g, 0.006, 0.038, 0.007, frameMat, side * 0.009, 0, 0);
+    addBox(g, 0.046, 0.028, 0.003, lensMat, side * 0.034, 0, -0.001);
+    // Partially folded temple arms
+    addBox(g, 0.005, 0.005, 0.088, frameMat, side * 0.062, 0.006, -0.044);
+  }
+  addBox(g, 0.018, 0.006, 0.007, frameMat, 0, 0.005, 0);
+  return g;
+}

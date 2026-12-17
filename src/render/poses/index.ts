@@ -1,9 +1,14 @@
 import { HUMAN_BATHROOM_POSES } from './humanBathroomPoses';
 import { HUMAN_KITCHEN_POSES } from './humanKitchenPoses';
 import { HUMAN_LEISURE_POSES } from './humanLeisurePoses';
+import {
+  HUMAN_QUIRK_AND_GAMING_POSES,
+  isGlassesInHandDuringClean,
+} from './humanQuirkAndGamingPoses';
 import type { HumanPoseContext, HumanPoseEvaluator } from './types';
 
 export type { HumanPoseContext, HumanPoseEvaluator } from './types';
+export { isGlassesInHandDuringClean };
 
 /**
  * Modular registry mapping each human `KandyRoutineAction` to its dedicated pose evaluator.
@@ -14,6 +19,7 @@ export const HUMAN_ACTION_POSES: Readonly<Partial<Record<string, HumanPoseEvalua
   ...HUMAN_BATHROOM_POSES,
   ...HUMAN_KITCHEN_POSES,
   ...HUMAN_LEISURE_POSES,
+  ...HUMAN_QUIRK_AND_GAMING_POSES,
 };
 
 /** Evaluates a registered human routine pose, returning true if an evaluator actively posed bones. */

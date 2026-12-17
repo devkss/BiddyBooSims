@@ -76,6 +76,7 @@ import type { RigInspectorController } from './ui/RigInspectorController';
 import type { SimStudioController } from './ui/SimStudioController';
 import type { WallCutawayMode } from './render/WallCutaway';
 import type { DeskMonitorScreenHandle, MonitorScreenMode } from './render/models/pcPedestalDesk';
+import { AnimatedScreenController } from './render/screens/AnimatedScreenController';
 import { computeRoomLookAtYaw, type PeerLookCandidate } from './render/poses/layeredIdle';
 
 // ---------- 1. Renderer & Scene Bootstrap ----------
@@ -328,6 +329,10 @@ const liveVfxState: ReplayVfxSnapshot = {
   parkedBookGenre: null,
   kitchenMealVfx: { counterItems: [], hobPan: 'none', ovenState: 'none', tableItems: [], diningItems: [] },
   dirtySinkVfx: { items: [], washing: false },
+  tvScreenMode: 'sports',
+  tvTwoPlayer: false,
+  arcadeScreenMode: 'attract',
+  pcScreenMode: 'screensaver',
 };
 for (const sceneDef of HAMMER_SCENES) {
   setSceneDirector.registerScene(sceneDef);
@@ -1181,6 +1186,8 @@ let rigInspector: RigInspectorController | null = null;
 let rigInspectorPromise: Promise<RigInspectorController> | null = null;
 let manualPcMonitorMode: MonitorScreenMode | null = null;
 let manualPcMonitorOverrideTimer = 0;
+const screenController = new AnimatedScreenController();
+screenController.attachWallTvScreen(dollhouse.getWallTvScreenMesh());
 
 function getLivePcMonitorHandle(): DeskMonitorScreenHandle | null {
   const pcObj = worldRegistry.getAll().find((o) => o.def.defId === 'pc_pedestal_desk');
@@ -1190,13 +1197,28 @@ function getLivePcMonitorHandle(): DeskMonitorScreenHandle | null {
   return handle ?? null;
 }
 
+function getLiveArcadeScreenMesh(): THREE.Mesh | null {
+  const arcadeObj = worldRegistry.getAll().find((o) => o.def.defId === 'arcade_machine');
+  if (!arcadeObj) return null;
+  const mesh = furnitureMeshes.get(arcadeObj.instanceId);
+  const screen = mesh?.userData?.arcadeScreenMesh as THREE.Mesh | undefined;
+  return screen ?? null;
+}
+
+function syncAnimatedScreenAttachments(): void {
+  screenController.attachWallTvScreen(dollhouse.getWallTvScreenMesh());
+  screenController.attachArcadeScreen(getLiveArcadeScreenMesh());
+  screenController.attachPcMonitor(getLivePcMonitorHandle());
+}
+syncAnimatedScreenAttachments();
+
 function setPcMonitorModeFromUser(mode: MonitorScreenMode): void {
   manualPcMonitorMode = mode;
   manualPcMonitorOverrideTimer = 45;
   const handle = getLivePcMonitorHandle();
   if (handle) {
-    handle.targetFps = 6;
-    handle.setMode(mode);
+    screenController.attachPcMonitor(handle);
+    screenController.setPcMode(mode);
   }
 }
 
@@ -1368,6 +1390,7 @@ replaySession = new ReplaySessionController({
   agentsById: agentById,
   gingerAgent,
   actorRegistry,
+  screenController,
   liveVfxState,
 });
 
@@ -1602,7 +1625,13 @@ function stepLiveSimulation(dt: number, syncVisuals: boolean, snapLive = false):
       rig.setCarriedItem(agent.carriedItem);
       rig.setSmoking(agent.isSmoking);
       rig.setKandyTrousersDown(agent.kandyTrousersDown);
-      rig.setKandyAction(seatedAtPcDesk ? 'pc_typing' : agent.kandyAction);
+      rig.setKandyAction(
+        agent.kandyAction !== 'none'
+          ? agent.kandyAction
+          : seatedAtPcDesk
+            ? 'pc_typing'
+            : 'none'
+      );
       rig.setMiloAction(agent.miloAction);
       rig.setCatAction(agent.catAction);
       rig.setCostume(agent.costume !== 'normal' ? agent.costume : agent.isThor ? 'thor' : 'normal');
@@ -1843,33 +1872,39 @@ function animate(): void {
 
   const dt = rawDt;
 
-  // V2.59 Quick Win: Wire the Pedestal PC Desk's live 6Hz procedural monitor screen (0 extra PointLights!)
-  const pcMonitor = getLivePcMonitorHandle();
-  if (pcMonitor) {
-    pcMonitor.targetFps = 6;
-    const screenDt = simCfg.global.paused ? 0 : dt;
-    if (manualPcMonitorOverrideTimer > 0 && screenDt > 0) {
-      manualPcMonitorOverrideTimer = Math.max(0, manualPcMonitorOverrideTimer - screenDt);
-      if (manualPcMonitorOverrideTimer <= 0) manualPcMonitorMode = null;
-    }
-    let desiredMode: MonitorScreenMode = manualPcMonitorMode ?? 'screensaver';
-    if (!manualPcMonitorMode) {
-      const liveCast = actorRegistry.getActiveAgents();
-      const humanAtPc = liveCast.some(
-        (a) =>
-          isHumanSeatedAtNearbyPcDesk(a, worldRegistry) ||
-          (a.species === 'human' && a.getActiveSlot()?.defId === 'pc_pedestal_desk')
-      );
-      const catAtPc = liveCast.some(
-        (a) => a.species === 'cat' && a.getActiveSlot()?.defId === 'pc_pedestal_desk'
-      );
-      desiredMode = humanAtPc ? 'code_scroll' : catAtPc ? 'pong_live' : 'screensaver';
-    }
-    if (pcMonitor.mode !== desiredMode) {
-      pcMonitor.setMode(desiredMode);
-    }
-    pcMonitor.update(screenDt);
+  // V2.60 Unified 6 Hz Animated Screen Controller (Wall TV + 2P Arcade CRT + PC Monitor — 0 extra PointLights!)
+  const screenDt = simCfg.global.paused ? 0 : dt;
+  screenController.attachArcadeScreen(getLiveArcadeScreenMesh());
+  screenController.attachPcMonitor(getLivePcMonitorHandle());
+  if (manualPcMonitorOverrideTimer > 0 && screenDt > 0) {
+    manualPcMonitorOverrideTimer = Math.max(0, manualPcMonitorOverrideTimer - screenDt);
+    if (manualPcMonitorOverrideTimer <= 0) manualPcMonitorMode = null;
   }
+  let desiredPcMode: MonitorScreenMode = manualPcMonitorMode ?? 'screensaver';
+  if (!manualPcMonitorMode) {
+    const liveCast = actorRegistry.getActiveAgents();
+    const humanAtPc = liveCast.some(
+      (a) =>
+        isHumanSeatedAtNearbyPcDesk(a, worldRegistry) ||
+        (a.species === 'human' && a.getActiveSlot()?.defId === 'pc_pedestal_desk')
+    );
+    const catAtPc = liveCast.some(
+      (a) => a.species === 'cat' && a.getActiveSlot()?.defId === 'pc_pedestal_desk'
+    );
+    desiredPcMode = humanAtPc ? 'code_scroll' : catAtPc ? 'pong_live' : 'screensaver';
+  }
+  const desiredTvMode = activityDirector.tvPowerMode;
+  const desiredTv2P = activityDirector.isTvTwoPlayerActive;
+  const desiredArcadeMode = activityDirector.liveArcadeScreenMode;
+  liveVfxState.tvScreenMode = desiredTvMode;
+  liveVfxState.tvTwoPlayer = desiredTv2P;
+  liveVfxState.arcadeScreenMode = desiredArcadeMode;
+  liveVfxState.pcScreenMode = desiredPcMode;
+
+  screenController.setTvMode(desiredTvMode, desiredTv2P);
+  screenController.setArcadeMode(desiredArcadeMode);
+  screenController.setPcMode(desiredPcMode);
+  screenController.update(screenDt);
 
   // Sync pooled Police Halo strobe light for Officer Billie (always-visible light pool -> zero shader stalls!)
   const policeLightOn = billieAgent.isSecurityMode && billieAgent.costume !== 'security_commander';

@@ -1,7 +1,7 @@
-# BiddyBooSims 3D — Master Project Bible (Living Edition — V2.59)
+# BiddyBooSims 3D — Master Project Bible (Living Edition — V2.60)
 
 > [!NOTE]
-> **Living Document Status (`V2.59`)**: Phases 0, 1, 2, Phase 4, the **Phase 3 Human Visitors Foundation**, ALL **4 Milestones of the Living House Expansion (`V2.50`–`V2.53`)**, **V2.54** (Pose Polish + Lunch & Dinner), **V2.55** (Red Car Removal + Living Room Wireframe Cutaway), **V2.56** (Phone Doom-Scrolling + Meta Quest VR), **V2.57** (Queen Rani Swats Milo + Under-Blanket Cowering + Rescues), **V2.58** (Cat Feather Stick Toy), and **V2.59 (Milestone 1 — In-Admin 🎬 Rig & Action Inspector, Modular Human Pose Library + Smooth `actionBlend`, `LayeredIdleSystem` + Peer Look-At, Live PC Monitor + Seated `pc_typing`, `ObjectMenuRegistry`, and Vite Bundle Chunk Split)** are **built and tested (`37` Vitest suites)**.
+> **Living Document Status (`V2.60`)**: Phases 0, 1, 2, Phase 4, the **Phase 3 Human Visitors Foundation**, ALL **4 Milestones of the Living House Expansion (`V2.50`–`V2.53`)**, **V2.54** (Pose Polish + Lunch & Dinner), **V2.55** (Red Car Removal + Living Room Wireframe Cutaway), **V2.56** (Phone Doom-Scrolling + Meta Quest VR), **V2.57** (Queen Rani Swats Milo + Under-Blanket Cowering + Rescues), **V2.58** (Cat Feather Stick Toy), **V2.59 (M1 — In-Admin 🎬 Rig & Action Inspector, Modular Poses, `LayeredIdleSystem`, Live PC Monitor & Bundle Split)**, and **V2.60 (M2 — 5 Human Micro-Idle Quirks, Unified 6 Hz `AnimatedScreenController` powering Living Room TV + 2P Arcade + PC Monitor, 5 Live TV Channels, 2P-Ready Sofa Console Video Gaming & Pet TV Reactions)** are **built and tested (`38` Vitest suites)**.
 > **Phase 3 (Live Human Visitor Arrivals & Paired Visits)** is next — all structural registries, parametric 3D rigs, sparse replay, sleep bubbles, and chat discovery seams are now live and verified; see Section 3 for the locked-in visitor canon & rules, and see [BEHAVIORS_AND_SCENES.md](BEHAVIORS_AND_SCENES.md) or the interactive **`guide.html`** visual infographic for the complete trigger-by-trigger reference.
 
 ---
@@ -10,7 +10,7 @@
 
 ### Origin & Evolution
 - **Classic Edition (`www.biddyboo.co.uk` — safely parked at `V1.24` in `BiddyBooCoUK`)**: Started as a 2D Saturday-morning cartoon cutaway screensaver and grew into a beloved living-house sim.
-- **3D Dollhouse Edition (`BiddyBooSims`, currently `V2.59`)**: A clean-slate **Vite + TypeScript + Three.js (`0.174`)** 3D *Sims*-inspired living dollhouse focused tightly on Kandy's real-life 2-floor home, pets, and upcoming visitors — deploying 100% statically to GitHub Pages.
+- **3D Dollhouse Edition (`BiddyBooSims`, currently `V2.60`)**: A clean-slate **Vite + TypeScript + Three.js (`0.174`)** 3D *Sims*-inspired living dollhouse focused tightly on Kandy's real-life 2-floor home, pets, and upcoming visitors — deploying 100% statically to GitHub Pages.
 
 ### Implemented Technical Pillars
 1. **2-Floor L-Shaped 3D Cutaway Dollhouse (`12.5m × 7.0m`, `0.5m` Tile Grid)**:

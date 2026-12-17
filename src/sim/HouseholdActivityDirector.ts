@@ -24,6 +24,13 @@ import { OutdoorActivityHelper } from './activities/OutdoorNavigationHelper';
 import { PetPranksAndMirrorModule } from './activities/PetPranksAndMirrorModule';
 import { PhoneAndVrModule } from './activities/PhoneAndVrModule';
 import { RaniSwatMiloModule } from './activities/RaniSwatMiloModule';
+import { TvGamingAndQuirksModule } from './activities/TvGamingAndQuirksModule';
+import type {
+  ArcadeScreenMode,
+  SofaGameKind,
+  TvChannelKind,
+  TvScreenMode,
+} from '../render/screens/AnimatedScreenController';
 import type { OutdoorSeatId } from './activities/OutdoorWorldGraph';
 import {
   ActivityState,
@@ -47,6 +54,8 @@ import {
   type FeatherWandPhase,
   type GardenFlowerKind,
   type GingerIntruderPhase,
+  type HumanQuirkKind,
+  type HumanQuirkPhase,
   type KandyCoffeeLocation,
   type KandyCoffeePhase,
   type KandyGardenSmokePhase,
@@ -74,7 +83,9 @@ import {
   type ReadingBookPhase,
   type SinkWashPhase,
   type SmokeBreakPhase,
+  type SofaGamingPhase,
   type StoredItemHome,
+  type TvWatchPhase,
   type VrGameplayPhase,
 } from './activities/types';
 import type { CharacterAgent } from './CharacterAgent';
@@ -102,6 +113,8 @@ export type {
   FeatherWandPhase,
   GardenFlowerKind,
   GingerIntruderPhase,
+  HumanQuirkKind,
+  HumanQuirkPhase,
   KandyCoffeeLocation,
   KandyCoffeePhase,
   KandyGardenSmokePhase,
@@ -128,6 +141,8 @@ export type {
   RaniSwatMiloPhase,
   ReadingBookPhase,
   SinkWashPhase,
+  SofaGamingPhase,
+  TvWatchPhase,
   VrGameplayPhase,
 };
 
@@ -153,6 +168,7 @@ export class HouseholdActivityDirector {
   private readonly phoneAndVr: PhoneAndVrModule;
   private readonly raniSwatMilo: RaniSwatMiloModule;
   private readonly featherWand: FeatherWandModule;
+  private readonly tvGamingAndQuirks: TvGamingAndQuirksModule;
   private lastRegistry: WorldRegistry | null = null;
 
   constructor(leases: AgentLeaseManager = new AgentLeaseManager()) {
@@ -211,6 +227,11 @@ export class HouseholdActivityDirector {
           callbacks,
           grid
         ),
+      teardownTvWatch: (grid, allAgents, vacateSeat) =>
+        this.tvGamingAndQuirks.teardownTvWatch(grid, allAgents, vacateSeat),
+      teardownSofaGaming: (grid, allAgents, vacateSeat) =>
+        this.tvGamingAndQuirks.teardownSofaGaming(grid, allAgents, vacateSeat),
+      teardownHumanQuirk: () => this.tvGamingAndQuirks.teardownHumanQuirk(),
     };
 
     this.doors = new DoorAndIntruderModule(this.state, this.outdoor, host);
@@ -225,6 +246,7 @@ export class HouseholdActivityDirector {
     this.phoneAndVr = new PhoneAndVrModule(this.state);
     this.raniSwatMilo = new RaniSwatMiloModule(this.state);
     this.featherWand = new FeatherWandModule(this.state);
+    this.tvGamingAndQuirks = new TvGamingAndQuirksModule(this.state);
   }
 
   get leases(): AgentLeaseManager {
@@ -274,6 +296,101 @@ export class HouseholdActivityDirector {
 
   get isFeatherWandActive(): boolean {
     return this.state.featherWandPhase !== 'idle';
+  }
+
+  get tvPowerMode(): TvScreenMode {
+    return this.state.tvPowerMode;
+  }
+
+  get isTvTwoPlayerActive(): boolean {
+    return this.state.sofaGamingPhase === 'playing' && this.state.sofaGamingPlayer2 !== null;
+  }
+
+  get tvWatchPhase(): TvWatchPhase {
+    return this.state.tvWatchPhase;
+  }
+
+  get sofaGamingPhase(): SofaGamingPhase {
+    return this.state.sofaGamingPhase;
+  }
+
+  get humanQuirkPhase(): HumanQuirkPhase {
+    return this.state.humanQuirkPhase;
+  }
+
+  get activeHumanQuirkKind(): HumanQuirkKind | null {
+    return this.state.humanQuirkKind;
+  }
+
+  get liveArcadeScreenMode(): ArcadeScreenMode {
+    const s = this.state;
+    if (s.arcadePhase === 'playing') return 'playing';
+    if (s.arcadePhase === 'reacting') {
+      return s.arcadePlayer1?.kandyAction === 'arcade_cheer' ? 'highscore' : 'gameover';
+    }
+    return 'attract';
+  }
+
+  setWallTvMode(mode: TvScreenMode, callbacks?: ActivityCallbacks): void {
+    this.tvGamingAndQuirks.setWallTvMode(mode, callbacks);
+  }
+
+  triggerWatchTv(
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks,
+    channel?: TvChannelKind,
+    watcher?: CharacterAgent
+  ): boolean {
+    return this.tvGamingAndQuirks.triggerWatchTv(
+      grid,
+      registry,
+      agents,
+      allAgents,
+      callbacks,
+      channel,
+      watcher
+    );
+  }
+
+  triggerSofaGaming(
+    grid: NavGrid,
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    allAgents: readonly CharacterAgent[],
+    callbacks: ActivityCallbacks,
+    gameKind?: SofaGameKind,
+    player1?: CharacterAgent,
+    secondPlayer?: CharacterAgent
+  ): boolean {
+    return this.tvGamingAndQuirks.triggerSofaGaming(
+      grid,
+      registry,
+      agents,
+      allAgents,
+      callbacks,
+      gameKind,
+      player1,
+      secondPlayer
+    );
+  }
+
+  triggerHumanQuirk(
+    registry: WorldRegistry,
+    agents: ActivityAgents,
+    callbacks: ActivityCallbacks,
+    preferredKind?: HumanQuirkKind,
+    actor?: CharacterAgent
+  ): boolean {
+    return this.tvGamingAndQuirks.triggerHumanQuirk(
+      registry,
+      agents,
+      callbacks,
+      preferredKind,
+      actor
+    );
   }
 
   get featherWandPhase(): FeatherWandPhase {
@@ -542,6 +659,20 @@ export class HouseholdActivityDirector {
     return this.state.pausedReading?.genre ?? null;
   }
 
+  /** True when `agentId` is currently Watching TV, playing Sofa Video Games, or performing a Human Quirk (Tier 4 interruptible). */
+  isAgentInTvOrGamingOrQuirk(agentId: string): boolean {
+    const s = this.state;
+    if (s.tvWatchPhase !== 'idle' && s.tvWatchAgent?.id === agentId) return true;
+    if (
+      s.sofaGamingPhase !== 'idle' &&
+      (s.sofaGamingPlayer1?.id === agentId || s.sofaGamingPlayer2?.id === agentId)
+    ) {
+      return true;
+    }
+    if (s.humanQuirkPhase !== 'idle' && s.humanQuirkAgent?.id === agentId) return true;
+    return false;
+  }
+
   /** True when `agentId` is currently playing the Arcade Machine or actively reading a book (Tier 4 interruptible). */
   isAgentInArcadeOrReading(agentId: string): boolean {
     const s = this.state;
@@ -710,6 +841,10 @@ export class HouseholdActivityDirector {
     this.phoneAndVr.teardownVrGameplay(agents);
     this.raniSwatMilo.teardownRaniSwatMilo(agents, grid);
     this.featherWand.teardownFeatherWand(agents, registry, callbacks, grid);
+    this.tvGamingAndQuirks.teardownTvWatch(grid, allAgents, true);
+    this.tvGamingAndQuirks.teardownSofaGaming(grid, allAgents, true);
+    this.tvGamingAndQuirks.teardownHumanQuirk();
+    this.state.tvPowerMode = 'sports';
     this.state.pendingRaniDoorOut = null;
     this.state.pendingBilliePraises = [];
     this.state.outdoorSeatOccupancy.clear();
@@ -762,7 +897,7 @@ export class HouseholdActivityDirector {
   }
 
   cancelInterruptibleRoutinesForAgent(
-    agentId: SceneParticipantId,
+    agentId: string,
     agents: ActivityAgents,
     registry: WorldRegistry,
     callbacks: ActivityCallbacks,
@@ -788,7 +923,7 @@ export class HouseholdActivityDirector {
       this.featherWand.teardownFeatherWand(agents, registry, callbacks, grid);
     }
 
-    // Handle 1P & 2P Arcade and Resumable Reading for ANY participating human (Kandy or human visitors!)
+    // Handle 1P & 2P Arcade, Resumable Reading, Watch TV, Sofa Gaming & Human Quirks for ANY human (Kandy or visitors!)
     if (
       this.state.arcadePhase !== 'idle' &&
       (this.state.arcadePlayer1?.id === agentId || this.state.arcadePlayer2?.id === agentId)
@@ -800,6 +935,18 @@ export class HouseholdActivityDirector {
       this.state.pausedReading?.readerId === agentId
     ) {
       this.arcadeAndReading.teardownReading(callbacks, true, grid, allAgents);
+    }
+    if (this.state.tvWatchPhase !== 'idle' && this.state.tvWatchAgent?.id === agentId) {
+      this.tvGamingAndQuirks.teardownTvWatch(grid, allAgents, true);
+    }
+    if (
+      this.state.sofaGamingPhase !== 'idle' &&
+      (this.state.sofaGamingPlayer1?.id === agentId || this.state.sofaGamingPlayer2?.id === agentId)
+    ) {
+      this.tvGamingAndQuirks.teardownSofaGaming(grid, allAgents, true);
+    }
+    if (this.state.humanQuirkPhase !== 'idle' && this.state.humanQuirkAgent?.id === agentId) {
+      this.tvGamingAndQuirks.teardownHumanQuirk();
     }
 
     if (agentId === 'kandy') {
@@ -924,6 +1071,29 @@ export class HouseholdActivityDirector {
       involved.has(this.state.readingAgent.id as SceneParticipantId)
     ) {
       this.arcadeAndReading.pauseReadingForInterruption(callbacks, grid, allAgents);
+    }
+    if (
+      this.state.tvWatchPhase !== 'idle' &&
+      this.state.tvWatchAgent &&
+      involved.has(this.state.tvWatchAgent.id as SceneParticipantId)
+    ) {
+      this.tvGamingAndQuirks.teardownTvWatch(grid, allAgents, true);
+    }
+    if (
+      this.state.sofaGamingPhase !== 'idle' &&
+      ((this.state.sofaGamingPlayer1 &&
+        involved.has(this.state.sofaGamingPlayer1.id as SceneParticipantId)) ||
+        (this.state.sofaGamingPlayer2 &&
+          involved.has(this.state.sofaGamingPlayer2.id as SceneParticipantId)))
+    ) {
+      this.tvGamingAndQuirks.teardownSofaGaming(grid, allAgents, true);
+    }
+    if (
+      this.state.humanQuirkPhase !== 'idle' &&
+      this.state.humanQuirkAgent &&
+      involved.has(this.state.humanQuirkAgent.id as SceneParticipantId)
+    ) {
+      this.tvGamingAndQuirks.teardownHumanQuirk();
     }
 
     if (involved.has('kandy')) {
@@ -1913,6 +2083,16 @@ export class HouseholdActivityDirector {
       allowAuto,
       timeOfDay,
       callbacks
+    );
+    this.tvGamingAndQuirks.update(
+      dt,
+      grid,
+      registry,
+      agents,
+      allAgents,
+      callbacks,
+      timeOfDay,
+      allowAuto
     );
     } finally {
       s.isAgentReservedForManual = prevReserved;

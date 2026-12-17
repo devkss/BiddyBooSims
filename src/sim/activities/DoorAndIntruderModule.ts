@@ -152,6 +152,20 @@ export class DoorAndIntruderModule {
       this.host.teardownVrGameplay(agents);
       recordSimTrace('interrupt', '👑 Rani Door preempted Kandy Meta Quest VR');
     }
+    if (this.state.tvWatchPhase !== 'idle' && this.state.tvWatchAgent?.id === 'kandy') {
+      this.host.teardownTvWatch(grid, allAgents, true);
+      recordSimTrace('interrupt', '👑 Rani Door preempted Kandy Watching TV');
+    }
+    if (
+      this.state.sofaGamingPhase !== 'idle' &&
+      (this.state.sofaGamingPlayer1?.id === 'kandy' || this.state.sofaGamingPlayer2?.id === 'kandy')
+    ) {
+      this.host.teardownSofaGaming(grid, allAgents, true);
+      recordSimTrace('interrupt', '👑 Rani Door preempted Kandy Sofa Gaming');
+    }
+    if (this.state.humanQuirkPhase !== 'idle' && this.state.humanQuirkAgent?.id === 'kandy') {
+      this.host.teardownHumanQuirk();
+    }
     if (this.state.raniSwatKandyActive) {
       this.host.releaseRaniSwatRescuer('kandy', agents);
       recordSimTrace('interrupt', '👑 Rani Door preempted Kandy comforting Milo');
@@ -1849,6 +1863,18 @@ export class DoorAndIntruderModule {
       }
       if (id === 'kandy' && this.state.vrPhase !== 'idle') {
         this.host.teardownVrGameplay(agents);
+      }
+      if (this.state.tvWatchPhase !== 'idle' && this.state.tvWatchAgent?.id === id) {
+        this.host.teardownTvWatch(grid, allAgents, true);
+      }
+      if (
+        this.state.sofaGamingPhase !== 'idle' &&
+        (this.state.sofaGamingPlayer1?.id === id || this.state.sofaGamingPlayer2?.id === id)
+      ) {
+        this.host.teardownSofaGaming(grid, allAgents, true);
+      }
+      if (this.state.humanQuirkPhase !== 'idle' && this.state.humanQuirkAgent?.id === id) {
+        this.host.teardownHumanQuirk();
       }
       if (this.state.raniSwatPhase !== 'idle') {
         if (id === 'rani' || id === 'milo') {

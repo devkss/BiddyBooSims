@@ -103,6 +103,9 @@ export class GardenLivingModule {
     if (s.readingPhase !== 'idle' && s.readingAgent === kandy) return true;
     if (s.pausedReading && s.pausedReading.readerId === 'kandy') return true;
     if (s.phoneScrollPhase !== 'idle' || s.vrPhase !== 'idle') return true;
+    if (s.tvWatchPhase !== 'idle' && s.tvWatchAgent === kandy) return true;
+    if (s.sofaGamingPhase !== 'idle' && (s.sofaGamingPlayer1 === kandy || s.sofaGamingPlayer2 === kandy)) return true;
+    if (s.humanQuirkPhase !== 'idle' && s.humanQuirkAgent === kandy) return true;
     if (s.raniSwatKandyActive || s.isAgentInFeatherWand('kandy')) return true;
     return false;
   }

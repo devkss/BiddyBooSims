@@ -1086,6 +1086,10 @@ export class MealAndKitchenModule {
       s.sinkWashPhase !== 'idle' ||
       s.phoneScrollPhase !== 'idle' ||
       s.vrPhase !== 'idle' ||
+      (s.tvWatchPhase !== 'idle' && s.tvWatchAgent?.id === 'kandy') ||
+      (s.sofaGamingPhase !== 'idle' &&
+        (s.sofaGamingPlayer1?.id === 'kandy' || s.sofaGamingPlayer2?.id === 'kandy')) ||
+      (s.humanQuirkPhase !== 'idle' && s.humanQuirkAgent?.id === 'kandy') ||
       s.raniSwatKandyActive ||
       s.isAgentInFeatherWand('kandy') ||
       (s.bellyPhase !== 'idle' && s.bellyHelperId === 'kandy') ||

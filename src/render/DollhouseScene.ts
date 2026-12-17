@@ -757,6 +757,10 @@ export class DollhouseScene {
     this.targetRingTimer = 1.1;
   }
 
+  getWallTvScreenMesh(): THREE.Mesh | null {
+    return this.walls.getWallTvScreenMesh();
+  }
+
   setNavDebugVisible(visible: boolean): void {
     this.navDebugGroup.visible = visible;
   }

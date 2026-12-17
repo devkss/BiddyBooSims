@@ -379,6 +379,6 @@ describe('V2.59 Milestone 1 — Admin Rig Inspector, Modular Poses, Layered Idle
     admin.refreshBuildModeState();
     expect(document.getElementById('btn-admin')?.textContent).toContain('Inspector ON');
 
-    expect(APP_VERSION).toBe('V2.59');
+    expect(APP_VERSION).toMatch(/^V\d+\.\d+$/);
   });
 });

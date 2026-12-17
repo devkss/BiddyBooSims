@@ -436,6 +436,10 @@ export class RigInspectorController {
       // Auto-select sensible posture for seated actions so user sees clean seated calibration immediately!
       if (
         this.routineAction === 'pc_typing' ||
+        this.routineAction === 'watch_tv' ||
+        this.routineAction === 'sofa_game_racing' ||
+        this.routineAction === 'sofa_game_fps' ||
+        this.routineAction === 'sofa_game_poker' ||
         this.routineAction === 'read_book' ||
         this.routineAction === 'eat_meal' ||
         this.routineAction === 'eat_lunch' ||
@@ -445,6 +449,15 @@ export class RigInspectorController {
         this.baseState = 'sitting';
         const stateSel = overlay.querySelector('#rig-sel-state') as HTMLSelectElement | null;
         if (stateSel) stateSel.value = 'sitting';
+      }
+      if (
+        this.routineAction === 'sofa_game_racing' ||
+        this.routineAction === 'sofa_game_fps' ||
+        this.routineAction === 'sofa_game_poker'
+      ) {
+        this.carriedProp = 'gamepad_p1';
+        const propSel = overlay.querySelector('#rig-sel-prop') as HTMLSelectElement | null;
+        if (propSel) propSel.value = 'gamepad_p1';
       }
       this.applyRigProps(true);
     });

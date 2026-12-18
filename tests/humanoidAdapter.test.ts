@@ -7,6 +7,7 @@ import {
   normalizeHumanoidBoneName,
   polishHumanoidMaterial,
 } from '../src/render/HumanoidGlbAdapter';
+import { synthesizeAvaturnFacialMorphs } from '../src/render/humanoidFacialMorphs';
 import {
   findStandardQuadrupedBones,
   normalizeQuadrupedBoneName,
@@ -187,5 +188,62 @@ describe('Humanoid GLB Pilot Adapter (V2.21)', () => {
     raniRig.setGlbPilotEnabled(false);
     raniRig.syncAndUpdate(0.016, { x: 1, y: 0, z: 2 }, 0, 'walking', 1.1);
     expect(raniRig.getHeadWorldPosition().y).toBeGreaterThan(0.4);
+  });
+
+  it('synthesizes warm Avaturn smile/brow/open facial morphs and Classic Kandy smile without breaking native morphs', () => {
+    // Build a synthetic humanoid face/body SkinnedMesh matching Avaturn proportions (-0.935 .. +1.0)
+    const verts: number[] = [];
+    // Body anchor verts
+    for (let i = 0; i < 40; i++) {
+      verts.push(0, -0.935 + (i / 39) * 1.934, 0.01);
+    }
+    // Dense front-face grid covering lips (y~0.80), cheeks (y~0.835), nose tip (z=0.092), and brows (y~0.89)
+    for (let ix = -10; ix <= 10; ix++) {
+      for (let iy = 0; iy <= 24; iy++) {
+        const x = ix * 0.005;
+        const y = 0.77 + iy * 0.0055;
+        const z = Math.abs(x) < 0.006 && Math.abs(y - 0.83) < 0.01 ? 0.092 : 0.072 - Math.abs(x) * 0.35;
+        verts.push(x, y, z);
+      }
+    }
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    const mesh = new THREE.SkinnedMesh(geom, new THREE.MeshStandardMaterial());
+
+    expect(synthesizeAvaturnFacialMorphs(mesh)).toBe(true);
+    expect(mesh.morphTargetDictionary).toEqual({ mouthSmile: 0, mouthOpen: 1 });
+    expect(mesh.morphTargetInfluences).toHaveLength(2);
+    expect(geom.morphTargetsRelative).toBe(true);
+
+    const smileAttr = geom.morphAttributes.position[0];
+    const posAttr = geom.getAttribute('position');
+    let maxCornerDy = 0;
+    let maxInnerBrowDy = 0;
+    let minOuterBrowDy = 0;
+    for (let i = 0; i < posAttr.count; i++) {
+      const x = Math.abs(posAttr.getX(i));
+      const y = posAttr.getY(i);
+      const dy = smileAttr.getY(i);
+      if (Math.abs(x - 0.03) < 0.006 && Math.abs(y - 0.80) < 0.006) {
+        maxCornerDy = Math.max(maxCornerDy, dy);
+      }
+      if (Math.abs(x - 0.015) < 0.006 && Math.abs(y - 0.892) < 0.006) {
+        maxInnerBrowDy = Math.max(maxInnerBrowDy, dy);
+      }
+      if (Math.abs(x - 0.045) < 0.006 && Math.abs(y - 0.892) < 0.006) {
+        minOuterBrowDy = Math.min(minOuterBrowDy, dy);
+      }
+    }
+    expect(maxCornerDy).toBeGreaterThan(0.008);
+    expect(maxInnerBrowDy).toBeGreaterThan(0.005);
+    expect(minOuterBrowDy).toBeLessThan(-0.002);
+
+    // Must be a safe no-op if morph targets already exist!
+    expect(synthesizeAvaturnFacialMorphs(mesh)).toBe(false);
+
+    // Classic Kandy includes the symmetrical curved smile mesh
+    const kandyRig = new CharacterRig('kandy');
+    const classicSmile = kandyRig.root.getObjectByName('Kandy_ClassicSmile');
+    expect(classicSmile).toBeTruthy();
   });
 });

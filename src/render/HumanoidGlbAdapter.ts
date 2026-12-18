@@ -26,6 +26,7 @@ import {
 } from './models/bedroomSuite';
 import { buildToothbrushMesh } from './models/bathroomSuite';
 import { buildLacyParcelPropMesh } from './models/lacyParcel';
+import { synthesizeAvaturnFacialMorphs } from './humanoidFacialMorphs';
 import { buildDumbbellsPropMesh, buildKettlebellPropMesh } from './models/spareRoomGym';
 import { loadGltfShared } from './gltfAssetPool';
 import {
@@ -511,7 +512,7 @@ export class HumanoidGlbAdapter {
   private lastOutfitThor = false;
 
   private smoothMouthOpen = 0;
-  private smoothMouthSmile = 0.14;
+  private smoothMouthSmile = 0.68;
   private sitBlend = 0;
   private napBlend = 0;
   private actionBlend = 0;
@@ -631,6 +632,15 @@ export class HumanoidGlbAdapter {
           obj.geometry.index
         ) {
           this.prepareOutfitTrousersSplit(obj);
+        }
+
+        // Synthesize smooth GPU smile/brow/open morph targets on Avaturn body meshes that ship without ARKit targets
+        if (
+          !this.isFullCostumeModel &&
+          obj instanceof THREE.SkinnedMesh &&
+          obj.name.toLowerCase().includes('body')
+        ) {
+          synthesizeAvaturnFacialMorphs(obj);
         }
 
         // Collect facial blendshapes (supports ReadyPlayerMe `mouthOpen`/`mouthSmile` AND ARKit `jawOpen`/`mouthSmileLeft`/`mouthSmileRight`)
@@ -2944,30 +2954,54 @@ export class HumanoidGlbAdapter {
       this.addBoneCharDelta('Head', humanIdle.headPitch, humanIdle.headYaw, 0);
     }
 
-    // 9. Expressive Facial Blendshapes (mouthOpen / mouthSmile)
+    // 9. Expressive Facial Blendshapes (mouthOpen / mouthSmile — friendly warm resting smile!)
     let targetMouthOpen = 0;
-    let targetMouthSmile = 0.14 + Math.sin(p.elapsed * 0.7) * 0.04;
+    let targetMouthSmile = 0.68 + Math.sin(p.elapsed * 0.65) * 0.05;
     if (p.isStartled) {
       targetMouthOpen = 0.62;
       targetMouthSmile = 0;
-    } else if (p.clip === 'talk') {
+    } else if (
+      p.kandyAction === 'spray_bottle' ||
+      p.kandyAction === 'arcade_moan' ||
+      p.kandyAction === 'cough'
+    ) {
+      targetMouthOpen = p.kandyAction === 'cough' ? 0.45 : 0.16;
+      targetMouthSmile = 0.04;
+    } else if (p.clip === 'talk' || p.kandyAction === 'take_shower') {
       targetMouthOpen =
         0.1 + Math.abs(Math.sin(p.elapsed * 11.2)) * 0.48 * (0.55 + 0.45 * Math.sin(p.elapsed * 3.9));
-      targetMouthSmile = 0.28;
-    } else if (p.kandyAction === 'drink_coffee') {
+      targetMouthSmile = 0.72;
+    } else if (
+      p.kandyAction === 'drink_coffee' ||
+      p.kandyAction === 'eat_meal' ||
+      p.kandyAction === 'eat_lunch'
+    ) {
       targetMouthOpen = 0.14;
-      targetMouthSmile = 0.25;
+      targetMouthSmile = 0.68;
     } else if (p.isSmoking && p.smokePhase >= 0.44 && p.smokePhase <= 0.72) {
       targetMouthOpen = 0.22;
-      targetMouthSmile = 0.08;
+      targetMouthSmile = 0.28;
     } else if (
       p.kandyAction === 'belly_rub' ||
       p.kandyAction === 'comfort_milo' ||
-      p.kandyAction === 'feather_tease'
+      p.kandyAction === 'feather_tease' ||
+      p.kandyAction === 'arcade_cheer' ||
+      p.kandyAction === 'vr_play' ||
+      p.kandyAction === 'sofa_game_racing' ||
+      p.kandyAction === 'sofa_game_fps' ||
+      p.kandyAction === 'sofa_game_poker' ||
+      p.kandyAction === 'play_arcade'
     ) {
-      targetMouthSmile = 0.7;
+      targetMouthSmile = 0.96;
+    } else if (
+      p.kandyAction === 'toilet_sit' ||
+      p.kandyAction === 'pilates_exercise' ||
+      p.kandyAction === 'dumbbell_curls' ||
+      p.kandyAction === 'kettlebell_swings'
+    ) {
+      targetMouthSmile = 0.36;
     } else if (p.isThorCostume || p.isInAwe || p.playBoost) {
-      targetMouthSmile = 0.45;
+      targetMouthSmile = 0.85;
     }
 
     const morphK = snap ? 1 : 1 - Math.exp(-14 * p.dt);

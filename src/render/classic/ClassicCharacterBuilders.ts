@@ -527,6 +527,15 @@ class ClassicCharacterBuilder {
     beardSilver.position.set(0, 0.085, 0.135);
     head.add(beardSilver);
 
+    // Friendly warm curved smile nestled symmetrically inside Kandy's trimmed beard!
+    const smileGeom = new THREE.TorusGeometry(0.036, 0.0072, 8, 16, Math.PI * 0.72);
+    smileGeom.rotateZ(Math.PI + Math.PI * 0.14);
+    const smileArc = new THREE.Mesh(smileGeom, stdMat(0xf4dcd0, 0.55));
+    smileArc.name = 'Kandy_ClassicSmile';
+    smileArc.position.set(0, 0.148, 0.146);
+    smileArc.scale.set(1.18, 0.66, 0.85);
+    head.add(smileArc);
+
     // Bold black rectangular glasses + eyes
     const eyeMat = stdMat(0x1f2937, 0.2);
     const lensMat = new THREE.MeshStandardMaterial({

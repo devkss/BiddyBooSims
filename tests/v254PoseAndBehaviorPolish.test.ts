@@ -641,4 +641,35 @@ describe('V2.54 — Real-Skeleton FK & Behavior Polish (Smoking, Reading, Toilet
     expect(glasses).toBeTruthy();
     expect(glasses.visible).toBe(false);
   });
+
+  it('6. Idle Sitting: straightens slumped sit-mocap spine upright & rests both hands comfortably forward on mid-thighs', () => {
+    const { adapter, bones } = createRealKandyGlbAdapterWithSlumpedSit();
+    adapter.update(
+      makeBaseParams({
+        state: 'sitting',
+        kandyAction: 'none',
+        isSmoking: false,
+        elapsed: 0.5,
+      })
+    );
+    adapter.root.updateMatrixWorld(true);
+
+    const headPos = worldPosOf(bones.Head!);
+    const spinePos = worldPosOf(bones.Spine!);
+    const spine2Up = worldDirOf(bones.Spine2!, new THREE.Vector3(0, 1, 0));
+    const leftHandPos = worldPosOf(bones.LeftHand!);
+    const rightHandPos = worldPosOf(bones.RightHand!);
+
+    // Spine stays comfortably upright/slightly reclined — ZERO 45-deg forward hunch!
+    expect(spine2Up.y).toBeGreaterThan(0.95);
+    expect(spine2Up.z).toBeLessThan(0.18);
+    expect(headPos.z - spinePos.z).toBeLessThan(0.12);
+
+    // Both hands rest naturally down & forward over mid-thighs (never hovering up by chin or dangling behind!)
+    expect(leftHandPos.y).toBeLessThan(headPos.y - 0.50);
+    expect(rightHandPos.y).toBeLessThan(headPos.y - 0.50);
+    expect(leftHandPos.z).toBeGreaterThan(0.14);
+    expect(rightHandPos.z).toBeGreaterThan(0.14);
+    expect(Math.abs(leftHandPos.y - rightHandPos.y)).toBeLessThan(0.06);
+  });
 });

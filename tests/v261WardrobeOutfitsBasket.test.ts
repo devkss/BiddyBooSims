@@ -629,4 +629,186 @@ describe('V2.61 Milestone 3 — Bigger Wardrobe (CharacterOutfitSystem), Bedroom
     expect(late.agents.kandy.privacyBlur).toBe(true);
     expect(late.vfx.hamperFillCount).toBe(3);
   });
+
+  it('partitions multi-component Avaturn garment panels cleanly without crotch/waist bleed, hides hood on T-shirts, and attaches collar/cuffs/yoke with 0 PointLights', () => {
+    // Build a multi-component SkinnedMesh mimicking `avaturn_look_0`'s real UV/garment panel seams:
+    //  - Component A (Trousers): 3 leg triangles + 1 Hips-weighted crotch triangle (must ALL stay bottom!)
+    //  - Component B (Hoodie waist ribbing): 1 Hips/UpLeg-weighted triangle (must stay top — zero hip notch!)
+    //  - Component C (Torso): 2 Spine1/Spine2 triangles (top)
+    //  - Component D (Hood): 2 Neck/Spine2 triangles above shoulders (included in hoodies, hidden in T-shirts!)
+    //  - Component E (Left wrist cuff): 1 LeftForeArm triangle (hidden in T-shirts!)
+    const boneNames = [
+      'Hips',
+      'Spine',
+      'Spine1',
+      'Spine2',
+      'Neck',
+      'LeftArm',
+      'LeftForeArm',
+      'LeftHand',
+      'RightArm',
+      'RightForeArm',
+      'RightHand',
+      'LeftUpLeg',
+      'LeftLeg',
+      'LeftFoot',
+      'RightUpLeg',
+      'RightLeg',
+      'RightFoot',
+    ] as const;
+    const boneObjs = boneNames.map((n) => {
+      const b = new THREE.Bone();
+      b.name = n;
+      return b;
+    });
+    const bIdx = Object.fromEntries(boneNames.map((n, i) => [n, i])) as Record<
+      (typeof boneNames)[number],
+      number
+    >;
+    const modelRoot = new THREE.Group();
+    boneObjs[bIdx.Hips].position.set(0, 0.95, 0);
+    boneObjs[bIdx.Spine].position.set(0, 0.12, 0);
+    boneObjs[bIdx.Spine1].position.set(0, 0.14, 0);
+    boneObjs[bIdx.Spine2].position.set(0, 0.16, 0);
+    boneObjs[bIdx.Neck].position.set(0, 0.20, 0);
+    boneObjs[bIdx.LeftArm].position.set(0.18, 0.14, 0);
+    boneObjs[bIdx.LeftForeArm].position.set(0.28, 0, 0);
+    boneObjs[bIdx.LeftHand].position.set(0.26, 0, 0);
+    boneObjs[bIdx.RightArm].position.set(-0.18, 0.14, 0);
+    boneObjs[bIdx.RightForeArm].position.set(-0.28, 0, 0);
+    boneObjs[bIdx.RightHand].position.set(-0.26, 0, 0);
+    boneObjs[bIdx.LeftUpLeg].position.set(0.09, -0.04, 0);
+    boneObjs[bIdx.LeftLeg].position.set(0, -0.42, 0);
+    boneObjs[bIdx.LeftFoot].position.set(0, -0.43, 0);
+    boneObjs[bIdx.RightUpLeg].position.set(-0.09, -0.04, 0);
+    boneObjs[bIdx.RightLeg].position.set(0, -0.42, 0);
+    boneObjs[bIdx.RightFoot].position.set(0, -0.43, 0);
+
+    modelRoot.add(boneObjs[bIdx.Hips]);
+    boneObjs[bIdx.Hips].add(boneObjs[bIdx.Spine], boneObjs[bIdx.LeftUpLeg], boneObjs[bIdx.RightUpLeg]);
+    boneObjs[bIdx.Spine].add(boneObjs[bIdx.Spine1]);
+    boneObjs[bIdx.Spine1].add(boneObjs[bIdx.Spine2]);
+    boneObjs[bIdx.Spine2].add(boneObjs[bIdx.Neck], boneObjs[bIdx.LeftArm], boneObjs[bIdx.RightArm]);
+    boneObjs[bIdx.LeftArm].add(boneObjs[bIdx.LeftForeArm]);
+    boneObjs[bIdx.LeftForeArm].add(boneObjs[bIdx.LeftHand]);
+    boneObjs[bIdx.RightArm].add(boneObjs[bIdx.RightForeArm]);
+    boneObjs[bIdx.RightForeArm].add(boneObjs[bIdx.RightHand]);
+    boneObjs[bIdx.LeftUpLeg].add(boneObjs[bIdx.LeftLeg]);
+    boneObjs[bIdx.LeftLeg].add(boneObjs[bIdx.LeftFoot]);
+    boneObjs[bIdx.RightUpLeg].add(boneObjs[bIdx.RightLeg]);
+    boneObjs[bIdx.RightLeg].add(boneObjs[bIdx.RightFoot]);
+
+    const positions: number[] = [];
+    const skinIndices: number[] = [];
+    const skinWeights: number[] = [];
+    const indices: number[] = [];
+    const addVert = (x: number, y: number, z: number, bi: number, bi2 = 0, w1 = 1, w2 = 0) => {
+      const id = positions.length / 3;
+      positions.push(x, y, z);
+      skinIndices.push(bi, bi2, 0, 0);
+      skinWeights.push(w1, w2, 0, 0);
+      return id;
+    };
+
+    // Component A: Connected trouser panel (1 Hips-weighted crotch tri + 2 UpLeg thigh tris + 2 Leg shin tris)
+    const tCrotch = addVert(0, -0.08, 0.08, bIdx.Hips);
+    const tHipL = addVert(0.11, 0.02, 0.05, bIdx.LeftUpLeg);
+    const tHipR = addVert(-0.11, 0.02, 0.05, bIdx.RightUpLeg);
+    const tKneeL = addVert(0.10, -0.35, 0.04, bIdx.LeftUpLeg);
+    const tKneeR = addVert(-0.10, -0.35, 0.04, bIdx.RightUpLeg);
+    const tAnkleL = addVert(0.09, -0.82, 0.02, bIdx.LeftLeg);
+    const tAnkleR = addVert(-0.09, -0.82, 0.02, bIdx.RightLeg);
+    indices.push(
+      tCrotch, tHipL, tHipR, // Hips/UpLeg crotch tri -> MUST stay bottom!
+      tCrotch, tKneeL, tHipL,
+      tCrotch, tHipR, tKneeR,
+      tKneeL, tAnkleL, tHipL, // lower shin tri -> dropped in gym_shorts!
+      tKneeR, tHipR, tAnkleR
+    );
+
+    // Component B: Hoodie waist ribbing (Hips + partial UpLeg weight -> MUST stay top!)
+    const w0 = addVert(-0.14, 0.01, 0.09, bIdx.Hips, bIdx.RightUpLeg, 0.7, 0.3);
+    const w1 = addVert(0.14, 0.01, 0.09, bIdx.Hips, bIdx.LeftUpLeg, 0.7, 0.3);
+    const w2 = addVert(0, 0.06, 0.09, bIdx.Hips, bIdx.Spine, 0.6, 0.4);
+    indices.push(w0, w1, w2);
+
+    // Component C: Hoodie torso
+    const s0 = addVert(-0.16, 0.12, 0.09, bIdx.Spine1);
+    const s1 = addVert(0.16, 0.12, 0.09, bIdx.Spine1);
+    const s2 = addVert(0, 0.56, 0.07, bIdx.Spine2);
+    indices.push(s0, s1, s2);
+
+    // Component D: Connected 6-vertex hood panel behind neck (high bindY, Neck-weighted -> hidden on T-shirts!)
+    const h0 = addVert(-0.08, 0.68, -0.14, bIdx.Neck);
+    const h1 = addVert(0.08, 0.68, -0.14, bIdx.Neck);
+    const h2 = addVert(-0.09, 0.74, -0.18, bIdx.Neck);
+    const h3 = addVert(0.09, 0.74, -0.18, bIdx.Neck);
+    const h4 = addVert(0, 0.79, -0.20, bIdx.Neck);
+    const h5 = addVert(0, 0.70, -0.05, bIdx.Neck);
+    indices.push(h0, h1, h2, h1, h3, h2, h2, h3, h4, h0, h5, h1);
+
+    // Component E: Wrist cuff (LeftForeArm -> hidden on T-shirts!)
+    const c0 = addVert(0.68, 0.50, 0.02, bIdx.LeftForeArm);
+    const c1 = addVert(0.75, 0.50, 0.02, bIdx.LeftForeArm);
+    const c2 = addVert(0.72, 0.54, 0.02, bIdx.LeftForeArm);
+    indices.push(c0, c1, c2);
+
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geom.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
+    geom.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
+    geom.setIndex(indices);
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff });
+    const mesh = new THREE.SkinnedMesh(geom, mat);
+    mesh.bind(new THREE.Skeleton(boneObjs));
+    modelRoot.add(mesh);
+
+    const partitioned = partitionGlbOutfitMesh(mesh)!;
+    expect(partitioned).not.toBeNull();
+    // Full mask: 1 waist-ribbing tri + 1 torso tri + 4 hood tris + 1 cuff tri = 7 top tris (21 indices),
+    // and ALL 5 trouser tris (15 indices — including the Hips-weighted crotch tri!) in bottom!
+    expect(partitioned.masks.full.topCount).toBe(21);
+    expect(partitioned.masks.full.bottomCount).toBe(15);
+    // T-shirt mask: drops 4 hood tris + 1 wrist-cuff tri (leaves 2 top tris = 6 indices), preserves all 5 trouser tris!
+    expect(partitioned.masks.tshirt.topCount).toBe(6);
+    expect(partitioned.masks.tshirt.bottomCount).toBe(15);
+    // Gym shorts mask: 0 top tris, keeps upper crotch/thigh tris (>0) while trimming lower ankle/shin tris (<15)!
+    expect(partitioned.masks.gym_shorts.topCount).toBe(0);
+    expect(partitioned.masks.gym_shorts.bottomCount).toBeGreaterThan(0);
+    expect(partitioned.masks.gym_shorts.bottomCount).toBeLessThan(15);
+
+    const bonesMap = Object.fromEntries(boneNames.map((n, i) => [n, boneObjs[i]]));
+    const attachments = buildGlbOutfitAttachments(
+      modelRoot,
+      bonesMap,
+      [],
+      new THREE.MeshStandardMaterial({ color: 0xb57a5c })
+    );
+    expect(attachments.shortSleeveCuffs.length).toBe(2);
+    expect(attachments.tshirtCollar).not.toBeNull();
+    expect(attachments.bareFeet.length).toBe(2);
+    expect(modelRoot.getObjectByName('GlbKandy_BareShoulderYoke')).toBeTruthy();
+
+    // Verify visibility transitions across Man Utd Kit -> Red Hoodie -> Gym Shorts Only (0 PointLights!)
+    applyGlbHumanOutfitState(partitioned, attachments, [], 'man_utd_matchday', false, false, false);
+    expect(attachments.tshirtCollar?.visible).toBe(true);
+    expect(attachments.shortSleeveCuffs.every((g) => g.visible)).toBe(true);
+    expect(attachments.manUtdDetails?.visible).toBe(true);
+    expect(attachments.bareTorso?.visible).toBe(false);
+
+    applyGlbHumanOutfitState(partitioned, attachments, [], 'man_utd_hoodie_jeans', false, false, false);
+    expect(attachments.tshirtCollar?.visible).toBe(false);
+    expect(attachments.shortSleeveCuffs.every((g) => !g.visible)).toBe(true);
+
+    applyGlbHumanOutfitState(partitioned, attachments, [], 'gym_shorts', false, false, false);
+    expect(attachments.bareTorso?.visible).toBe(true);
+    expect(attachments.bareFeet.every((g) => g.visible)).toBe(true);
+    expect(attachments.gymShortTrim.every((g) => g.visible)).toBe(true);
+
+    let pointLights = 0;
+    modelRoot.traverse((o) => {
+      if (o instanceof THREE.PointLight) pointLights++;
+    });
+    expect(pointLights).toBe(0);
+  });
 });

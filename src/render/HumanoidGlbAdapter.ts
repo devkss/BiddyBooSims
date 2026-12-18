@@ -1764,13 +1764,13 @@ export class HumanoidGlbAdapter {
       const denimFoldMat = stdMat(0x2b4560, 0.88, 0.04);
       this.toiletTrouserMat = denimMat;
       this.toiletTrouserFoldMat = denimFoldMat;
-      // Matched closely to Avaturn Kandy's real GLB hands & neck skin warmth (avoiding bright orange tint!)
+      // Matched closely to Avaturn Kandy's real GLB hands & neck warm golden-rose skin tone!
       const bareSkinMat = new THREE.MeshStandardMaterial({
-        color: 0xb58264,
-        roughness: 0.76,
+        color: 0xb57a5c,
+        roughness: 0.66,
         metalness: 0.0,
-        emissive: 0x5c3721,
-        emissiveIntensity: 0.08,
+        emissive: 0x4a2414,
+        emissiveIntensity: 0.09,
       });
       // Exact same material & color as Kandy's bare legs so underwear blends seamlessly!
       const boxerMat = bareSkinMat;
@@ -2217,7 +2217,43 @@ export class HumanoidGlbAdapter {
     this.modelRoot.position.y = this.baseModelY + this.sitYOffset + spinHopY;
     this.modelRoot.rotation.y = spinYaw;
 
-    // 2. Fallback procedural Sit & Nap overrides ONLY when mocap clips are not loaded!
+    // 2. Clean Natural Upright Sitting Posture Override + Fallback Procedural Sit & Nap!
+    // The raw Meshy/Mixamo `sit` clip hunches 45° forward with one floating elbow & one limp dangling arm;
+    // keep its grounded seated legs/feet while straightening the spine, opening the chest, leveling gaze,
+    // and resting both forearms/hands comfortably on Kandy's thighs/lap (cleanly overridden below by any
+    // seated routine action like smoking, coffee, eating, reading, TV, console gaming, phone, or toilet!).
+    if (
+      usingMocapSit &&
+      p.scenePose === 'none' &&
+      p.mjolnirMode === 'none' &&
+      targetClip !== 'sit_drink'
+    ) {
+      const breathe = Math.sin(p.elapsed * 1.75) * 0.012;
+      const swayZ = Math.sin(p.elapsed * 0.42) * 0.015;
+      // Straighten hunched spine into comfortable relaxed upright-reclined sofa/chair posture
+      this.setBoneCharPose('Spine', -0.08 + breathe * 0.6, 0, swayZ * 0.5, 1.0);
+      this.setBoneCharPose('Spine1', -0.05 + breathe * 0.4, 0, swayZ * 0.4, 1.0);
+      this.setBoneCharPose('Spine2', -0.02, 0, swayZ * 0.3, 1.0);
+      this.setBoneCharPose('LeftShoulder', 0, 0, 0, 1.0);
+      this.setBoneCharPose('RightShoulder', 0, 0, 0, 1.0);
+
+      if (targetClip === 'sit') {
+        const glanceY = Math.sin(p.elapsed * 0.28) * 0.11;
+        const headTiltZ = Math.sin(p.elapsed * 0.21) * 0.025;
+        const handShift = Math.sin(p.elapsed * 0.55) * 0.022;
+        this.setBoneCharPose('Neck', 0.04, glanceY * 0.4, headTiltZ * 0.5, 1.0);
+        this.setBoneCharPose('Head', 0.06 + breathe * 0.5, glanceY, headTiltZ, 1.0);
+        // Relaxed natural arms: upper arms hang gently beside ribs, elbows softly bent ~68°,
+        // forearms angled slightly inward with palms pronated down resting comfortably ON mid-thighs!
+        this.setBoneCharPose('LeftArm', 0.02, 0, 0.07, 1.0, true);
+        this.setBoneCharPose('LeftForeArm', -1.16 + handShift, -0.95, -0.22, 1.0, true);
+        this.straightenLeftWrist(0.92);
+        this.setBoneCharPose('RightArm', 0.0, 0, -0.07, 1.0, true);
+        this.setBoneCharPose('RightForeArm', -1.20 - handShift * 0.7, 0.92, 0.24, 1.0, true);
+        this.straightenRightWrist(0.92);
+      }
+    }
+
     const sitK = snap ? 1 : 1 - Math.exp(-10 * p.dt);
     const wantSit = p.state === 'sitting' && p.scenePose === 'none' && !usingMocapSit ? 1 : 0;
     const wantNap =
@@ -2241,11 +2277,11 @@ export class HumanoidGlbAdapter {
       this.setBoneCharPose('RightLeg', 0.06, 0, 0, b);
       this.setBoneCharPose('LeftFoot', 0.02, 0, 0, b);
       this.setBoneCharPose('RightFoot', 0.02, 0, 0, b);
-      // Relaxed arms resting near lap while seated
-      this.setBoneCharPose('LeftArm', -0.34, 0, 0.14, b, true);
-      this.setBoneCharPose('LeftForeArm', -1.12, -0.25, 0.06, b, true);
-      this.setBoneCharPose('RightArm', -0.34, 0, -0.14, b, true);
-      this.setBoneCharPose('RightForeArm', -1.12, 0.25, -0.06, b, true);
+      // Relaxed arms resting palms-down on thighs while seated
+      this.setBoneCharPose('LeftArm', 0.02, 0, 0.07, b, true);
+      this.setBoneCharPose('LeftForeArm', -1.16, -0.95, -0.22, b, true);
+      this.setBoneCharPose('RightArm', 0.0, 0, -0.07, b, true);
+      this.setBoneCharPose('RightForeArm', -1.20, 0.92, 0.24, b, true);
     }
 
     if (this.napBlend > 0.01) {
@@ -3056,6 +3092,8 @@ export class HumanoidGlbAdapter {
       this.outfitAttachments.originalShoeMats.clear();
       this.outfitAttachments.shoeAltMat.dispose();
       this.outfitAttachments.gymShortTrimMat.dispose();
+      this.outfitAttachments.shortSleeveCuffMat.dispose();
+      this.outfitAttachments.tshirtCollarMat.dispose();
       this.outfitAttachments = null;
     }
   }

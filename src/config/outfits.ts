@@ -13,7 +13,7 @@ export type HumanOutfitId =
   | 'gym_shorts'
   | 'shower_bare';
 
-export type OutfitTopKind = 'hoodie' | 'tshirt' | 'man_utd_shirt' | 'bare_chest';
+export type OutfitTopKind = 'hoodie' | 'tshirt' | 'man_utd_shirt' | 'gym_vest' | 'bare_chest';
 export type OutfitBottomKind = 'jeans' | 'joggers' | 'chinos' | 'gym_shorts' | 'bare_nude';
 export type OutfitFootwearKind = 'trainers' | 'shoes' | 'slippers' | 'barefoot';
 
@@ -57,8 +57,8 @@ export const HUMAN_OUTFITS: Record<HumanOutfitId, HumanOutfitSpec> = {
   },
   man_utd_matchday: {
     id: 'man_utd_matchday',
-    label: 'Man Utd Red Matchday Shirt & Black Joggers',
-    shortLabel: 'Man Utd Kit',
+    label: 'Man Utd #7 ROBSON Shirt & Black Joggers',
+    shortLabel: 'Man Utd #7 Robson',
     emoji: '🔴',
     category: 'matchday',
     topKind: 'man_utd_shirt',
@@ -68,7 +68,7 @@ export const HUMAN_OUTFITS: Record<HumanOutfitId, HumanOutfitSpec> = {
     bottomHex: 0x1c2028,
     footwearKind: 'trainers',
     footwearHex: 0x1e222b,
-    quip: 'GLORY GLORY MAN UNITED!! Matchday red on — proper sharp! 🔴⚽',
+    quip: 'GLORY GLORY MAN UNITED!! Captain Marvel #7 ROBSON on the back — proper legend! 🔴⚽',
   },
   man_utd_hoodie_jeans: {
     id: 'man_utd_hoodie_jeans',
@@ -177,18 +177,18 @@ export const HUMAN_OUTFITS: Record<HumanOutfitId, HumanOutfitSpec> = {
   },
   gym_shorts: {
     id: 'gym_shorts',
-    label: 'Gym Kit — Shorts Only & Barefoot',
-    shortLabel: 'Gym Shorts Only',
+    label: 'Gym Kit — Yellow Vest (Black Seams), Black Shorts & Red Slippers',
+    shortLabel: 'Gym Kit (Yellow Vest)',
     emoji: '🏋️',
     category: 'gym',
-    topKind: 'bare_chest',
-    topHex: 0xb87248,
-    topAccentHex: 0xb87248,
+    topKind: 'gym_vest',
+    topHex: 0xfacc15,
+    topAccentHex: 0x111827,
     bottomKind: 'gym_shorts',
-    bottomHex: 0x262c38,
-    footwearKind: 'barefoot',
-    footwearHex: 0xb87248,
-    quip: 'Gym shorts on — time to hit the Pilates mat & weights! 🏋️💪',
+    bottomHex: 0x1c212b,
+    footwearKind: 'slippers',
+    footwearHex: 0xdc2626,
+    quip: 'Yellow gym vest, black shorts & red slippers on — time for press-ups, burpees & weights! 🏋️🔥',
   },
   shower_bare: {
     id: 'shower_bare',

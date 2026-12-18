@@ -156,6 +156,8 @@ export class GymRoutineModule {
       if (
         person.kandyAction === 'change_clothes_spin' ||
         person.kandyAction === 'pilates_exercise' ||
+        person.kandyAction === 'press_ups' ||
+        person.kandyAction === 'burpees' ||
         person.kandyAction === 'dumbbell_curls' ||
         person.kandyAction === 'kettlebell_swings'
       ) {
@@ -239,7 +241,7 @@ export class GymRoutineModule {
           actor.id,
           speaker.label,
           speaker.color,
-          'Time for a proper Bedroom 2 gym session — grabbing my shorts! 🏋️💪',
+          'Time for a proper Bedroom 2 gym session — yellow vest & red gym slippers on! 🏋️💪',
           3.4
         );
         recordSimTrace('routine', `🏋️ ${actor.displayName} started Spare Room Gym Routine`);
@@ -679,14 +681,14 @@ export class GymRoutineModule {
         s.gymSfxTimer = 1.1;
         person.state = 'standing_use';
         person.kandyAction = 'pilates_exercise';
-        person.statusLabel = 'Doing Pilates on Mat 🧘';
+        person.statusLabel = 'Press-Ups & Burpees on Mat 💪';
 
         const speaker = getSpeakerMeta(person);
         callbacks.showBubble(
           person.id,
           speaker.label,
           speaker.color,
-          'Core engaged… Pilates Hundred & Glute Bridges! 🧘💪',
+          'Drop and give me twenty! Press-ups & full burpees on the Pilates mat! 💪🔥',
           3.2
         );
         this.maybeStartPilatesPetCameo(grid, registry, agents, allAgents, callbacks);

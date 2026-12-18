@@ -68,6 +68,7 @@ import {
   isGlassesInHandDuringClean,
   type HumanPoseContext,
 } from './poses';
+import { evaluateGymExertion } from './poses/humanGymPoses';
 import { evaluateHumanLayeredIdle } from './poses/layeredIdle';
 
 export type StandardHumanoidBoneName =
@@ -372,6 +373,7 @@ interface MorphMeshRef {
   mouthOpenIdx: number;
   mouthSmileIdx: number;
   mouthSmileRightIdx: number;
+  effortGrimaceIdx: number;
 }
 
 const _tmpQuat = new THREE.Quaternion();
@@ -513,6 +515,7 @@ export class HumanoidGlbAdapter {
 
   private smoothMouthOpen = 0;
   private smoothMouthSmile = 0.68;
+  private smoothEffortGrimace = 0;
   private sitBlend = 0;
   private napBlend = 0;
   private actionBlend = 0;
@@ -643,18 +646,20 @@ export class HumanoidGlbAdapter {
           synthesizeAvaturnFacialMorphs(obj);
         }
 
-        // Collect facial blendshapes (supports ReadyPlayerMe `mouthOpen`/`mouthSmile` AND ARKit `jawOpen`/`mouthSmileLeft`/`mouthSmileRight`)
+        // Collect facial blendshapes (supports ReadyPlayerMe `mouthOpen`/`mouthSmile`, ARKit targets, & synthesized `effortGrimace`)
         const dict = obj.morphTargetDictionary;
         if (dict && obj.morphTargetInfluences) {
           const openIdx = dict['mouthOpen'] ?? dict['jawOpen'] ?? -1;
           const smileIdx = dict['mouthSmile'] ?? dict['mouthSmileLeft'] ?? -1;
           const smileRightIdx = dict['mouthSmileRight'] ?? -1;
-          if (openIdx >= 0 || smileIdx >= 0 || smileRightIdx >= 0) {
+          const effortIdx = dict['effortGrimace'] ?? dict['browDownLeft'] ?? -1;
+          if (openIdx >= 0 || smileIdx >= 0 || smileRightIdx >= 0 || effortIdx >= 0) {
             this.morphRefs.push({
               mesh: obj,
               mouthOpenIdx: openIdx,
               mouthSmileIdx: smileIdx,
               mouthSmileRightIdx: smileRightIdx,
+              effortGrimaceIdx: effortIdx,
             });
           }
         }
@@ -2990,12 +2995,20 @@ export class HumanoidGlbAdapter {
       this.addBoneCharDelta('Head', humanIdle.headPitch, humanIdle.headYaw, 0);
     }
 
-    // 9. Expressive Facial Blendshapes (mouthOpen / mouthSmile — friendly warm resting smile!)
+    // 9. Expressive Facial Blendshapes (warm resting smile, talking, & phase-synced gym exertion/panting!)
     let targetMouthOpen = 0;
     let targetMouthSmile = 0.68 + Math.sin(p.elapsed * 0.65) * 0.05;
+    let targetEffortGrimace = 0;
+    const gymFace = evaluateGymExertion(p.kandyAction, p.kandyActionElapsed);
+
     if (p.isStartled) {
       targetMouthOpen = 0.62;
       targetMouthSmile = 0;
+    } else if (gymFace.active) {
+      // Realistic exercise exertion: determined furrowed brow + clenched jaw on hard reps & heavy panting!
+      targetMouthOpen = gymFace.breathOpen;
+      targetMouthSmile = gymFace.smile;
+      targetEffortGrimace = gymFace.effort;
     } else if (
       p.kandyAction === 'spray_bottle' ||
       p.kandyAction === 'arcade_moan' ||
@@ -3003,6 +3016,7 @@ export class HumanoidGlbAdapter {
     ) {
       targetMouthOpen = p.kandyAction === 'cough' ? 0.45 : 0.16;
       targetMouthSmile = 0.04;
+      targetEffortGrimace = p.kandyAction === 'cough' ? 0.55 : 0.35;
     } else if (p.clip === 'talk' || p.kandyAction === 'take_shower') {
       targetMouthOpen =
         0.1 + Math.abs(Math.sin(p.elapsed * 11.2)) * 0.48 * (0.55 + 0.45 * Math.sin(p.elapsed * 3.9));
@@ -3029,12 +3043,7 @@ export class HumanoidGlbAdapter {
       p.kandyAction === 'play_arcade'
     ) {
       targetMouthSmile = 0.96;
-    } else if (
-      p.kandyAction === 'toilet_sit' ||
-      p.kandyAction === 'pilates_exercise' ||
-      p.kandyAction === 'dumbbell_curls' ||
-      p.kandyAction === 'kettlebell_swings'
-    ) {
+    } else if (p.kandyAction === 'toilet_sit') {
       targetMouthSmile = 0.36;
     } else if (p.isThorCostume || p.isInAwe || p.playBoost) {
       targetMouthSmile = 0.85;
@@ -3043,12 +3052,14 @@ export class HumanoidGlbAdapter {
     const morphK = snap ? 1 : 1 - Math.exp(-14 * p.dt);
     this.smoothMouthOpen += (targetMouthOpen - this.smoothMouthOpen) * morphK;
     this.smoothMouthSmile += (targetMouthSmile - this.smoothMouthSmile) * morphK;
+    this.smoothEffortGrimace += (targetEffortGrimace - this.smoothEffortGrimace) * morphK;
     for (const ref of this.morphRefs) {
       const infl = ref.mesh.morphTargetInfluences;
       if (!infl) continue;
       if (ref.mouthOpenIdx >= 0) infl[ref.mouthOpenIdx] = this.smoothMouthOpen;
       if (ref.mouthSmileIdx >= 0) infl[ref.mouthSmileIdx] = this.smoothMouthSmile;
       if (ref.mouthSmileRightIdx >= 0) infl[ref.mouthSmileRightIdx] = this.smoothMouthSmile;
+      if (ref.effortGrimaceIdx >= 0) infl[ref.effortGrimaceIdx] = this.smoothEffortGrimace;
     }
 
     // 9b. Live Gravity-Aligned Cat Feather Wand String & Feather Plume Physics (evaluated AFTER final arm pose!)
@@ -3081,6 +3092,7 @@ export class HumanoidGlbAdapter {
       this.partitionedOutfit.mesh.material = this.partitionedOutfit.originalMaterial;
       this.partitionedOutfit.mesh.geometry.setIndex(this.partitionedOutfit.masks.full.index);
       this.partitionedOutfit.lumMap?.dispose();
+      this.partitionedOutfit.gymVestLumMap?.dispose();
       this.partitionedOutfit.topMat.dispose();
       this.partitionedOutfit.bottomMat.dispose();
       this.partitionedOutfit = null;
@@ -3094,6 +3106,8 @@ export class HumanoidGlbAdapter {
       this.outfitAttachments.gymShortTrimMat.dispose();
       this.outfitAttachments.shortSleeveCuffMat.dispose();
       this.outfitAttachments.tshirtCollarMat.dispose();
+      this.outfitAttachments.slipperCuffMat.dispose();
+      this.outfitAttachments.manUtdBackPrintTex?.dispose();
       this.outfitAttachments = null;
     }
   }

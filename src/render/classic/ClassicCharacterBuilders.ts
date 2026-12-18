@@ -3,7 +3,7 @@ import { getCastDescriptor, type RigDescriptor } from '../../config/castRegistry
 import type { CharacterRigId, RigClipName } from '../CharacterRig';
 import { buildCoffeeMugMesh, buildKettleMesh } from '../models/householdProps';
 import { buildMjolnirHandheldMesh } from '../models/marvelCollectorFurniture';
-import { buildSimsPrivacyBlurGroup } from '../CharacterOutfitSystem';
+import { buildSimsPrivacyBlurGroup, createManUtdBackPrintTexture } from '../CharacterOutfitSystem';
 import { getSparkleTexture, stdMat } from './classicMaterials';
 
 export { getSparkleTexture, stdMat };
@@ -85,6 +85,11 @@ export interface ClassicRigRefs {
   kandyClassicSlipperMats: THREE.MeshStandardMaterial[];
   kandyClassicBareFootMeshes: THREE.Object3D[];
   kandyClassicManUtdCrest: THREE.Group | null;
+  kandyClassicGymVestTrim: THREE.Group | null;
+  kandyClassicSmile: THREE.Mesh | null;
+  kandyClassicEffortMouth: THREE.Mesh | null;
+  kandyClassicBrowL: THREE.Mesh | null;
+  kandyClassicBrowR: THREE.Mesh | null;
   kandyClassicPrivacyBlur: THREE.Group | null;
   kandyToiletPaperMesh: THREE.Group | null;
   kandyHeldKettle: THREE.Group | null;
@@ -177,6 +182,11 @@ class ClassicCharacterBuilder {
   private kandyClassicSlipperMats: THREE.MeshStandardMaterial[] = [];
   private kandyClassicBareFootMeshes: THREE.Object3D[] = [];
   private kandyClassicManUtdCrest: THREE.Group | null = null;
+  private kandyClassicGymVestTrim: THREE.Group | null = null;
+  private kandyClassicSmile: THREE.Mesh | null = null;
+  private kandyClassicEffortMouth: THREE.Mesh | null = null;
+  private kandyClassicBrowL: THREE.Mesh | null = null;
+  private kandyClassicBrowR: THREE.Mesh | null = null;
   private kandyClassicPrivacyBlur: THREE.Group | null = null;
   private kandyToiletPaperMesh: THREE.Group | null = null;
   private kandyHeldKettle: THREE.Group | null = null;
@@ -286,6 +296,11 @@ class ClassicCharacterBuilder {
         kandyClassicSlipperMats: this.kandyClassicSlipperMats,
         kandyClassicBareFootMeshes: this.kandyClassicBareFootMeshes,
         kandyClassicManUtdCrest: this.kandyClassicManUtdCrest,
+        kandyClassicGymVestTrim: this.kandyClassicGymVestTrim,
+        kandyClassicSmile: this.kandyClassicSmile,
+        kandyClassicEffortMouth: this.kandyClassicEffortMouth,
+        kandyClassicBrowL: this.kandyClassicBrowL,
+        kandyClassicBrowR: this.kandyClassicBrowR,
         kandyClassicPrivacyBlur: this.kandyClassicPrivacyBlur,
         kandyToiletPaperMesh: this.kandyToiletPaperMesh,
         kandyHeldKettle: this.kandyHeldKettle,
@@ -377,7 +392,7 @@ class ClassicCharacterBuilder {
     torso.add(bareChest);
     this.kandyClassicBareChestMesh = bareChest;
 
-    // Iconic Man Utd Matchday Shirt collar & left-chest crest badge for Classic mode!
+    // Iconic Man Utd Matchday Shirt collar, left-chest crest badge & Captain Marvel ROBSON #7 back print!
     const muCrest = new THREE.Group();
     muCrest.name = 'ClassicKandy_ManUtdCrest';
     muCrest.visible = false;
@@ -389,9 +404,41 @@ class ClassicCharacterBuilder {
     muBadge.position.set(0.11, 0.39, 0.14);
     const muSponsor = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.036, 0.014), muWhite);
     muSponsor.position.set(0, 0.3, 0.14);
-    muCrest.add(muCollar, muBadge, muSponsor);
+    const robsonTex = createManUtdBackPrintTexture();
+    const robsonBackMat = new THREE.MeshStandardMaterial({
+      map: robsonTex,
+      color: 0xffffff,
+      transparent: true,
+      alphaTest: 0.06,
+      roughness: 0.55,
+    });
+    const robsonBackPlane = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.34), robsonBackMat);
+    robsonBackPlane.name = 'ClassicKandy_ManUtdRobson7BackPrint';
+    robsonBackPlane.rotation.y = Math.PI;
+    robsonBackPlane.position.set(0, 0.29, -0.142);
+    muCrest.add(muCollar, muBadge, muSponsor, robsonBackPlane);
     torso.add(muCrest);
     this.kandyClassicManUtdCrest = muCrest;
+
+    // Yellow Gym Vest jet-black seams (collar, armhole trims, side seams & waist hem!)
+    const gymVestTrim = new THREE.Group();
+    gymVestTrim.name = 'ClassicKandy_GymVestTrim';
+    gymVestTrim.visible = false;
+    const vestSeamMat = stdMat(0x111827, 0.72);
+    const vestCollar = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.032, 0.286), vestSeamMat);
+    vestCollar.position.set(0, 0.524, 0);
+    const vestHem = new THREE.Mesh(new THREE.BoxGeometry(0.452, 0.028, 0.282), vestSeamMat);
+    vestHem.position.set(0, 0.022, 0);
+    for (const side of [-1, 1]) {
+      const armTrim = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.24, 0.284), vestSeamMat);
+      armTrim.position.set(side * 0.222, 0.40, 0);
+      const sideSeam = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.49, 0.036), vestSeamMat);
+      sideSeam.position.set(side * 0.222, 0.26, 0);
+      gymVestTrim.add(armTrim, sideSeam);
+    }
+    gymVestTrim.add(vestCollar, vestHem);
+    torso.add(gymVestTrim);
+    this.kandyClassicGymVestTrim = gymVestTrim;
 
     // Hoodie front kangaroo pocket & folded hood collar behind neck
     const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 0.04), hoodiePocketMat);
@@ -535,6 +582,31 @@ class ClassicCharacterBuilder {
     smileArc.position.set(0, 0.148, 0.146);
     smileArc.scale.set(1.18, 0.66, 0.85);
     head.add(smileArc);
+    this.kandyClassicSmile = smileArc;
+
+    // Expressive exertion / heavy-breathing mouth & animated brows for workouts!
+    const effortMouth = new THREE.Mesh(
+      new THREE.SphereGeometry(0.022, 10, 8),
+      stdMat(0x2a1414, 0.85)
+    );
+    effortMouth.name = 'Kandy_ClassicEffortMouth';
+    effortMouth.position.set(0, 0.144, 0.145);
+    effortMouth.scale.set(1.25, 0.72, 0.35);
+    effortMouth.visible = false;
+    head.add(effortMouth);
+    this.kandyClassicEffortMouth = effortMouth;
+
+    const browL = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.014, 0.016), hairDarkMat);
+    browL.name = 'Kandy_ClassicBrowL';
+    browL.position.set(0.064, 0.272, 0.136);
+    head.add(browL);
+    this.kandyClassicBrowL = browL;
+
+    const browR = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.014, 0.016), hairDarkMat);
+    browR.name = 'Kandy_ClassicBrowR';
+    browR.position.set(-0.064, 0.272, 0.136);
+    head.add(browR);
+    this.kandyClassicBrowR = browR;
 
     // Bold black rectangular glasses + eyes
     const eyeMat = stdMat(0x1f2937, 0.2);

@@ -672,4 +672,58 @@ describe('V2.54 — Real-Skeleton FK & Behavior Polish (Smoking, Reading, Toilet
     expect(rightHandPos.z).toBeGreaterThan(0.14);
     expect(Math.abs(leftHandPos.y - rightHandPos.y)).toBeLessThan(0.06);
   });
+
+  it('7. Press-Ups & Full Burpees: real GLB maintains grounded prone plank hands/toes and launches airborne on burpee jump apex', () => {
+    const { adapter, bones } = createRealKandyGlbAdapterWithSlumpedSit();
+
+    // High Plank (press_ups t=0.0 -> down=0) vs Bottom Push-Up (t=1.0 -> down=1)
+    adapter.update(
+      makeBaseParams({
+        state: 'standing_use',
+        kandyAction: 'press_ups',
+        kandyActionElapsed: 0.0,
+      })
+    );
+    adapter.root.updateMatrixWorld(true);
+    const topHips = worldPosOf(bones.Hips!);
+    const topHead = worldPosOf(bones.Head!);
+    const topHandL = worldPosOf(bones.LeftHand!);
+    const topFootL = worldPosOf(bones.LeftFoot!);
+
+    adapter.update(
+      makeBaseParams({
+        state: 'standing_use',
+        kandyAction: 'press_ups',
+        kandyActionElapsed: 1.0,
+      })
+    );
+    adapter.root.updateMatrixWorld(true);
+    const botHips = worldPosOf(bones.Hips!);
+    const botHead = worldPosOf(bones.Head!);
+    const botHandL = worldPosOf(bones.LeftHand!);
+
+    // Prone orientation: head is forward (+Z) of hips and feet are behind (-Z) hips!
+    expect(topHead.z).toBeGreaterThan(topHips.z + 0.35);
+    expect(topFootL.z).toBeLessThan(topHips.z - 0.35);
+    // Chest/hips visibly descend from high plank to bottom push-up while hands stay grounded near floor!
+    expect(topHips.y - botHips.y).toBeGreaterThan(0.14);
+    expect(topHead.y - botHead.y).toBeGreaterThan(0.18);
+    expect(topHandL.y).toBeLessThan(0.24);
+    expect(botHandL.y).toBeLessThan(0.24);
+
+    // Full Burpee Jump Apex (u = 0.76 -> t = 2.584s): Kandy leaps cleanly airborne with both hands high overhead!
+    adapter.update(
+      makeBaseParams({
+        state: 'standing_use',
+        kandyAction: 'burpees',
+        kandyActionElapsed: 2.58,
+      })
+    );
+    adapter.root.updateMatrixWorld(true);
+    const jumpHips = worldPosOf(bones.Hips!);
+    const jumpHead = worldPosOf(bones.Head!);
+    const jumpHandL = worldPosOf(bones.LeftHand!);
+    expect(jumpHips.y).toBeGreaterThan(1.12);
+    expect(jumpHandL.y).toBeGreaterThan(jumpHead.y + 0.25);
+  });
 });

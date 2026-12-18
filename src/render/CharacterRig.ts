@@ -44,6 +44,12 @@ import {
 } from './models/gamingTechProps';
 import { isGlassesInHandDuringClean } from './poses';
 import {
+  evaluateBicepCurlRep,
+  evaluateGymExertion,
+  evaluateKettlebellSwingPhase,
+  evaluatePressUpRep,
+} from './poses/humanGymPoses';
+import {
   evaluateHumanLayeredIdle,
   evaluateQuadrupedLayeredIdle,
 } from './poses/layeredIdle';
@@ -177,6 +183,8 @@ export type KandyRoutineAction =
   | 'brush_teeth'
   | 'take_shower'
   | 'pilates_exercise'
+  | 'press_ups'
+  | 'burpees'
   | 'dumbbell_curls'
   | 'kettlebell_swings'
   | 'carry_parcel'
@@ -268,6 +276,8 @@ export const ALL_KANDY_ACTIONS: readonly KandyRoutineAction[] = [
   'brush_teeth',
   'take_shower',
   'pilates_exercise',
+  'press_ups',
+  'burpees',
   'dumbbell_curls',
   'kettlebell_swings',
   'carry_parcel',
@@ -596,6 +606,11 @@ export class CharacterRig {
   private kandyClassicSlipperMats: THREE.MeshStandardMaterial[] = [];
   private kandyClassicBareFootMeshes: THREE.Object3D[] = [];
   private kandyClassicManUtdCrest: THREE.Group | null = null;
+  private kandyClassicGymVestTrim: THREE.Group | null = null;
+  private kandyClassicSmile: THREE.Mesh | null = null;
+  private kandyClassicEffortMouth: THREE.Mesh | null = null;
+  private kandyClassicBrowL: THREE.Mesh | null = null;
+  private kandyClassicBrowR: THREE.Mesh | null = null;
   private kandyClassicPrivacyBlur: THREE.Group | null = null;
   private outfit: HumanOutfitId = 'default_hoodie_jeans';
   private privacyBlur = false;
@@ -1438,6 +1453,11 @@ export class CharacterRig {
     this.kandyClassicSlipperMats = refs.kandyClassicSlipperMats;
     this.kandyClassicBareFootMeshes = refs.kandyClassicBareFootMeshes;
     this.kandyClassicManUtdCrest = refs.kandyClassicManUtdCrest;
+    this.kandyClassicGymVestTrim = refs.kandyClassicGymVestTrim;
+    this.kandyClassicSmile = refs.kandyClassicSmile;
+    this.kandyClassicEffortMouth = refs.kandyClassicEffortMouth;
+    this.kandyClassicBrowL = refs.kandyClassicBrowL;
+    this.kandyClassicBrowR = refs.kandyClassicBrowR;
     this.kandyClassicPrivacyBlur = refs.kandyClassicPrivacyBlur;
     this.kandyToiletPaperMesh = refs.kandyToiletPaperMesh;
     this.kandyHeldKettle = refs.kandyHeldKettle;
@@ -2937,88 +2957,177 @@ export class CharacterRig {
             this.kandyArmRUpper.rotation.set(-0.82 - lather * 0.12, 0, 0.2);
             this.kandyArmRFore.rotation.set(-1.35 - lather * 0.18, 0, -0.32);
           }
-        } else if (this.kandyAction === 'pilates_exercise') {
-          const cycle = t % 7.2;
-          if (cycle < 3.6) {
-            const pulse = Math.sin(t * 11.5);
-            const alt = Math.sin(t * 2.9);
-            const lExt = alt * 0.5 + 0.5;
-            const rExt = 1 - lExt;
+        } else if (
+          this.kandyAction === 'press_ups' ||
+          this.kandyAction === 'burpees' ||
+          this.kandyAction === 'pilates_exercise'
+        ) {
+          const armLU = this.kandyArmLUpper;
+          const armLF = this.kandyArmLFore;
+          const armRU = this.kandyArmRUpper;
+          const armRF = this.kandyArmRFore;
+          const applyClassicPressUp = (down: number) => {
+            const pitch = THREE.MathUtils.lerp(1.26, 1.50, down);
             if (this.kandyHips) {
-              this.kandyHips.position.set(0, 0.16, 0);
-              this.kandyHips.rotation.set(-1.52, 0, 0);
+              this.kandyHips.position.set(0, THREE.MathUtils.lerp(0.36, 0.16, down), THREE.MathUtils.lerp(-0.04, 0.01, down));
+              this.kandyHips.rotation.set(pitch, 0, 0);
             }
-            if (this.kandyTorso) this.kandyTorso.rotation.set(0.32, 0, 0);
-            if (this.kandyHead) this.kandyHead.rotation.set(0.28, 0, 0);
-            this.kandyArmLUpper.rotation.set(0.18 + pulse * 0.1, 0, -0.14);
-            this.kandyArmLFore.rotation.set(-0.08, 0, 0);
-            this.kandyArmRUpper.rotation.set(0.18 + pulse * 0.1, 0, 0.14);
-            this.kandyArmRFore.rotation.set(-0.08, 0, 0);
-            if (this.kandyLegLThigh) this.kandyLegLThigh.rotation.set(THREE.MathUtils.lerp(-1.4, -0.75, lExt), 0, 0);
-            if (this.kandyLegLShin) this.kandyLegLShin.rotation.set(THREE.MathUtils.lerp(1.4, 0.08, lExt), 0, 0);
-            if (this.kandyLegRThigh) this.kandyLegRThigh.rotation.set(THREE.MathUtils.lerp(-1.4, -0.75, rExt), 0, 0);
-            if (this.kandyLegRShin) this.kandyLegRShin.rotation.set(THREE.MathUtils.lerp(1.4, 0.08, rExt), 0, 0);
+            if (this.kandyTorso) this.kandyTorso.rotation.set(-0.02, 0, 0);
+            if (this.kandyHead) this.kandyHead.rotation.set(-0.42 - down * 0.14, 0, 0);
+            armLU.rotation.set(THREE.MathUtils.lerp(-1.28, -0.18, down), 0, THREE.MathUtils.lerp(-0.12, -0.58, down));
+            armLF.rotation.set(THREE.MathUtils.lerp(-0.06, -1.55, down), 0, 0);
+            armRU.rotation.set(THREE.MathUtils.lerp(-1.28, -0.18, down), 0, THREE.MathUtils.lerp(0.12, 0.58, down));
+            armRF.rotation.set(THREE.MathUtils.lerp(-0.06, -1.55, down), 0, 0);
+            if (this.kandyLegLThigh) this.kandyLegLThigh.rotation.set(0, 0, 0.04);
+            if (this.kandyLegLShin) this.kandyLegLShin.rotation.set(0.05, 0, 0);
+            if (this.kandyLegRThigh) this.kandyLegRThigh.rotation.set(0, 0, -0.04);
+            if (this.kandyLegRShin) this.kandyLegRShin.rotation.set(0.05, 0, 0);
+          };
+
+          const applyClassicBurpee = (u: number) => {
+            if (u < 0.15) {
+              const p = u / 0.15;
+              if (this.kandyHips) {
+                this.kandyHips.position.set(0, THREE.MathUtils.lerp(0.88, 0.48, p), -0.1 * p);
+                this.kandyHips.rotation.set(0.2 * p, 0, 0);
+              }
+              if (this.kandyTorso) this.kandyTorso.rotation.set(0.62 * p, 0, 0);
+              if (this.kandyHead) this.kandyHead.rotation.set(-0.22 * p, 0, 0);
+              if (this.kandyLegLThigh) this.kandyLegLThigh.rotation.set(-1.25 * p, 0, 0.08 * p);
+              if (this.kandyLegLShin) this.kandyLegLShin.rotation.set(1.38 * p, 0, 0);
+              if (this.kandyLegRThigh) this.kandyLegRThigh.rotation.set(-1.25 * p, 0, -0.08 * p);
+              if (this.kandyLegRShin) this.kandyLegRShin.rotation.set(1.38 * p, 0, 0);
+              armLU.rotation.set(-0.48 * p, 0, -0.12);
+              armLF.rotation.set(-0.18 * p, 0, 0);
+              armRU.rotation.set(-0.48 * p, 0, 0.12);
+              armRF.rotation.set(-0.18 * p, 0, 0);
+            } else if (u < 0.27) {
+              applyClassicPressUp(0);
+            } else if (u < 0.53) {
+              const pu = (u - 0.27) / 0.26;
+              const down = pu < 0.5 ? pu / 0.5 : 1 - (pu - 0.5) / 0.5;
+              applyClassicPressUp(down);
+            } else if (u < 0.66) {
+              const p = (u - 0.53) / 0.13;
+              if (this.kandyHips) {
+                this.kandyHips.position.set(0, THREE.MathUtils.lerp(0.36, 0.48, p), -0.08);
+                this.kandyHips.rotation.set(THREE.MathUtils.lerp(1.26, 0.2, p), 0, 0);
+              }
+              if (this.kandyTorso) this.kandyTorso.rotation.set(0.62 * p, 0, 0);
+              if (this.kandyLegLThigh) this.kandyLegLThigh.rotation.set(-1.25 * p, 0, 0.08);
+              if (this.kandyLegLShin) this.kandyLegLShin.rotation.set(1.38 * p, 0, 0);
+              if (this.kandyLegRThigh) this.kandyLegRThigh.rotation.set(-1.25 * p, 0, -0.08);
+              if (this.kandyLegRShin) this.kandyLegRShin.rotation.set(1.38 * p, 0, 0);
+            } else if (u < 0.86) {
+              const p = (u - 0.66) / 0.20;
+              const air = Math.sin(p * Math.PI);
+              if (this.kandyHips) {
+                this.kandyHips.position.set(0, 0.88 + air * 0.34, 0);
+                this.kandyHips.rotation.set(-0.04 * air, 0, 0);
+              }
+              if (this.kandyTorso) this.kandyTorso.rotation.set(-0.06 * air, 0, 0);
+              if (this.kandyHead) this.kandyHead.rotation.set(-0.12 * air, 0, 0);
+              if (this.kandyLegLThigh) this.kandyLegLThigh.rotation.set(0.06 * air, 0, 0.05);
+              if (this.kandyLegLShin) this.kandyLegLShin.rotation.set(0.14 * air, 0, 0);
+              if (this.kandyLegRThigh) this.kandyLegRThigh.rotation.set(0.06 * air, 0, -0.05);
+              if (this.kandyLegRShin) this.kandyLegRShin.rotation.set(0.14 * air, 0, 0);
+              armLU.rotation.set(-2.82 * Math.min(1, p * 2.2), 0, -0.24);
+              armLF.rotation.set(-0.1, 0, 0);
+              armRU.rotation.set(-2.82 * Math.min(1, p * 2.2), 0, 0.24);
+              armRF.rotation.set(-0.1, 0, 0);
+            } else {
+              const lp = (u - 0.86) / 0.14;
+              const absorb = Math.sin(lp * Math.PI) * 0.42;
+              if (this.kandyHips) {
+                this.kandyHips.position.set(0, 0.88 - absorb * 0.28, -0.06 * absorb);
+                this.kandyHips.rotation.set(0.12 * absorb, 0, 0);
+              }
+              if (this.kandyTorso) this.kandyTorso.rotation.set(0.32 * absorb, 0, 0);
+              if (this.kandyLegLThigh) this.kandyLegLThigh.rotation.set(-0.7 * absorb, 0, 0.06);
+              if (this.kandyLegLShin) this.kandyLegLShin.rotation.set(0.85 * absorb, 0, 0);
+              if (this.kandyLegRThigh) this.kandyLegRThigh.rotation.set(-0.7 * absorb, 0, -0.06);
+              if (this.kandyLegRShin) this.kandyLegRShin.rotation.set(0.85 * absorb, 0, 0);
+              armLU.rotation.set(-0.3 * absorb, 0, -0.14);
+              armLF.rotation.set(-0.25 * absorb, 0, 0);
+              armRU.rotation.set(-0.3 * absorb, 0, 0.14);
+              armRF.rotation.set(-0.25 * absorb, 0, 0);
+            }
+          };
+
+          if (this.kandyAction === 'press_ups') {
+            applyClassicPressUp(evaluatePressUpRep((t % 2.0) / 2.0).down);
+          } else if (this.kandyAction === 'burpees') {
+            applyClassicBurpee((t % 3.4) / 3.4);
           } else {
-            const bridge = Math.sin(((cycle - 3.6) / 3.6) * Math.PI * 2) * 0.5 + 0.5;
-            if (this.kandyHips) {
-              this.kandyHips.position.set(0, 0.16 + bridge * 0.2, 0.04);
-              this.kandyHips.rotation.set(-1.52 + bridge * 0.22, 0, 0);
+            const c = t % 14.0;
+            if (c < 6.0) {
+              applyClassicPressUp(evaluatePressUpRep((c % 2.0) / 2.0).down);
+            } else if (c < 13.4) {
+              applyClassicBurpee(((Math.max(0, c - 6.6)) % 3.4) / 3.4);
+            } else {
+              applyClassicPressUp(0);
             }
-            if (this.kandyTorso) this.kandyTorso.rotation.set(-bridge * 0.16, 0, 0);
-            if (this.kandyHead) this.kandyHead.rotation.set(0.1, 0, 0);
-            this.kandyArmLUpper.rotation.set(0.02, 0, -0.18);
-            this.kandyArmLFore.rotation.set(0, 0, 0);
-            this.kandyArmRUpper.rotation.set(0.02, 0, 0.18);
-            this.kandyArmRFore.rotation.set(0, 0, 0);
-            if (this.kandyLegLThigh) this.kandyLegLThigh.rotation.set(-0.92 + bridge * 0.3, 0, 0);
-            if (this.kandyLegLShin) this.kandyLegLShin.rotation.set(1.6 - bridge * 0.2, 0, 0);
-            if (this.kandyLegRThigh) this.kandyLegRThigh.rotation.set(-0.92 + bridge * 0.3, 0, 0);
-            if (this.kandyLegRShin) this.kandyLegRShin.rotation.set(1.6 - bridge * 0.2, 0, 0);
           }
         } else if (this.kandyAction === 'dumbbell_curls') {
-          const cycle = t % 5.6;
-          if (this.kandyHips) {
-            this.kandyHips.position.set(0, 0.88, 0);
-            this.kandyHips.rotation.set(0, 0, 0);
-          }
-          if (this.kandyLegLThigh) this.kandyLegLThigh.rotation.set(-0.06, 0, 0.06);
-          if (this.kandyLegLShin) this.kandyLegLShin.rotation.set(0.08, 0, 0);
-          if (this.kandyLegRThigh) this.kandyLegRThigh.rotation.set(-0.06, 0, -0.06);
-          if (this.kandyLegRShin) this.kandyLegRShin.rotation.set(0.08, 0, 0);
-          if (cycle < 3.4) {
-            const wave = Math.sin(t * 3.0);
-            const rCurl = Math.max(0, wave);
-            const lCurl = Math.max(0, -wave);
-            if (this.kandyTorso) this.kandyTorso.rotation.set(-0.02, (rCurl - lCurl) * 0.04, 0);
-            if (this.kandyHead) this.kandyHead.rotation.set(0.04, (rCurl - lCurl) * 0.08, 0);
-            this.kandyArmLUpper.rotation.set(-0.16 - rCurl * 0.2, 0, -0.2);
-            this.kandyArmLFore.rotation.set(-0.35 - rCurl * 1.95, 0, 0.04);
-            this.kandyArmRUpper.rotation.set(-0.16 - lCurl * 0.2, 0, 0.2);
-            this.kandyArmRFore.rotation.set(-0.35 - lCurl * 1.95, 0, -0.04);
+          const cycle = t % 7.6;
+          if (cycle < 4.4) {
+            const isLeft = cycle < 2.2;
+            const { curl } = evaluateBicepCurlRep((cycle % 2.2) / 2.2);
+            const lCurl = isLeft ? curl : 0;
+            const rCurl = isLeft ? 0 : curl;
+            const diff = lCurl - rCurl;
+            if (this.kandyHips) {
+              this.kandyHips.position.set(diff * 0.018, 0.86, 0);
+              this.kandyHips.rotation.set(0, -diff * 0.05, 0);
+            }
+            if (this.kandyLegLThigh) this.kandyLegLThigh.rotation.set(-0.08, 0, 0.07);
+            if (this.kandyLegLShin) this.kandyLegLShin.rotation.set(0.12, 0, 0);
+            if (this.kandyLegRThigh) this.kandyLegRThigh.rotation.set(-0.08, 0, -0.07);
+            if (this.kandyLegRShin) this.kandyLegRShin.rotation.set(0.12, 0, 0);
+            if (this.kandyTorso) this.kandyTorso.rotation.set(-0.03 - curl * 0.04, diff * 0.07, -diff * 0.04);
+            if (this.kandyHead) this.kandyHead.rotation.set(0.05, diff * 0.14, 0);
+            this.kandyArmLUpper.rotation.set(-0.12 - lCurl * 0.28, 0, -0.18);
+            this.kandyArmLFore.rotation.set(-0.28 - lCurl * 2.05, -0.55 * lCurl, 0.04);
+            this.kandyArmRUpper.rotation.set(-0.12 - rCurl * 0.28, 0, 0.18);
+            this.kandyArmRFore.rotation.set(-0.28 - rCurl * 2.05, 0.55 * rCurl, -0.04);
           } else {
-            const press = Math.sin(((cycle - 3.4) / 2.2) * Math.PI);
-            if (this.kandyTorso) this.kandyTorso.rotation.set(-0.05 * press, 0, 0);
-            if (this.kandyHead) this.kandyHead.rotation.set(-0.02 - press * 0.08, 0, 0);
-            this.kandyArmLUpper.rotation.set(THREE.MathUtils.lerp(-1.1, -2.75, press), 0, THREE.MathUtils.lerp(-0.5, -0.25, press));
-            this.kandyArmLFore.rotation.set(THREE.MathUtils.lerp(-1.35, -0.15, press), 0, 0);
-            this.kandyArmRUpper.rotation.set(THREE.MathUtils.lerp(-1.1, -2.75, press), 0, THREE.MathUtils.lerp(0.5, 0.25, press));
-            this.kandyArmRFore.rotation.set(THREE.MathUtils.lerp(-1.35, -0.15, press), 0, 0);
+            const p = cycle - 4.4;
+            const rack = p < 0.62 ? p / 0.62 : p > 2.65 ? Math.max(0, 1 - (p - 2.65) / 0.55) : 1;
+            const kneeDip = p >= 0.62 && p < 0.92 ? Math.sin(((p - 0.62) / 0.30) * Math.PI) : 0;
+            const press =
+              p < 0.92 ? 0 : p < 1.95 ? Math.min(1, (p - 0.92) / 0.72) : p < 2.65 ? 1 - (p - 1.95) / 0.70 : 0;
+            if (this.kandyHips) {
+              this.kandyHips.position.set(0, 0.86 - kneeDip * 0.06, -kneeDip * 0.02);
+              this.kandyHips.rotation.set(0.08 * kneeDip, 0, 0);
+            }
+            if (this.kandyLegLThigh) this.kandyLegLThigh.rotation.set(-0.08 - kneeDip * 0.32, 0, 0.08);
+            if (this.kandyLegLShin) this.kandyLegLShin.rotation.set(0.12 + kneeDip * 0.42, 0, 0);
+            if (this.kandyLegRThigh) this.kandyLegRThigh.rotation.set(-0.08 - kneeDip * 0.32, 0, -0.08);
+            if (this.kandyLegRShin) this.kandyLegRShin.rotation.set(0.12 + kneeDip * 0.42, 0, 0);
+            if (this.kandyTorso) this.kandyTorso.rotation.set(-0.05 * press + 0.06 * kneeDip, 0, 0);
+            if (this.kandyHead) this.kandyHead.rotation.set(-0.02 - press * 0.1, 0, 0);
+            const armX = THREE.MathUtils.lerp(THREE.MathUtils.lerp(-0.12, -1.06, rack), -2.8, press);
+            const armZ = THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.18, 0.5, rack), 0.22, press);
+            const foreX = THREE.MathUtils.lerp(THREE.MathUtils.lerp(-0.28, -1.35, rack), -0.14, press);
+            this.kandyArmLUpper.rotation.set(armX, 0, -armZ);
+            this.kandyArmLFore.rotation.set(foreX, 0, 0);
+            this.kandyArmRUpper.rotation.set(armX, 0, armZ);
+            this.kandyArmRFore.rotation.set(foreX, 0, 0);
           }
         } else if (this.kandyAction === 'kettlebell_swings') {
-          const u = (t % 1.55) / 1.55;
-          const swing = 0.5 - 0.5 * Math.cos(u * Math.PI * 2);
-          const hinge = 1 - swing;
+          const u = (t % 1.48) / 1.48;
+          const { hinge, armSwing } = evaluateKettlebellSwingPhase(u);
           if (this.kandyHips) {
-            this.kandyHips.position.set(0, 0.88 - hinge * 0.1, -hinge * 0.05);
+            this.kandyHips.position.set(0, 0.88 - hinge * 0.11, -hinge * 0.14 + (1 - hinge) * 0.02);
             this.kandyHips.rotation.set(0, 0, 0);
           }
-          if (this.kandyLegLThigh) this.kandyLegLThigh.rotation.set(-0.55 * hinge, 0, 0);
-          if (this.kandyLegLShin) this.kandyLegLShin.rotation.set(0.65 * hinge, 0, 0);
-          if (this.kandyLegRThigh) this.kandyLegRThigh.rotation.set(-0.55 * hinge, 0, 0);
-          if (this.kandyLegRShin) this.kandyLegRShin.rotation.set(0.65 * hinge, 0, 0);
-          if (this.kandyTorso) this.kandyTorso.rotation.set(THREE.MathUtils.lerp(0.52, -0.04, swing), 0, 0);
-          if (this.kandyHead) this.kandyHead.rotation.set(THREE.MathUtils.lerp(-0.22, 0, swing), 0, 0);
-          const armX = THREE.MathUtils.lerp(-0.26, -1.46, swing);
+          if (this.kandyLegLThigh) this.kandyLegLThigh.rotation.set(-0.56 * hinge, 0, 0.1);
+          if (this.kandyLegLShin) this.kandyLegLShin.rotation.set(0.54 * hinge, 0, 0);
+          if (this.kandyLegRThigh) this.kandyLegRThigh.rotation.set(-0.56 * hinge, 0, -0.1);
+          if (this.kandyLegRShin) this.kandyLegRShin.rotation.set(0.54 * hinge, 0, 0);
+          if (this.kandyTorso) this.kandyTorso.rotation.set(THREE.MathUtils.lerp(-0.04, 0.86, hinge), 0, 0);
+          if (this.kandyHead) this.kandyHead.rotation.set(THREE.MathUtils.lerp(-0.02, -0.32, hinge), 0, 0);
+          const armX = THREE.MathUtils.lerp(0.36, -1.52, (armSwing + 0.36) / 1.36);
           this.kandyArmLUpper.rotation.set(armX, 0, 0.18);
           this.kandyArmLFore.rotation.set(-0.08, 0, 0.12);
           this.kandyArmRUpper.rotation.set(armX, 0, -0.18);
@@ -3119,6 +3228,28 @@ export class CharacterRig {
       // Energetic slight forward run-lean when Kandy sprints downstairs for Queen Rani!
       if (playBoost && isMoving && this.kandyTorso && this.kandyAction === 'none') {
         this.kandyTorso.rotation.x += 0.14;
+      }
+
+      // Classic Kandy facial exertion brows & heavy-breathing mouth synced with gym rep cadence!
+      if (this.kandyClassicBrowL && this.kandyClassicBrowR) {
+        const gf = evaluateGymExertion(this.kandyAction, this.kandyActionElapsed);
+        const furrow = gf.active ? gf.effort : 0;
+        this.kandyClassicBrowL.rotation.z = furrow * 0.28;
+        this.kandyClassicBrowR.rotation.z = -furrow * 0.28;
+        this.kandyClassicBrowL.position.y = 0.272 - furrow * 0.009;
+        this.kandyClassicBrowR.position.y = 0.272 - furrow * 0.009;
+        if (this.kandyClassicEffortMouth && this.kandyClassicSmile) {
+          const showPant = gf.active && gf.breathOpen > 0.22;
+          this.kandyClassicEffortMouth.visible = showPant;
+          this.kandyClassicSmile.visible = !showPant;
+          if (showPant) {
+            this.kandyClassicEffortMouth.scale.set(
+              1.15 + gf.effort * 0.35,
+              0.45 + gf.breathOpen * 0.95,
+              0.35
+            );
+          }
+        }
       }
 
       // Gravity-aligned live string physics on Classic Kandy's held Feather Wand (evaluated AFTER arm pose!)
@@ -4307,6 +4438,7 @@ export class CharacterRig {
     if (!isBespokeKandy) return;
 
     const isBareChest = spec.topKind === 'bare_chest';
+    const isGymVest = spec.topKind === 'gym_vest';
     const isShortSleeve = spec.topKind === 'tshirt' || spec.topKind === 'man_utd_shirt';
     const isHoodie = spec.topKind === 'hoodie';
     const isBareNude = spec.bottomKind === 'bare_nude';
@@ -4321,11 +4453,18 @@ export class CharacterRig {
     if (this.kandyClassicManUtdCrest) {
       this.kandyClassicManUtdCrest.visible = !isThor && spec.topKind === 'man_utd_shirt';
     }
-    for (const m of this.kandyClassicUpperSleeveMeshes) m.visible = !isThor && !isBareChest;
-    for (const m of this.kandyClassicBareUpperArmMeshes) m.visible = !isThor && isBareChest;
+    if (this.kandyClassicGymVestTrim) {
+      this.kandyClassicGymVestTrim.visible = !isThor && isGymVest;
+    }
+    for (const m of this.kandyClassicUpperSleeveMeshes) {
+      m.visible = !isThor && !isBareChest && !isGymVest;
+    }
+    for (const m of this.kandyClassicBareUpperArmMeshes) {
+      m.visible = !isThor && (isBareChest || isGymVest);
+    }
     for (const m of this.kandyClassicLowerSleeveMeshes) m.visible = !isThor && isHoodie;
     for (const m of this.kandyClassicBareForearmMeshes) {
-      m.visible = !isThor && (isShortSleeve || isBareChest);
+      m.visible = !isThor && (isShortSleeve || isGymVest || isBareChest);
     }
 
     // Bottoms & Toilet Trousers-Down integration (pelvis hidden during Sit-for-Poo; ankle cuffs only for long trousers!)

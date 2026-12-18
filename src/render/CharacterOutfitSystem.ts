@@ -4,6 +4,8 @@ import { getHumanOutfitSpec, type HumanOutfitId } from '../config/outfits';
 export type OutfitGeometryMask =
   | 'full'
   | 'tshirt'
+  | 'gym_vest'
+  | 'gym_vest_only_toilet'
   | 'hoodie_only_toilet'
   | 'tshirt_only_toilet'
   | 'gym_shorts'
@@ -13,6 +15,7 @@ export interface PartitionedGlbOutfitMesh {
   mesh: THREE.SkinnedMesh;
   originalMaterial: THREE.Material | THREE.Material[];
   lumMap: THREE.CanvasTexture | null;
+  gymVestLumMap: THREE.CanvasTexture | null;
   topMat: THREE.MeshStandardMaterial;
   bottomMat: THREE.MeshStandardMaterial;
   masks: Record<
@@ -25,21 +28,83 @@ export interface GlbOutfitAttachments {
   bareForearms: THREE.Group[];
   bareUpperArms: THREE.Group[];
   bareTorso: THREE.Group | null;
+  bareShoulderYoke: THREE.Group | null;
   bareNudeThighs: THREE.Group[];
   bareGymShins: THREE.Group[];
   gymShortTrim: THREE.Group[];
   gymShortTrimMat: THREE.MeshStandardMaterial;
+  gymVestTrim: THREE.Group[];
   shortSleeveCuffs: THREE.Group[];
   shortSleeveCuffMat: THREE.MeshStandardMaterial;
   tshirtCollar: THREE.Group | null;
   tshirtCollarMat: THREE.MeshStandardMaterial;
   manUtdDetails: THREE.Group | null;
+  manUtdBackPrintTex: THREE.CanvasTexture | null;
   slippers: THREE.Group[];
   slipperMats: THREE.MeshStandardMaterial[];
+  slipperCuffMat: THREE.MeshStandardMaterial;
   bareFeet: THREE.Group[];
   privacyBlur: THREE.Group | null;
   shoeAltMat: THREE.MeshStandardMaterial;
   originalShoeMats: Map<THREE.Mesh, THREE.Material | THREE.Material[]>;
+}
+
+/**
+ * Generates a crisp high-resolution transparent football shirt back-print CanvasTexture
+ * featuring Captain Marvel `ROBSON` arched cleanly above a large iconic bold `7`!
+ * Reused on both 3D GLB Kandy (curved back decal) and Classic Kandy (back chest decal).
+ */
+export function createManUtdBackPrintTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    ctx.clearRect(0, 0, 512, 512);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+
+    // Gently arched uppercase "ROBSON" across upper back
+    const name = 'ROBSON';
+    ctx.font = '900 72px "Arial Black", Impact, sans-serif';
+    const arcRadius = 390;
+    const centerX = 256;
+    const arcCenterY = 102 + arcRadius;
+    const spreadRad = 0.56;
+    for (let i = 0; i < name.length; i++) {
+      const frac = name.length > 1 ? i / (name.length - 1) - 0.5 : 0;
+      const angle = frac * spreadRad;
+      ctx.save();
+      ctx.translate(centerX + Math.sin(angle) * arcRadius, arcCenterY - Math.cos(angle) * arcRadius);
+      ctx.rotate(angle);
+      ctx.strokeStyle = 'rgba(17, 24, 39, 0.85)';
+      ctx.lineWidth = 8;
+      ctx.strokeText(name[i], 0, 0);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(name[i], 0, 0);
+      ctx.restore();
+    }
+
+    // Large iconic bold Captain Marvel "7" across mid-back
+    ctx.font = '900 288px "Arial Black", Impact, sans-serif';
+    ctx.strokeStyle = 'rgba(17, 24, 39, 0.88)';
+    ctx.lineWidth = 12;
+    ctx.strokeText('7', 256, 326);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText('7', 256, 326);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    tex.needsUpdate = true;
+    return tex;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -81,6 +146,122 @@ function createNormalizedLuminanceTexture(
     tex.flipY = src.flipY;
     tex.wrapS = src.wrapS;
     tex.wrapT = src.wrapT;
+    tex.needsUpdate = true;
+    return tex;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Clones `lumMap` and paints crisp jet-black athletic seams directly onto the exact UV perimeter
+ * edges of the sleeveless torso mesh (`upperTorsoTris` armholes, neckline, vertical side seams,
+ * shoulder seams, and waist hem). Because seams are baked onto the skinned mesh's own UV map,
+ * they flex 100% naturally through press-ups, burpees & overhead presses with ZERO floating trim!
+ */
+function createGymVestSeamedTexture(
+  lumMap: THREE.CanvasTexture | null,
+  posAttr: THREE.BufferAttribute,
+  uvAttr: THREE.BufferAttribute | undefined,
+  upperTorsoTris: readonly number[]
+): THREE.CanvasTexture | null {
+  if (!lumMap || !uvAttr || typeof document === 'undefined' || upperTorsoTris.length === 0) {
+    return null;
+  }
+  const srcImg = lumMap.image as HTMLCanvasElement | undefined;
+  if (!srcImg || !srcImg.width || !srcImg.height) return null;
+
+  try {
+    const w = srcImg.width;
+    const h = srcImg.height;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(srcImg, 0, 0, w, h);
+
+    // Count edge occurrences inside `upperTorsoTris` (count === 1 identifies exact UV/garment panel seams!)
+    const edgeCounts = new Map<string, { a: number; b: number; count: number }>();
+    const bump = (u: number, v: number) => {
+      const a = u < v ? u : v;
+      const b = u < v ? v : u;
+      const key = `${a}_${b}`;
+      const existing = edgeCounts.get(key);
+      if (existing) existing.count++;
+      else edgeCounts.set(key, { a, b, count: 1 });
+    };
+    for (let i = 0; i < upperTorsoTris.length; i += 3) {
+      const a = upperTorsoTris[i];
+      const b = upperTorsoTris[i + 1];
+      const c = upperTorsoTris[i + 2];
+      bump(a, b);
+      bump(b, c);
+      bump(c, a);
+    }
+
+    // Measure torso Y bounds so seam classification stays scale-independent
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let maxAbsX = 0;
+    for (let i = 0; i < upperTorsoTris.length; i++) {
+      const vi = upperTorsoTris[i];
+      const y = posAttr.getY(vi);
+      const ax = Math.abs(posAttr.getX(vi));
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+      if (ax > maxAbsX) maxAbsX = ax;
+    }
+    const spanY = Math.max(0.01, maxY - minY);
+    const flipY = lumMap.flipY;
+
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#07090d';
+
+    for (const edge of edgeCounts.values()) {
+      if (edge.count !== 1) continue;
+      const ua = uvAttr.getX(edge.a);
+      const va = uvAttr.getY(edge.a);
+      const ub = uvAttr.getX(edge.b);
+      const vb = uvAttr.getY(edge.b);
+      if (Math.hypot(ua - ub, va - vb) > 0.22) continue;
+
+      const mx = (posAttr.getX(edge.a) + posAttr.getX(edge.b)) * 0.5;
+      const my = (posAttr.getY(edge.a) + posAttr.getY(edge.b)) * 0.5;
+      const normY = (my - minY) / spanY;
+      const absXFrac = maxAbsX > 0.01 ? Math.abs(mx) / maxAbsX : 0;
+
+      // Classify authentic gym vest seam lines (exclude any internal mid-chest/pocket edges!)
+      let lineWidth = 0;
+      if (normY > 0.48 && absXFrac > 0.62) {
+        // Armhole binding + shoulder seam
+        lineWidth = Math.max(8, Math.round(w * 0.024));
+      } else if (normY > 0.78) {
+        // Neckline collar piping
+        lineWidth = Math.max(8, Math.round(w * 0.022));
+      } else if (normY < 0.115) {
+        // Crisp continuous bottom waist hem binding (front + back!)
+        lineWidth = Math.max(7, Math.round(w * 0.018));
+      } else if (absXFrac > 0.60) {
+        // Tailored vertical black side seams running cleanly down both flanks!
+        lineWidth = Math.max(6, Math.round(w * 0.016));
+      }
+      if (lineWidth <= 0) continue;
+
+      ctx.lineWidth = lineWidth;
+      ctx.beginPath();
+      ctx.moveTo(ua * w, (flipY ? 1 - va : va) * h);
+      ctx.lineTo(ub * w, (flipY ? 1 - vb : vb) * h);
+      ctx.stroke();
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.flipY = lumMap.flipY;
+    tex.wrapS = lumMap.wrapS;
+    tex.wrapT = lumMap.wrapT;
+    tex.anisotropy = 4;
     tex.needsUpdate = true;
     return tex;
   } catch {
@@ -382,6 +563,8 @@ export function partitionGlbOutfitMesh(mesh: THREE.SkinnedMesh): PartitionedGlbO
   const baseMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
   const srcStd = baseMat instanceof THREE.MeshStandardMaterial ? baseMat : null;
   const lumMap = createNormalizedLuminanceTexture(srcStd?.map ?? null);
+  const uvAttr = geom.attributes.uv as THREE.BufferAttribute | undefined;
+  const gymVestLumMap = createGymVestSeamedTexture(lumMap, posAttr, uvAttr, upperTorsoTris);
 
   const topMat = new THREE.MeshStandardMaterial({
     color: 0xd5ba94,
@@ -408,6 +591,7 @@ export function partitionGlbOutfitMesh(mesh: THREE.SkinnedMesh): PartitionedGlbO
     mesh,
     originalMaterial: mesh.material,
     lumMap,
+    gymVestLumMap,
     topMat,
     bottomMat,
     masks: {
@@ -416,6 +600,8 @@ export function partitionGlbOutfitMesh(mesh: THREE.SkinnedMesh): PartitionedGlbO
         [upperLegTris, lowerLegTris]
       ),
       tshirt: pack([upperTorsoTris, upperSleeveTris], [upperLegTris, lowerLegTris]),
+      gym_vest: pack([upperTorsoTris], [upperLegTris]),
+      gym_vest_only_toilet: pack([upperTorsoTris], []),
       hoodie_only_toilet: pack([upperTorsoTris, hoodTris, upperSleeveTris, forearmSleeveTris], []),
       tshirt_only_toilet: pack([upperTorsoTris, upperSleeveTris], []),
       gym_shorts: pack([], [upperLegTris]),
@@ -532,17 +718,18 @@ export function buildGlbOutfitAttachments(
   const bareUpperArms: THREE.Group[] = [];
   const bareNudeThighs: THREE.Group[] = [];
   const bareGymShins: THREE.Group[] = [];
-  const gymShortTrim: THREE.Group[] = [];
-  const shortSleeveCuffs: THREE.Group[] = [];
-  const slippers: THREE.Group[] = [];
-  const slipperMats: THREE.MeshStandardMaterial[] = [];
-  const bareFeet: THREE.Group[] = [];
+    const gymShortTrim: THREE.Group[] = [];
+    const gymVestTrim: THREE.Group[] = [];
+    const shortSleeveCuffs: THREE.Group[] = [];
+    const slippers: THREE.Group[] = [];
+    const slipperMats: THREE.MeshStandardMaterial[] = [];
+    const bareFeet: THREE.Group[] = [];
 
-  const gymShortTrimMat = new THREE.MeshStandardMaterial({
-    color: 0x1e293b,
-    roughness: 0.86,
-    metalness: 0.02,
-  });
+    const gymShortTrimMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.86,
+      metalness: 0.02,
+    });
   const shortSleeveCuffMat = new THREE.MeshStandardMaterial({
     color: 0xdc2626,
     roughness: 0.78,
@@ -624,10 +811,10 @@ export function buildGlbOutfitAttachments(
     const upperMesh = new THREE.Mesh(new THREE.LatheGeometry(upperProfile, 18), bareSkinMat);
     upperMesh.castShadow = true;
     upperMesh.receiveShadow = true;
-    // Recessed smooth deltoid cap merging invisibly inside the Spine2 shoulder yoke!
-    const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.052, 16, 14), bareSkinMat);
-    shoulder.scale.set(0.95, 1.05, 0.92);
-    shoulder.position.y = -0.006;
+    // Recessed smooth deltoid cap filling the sleeveless armhole seamlessly even when arms raise overhead!
+    const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.056, 16, 14), bareSkinMat);
+    shoulder.scale.set(0.96, 1.06, 0.94);
+    shoulder.position.y = -0.010;
     g.add(upperMesh, shoulder);
     arm.add(g);
     bareUpperArms.push(g);
@@ -686,7 +873,8 @@ export function buildGlbOutfitAttachments(
     bareTorso = tg;
   }
 
-  // Sculpted upper-chest shoulder yoke & trapezius on Spine2 anchored to exact bind-pose LeftArm / RightArm sockets!
+  // Sculpted upper-chest shoulder yoke & trapezius on Spine2 (strictly for bare-chest / shower mode!)
+  let bareShoulderYoke: THREE.Group | null = null;
   const spine2 = bones.Spine2 ?? bones.Spine1;
   if (spine2) {
     const leftArmW = bones.LeftArm?.getWorldPosition(new THREE.Vector3());
@@ -723,7 +911,7 @@ export function buildGlbOutfitAttachments(
 
     yokeG.add(yokeBar, traps);
     spine2.add(yokeG);
-    bareUpperArms.push(yokeG);
+    bareShoulderYoke = yokeG;
   }
 
   // 3b. Clean Bare Upper Thighs for Shower Mode (behind Sims Privacy Blur) + Tailored Gym Shorts Trim!
@@ -818,9 +1006,10 @@ export function buildGlbOutfitAttachments(
     bareGymShins.push(g);
   }
 
-  // 5. Sleek Fitted Crew-Neck Collar Ring (exact live Neck base — zero back poke-through!) + Man Utd Crest & Sponsor Bar
+  // 5. Sleek Fitted Crew-Neck Collar Ring (exact live Neck base — zero back poke-through!) + Man Utd Crest, Sponsor & ROBSON 7 Back Print!
   let tshirtCollar: THREE.Group | null = null;
   let manUtdDetails: THREE.Group | null = null;
+  let manUtdBackPrintTex: THREE.CanvasTexture | null = null;
   if (spine2) {
     const neckW = bones.Neck?.getWorldPosition(new THREE.Vector3());
     const neckLocal = neckW ? spine2.worldToLocal(neckW.clone()) : new THREE.Vector3(0, 0.21, 0.005);
@@ -831,7 +1020,7 @@ export function buildGlbOutfitAttachments(
     cg.name = 'GlbKandy_TshirtCollar';
     cg.visible = false;
     const collarRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.072, 0.010, 10, 24),
+      new THREE.TorusGeometry(0.072, 0.011, 10, 24),
       tshirtCollarMat
     );
     collarRing.rotation.x = Math.PI / 2 + 0.10;
@@ -875,7 +1064,29 @@ export function buildGlbOutfitAttachments(
     // Clean white sponsor bar across mid-chest for instant football shirt silhouette!
     const sponsorBar = new THREE.Mesh(new THREE.BoxGeometry(0.135, 0.020, 0.008), whiteTrimMat);
     sponsorBar.position.set(0, 0.015, 0.138);
-    mu.add(collarL, collarR, crestOuter, crestInner, sponsorBar);
+
+    // Curved athletic back print: Captain Marvel "ROBSON" + large bold "7" hugging the back of the red jersey!
+    manUtdBackPrintTex = createManUtdBackPrintTexture();
+    const backPrintMat = new THREE.MeshStandardMaterial({
+      map: manUtdBackPrintTex,
+      color: 0xffffff,
+      transparent: true,
+      alphaTest: 0.06,
+      roughness: 0.55,
+      metalness: 0.0,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const backPrintMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.146, 0.138, 0.30, 20, 1, true, Math.PI - 0.78, 1.56),
+      backPrintMat
+    );
+    backPrintMesh.name = 'GlbKandy_ManUtdRobson7BackPrint';
+    backPrintMesh.scale.set(1.16, 1.0, 0.88);
+    backPrintMesh.position.set(0, 0.015, -0.022);
+
+    mu.add(collarL, collarR, crestOuter, crestInner, sponsorBar, backPrintMesh);
     spine2.add(mu);
     manUtdDetails = mu;
   }
@@ -899,30 +1110,35 @@ export function buildGlbOutfitAttachments(
     const slipMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.9 });
     slipperMats.push(slipMat);
 
-    // Plush flat-soled moccasin slipper wrapping cleanly over Kandy's real GLB foot!
+    // Sleek sculpted rounded slip-on slipper (zero boxy Lego corners — stylish for both lounge & red gym slippers!)
     const sg = new THREE.Group();
     sg.name = `GlbKandy_Slipper_${footKey}`;
     sg.quaternion.copy(footToCharQuat);
     sg.visible = false;
 
-    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.118, 0.02, 0.275), slipperSoleMat);
-    sole.position.set(0, soleY, 0.068);
+    const sole = new THREE.Mesh(new THREE.CapsuleGeometry(0.056, 0.16, 8, 16), slipperSoleMat);
+    sole.rotation.x = Math.PI / 2;
+    sole.scale.set(1.02, 1.0, 0.26);
+    sole.position.set(0, soleY + 0.006, 0.072);
     sole.castShadow = true;
 
-    const upper = new THREE.Mesh(new THREE.BoxGeometry(0.114, 0.064, 0.255), slipMat);
-    upper.position.set(0, soleY + 0.04, 0.065);
+    const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.054, 0.145, 10, 18), slipMat);
+    upper.rotation.x = Math.PI / 2;
+    upper.scale.set(1.0, 1.0, 0.62);
+    upper.position.set(0, soleY + 0.032, 0.070);
     upper.castShadow = true;
 
-    const toeCap = new THREE.Mesh(new THREE.SphereGeometry(0.057, 14, 10), slipMat);
-    toeCap.scale.set(1.0, 0.56, 1.05);
-    toeCap.position.set(0, soleY + 0.036, 0.185);
-    toeCap.castShadow = true;
+    const instepCap = new THREE.Mesh(new THREE.SphereGeometry(0.052, 14, 10), slipMat);
+    instepCap.scale.set(0.96, 0.66, 1.25);
+    instepCap.position.set(0, soleY + 0.044, 0.035);
+    instepCap.castShadow = true;
 
-    const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.02, 10, 16), fleeceCuffMat);
-    cuff.rotation.x = Math.PI / 2;
-    cuff.position.set(0, soleY + 0.072, 0.008);
+    const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.015, 10, 18), fleeceCuffMat);
+    cuff.rotation.x = Math.PI / 2 + 0.12;
+    cuff.scale.set(0.95, 1.12, 1.0);
+    cuff.position.set(0, soleY + 0.068, 0.006);
 
-    sg.add(sole, upper, toeCap, cuff);
+    sg.add(sole, upper, instepCap, cuff);
     foot.add(sg);
     slippers.push(sg);
 
@@ -982,17 +1198,21 @@ export function buildGlbOutfitAttachments(
     bareForearms,
     bareUpperArms,
     bareTorso,
+    bareShoulderYoke,
     bareNudeThighs,
     bareGymShins,
     gymShortTrim,
     gymShortTrimMat,
+    gymVestTrim,
     shortSleeveCuffs,
     shortSleeveCuffMat,
     tshirtCollar,
     tshirtCollarMat,
     manUtdDetails,
+    manUtdBackPrintTex,
     slippers,
     slipperMats,
+    slipperCuffMat: fleeceCuffMat,
     bareFeet,
     privacyBlur,
     shoeAltMat,
@@ -1026,9 +1246,11 @@ export function applyGlbHumanOutfitState(
       for (const f of attachments.bareForearms) f.visible = false;
       for (const u of attachments.bareUpperArms) u.visible = false;
       if (attachments.bareTorso) attachments.bareTorso.visible = false;
+      if (attachments.bareShoulderYoke) attachments.bareShoulderYoke.visible = false;
       for (const nt of attachments.bareNudeThighs) nt.visible = false;
       for (const s of attachments.bareGymShins) s.visible = false;
       for (const gt of attachments.gymShortTrim) gt.visible = false;
+      for (const gv of attachments.gymVestTrim) gv.visible = false;
       for (const sc of attachments.shortSleeveCuffs) sc.visible = false;
       if (attachments.tshirtCollar) attachments.tshirtCollar.visible = false;
       if (attachments.manUtdDetails) attachments.manUtdDetails.visible = false;
@@ -1040,6 +1262,7 @@ export function applyGlbHumanOutfitState(
 
   if (partitioned) {
     const isShortSleeve = spec.topKind === 'tshirt' || spec.topKind === 'man_utd_shirt';
+    const isGymVest = spec.topKind === 'gym_vest';
     const isBareChest = spec.topKind === 'bare_chest';
     const isBareNude = spec.bottomKind === 'bare_nude';
     const isGymShorts = spec.bottomKind === 'gym_shorts';
@@ -1047,10 +1270,18 @@ export function applyGlbHumanOutfitState(
     let maskKey: OutfitGeometryMask = 'full';
     if (isBareChest && isBareNude) {
       maskKey = 'none';
+    } else if (isGymVest && isGymShorts) {
+      maskKey = trousersDown ? 'gym_vest_only_toilet' : 'gym_vest';
     } else if (isBareChest && isGymShorts) {
       maskKey = trousersDown ? 'none' : 'gym_shorts';
     } else if (trousersDown) {
-      maskKey = isShortSleeve ? 'tshirt_only_toilet' : 'hoodie_only_toilet';
+      maskKey = isGymVest
+        ? 'gym_vest_only_toilet'
+        : isShortSleeve
+          ? 'tshirt_only_toilet'
+          : 'hoodie_only_toilet';
+    } else if (isGymVest) {
+      maskKey = 'gym_vest';
     } else if (isShortSleeve) {
       maskKey = 'tshirt';
     } else {
@@ -1073,14 +1304,21 @@ export function applyGlbHumanOutfitState(
       } else {
         partitioned.topMat.color.setHex(spec.topHex);
         partitioned.bottomMat.color.setHex(spec.bottomHex);
-        partitioned.topMat.roughness = spec.topKind === 'man_utd_shirt' ? 0.62 : 0.86;
+        const desiredTopMap = isGymVest && partitioned.gymVestLumMap ? partitioned.gymVestLumMap : partitioned.lumMap;
+        if (partitioned.topMat.map !== desiredTopMap) {
+          partitioned.topMat.map = desiredTopMap;
+          partitioned.topMat.needsUpdate = true;
+        }
+        partitioned.topMat.roughness =
+          spec.topKind === 'man_utd_shirt' || isGymVest ? 0.62 : 0.86;
         partitioned.bottomMat.roughness = spec.bottomKind === 'chinos' ? 0.78 : 0.88;
-        // Soften hoodie drawstring/pocket relief on smooth T-shirts & football shirts while keeping full texture on hoodies!
+        // Soften hoodie drawstring/pocket relief on smooth T-shirts, football shirts & athletic gym vests!
+        const smoothAthleticTop = isShortSleeve || isGymVest;
         if (partitioned.topMat.normalScale) {
-          partitioned.topMat.normalScale.setScalar(isShortSleeve ? 0.24 : 0.75);
+          partitioned.topMat.normalScale.setScalar(smoothAthleticTop ? 0.22 : 0.75);
         }
         if (partitioned.topMat.aoMap) {
-          partitioned.topMat.aoMapIntensity = isShortSleeve ? 0.15 : 0.45;
+          partitioned.topMat.aoMapIntensity = smoothAthleticTop ? 0.14 : 0.45;
         }
         if (chosen.topCount > 0) {
           geom.addGroup(0, chosen.topCount, 0);
@@ -1095,8 +1333,10 @@ export function applyGlbHumanOutfitState(
 
   if (attachments) {
     const isShortSleeve = spec.topKind === 'tshirt' || spec.topKind === 'man_utd_shirt';
-    const showBareForearms = isShortSleeve || spec.topKind === 'bare_chest';
-    const showBareUpper = spec.topKind === 'bare_chest';
+    const isGymVest = spec.topKind === 'gym_vest';
+    const showBareForearms = isShortSleeve || isGymVest || spec.topKind === 'bare_chest';
+    const showBareUpperArms = isGymVest || spec.topKind === 'bare_chest';
+    const showBareChestTorso = spec.topKind === 'bare_chest';
     const isBareNude = spec.bottomKind === 'bare_nude';
     const isGymShorts = spec.bottomKind === 'gym_shorts';
     const showNudeThighs = isBareNude;
@@ -1105,18 +1345,24 @@ export function applyGlbHumanOutfitState(
     const showGymTrim = !trousersDown && isGymShorts;
 
     for (const f of attachments.bareForearms) f.visible = showBareForearms;
-    for (const u of attachments.bareUpperArms) u.visible = showBareUpper;
-    if (attachments.bareTorso) attachments.bareTorso.visible = showBareUpper;
+    for (const u of attachments.bareUpperArms) u.visible = showBareUpperArms;
+    if (attachments.bareTorso) attachments.bareTorso.visible = showBareChestTorso;
+    if (attachments.bareShoulderYoke) attachments.bareShoulderYoke.visible = showBareChestTorso;
     for (const nt of attachments.bareNudeThighs) nt.visible = showNudeThighs;
     for (const s of attachments.bareGymShins) s.visible = showGymShins;
     attachments.gymShortTrimMat.color.setHex(spec.bottomHex);
-    for (const gt of attachments.gymShortTrim) gt.visible = showGymTrim;
+    for (const gt of attachments.gymShortTrim) {
+      // Hide bare-torso waistband cylinder when wearing the yellow gym vest over the shorts (eliminates belly belt poke-through!)
+      const isWaistband = gt.name === 'GlbKandy_GymShortsWaistband';
+      gt.visible = showGymTrim && !(isWaistband && isGymVest);
+    }
+    for (const gv of attachments.gymVestTrim) gv.visible = isGymVest;
     attachments.shortSleeveCuffMat.color.setHex(spec.topHex);
     for (const sc of attachments.shortSleeveCuffs) sc.visible = isShortSleeve;
     attachments.tshirtCollarMat.color.setHex(
-      spec.topKind === 'man_utd_shirt' ? spec.topAccentHex : spec.topHex
+      spec.topKind === 'man_utd_shirt' || isGymVest ? spec.topAccentHex : spec.topHex
     );
-    if (attachments.tshirtCollar) attachments.tshirtCollar.visible = isShortSleeve;
+    if (attachments.tshirtCollar) attachments.tshirtCollar.visible = isShortSleeve || isGymVest;
     if (attachments.manUtdDetails) {
       attachments.manUtdDetails.visible = spec.topKind === 'man_utd_shirt';
     }
@@ -1141,6 +1387,10 @@ export function applyGlbHumanOutfitState(
     for (const smat of attachments.slipperMats) {
       smat.color.setHex(spec.footwearHex);
     }
+    // Red athletic gym slippers get sleek black ankle trim; lounge slippers keep warm cream shearling cuff!
+    attachments.slipperCuffMat.color.setHex(
+      spec.category === 'gym' ? 0x111827 : 0xf5efe6
+    );
     for (const bf of attachments.bareFeet) {
       bf.visible = spec.footwearKind === 'barefoot';
     }

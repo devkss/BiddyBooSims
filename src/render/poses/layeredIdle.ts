@@ -78,6 +78,8 @@ const HUMAN_PRECISION_ACTIONS = new Set([
   'brush_teeth',
   'take_shower',
   'pilates_exercise',
+  'press_ups',
+  'burpees',
   'dumbbell_curls',
   'kettlebell_swings',
   'carry_parcel',

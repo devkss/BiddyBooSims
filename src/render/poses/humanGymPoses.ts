@@ -1,131 +1,638 @@
 import * as THREE from 'three';
-import type { HumanPoseEvaluator } from './types';
+import type { HumanPoseContext, HumanPoseEvaluator } from './types';
+
+function clamp01(v: number): number {
+  return v <= 0 ? 0 : v >= 1 ? 1 : v;
+}
+
+function smoothstep(v: number): number {
+  const c = clamp01(v);
+  return c * c * (3 - 2 * c);
+}
+
+function easeOutCubic(v: number): number {
+  const c = clamp01(v);
+  return 1 - Math.pow(1 - c, 3);
+}
+
+function easeInOutQuad(v: number): number {
+  const c = clamp01(v);
+  return c < 0.5 ? 2 * c * c : 1 - Math.pow(-2 * c + 2, 2) / 2;
+}
+
+export interface GymExertionFacialState {
+  active: boolean;
+  /** 0..1 physical strain / brow furrow / clenched jaw effort */
+  effort: number;
+  /** 0..1 mouth opening for sharp exhales & rhythmic heavy panting */
+  breathOpen: number;
+  /** 0..1 subtle smile (drops during hard reps, brief proud grin on jump apex/lockout) */
+  smile: number;
+  /** Small rhythmic chest/ribcage breathing heave (radians) */
+  chestHeave: number;
+}
+
+const NEUTRAL_EXERTION: GymExertionFacialState = {
+  active: false,
+  effort: 0,
+  breathOpen: 0,
+  smile: 0.68,
+  chestHeave: 0,
+};
 
 /**
- * V2.64 Spare Room Home Gym Pose Evaluators (3D GLB — mirrored cleanly in Classic `CharacterRig`):
- * - `pilates_exercise`: Supine floor Pilates on `pilates_mat` cycling between The Hundred /
- *   Alternating Single-Leg Extensions (0..3.6s) and Pilates Glute Bridge (3.6..7.2s)
- * - `dumbbell_curls`: Athletic standing Alternating Bicep Curls (0..3.4s) & Twin Overhead
- *   Shoulder Presses (3.4..5.6s) with twin hex rubber dumbbells
- * - `kettlebell_swings`: Crisp Russian hip-hinge Kettlebell Swings (1.55s pendulum cadence)
+ * Evaluates a single video-researched Press-Up rep (`u` in `0..1`):
+ * - `0.00..0.46`: Controlled eccentric descent (chest drops toward mat, elbows flare 38° back)
+ * - `0.46..0.56`: Brief tense chest-hover hold (~2 inches above floor)
+ * - `0.56..0.86`: Crisp concentric push-up back to locked high plank
+ * - `0.86..1.00`: Top-plank core lock & heavy recovery breath
  */
-export const HUMAN_GYM_POSES: Record<string, HumanPoseEvaluator> = {
-  pilates_exercise(ctx) {
-    const { t } = ctx;
-    const cycle = t % 7.2;
-    const inHundred = cycle < 3.6;
+export function evaluatePressUpRep(u: number): { down: number; effort: number; exhale: number } {
+  if (u < 0.46) {
+    const p = smoothstep(u / 0.46);
+    return { down: p, effort: 0.22 + p * 0.48, exhale: 0.14 + (1 - p) * 0.18 };
+  }
+  if (u < 0.56) {
+    return { down: 1, effort: 0.88, exhale: 0.22 };
+  }
+  if (u < 0.86) {
+    const p = (u - 0.56) / 0.30;
+    const up = easeOutCubic(p);
+    // Concentric drive = peak facial strain & sharp exhale puff!
+    const peakDrive = Math.sin(p * Math.PI);
+    return { down: 1 - up, effort: 0.52 + peakDrive * 0.48, exhale: 0.32 + peakDrive * 0.46 };
+  }
+  const r = (u - 0.86) / 0.14;
+  return { down: 0, effort: 0.24 * (1 - r), exhale: 0.26 + Math.sin(r * Math.PI) * 0.28 };
+}
 
-    if (inHundred) {
-      // Phase A: Classic Pilates "The Hundred" & Alternating Single-Leg Extensions!
-      // Character-space: Hips = -1.52 lies supine (head toward -Z bolster, feet toward +Z).
-      const pulse = Math.sin(t * 11.5);
-      const alt = Math.sin(t * 2.9);
-      const lExt = alt * 0.5 + 0.5;
-      const rExt = 1 - lExt;
+/**
+ * Applies exact biomechanical High-Plank <-> Bottom Push-Up pose (`down` in `0..1`, `blend` in `0..1`)
+ * in character space:
+ * - Rigid 180° body line (Ear -> Shoulder -> Hip -> Knee -> Ankle) pivoting around planted balls of feet!
+ * - Elbows flare naturally 35-42° back beside ribs (NEVER chicken-winged 90° out) while forearms stay
+ *   nearly vertical keeping wrists stacked directly over hands planted cleanly on the mat!
+ */
+function applyPronePressUpPose(
+  ctx: HumanPoseContext,
+  down: number,
+  t: number,
+  blend = 1.0
+): void {
+  const breathe = Math.sin(t * 5.2) * 0.012 * (1 - down * 0.6);
 
-      ctx.setHipsCharPosition(0, 0.15, 0, 0.98);
-      ctx.setBoneCharPose('Hips', -1.52, 0, 0, 0.98);
-      // Gentle upper-core abdominal curl lifting shoulder blades & head off the mat
-      ctx.setBoneCharPose('Spine', -1.36, 0, 0, 0.96);
-      ctx.setBoneCharPose('Spine1', -1.16, 0, 0, 0.96);
-      ctx.setBoneCharPose('Spine2', -1.04, 0, 0, 0.96);
-      ctx.setBoneCharPose('Neck', -0.96, 0, 0, 0.94);
-      ctx.setBoneCharPose('Head', -0.84, 0, 0, 0.94);
+  // Body inclination rotates cleanly around anchored toes: High Plank (~18° above floor) -> Bottom (~3.5°)
+  const bodyPitch = THREE.MathUtils.lerp(1.26, 1.50, down);
+  const hipsY = THREE.MathUtils.lerp(0.35, 0.145, down) + breathe * 0.35;
+  const hipsZ = THREE.MathUtils.lerp(-0.04, 0.01, down);
 
-      // Both straight arms floating slightly above hips pulsing rhythmically
-      ctx.setBoneCharPose('LeftShoulder', 0, 0, 0, 0.85);
-      ctx.setBoneCharPose('RightShoulder', 0, 0, 0, 0.85);
-      ctx.setBoneCharPose('LeftArm', -1.3 + pulse * 0.1, 0, 0.16, 0.96, true);
-      ctx.setBoneCharPose('LeftForeArm', -1.32 + pulse * 0.12, 0, 0.12, 0.96, true);
-      ctx.setBoneCharPose('RightArm', -1.3 + pulse * 0.1, 0, -0.16, 0.96, true);
-      ctx.setBoneCharPose('RightForeArm', -1.32 + pulse * 0.12, 0, -0.12, 0.96, true);
+  ctx.setHipsCharPosition(0, hipsY, hipsZ, blend);
+  ctx.setBoneCharPose('Hips', bodyPitch, 0, 0, blend);
+  ctx.setBoneCharPose('Spine', bodyPitch - 0.02 + breathe, 0, 0, blend);
+  ctx.setBoneCharPose('Spine1', bodyPitch - 0.03 + breathe, 0, 0, blend);
+  ctx.setBoneCharPose('Spine2', bodyPitch - 0.02, 0, 0, blend);
 
-      // Alternating tabletop knee-tuck (-3.00 / -1.55) <-> 45° straight hover (-2.26 / -2.22)!
-      ctx.setBoneCharPose('LeftUpLeg', THREE.MathUtils.lerp(-2.96, -2.26, lExt), 0, 0.06, 0.96);
-      ctx.setBoneCharPose('LeftLeg', THREE.MathUtils.lerp(-1.54, -2.22, lExt), 0, 0.03, 0.96);
-      ctx.setBoneCharPose('LeftFoot', THREE.MathUtils.lerp(-1.42, -1.95, lExt), 0, 0, 0.9);
-      ctx.setBoneCharPose('RightUpLeg', THREE.MathUtils.lerp(-2.96, -2.26, rExt), 0, -0.06, 0.96);
-      ctx.setBoneCharPose('RightLeg', THREE.MathUtils.lerp(-1.54, -2.22, rExt), 0, -0.03, 0.96);
-      ctx.setBoneCharPose('RightFoot', THREE.MathUtils.lerp(-1.42, -1.95, rExt), 0, 0, 0.9);
-    } else {
-      // Phase B: Controlled Pilates Glute Bridge (feet planted flat on mat, hips lifting smoothly!)
-      const u = (cycle - 3.6) / 3.6;
-      const bridge = Math.sin(u * Math.PI * 2) * 0.5 + 0.5;
+  // Neutral cervical spine looking slightly forward-down at the mat ahead of fingertips
+  const headPitch = bodyPitch - THREE.MathUtils.lerp(0.34, 0.46, down);
+  ctx.setBoneCharPose('Neck', headPitch + 0.14, 0, 0, blend);
+  ctx.setBoneCharPose('Head', headPitch, Math.sin(t * 1.4) * 0.03, 0, blend);
 
-      ctx.setHipsCharPosition(0, 0.15 + bridge * 0.24, 0.05, 0.98);
-      ctx.setBoneCharPose('Hips', -1.52 + bridge * 0.24, 0, 0, 0.98);
-      ctx.setBoneCharPose('Spine', -1.52 + bridge * 0.17, 0, 0, 0.96);
-      ctx.setBoneCharPose('Spine1', -1.52 + bridge * 0.09, 0, 0, 0.96);
-      ctx.setBoneCharPose('Spine2', -1.52, 0, 0, 0.96);
-      ctx.setBoneCharPose('Neck', -1.48, 0, 0, 0.94);
-      ctx.setBoneCharPose('Head', -1.42, Math.sin(t * 1.2) * 0.06, 0, 0.94);
+  // Straight locked plank legs with dorsiflexed ankles planting balls of feet firmly on the mat
+  ctx.setBoneCharPose('LeftUpLeg', bodyPitch + 0.01, 0, 0.06, blend);
+  ctx.setBoneCharPose('LeftLeg', bodyPitch + 0.03, 0, 0.02, blend);
+  ctx.setBoneCharPose('LeftFoot', bodyPitch - 1.04, 0, 0, blend);
+  ctx.setBoneCharPose('RightUpLeg', bodyPitch + 0.01, 0, -0.06, blend);
+  ctx.setBoneCharPose('RightLeg', bodyPitch + 0.03, 0, -0.02, blend);
+  ctx.setBoneCharPose('RightFoot', bodyPitch - 1.04, 0, 0, blend);
 
-      // Arms grounded flat on the Pilates mat beside hips for bridge stability
-      ctx.setBoneCharPose('LeftArm', -1.52, 0, 0.18, 0.95, true);
-      ctx.setBoneCharPose('LeftForeArm', -1.52, 0, 0.14, 0.95, true);
-      ctx.setBoneCharPose('RightArm', -1.52, 0, -0.18, 0.95, true);
-      ctx.setBoneCharPose('RightForeArm', -1.52, 0, -0.14, 0.95, true);
+  // Scapular protraction at top -> slight retraction at bottom; 38° athletic elbow flare back toward ribs!
+  ctx.setBoneCharPose('LeftShoulder', 0, 0, -0.06 * down, blend * 0.85);
+  ctx.setBoneCharPose('RightShoulder', 0, 0, 0.06 * down, blend * 0.85);
 
-      // Bent knees with heels firmly planted close to the mat surface
-      const upLegX = -2.42 + bridge * 0.28;
-      const shinX = -0.4 - bridge * 0.14;
-      ctx.setBoneCharPose('LeftUpLeg', upLegX, 0, 0.08, 0.96);
-      ctx.setBoneCharPose('LeftLeg', shinX, 0, 0.04, 0.96);
-      ctx.setBoneCharPose('LeftFoot', 0.08, 0, 0, 0.9);
-      ctx.setBoneCharPose('RightUpLeg', upLegX, 0, -0.08, 0.96);
-      ctx.setBoneCharPose('RightLeg', shinX, 0, -0.04, 0.96);
-      ctx.setBoneCharPose('RightFoot', 0.08, 0, 0, 0.9);
-    }
+  // High Plank: straight down (-Y) into mat. Bottom: upper arm angles UP-BACK (+1.72) & out (+0.50) at ~38°
+  // while forearm stays almost vertical (-0.06) keeping wrists stacked over planted palms!
+  const upperX = THREE.MathUtils.lerp(-0.05, 1.72, down);
+  const upperZ = THREE.MathUtils.lerp(0.11, 0.50, down);
+  const foreX = THREE.MathUtils.lerp(-0.04, -0.08, down);
+  const foreZ = THREE.MathUtils.lerp(0.04, -0.22, down);
 
+  ctx.setBoneCharPose('LeftArm', upperX, 0.08 * down, upperZ, blend, true);
+  ctx.setBoneCharPose('LeftForeArm', foreX, -0.25 * down, foreZ, blend, true);
+  ctx.setBoneCharPose('RightArm', upperX, -0.08 * down, -upperZ, blend, true);
+  ctx.setBoneCharPose('RightForeArm', foreX, 0.25 * down, -foreZ, blend, true);
+  ctx.straightenLeftWrist();
+  ctx.straightenRightWrist();
+}
+
+/**
+ * Applies a deep athletic crouch / squat-plant pose (`depth` in `0..1`, `reachMat` in `0..1`)
+ * used for Burpee Phase 1 (Squat Plant), Phase 4 (Tuck-In), and Phase 6 (Cushioned Landing).
+ */
+function applyBurpeeSquatPose(
+  ctx: HumanPoseContext,
+  depth: number,
+  reachMat: number,
+  blend = 1.0
+): void {
+  const restY = ctx.restHipsCharPos.y;
+  const hipsY = THREE.MathUtils.lerp(restY, 0.45, depth);
+  const hipsZ = THREE.MathUtils.lerp(0, -0.14, depth);
+
+  ctx.setHipsCharPosition(0, hipsY, hipsZ, blend);
+  ctx.setBoneCharPose('Hips', 0.24 * depth, 0, 0, blend);
+  ctx.setBoneCharPose('Spine', 0.62 * depth, 0, 0, blend);
+  ctx.setBoneCharPose('Spine1', 0.74 * depth, 0, 0, blend);
+  ctx.setBoneCharPose('Spine2', 0.80 * depth, 0, 0, blend);
+  ctx.setBoneCharPose('Neck', 0.36 * depth, 0, 0, blend);
+  ctx.setBoneCharPose('Head', 0.20 * depth, 0, 0, blend);
+
+  // Knees flex ~90°, shins angle slightly forward, feet planted wide & flat
+  ctx.setBoneCharPose('LeftUpLeg', -1.32 * depth, 0.08 * depth, 0.14 * depth, blend);
+  ctx.setBoneCharPose('LeftLeg', 0.56 * depth, 0, 0.02, blend);
+  ctx.setBoneCharPose('LeftFoot', 0.04 * depth, 0, 0, blend);
+  ctx.setBoneCharPose('RightUpLeg', -1.32 * depth, -0.08 * depth, -0.14 * depth, blend);
+  ctx.setBoneCharPose('RightLeg', 0.56 * depth, 0, -0.02, blend);
+  ctx.setBoneCharPose('RightFoot', 0.04 * depth, 0, 0, blend);
+
+  ctx.setBoneCharPose('LeftShoulder', 0, 0, 0, blend * 0.85);
+  ctx.setBoneCharPose('RightShoulder', 0, 0, 0, blend * 0.85);
+  const armX = THREE.MathUtils.lerp(-0.18 * depth, -0.34, reachMat);
+  const foreX = THREE.MathUtils.lerp(-0.42 * depth, -0.26, reachMat);
+  const armZ = THREE.MathUtils.lerp(0.16, 0.12, reachMat);
+  ctx.setBoneCharPose('LeftArm', armX, 0, armZ, blend, true);
+  ctx.setBoneCharPose('LeftForeArm', foreX, 0, 0.04, blend, true);
+  ctx.setBoneCharPose('RightArm', armX, 0, -armZ, blend, true);
+  ctx.setBoneCharPose('RightForeArm', foreX, 0, -0.04, blend, true);
+  ctx.straightenLeftWrist();
+  ctx.straightenRightWrist();
+}
+
+/**
+ * Evaluates a complete 6-phase biomechanical Full Burpee (`u` in `0..1`, `3.4s` cycle):
+ * 1. `0.00..0.15`: Rapid Squat Drop & Hand Plant
+ * 2. `0.15..0.27`: Explosive Foot Thrust Back into 180° High Plank
+ * 3. `0.27..0.53`: Full Chest-to-Floor Push-Up (down + explosive press up)
+ * 4. `0.53..0.66`: Explosive Core Tuck-In (feet snap forward behind hands)
+ * 5. `0.66..0.86`: Triple-Extension Vertical Jump & Overhead Arms Reach
+ * 6. `0.86..1.00`: Cushioned Athletic Squat Landing & Reset
+ */
+function applyFullBurpeePose(ctx: HumanPoseContext, u: number, t: number): void {
+  const restY = ctx.restHipsCharPos.y;
+
+  if (u < 0.15) {
+    // Phase 1: Squat Drop & Hand Plant
+    const p = smoothstep(u / 0.15);
+    applyBurpeeSquatPose(ctx, p, smoothstep((u - 0.03) / 0.12));
+    return;
+  }
+
+  if (u < 0.27) {
+    // Phase 2: Foot Thrust Back (Squat Plant -> High Plank)
+    const p = easeOutCubic((u - 0.15) / 0.12);
+    applyBurpeeSquatPose(ctx, 1, 1, 1);
+    applyPronePressUpPose(ctx, 0, t, p);
+    return;
+  }
+
+  if (u < 0.53) {
+    // Phase 3: Full Chest-to-Floor Push-Up inside the burpee!
+    const pu = (u - 0.27) / 0.26;
+    const down =
+      pu < 0.44
+        ? smoothstep(pu / 0.44)
+        : pu < 0.54
+          ? 1
+          : 1 - easeOutCubic((pu - 0.54) / 0.46);
+    applyPronePressUpPose(ctx, down, t, 1.0);
+    return;
+  }
+
+  if (u < 0.66) {
+    // Phase 4: Explosive Foot Thrust In (High Plank -> Athletic Spring Crouch)
+    const p = easeOutCubic((u - 0.53) / 0.13);
+    applyPronePressUpPose(ctx, 0, t, 1);
+    applyBurpeeSquatPose(ctx, 1, 1 - p * 0.45, p);
+    return;
+  }
+
+  if (u < 0.86) {
+    // Phase 5: Explosive Vertical Jump & Overhead Reach!
+    const p = (u - 0.66) / 0.20;
+    const launch = smoothstep(Math.min(1, p / 0.25));
+    const airArc = Math.sin(clamp01((p - 0.10) / 0.85) * Math.PI);
+    const crouchRem = 1 - launch;
+
+    const jumpY = THREE.MathUtils.lerp(0.45, restY, launch) + airArc * 0.34;
+    ctx.setHipsCharPosition(0, jumpY, -0.14 * crouchRem, 0.98);
+    ctx.setBoneCharPose('Hips', 0.22 * crouchRem - 0.04 * airArc, 0, 0, 0.96);
+    ctx.setBoneCharPose('Spine', 0.55 * crouchRem - 0.06 * airArc, 0, 0, 0.96);
+    ctx.setBoneCharPose('Spine1', 0.65 * crouchRem - 0.06 * airArc, 0, 0, 0.96);
+    ctx.setBoneCharPose('Spine2', 0.68 * crouchRem - 0.05 * airArc, 0, 0, 0.96);
+    ctx.setBoneCharPose('Neck', 0.28 * crouchRem - 0.06 * airArc, 0, 0, 0.94);
+    ctx.setBoneCharPose('Head', 0.16 * crouchRem - 0.12 * airArc, 0, 0, 0.94);
+
+    // Triple extension (hips + knees straight, ankles plantar-flexed slightly in mid-air!)
+    const kneeTuck = crouchRem * 1.25;
+    const airPoint = airArc * 0.24;
+    ctx.setBoneCharPose('LeftUpLeg', -kneeTuck + 0.04 * airArc, 0, 0.10 * crouchRem + 0.06, 0.96);
+    ctx.setBoneCharPose('LeftLeg', 0.56 * crouchRem + 0.14 * airArc, 0, 0, 0.96);
+    ctx.setBoneCharPose('LeftFoot', airPoint, 0, 0, 0.92);
+    ctx.setBoneCharPose('RightUpLeg', -kneeTuck + 0.04 * airArc, 0, -0.10 * crouchRem - 0.06, 0.96);
+    ctx.setBoneCharPose('RightLeg', 0.56 * crouchRem + 0.14 * airArc, 0, 0, 0.96);
+    ctx.setBoneCharPose('RightFoot', airPoint, 0, 0, 0.92);
+
+    // Both arms launch explosively overhead into athletic V-clap / high reach!
+    const reachUp = easeOutCubic(Math.min(1, p / 0.52));
+    const dropDown = smoothstep((p - 0.72) / 0.28);
+    const armLift = reachUp * (1 - dropDown * 0.45);
+    const armX = THREE.MathUtils.lerp(-0.42, -2.84, armLift);
+    const foreX = THREE.MathUtils.lerp(-0.55, -2.92, armLift);
+    const armZ = THREE.MathUtils.lerp(0.14, 0.26, armLift);
+
+    ctx.setBoneCharPose('LeftShoulder', 0, 0, 0.14 * armLift, 0.85);
+    ctx.setBoneCharPose('RightShoulder', 0, 0, -0.14 * armLift, 0.85);
+    ctx.setBoneCharPose('LeftArm', armX, 0, armZ, 0.98, true);
+    ctx.setBoneCharPose('LeftForeArm', foreX, 0, -0.06 * armLift, 0.98, true);
+    ctx.setBoneCharPose('RightArm', armX, 0, -armZ, 0.98, true);
+    ctx.setBoneCharPose('RightForeArm', foreX, 0, 0.06 * armLift, 0.98, true);
     ctx.straightenLeftWrist();
     ctx.straightenRightWrist();
+    return;
+  }
+
+  // Phase 6: Cushioned Athletic Squat Landing (0.86..1.00) absorbing kinetic impact smoothly!
+  const lp = (u - 0.86) / 0.14;
+  const absorb = Math.sin(lp * Math.PI) * 0.42;
+  applyBurpeeSquatPose(ctx, absorb, 0, 0.96);
+}
+
+/**
+ * Pure phase-synced Russian Kettlebell Swing evaluator (`u` in `0..1`, `1.48s` cycle) capturing
+ * authentic **hip-before-arms ballistic lag**:
+ * - Hips snap explosively to tall plank BEFORE the bell floats up to sternum height!
+ * - Torso stays tall during the gravity drop ("play chicken with the bell") and hinges back ONLY
+ *   when forearms graze upper thighs!
+ */
+export function evaluateKettlebellSwingPhase(u: number): {
+  /** 0 = tall hard plank lock, 1 = deep backswing hip-hinge */
+  hinge: number;
+  /** -0.36 (behind thighs at backswing) .. +1.0 (chest-high float) */
+  armSwing: number;
+  /** 0..1 explosive glute-snap exertion spike */
+  driveEffort: number;
+  /** 0..1 sharp exhale / recovery panting */
+  exhale: number;
+} {
+  let hinge = 0;
+  let armSwing = 0;
+  let driveEffort = 0.25;
+  let exhale = 0.25;
+
+  if (u < 0.26) {
+    // 1. Deep Backswing Load: hips drive deeply back as bell passes behind thighs
+    const p = smoothstep(u / 0.26);
+    hinge = THREE.MathUtils.lerp(0.75, 1.0, p);
+    armSwing = THREE.MathUtils.lerp(-0.18, -0.36, p);
+    driveEffort = 0.35 + p * 0.25;
+    exhale = 0.16;
+  } else if (u < 0.45) {
+    // 2. Explosive Hip-Snap Drive: hips snap violently to 0 (locked tall plank) AHEAD of the arms!
+    const p = (u - 0.26) / 0.19;
+    hinge = 1 - easeOutCubic(p);
+    armSwing = THREE.MathUtils.lerp(-0.36, 0.72, easeInOutQuad(p));
+    const burst = Math.sin(p * Math.PI);
+    driveEffort = 0.55 + burst * 0.45;
+    exhale = 0.35 + burst * 0.52;
+  } else if (u < 0.67) {
+    // 3. Weightless Top Float: hips stay HARD-LOCKED tall plank while bell coasts to chest apex!
+    const p = (u - 0.45) / 0.22;
+    hinge = 0;
+    armSwing = 0.72 + Math.sin(p * Math.PI) * 0.28;
+    driveEffort = 0.42 * (1 - p * 0.5);
+    exhale = 0.42 + (1 - p) * 0.22;
+  } else if (u < 0.83) {
+    // 4. Gravity Drop ("Chicken Game"): torso stays upright until forearms near upper thighs!
+    const p = smoothstep((u - 0.67) / 0.16);
+    hinge = p * 0.12;
+    armSwing = THREE.MathUtils.lerp(0.72, 0.06, p);
+    driveEffort = 0.18;
+    exhale = 0.26 + Math.sin(p * Math.PI) * 0.18;
+  } else {
+    // 5. Late Hinge Catch: forearms connect with hips -> hips snap back smoothly into hinge!
+    const p = smoothstep((u - 0.83) / 0.17);
+    hinge = THREE.MathUtils.lerp(0.12, 0.75, p);
+    armSwing = THREE.MathUtils.lerp(0.06, -0.18, p);
+    driveEffort = 0.28 + p * 0.18;
+    exhale = 0.18;
+  }
+
+  return { hinge, armSwing, driveEffort, exhale };
+}
+
+/**
+ * Pure smooth asymmetric bicep curl rep curve (`p` in `0..1`):
+ * Explosive concentric lift (0..0.34), peak bicep squeeze (0.34..0.48), controlled slow eccentric (0.48..0.88).
+ */
+export function evaluateBicepCurlRep(p: number): { curl: number; effort: number } {
+  if (p < 0.34) {
+    const up = easeOutCubic(p / 0.34);
+    return { curl: up, effort: 0.35 + up * 0.55 };
+  }
+  if (p < 0.48) {
+    return { curl: 1.0, effort: 0.92 };
+  }
+  if (p < 0.88) {
+    const down = smoothstep((p - 0.48) / 0.40);
+    return { curl: 1 - down, effort: 0.42 * (1 - down) + 0.12 };
+  }
+  return { curl: 0, effort: 0.12 };
+}
+
+/**
+ * Computes realistic phase-synced facial exertion, brow furrow, heavy breathing mouth open,
+ * and chest heave for all 5 gym actions — consumed by BOTH 3D GLB morphs & Classic Kandy!
+ */
+export function evaluateGymExertion(action: string, elapsed: number): GymExertionFacialState {
+  if (
+    action !== 'press_ups' &&
+    action !== 'burpees' &&
+    action !== 'pilates_exercise' &&
+    action !== 'dumbbell_curls' &&
+    action !== 'kettlebell_swings'
+  ) {
+    return NEUTRAL_EXERTION;
+  }
+
+  // Rhythmic heavy breathing baseline (~1.45 Hz athletic panting during intense workout)
+  const pantWave = 0.5 + 0.5 * Math.sin(elapsed * 8.6);
+  const heave = Math.sin(elapsed * 8.6) * 0.018;
+
+  if (action === 'press_ups') {
+    const u = (elapsed % 2.0) / 2.0;
+    const { effort, exhale } = evaluatePressUpRep(u);
+    return {
+      active: true,
+      effort,
+      breathOpen: Math.min(0.82, exhale * 0.72 + pantWave * 0.18),
+      smile: Math.max(0.04, 0.24 - effort * 0.20),
+      chestHeave: heave,
+    };
+  }
+
+  if (action === 'burpees') {
+    const u = (elapsed % 3.4) / 3.4;
+    let effort = 0.35;
+    let breathOpen = 0.28 + pantWave * 0.36;
+    let smile = 0.12;
+    if (u >= 0.27 && u < 0.53) {
+      // Push-up inside burpee: high strain
+      effort = 0.82;
+      breathOpen = 0.38 + pantWave * 0.24;
+      smile = 0.04;
+    } else if (u >= 0.66 && u < 0.86) {
+      // Explosive jump apex: sharp exertion burst + triumphant flash grin!
+      effort = 0.76;
+      breathOpen = 0.62;
+      smile = 0.42;
+    } else if (u >= 0.86) {
+      // Heavy landing panting!
+      effort = 0.32;
+      breathOpen = 0.52 + pantWave * 0.34;
+      smile = 0.18;
+    }
+    return { active: true, effort, breathOpen: Math.min(0.92, breathOpen), smile, chestHeave: heave * 1.35 };
+  }
+
+  if (action === 'pilates_exercise') {
+    // Combined Mat Circuit: 0..6.0s Press-Ups -> 6.6..13.4s Full Burpees
+    const c = elapsed % 14.0;
+    if (c < 6.0) {
+      return evaluateGymExertion('press_ups', c);
+    }
+    if (c >= 6.6 && c < 13.4) {
+      return evaluateGymExertion('burpees', c - 6.6);
+    }
+    return {
+      active: true,
+      effort: 0.28,
+      breathOpen: 0.38 + pantWave * 0.34,
+      smile: 0.24,
+      chestHeave: heave * 1.2,
+    };
+  }
+
+  if (action === 'kettlebell_swings') {
+    const u = (elapsed % 1.48) / 1.48;
+    const { driveEffort, exhale } = evaluateKettlebellSwingPhase(u);
+    return {
+      active: true,
+      effort: driveEffort,
+      breathOpen: Math.min(0.86, exhale * 0.78 + pantWave * 0.20),
+      smile: Math.max(0.06, 0.26 - driveEffort * 0.20),
+      chestHeave: heave * 1.15,
+    };
+  }
+
+  // `dumbbell_curls` (7.6s continuous Curl-to-Press)
+  const c = elapsed % 7.6;
+  if (c < 4.4) {
+    const rep = (c % 2.2) / 2.2;
+    const { effort } = evaluateBicepCurlRep(rep);
+    return {
+      active: true,
+      effort,
+      breathOpen: Math.min(0.68, 0.16 + effort * 0.34 + pantWave * 0.16),
+      smile: Math.max(0.08, 0.32 - effort * 0.22),
+      chestHeave: heave * 0.9,
+    };
+  }
+  const pressU = (c - 4.4) / 3.2;
+  const peakPress = pressU >= 0.22 && pressU <= 0.65 ? Math.sin(((pressU - 0.22) / 0.43) * Math.PI) : 0;
+  const effort = 0.38 + peakPress * 0.60;
+  return {
+    active: true,
+    effort,
+    breathOpen: Math.min(0.82, 0.24 + peakPress * 0.44 + pantWave * 0.20),
+    smile: Math.max(0.06, 0.28 - peakPress * 0.22),
+    chestHeave: heave * 1.1,
+  };
+}
+
+/**
+ * Video-researched Spare Room Home Gym Pose Evaluators (3D GLB — mirrored cleanly in Classic `CharacterRig`):
+ * - `press_ups`: Biomechanical 180° rigid-plank Press-Ups with 38° elbow flare & vertical forearms
+ * - `burpees`: Full 6-phase plyometric Burpees (Squat Plant -> Plank Thrust -> Push-Up -> Tuck-In -> Vertical Jump -> Cushioned Landing)
+ * - `pilates_exercise`: Seamless Mat Circuit alternating 3 crisp Press-Ups & 2 Full Burpees (0 robotic supine flapping!)
+ * - `dumbbell_curls`: Smooth continuous Alternating Supinating Bicep Curls -> Knee-Dip Overhead Shoulder Press
+ * - `kettlebell_swings`: Ballistic hip-dominant Russian Kettlebell Swings with true hip-before-arms phase lag
+ */
+export const HUMAN_GYM_POSES: Record<string, HumanPoseEvaluator> = {
+  press_ups(ctx) {
+    const u = (ctx.t % 2.0) / 2.0;
+    const { down } = evaluatePressUpRep(u);
+    applyPronePressUpPose(ctx, down, ctx.t, 0.98);
+  },
+
+  burpees(ctx) {
+    const u = (ctx.t % 3.4) / 3.4;
+    applyFullBurpeePose(ctx, u, ctx.t);
+  },
+
+  pilates_exercise(ctx) {
+    // Seamless 14.0s Mat Workout Circuit:
+    //  - 0.0..6.0s: 3 crisp Press-Ups on the mat
+    //  - 6.0..6.6s: Athletic tuck-in & rise smoothly into standing
+    //  - 6.6..13.4s: 2 explosive Full Burpees (2 x 3.4s)
+    //  - 13.4..14.0s: Smooth squat-plant & kick-back into High Plank ready for next press-up set!
+    const c = ctx.t % 14.0;
+    if (c < 6.0) {
+      const u = (c % 2.0) / 2.0;
+      const { down } = evaluatePressUpRep(u);
+      applyPronePressUpPose(ctx, down, ctx.t, 0.98);
+      return;
+    }
+    if (c < 6.6) {
+      const p = (c - 6.0) / 0.6;
+      if (p < 0.5) {
+        const tuck = easeOutCubic(p / 0.5);
+        applyPronePressUpPose(ctx, 0, ctx.t, 1);
+        applyBurpeeSquatPose(ctx, 1, 1 - tuck * 0.5, tuck);
+      } else {
+        const stand = smoothstep((p - 0.5) / 0.5);
+        applyBurpeeSquatPose(ctx, 1 - stand, 0, 0.96);
+      }
+      return;
+    }
+    if (c < 13.4) {
+      const bu = ((c - 6.6) % 3.4) / 3.4;
+      applyFullBurpeePose(ctx, bu, ctx.t);
+      return;
+    }
+    // 13.4..14.0s: Smooth entry back into High Plank
+    const ep = (c - 13.4) / 0.6;
+    if (ep < 0.5) {
+      const drop = smoothstep(ep / 0.5);
+      applyBurpeeSquatPose(ctx, drop, drop, 0.96);
+    } else {
+      const plank = easeOutCubic((ep - 0.5) / 0.5);
+      applyBurpeeSquatPose(ctx, 1, 1, 1);
+      applyPronePressUpPose(ctx, 0, ctx.t, plank);
+    }
   },
 
   dumbbell_curls(ctx) {
     const { t } = ctx;
-    const cycle = t % 5.6;
+    const cycle = t % 7.6;
+    const breathHeave = Math.sin(t * 7.8) * 0.014;
 
-    // Grounded athletic stance (feet hip-width apart, engaged core)
-    ctx.setBoneCharPose('LeftUpLeg', -0.06, 0, 0.07, 0.85);
-    ctx.setBoneCharPose('LeftLeg', 0.1, 0, 0, 0.85);
-    ctx.setBoneCharPose('RightUpLeg', -0.06, 0, -0.07, 0.85);
-    ctx.setBoneCharPose('RightLeg', 0.1, 0, 0, 0.85);
-    ctx.setBoneCharPose('LeftShoulder', 0, 0, 0, 0.85);
-    ctx.setBoneCharPose('RightShoulder', 0, 0, 0, 0.85);
+    if (cycle < 4.4) {
+      // Phase A (0..4.4s): Alternating Supinating Bicep Curls with natural torso counter-weight shift!
+      // Left arm curls 0.0..2.2s, Right arm curls 2.2..4.4s with asymmetric explosive lift + slow eccentric
+      const isLeft = cycle < 2.2;
+      const repP = (cycle % 2.2) / 2.2;
+      const { curl } = evaluateBicepCurlRep(repP);
+      const lCurl = isLeft ? curl : 0;
+      const rCurl = isLeft ? 0 : curl;
+      const diff = lCurl - rCurl; // +1 when left curling, -1 when right curling
 
-    if (cycle < 3.4) {
-      // Alternating Bicep Curls with twin matte-black hex dumbbells!
-      const wave = Math.sin(t * 3.0);
-      const lCurl = Math.max(0, wave);
-      const rCurl = Math.max(0, -wave);
-      const brace = Math.abs(wave) * 0.04;
+      // Subtle grounded athletic stance shifting slight weight onto working side
+      ctx.setHipsCharPosition(diff * 0.018, ctx.restHipsCharPos.y - 0.025, 0, 0.9);
+      ctx.setBoneCharPose('Hips', 0.02, -diff * 0.05, -diff * 0.025, 0.9);
+      ctx.setBoneCharPose('LeftUpLeg', -0.09, 0, 0.08, 0.88);
+      ctx.setBoneCharPose('LeftLeg', 0.14, 0, 0, 0.88);
+      ctx.setBoneCharPose('RightUpLeg', -0.09, 0, -0.08, 0.88);
+      ctx.setBoneCharPose('RightLeg', 0.14, 0, 0, 0.88);
 
-      ctx.setBoneCharPose('Spine', -0.02 - brace, (lCurl - rCurl) * 0.04, 0, 0.9);
-      ctx.setBoneCharPose('Spine1', -0.02, (lCurl - rCurl) * 0.05, 0, 0.9);
-      ctx.setBoneCharPose('Head', 0.04, (lCurl - rCurl) * 0.08, 0, 0.9);
+      // Subtle chest brace & opposite counter-lean + head glances subtly toward working bicep!
+      const brace = curl * 0.055;
+      ctx.setBoneCharPose('Spine', -0.02 - brace + breathHeave, diff * 0.06, -diff * 0.04, 0.92);
+      ctx.setBoneCharPose('Spine1', -0.03 - brace * 0.6 + breathHeave, diff * 0.08, -diff * 0.035, 0.92);
+      ctx.setBoneCharPose('Spine2', -0.02, diff * 0.04, 0, 0.9);
+      ctx.setBoneCharPose('Neck', 0.02, diff * 0.08, 0, 0.9);
+      ctx.setBoneCharPose('Head', 0.06 + curl * 0.04, diff * 0.14, -diff * 0.03, 0.92);
 
-      ctx.setBoneCharPose('LeftArm', -0.14 - lCurl * 0.24, 0.06, 0.22, 0.96, true);
-      ctx.setBoneCharPose('LeftForeArm', -0.38 - lCurl * 2.04, -0.06, 0.02, 0.96, true);
-      ctx.setBoneCharPose('RightArm', -0.14 - rCurl * 0.24, -0.06, -0.22, 0.96, true);
-      ctx.setBoneCharPose('RightForeArm', -0.38 - rCurl * 2.04, 0.06, -0.02, 0.96, true);
+      // Shoulders stay packed down & stable; upper arm stays near ribcage, drifting slightly forward at peak squeeze
+      ctx.setBoneCharPose('LeftShoulder', 0, 0, -0.04 * lCurl, 0.85);
+      ctx.setBoneCharPose('RightShoulder', 0, 0, 0.04 * rCurl, 0.85);
+
+      // Authentic forearm supination twist (ry rotates smoothly from neutral hammer grip -> palm-up peak curl!)
+      ctx.setBoneCharPose('LeftArm', -0.10 - lCurl * 0.30, 0.05, 0.17 + lCurl * 0.03, 0.97, true);
+      ctx.setBoneCharPose(
+        'LeftForeArm',
+        -0.28 - lCurl * 2.08,
+        -0.08 - lCurl * 0.62,
+        0.04 - lCurl * 0.12,
+        0.97,
+        true
+      );
+      ctx.setBoneCharPose('RightArm', -0.10 - rCurl * 0.30, -0.05, -0.17 - rCurl * 0.03, 0.97, true);
+      ctx.setBoneCharPose(
+        'RightForeArm',
+        -0.28 - rCurl * 2.08,
+        0.08 + rCurl * 0.62,
+        -0.04 + rCurl * 0.12,
+        0.97,
+        true
+      );
     } else {
-      // Twin Overhead Dumbbell Shoulder Press!
-      const u = (cycle - 3.4) / 2.2;
-      const press = Math.sin(u * Math.PI);
+      // Phase B (4.4..7.6s): Continuous Twin Curl-to-Shoulder-Rack -> Athletic Knee-Dip -> Overhead Press -> Controlled Return!
+      const p = cycle - 4.4; // 0..3.2s
+      let rackBlend = 0; // 0 = sides, 1 = shoulder rack
+      let pressAmt = 0; // 0 = shoulder rack, 1 = locked overhead
+      let kneeDip = 0; // 0..1 athletic push-press dip
 
-      ctx.setBoneCharPose('Spine', -0.04 - press * 0.04, 0, 0, 0.92);
-      ctx.setBoneCharPose('Spine1', -0.04 - press * 0.04, 0, 0, 0.92);
-      ctx.setBoneCharPose('Head', -0.02 - press * 0.08, 0, 0, 0.92);
+      if (p < 0.62) {
+        // Smooth twin curl up to shoulder rack (ZERO snap cut!)
+        rackBlend = smoothstep(p / 0.62);
+      } else if (p < 0.92) {
+        // Brief athletic knee-dip anticipation loading the press!
+        rackBlend = 1;
+        kneeDip = Math.sin(((p - 0.62) / 0.30) * Math.PI);
+      } else if (p < 1.95) {
+        // Explosive overhead shoulder press + brief top lockout hold
+        rackBlend = 1;
+        const upP = (p - 0.92) / 1.03;
+        pressAmt = upP < 0.72 ? easeOutCubic(upP / 0.72) : 1.0;
+      } else if (p < 2.65) {
+        // Controlled eccentric lowering back down to shoulders
+        rackBlend = 1;
+        pressAmt = 1 - smoothstep((p - 1.95) / 0.70);
+      } else {
+        // Smooth controlled un-curl back to sides ready to loop seamlessly!
+        rackBlend = 1 - smoothstep((p - 2.65) / 0.55);
+      }
 
-      const armX = THREE.MathUtils.lerp(-0.92, -2.72, press);
-      const armZ = THREE.MathUtils.lerp(0.56, 0.28, press);
-      const foreX = THREE.MathUtils.lerp(-2.48, -2.86, press);
-      const foreZ = THREE.MathUtils.lerp(-0.18, -0.08, press);
+      const dipY = kneeDip * 0.065;
+      ctx.setHipsCharPosition(0, ctx.restHipsCharPos.y - 0.025 - dipY, -dipY * 0.35, 0.92);
+      ctx.setBoneCharPose('Hips', 0.02 + kneeDip * 0.12, 0, 0, 0.9);
+      ctx.setBoneCharPose('LeftUpLeg', -0.09 - kneeDip * 0.34, 0, 0.09, 0.9);
+      ctx.setBoneCharPose('LeftLeg', 0.14 + kneeDip * 0.44, 0, 0, 0.9);
+      ctx.setBoneCharPose('RightUpLeg', -0.09 - kneeDip * 0.34, 0, -0.09, 0.9);
+      ctx.setBoneCharPose('RightLeg', 0.14 + kneeDip * 0.44, 0, 0, 0.9);
 
-      ctx.setBoneCharPose('LeftArm', armX, 0.08 * (1 - press), armZ, 0.96, true);
-      ctx.setBoneCharPose('LeftForeArm', foreX, -0.08, foreZ, 0.96, true);
-      ctx.setBoneCharPose('RightArm', armX, -0.08 * (1 - press), -armZ, 0.96, true);
-      ctx.setBoneCharPose('RightForeArm', foreX, 0.08, -foreZ, 0.96, true);
+      ctx.setBoneCharPose('Spine', -0.02 - pressAmt * 0.05 + kneeDip * 0.08 + breathHeave, 0, 0, 0.93);
+      ctx.setBoneCharPose('Spine1', -0.03 - pressAmt * 0.05 + breathHeave, 0, 0, 0.93);
+      ctx.setBoneCharPose('Spine2', -0.02 - pressAmt * 0.03, 0, 0, 0.92);
+      ctx.setBoneCharPose('Neck', -0.02 - pressAmt * 0.06, 0, 0, 0.92);
+      ctx.setBoneCharPose('Head', 0.02 - pressAmt * 0.12, 0, 0, 0.92);
+
+      // Smooth two-stage arm interpolation: sides -> shoulder rack -> overhead press!
+      const rackArmX = THREE.MathUtils.lerp(-0.10, -0.96, rackBlend);
+      const rackArmZ = THREE.MathUtils.lerp(0.17, 0.54, rackBlend);
+      const rackForeX = THREE.MathUtils.lerp(-0.28, -2.42, rackBlend);
+      const rackForeZ = THREE.MathUtils.lerp(0.04, -0.16, rackBlend);
+
+      const armX = THREE.MathUtils.lerp(rackArmX, -2.82, pressAmt);
+      const armZ = THREE.MathUtils.lerp(rackArmZ, 0.22, pressAmt);
+      const foreX = THREE.MathUtils.lerp(rackForeX, -2.92, pressAmt);
+      const foreZ = THREE.MathUtils.lerp(rackForeZ, -0.08, pressAmt);
+
+      ctx.setBoneCharPose('LeftShoulder', 0, 0, 0.14 * pressAmt, 0.85);
+      ctx.setBoneCharPose('RightShoulder', 0, 0, -0.14 * pressAmt, 0.85);
+      ctx.setBoneCharPose('LeftArm', armX, 0.08 * rackBlend * (1 - pressAmt), armZ, 0.97, true);
+      ctx.setBoneCharPose('LeftForeArm', foreX, -0.22 * rackBlend, foreZ, 0.97, true);
+      ctx.setBoneCharPose('RightArm', armX, -0.08 * rackBlend * (1 - pressAmt), -armZ, 0.97, true);
+      ctx.setBoneCharPose('RightForeArm', foreX, 0.22 * rackBlend, -foreZ, 0.97, true);
     }
 
     ctx.straightenLeftWrist();
@@ -134,44 +641,49 @@ export const HUMAN_GYM_POSES: Record<string, HumanPoseEvaluator> = {
 
   kettlebell_swings(ctx) {
     const { t } = ctx;
-    // Crisp 1.55s Russian Kettlebell Swing cadence (0 = bottom hip-hinge, 1 = upright chest-high float!)
-    const u = (t % 1.55) / 1.55;
-    const swing = 0.5 - 0.5 * Math.cos(u * Math.PI * 2);
-    const hinge = 1 - swing;
+    // Video-researched 1.48s ballistic Russian Kettlebell Swing with authentic hip-before-arms lag!
+    const u = (t % 1.48) / 1.48;
+    const { hinge, armSwing } = evaluateKettlebellSwingPhase(u);
+    const lockTall = 1 - hinge;
 
-    // Grounded hip-hinge vertical dip & crisp glute snap at top
+    // Deep horizontal hip-hinge backward (-Z) with only modest vertical dip (hip hinge, NOT a deep squat!)
     ctx.setHipsCharPosition(
       ctx.restHipsCharPos.x,
-      ctx.restHipsCharPos.y - hinge * 0.095,
-      ctx.restHipsCharPos.z - hinge * 0.055 + swing * 0.018,
-      0.94
+      ctx.restHipsCharPos.y - hinge * 0.115,
+      ctx.restHipsCharPos.z - hinge * 0.145 + lockTall * 0.026,
+      0.95
     );
 
-    const upLegX = -0.54 * hinge;
-    const kneeX = 0.62 * hinge;
-    const footX = -0.08 * hinge;
-    ctx.setBoneCharPose('LeftUpLeg', upLegX, 0, 0.1, 0.92);
-    ctx.setBoneCharPose('LeftLeg', kneeX, 0, 0, 0.92);
-    ctx.setBoneCharPose('LeftFoot', footX, 0, 0, 0.88);
-    ctx.setBoneCharPose('RightUpLeg', upLegX, 0, -0.1, 0.92);
-    ctx.setBoneCharPose('RightLeg', kneeX, 0, 0, 0.92);
-    ctx.setBoneCharPose('RightFoot', footX, 0, 0, 0.88);
+    // Wide athletic kettlebell stance; minimal knee bend (~18-22°) keeping shins nearly vertical!
+    const upLegX = -0.78 * hinge + 0.02 * lockTall;
+    const kneeX = 0.42 * hinge + 0.04 * lockTall;
+    const footX = -0.04 * hinge;
+    ctx.setBoneCharPose('Hips', 0.26 * hinge - 0.04 * lockTall, 0, 0, 0.94);
+    ctx.setBoneCharPose('LeftUpLeg', upLegX, 0.06, 0.14, 0.94);
+    ctx.setBoneCharPose('LeftLeg', kneeX, 0, 0.02, 0.94);
+    ctx.setBoneCharPose('LeftFoot', footX, 0, 0, 0.9);
+    ctx.setBoneCharPose('RightUpLeg', upLegX, -0.06, -0.14, 0.94);
+    ctx.setBoneCharPose('RightLeg', kneeX, 0, -0.02, 0.94);
+    ctx.setBoneCharPose('RightFoot', footX, 0, 0, 0.9);
 
-    // Flat athletic back hinge -> proud upright lock at top
-    ctx.setBoneCharPose('Spine', THREE.MathUtils.lerp(0.38, -0.05, swing), 0, 0, 0.95);
-    ctx.setBoneCharPose('Spine1', THREE.MathUtils.lerp(0.28, -0.04, swing), 0, 0, 0.95);
-    ctx.setBoneCharPose('Neck', THREE.MathUtils.lerp(0.06, -0.02, swing), 0, 0, 0.92);
-    ctx.setBoneCharPose('Head', THREE.MathUtils.lerp(0.08, -0.02, swing), 0, 0, 0.92);
+    // Flat neutral 52° hip-hinge back -> proud braced upright plank at top!
+    ctx.setBoneCharPose('Spine', THREE.MathUtils.lerp(-0.04, 0.56, hinge), 0, 0, 0.96);
+    ctx.setBoneCharPose('Spine1', THREE.MathUtils.lerp(-0.04, 0.72, hinge), 0, 0, 0.96);
+    ctx.setBoneCharPose('Spine2', THREE.MathUtils.lerp(-0.03, 0.78, hinge), 0, 0, 0.96);
+    // Neutral cervical spine: eyes follow a spot 2m ahead on the floor at hinge -> horizon at plank!
+    ctx.setBoneCharPose('Neck', THREE.MathUtils.lerp(-0.02, 0.34, hinge), 0, 0, 0.93);
+    ctx.setBoneCharPose('Head', THREE.MathUtils.lerp(-0.02, 0.24, hinge), 0, 0, 0.93);
 
-    // Both arms extended cleanly together inward gripping the kettlebell handle at torso centerline!
-    const armX = THREE.MathUtils.lerp(-0.26, -1.46, swing);
-    const foreX = THREE.MathUtils.lerp(-0.34, -1.48, swing);
-    ctx.setBoneCharPose('LeftShoulder', 0, 0, 0, 0.85);
-    ctx.setBoneCharPose('RightShoulder', 0, 0, 0, 0.85);
-    ctx.setBoneCharPose('LeftArm', armX, 0.2, -0.16, 0.98, true);
-    ctx.setBoneCharPose('LeftForeArm', foreX, 0.18, -0.22, 0.98, true);
-    ctx.setBoneCharPose('RightArm', armX, -0.2, 0.16, 0.98, true);
-    ctx.setBoneCharPose('RightForeArm', foreX, -0.18, 0.22, 0.98, true);
+    // Long straight pendulum arms gripping the kettlebell handle cleanly at centerline:
+    // armSwing = -0.36 (past upper thighs!) -> +1.0 (weightless sternum/shoulder float!)
+    const armX = THREE.MathUtils.lerp(0.38, -1.54, (armSwing + 0.36) / 1.36);
+    const foreX = armX - 0.06;
+    ctx.setBoneCharPose('LeftShoulder', 0, 0, -0.04 * lockTall, 0.85);
+    ctx.setBoneCharPose('RightShoulder', 0, 0, 0.04 * lockTall, 0.85);
+    ctx.setBoneCharPose('LeftArm', armX, 0.22, -0.18, 0.98, true);
+    ctx.setBoneCharPose('LeftForeArm', foreX, 0.16, -0.22, 0.98, true);
+    ctx.setBoneCharPose('RightArm', armX, -0.22, 0.18, 0.98, true);
+    ctx.setBoneCharPose('RightForeArm', foreX, -0.16, 0.22, 0.98, true);
     ctx.straightenLeftWrist();
     ctx.straightenRightWrist();
   },

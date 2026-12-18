@@ -211,15 +211,21 @@ describe('Humanoid GLB Pilot Adapter (V2.21)', () => {
     const mesh = new THREE.SkinnedMesh(geom, new THREE.MeshStandardMaterial());
 
     expect(synthesizeAvaturnFacialMorphs(mesh)).toBe(true);
-    expect(mesh.morphTargetDictionary).toEqual({ mouthSmile: 0, mouthOpen: 1 });
-    expect(mesh.morphTargetInfluences).toHaveLength(2);
+    expect(mesh.morphTargetDictionary).toEqual({
+      mouthSmile: 0,
+      mouthOpen: 1,
+      effortGrimace: 2,
+    });
+    expect(mesh.morphTargetInfluences).toHaveLength(3);
     expect(geom.morphTargetsRelative).toBe(true);
 
     const smileAttr = geom.morphAttributes.position[0];
+    const effortAttr = geom.morphAttributes.position[2];
     const posAttr = geom.getAttribute('position');
     let maxCornerDy = 0;
     let maxInnerBrowDy = 0;
     let minOuterBrowDy = 0;
+    let minEffortInnerBrowDy = 0;
     for (let i = 0; i < posAttr.count; i++) {
       const x = Math.abs(posAttr.getX(i));
       const y = posAttr.getY(i);
@@ -229,6 +235,7 @@ describe('Humanoid GLB Pilot Adapter (V2.21)', () => {
       }
       if (Math.abs(x - 0.015) < 0.006 && Math.abs(y - 0.892) < 0.006) {
         maxInnerBrowDy = Math.max(maxInnerBrowDy, dy);
+        minEffortInnerBrowDy = Math.min(minEffortInnerBrowDy, effortAttr.getY(i));
       }
       if (Math.abs(x - 0.045) < 0.006 && Math.abs(y - 0.892) < 0.006) {
         minOuterBrowDy = Math.min(minOuterBrowDy, dy);
@@ -237,13 +244,16 @@ describe('Humanoid GLB Pilot Adapter (V2.21)', () => {
     expect(maxCornerDy).toBeGreaterThan(0.008);
     expect(maxInnerBrowDy).toBeGreaterThan(0.005);
     expect(minOuterBrowDy).toBeLessThan(-0.002);
+    expect(minEffortInnerBrowDy).toBeLessThan(-0.004);
 
     // Must be a safe no-op if morph targets already exist!
     expect(synthesizeAvaturnFacialMorphs(mesh)).toBe(false);
 
-    // Classic Kandy includes the symmetrical curved smile mesh
+    // Classic Kandy includes symmetrical curved smile, exertion brows & breathing mouth
     const kandyRig = new CharacterRig('kandy');
     const classicSmile = kandyRig.root.getObjectByName('Kandy_ClassicSmile');
     expect(classicSmile).toBeTruthy();
+    expect(kandyRig.root.getObjectByName('Kandy_ClassicBrowL')).toBeTruthy();
+    expect(kandyRig.root.getObjectByName('Kandy_ClassicEffortMouth')).toBeTruthy();
   });
 });

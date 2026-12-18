@@ -20,6 +20,11 @@ import {
   updateGymWeightsRackMesh,
 } from '../src/render/models/spareRoomGym';
 import { HUMAN_ACTION_POSES } from '../src/render/poses';
+import {
+  evaluateGymExertion,
+  evaluateKettlebellSwingPhase,
+  evaluatePressUpRep,
+} from '../src/render/poses/humanGymPoses';
 import { evaluateHumanLayeredIdle } from '../src/render/poses/layeredIdle';
 import { CharacterAgent } from '../src/sim/CharacterAgent';
 import { HouseholdActivityDirector } from '../src/sim/HouseholdActivityDirector';
@@ -196,11 +201,29 @@ describe('V2.64 (M6): Bedroom 2 Spare Room Furnishings & Full Chained Gym Routin
     expect(loaded!.some((p) => p.defId === 'gym_weights_rack' && p.floor === 1)).toBe(true);
   });
 
-  it('3. registers gym poses in HUMAN_ACTION_POSES & HUMAN_PRECISION_ACTIONS and whitelists dumbbells/kettlebell with 0 fallback mug', () => {
-    for (const act of ['pilates_exercise', 'dumbbell_curls', 'kettlebell_swings'] as const) {
+  it('3. registers gym poses (press_ups, burpees, pilates_exercise, dumbbell_curls, kettlebell_swings) & whitelists dumbbells/kettlebell with 0 fallback mug', () => {
+    for (const act of ['pilates_exercise', 'press_ups', 'burpees', 'dumbbell_curls', 'kettlebell_swings'] as const) {
       expect(typeof HUMAN_ACTION_POSES[act]).toBe('function');
       const idle = evaluateHumanLayeredIdle(1.5, 'idle', act, 0, false, 'none');
       expect(idle.enabled).toBe(false);
+    }
+
+    // Verify biomechanical press-up cadence, kettlebell hip-before-arms lag & exertion facial states
+    expect(evaluatePressUpRep(0.50).down).toBe(1);
+    expect(evaluatePressUpRep(0.71).effort).toBeGreaterThan(0.8);
+    // Russian kettlebell swing: hips lock upright (hinge=0) while bell floats near chest apex,
+    // and torso stays upright (hinge < 0.15) during early gravity drop ("chicken game")!
+    const kbFloat = evaluateKettlebellSwingPhase(0.55);
+    expect(kbFloat.hinge).toBe(0);
+    expect(kbFloat.armSwing).toBeGreaterThan(0.85);
+    const kbDrop = evaluateKettlebellSwingPhase(0.75);
+    expect(kbDrop.hinge).toBeLessThan(0.15);
+
+    for (const act of ['press_ups', 'burpees', 'pilates_exercise', 'dumbbell_curls', 'kettlebell_swings'] as const) {
+      const f = evaluateGymExertion(act, 0.72);
+      expect(f.active).toBe(true);
+      expect(f.effort).toBeGreaterThan(0.1);
+      expect(f.breathOpen).toBeGreaterThan(0.1);
     }
 
     const rig = new CharacterRig('kandy');

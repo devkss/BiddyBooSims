@@ -107,9 +107,12 @@ describe('V2.61 Milestone 3 — Bigger Wardrobe (CharacterOutfitSystem), Bedroom
     expect(HUMAN_OUTFITS.white_tee_chinos.footwearKind).toBe('shoes');
     expect(HUMAN_OUTFITS.navy_hoodie_black_joggers.footwearKind).toBe('slippers');
     expect(HUMAN_OUTFITS.charcoal_hoodie_navy_joggers.bottomKind).toBe('joggers');
-    expect(HUMAN_OUTFITS.gym_shorts.topKind).toBe('bare_chest');
+    expect(HUMAN_OUTFITS.gym_shorts.topKind).toBe('gym_vest');
+    expect(HUMAN_OUTFITS.gym_shorts.topHex).toBe(0xfacc15);
+    expect(HUMAN_OUTFITS.gym_shorts.topAccentHex).toBe(0x111827);
     expect(HUMAN_OUTFITS.gym_shorts.bottomKind).toBe('gym_shorts');
-    expect(HUMAN_OUTFITS.gym_shorts.footwearKind).toBe('barefoot');
+    expect(HUMAN_OUTFITS.gym_shorts.footwearKind).toBe('slippers');
+    expect(HUMAN_OUTFITS.gym_shorts.footwearHex).toBe(0xdc2626);
     expect(HUMAN_OUTFITS.shower_bare.requiresPrivacyBlur).toBe(true);
 
     for (const current of CASUAL_WARDROBE_OUTFITS) {
@@ -225,10 +228,11 @@ describe('V2.61 Milestone 3 — Bigger Wardrobe (CharacterOutfitSystem), Bedroom
     rig.setGlbPilotEnabled(false);
     await rig.ensureClassicRigLoaded();
 
-    // 1. Man Utd Matchday Shirt
+    // 1. Man Utd Matchday Shirt (#7 ROBSON back print!)
     rig.setOutfit('man_utd_matchday');
     expect(rig.getOutfit()).toBe('man_utd_matchday');
     expect(rig.root.getObjectByName('ClassicKandy_ManUtdCrest')?.visible).toBe(true);
+    expect(rig.root.getObjectByName('ClassicKandy_ManUtdRobson7BackPrint')).toBeTruthy();
     expect(rig.root.getObjectByName('ClassicKandy_BareChest')?.visible).toBe(false);
 
     // 2. Navy Hoodie + Slippers
@@ -237,15 +241,19 @@ describe('V2.61 Milestone 3 — Bigger Wardrobe (CharacterOutfitSystem), Bedroom
     expect(rig.root.getObjectByName('k_legL_slipper')?.visible).toBe(true);
     expect(rig.root.getObjectByName('k_legL_bareFoot')?.visible).toBe(false);
 
-    // 3. Gym Shorts Only (bare chest + bare gym shins + bare feet!)
+    // 3. Gym Kit (Yellow Gym Vest with black seams + black shorts + bare gym shins + red gym slippers!)
     rig.setOutfit('gym_shorts');
-    expect(rig.root.getObjectByName('ClassicKandy_BareChest')?.visible).toBe(true);
+    expect(rig.root.getObjectByName('ClassicKandy_GymVestTrim')?.visible).toBe(true);
+    expect(rig.root.getObjectByName('ClassicKandy_BareChest')?.visible).toBe(false);
     expect(rig.root.getObjectByName('k_legL_bareGymShin')?.visible).toBe(true);
-    expect(rig.root.getObjectByName('k_legL_bareFoot')?.visible).toBe(true);
+    expect(rig.root.getObjectByName('k_legL_slipper')?.visible).toBe(true);
+    expect(rig.root.getObjectByName('k_legL_bareFoot')?.visible).toBe(false);
     expect(rig.root.getObjectByName('Sims_PrivacyBlur')?.visible).toBe(false);
 
-    // 4. Shower Mode activates animated Sims Privacy Blur (0 PointLights!)
+    // 4. Shower Mode activates animated Sims Privacy Blur + bare chest & barefoot (0 PointLights!)
     rig.setOutfit('shower_bare');
+    expect(rig.root.getObjectByName('ClassicKandy_BareChest')?.visible).toBe(true);
+    expect(rig.root.getObjectByName('k_legL_bareFoot')?.visible).toBe(true);
     const blur = rig.root.getObjectByName('Sims_PrivacyBlur');
     expect(blur?.visible).toBe(true);
     let blurLights = 0;
@@ -789,11 +797,12 @@ describe('V2.61 Milestone 3 — Bigger Wardrobe (CharacterOutfitSystem), Bedroom
     expect(attachments.bareFeet.length).toBe(2);
     expect(modelRoot.getObjectByName('GlbKandy_BareShoulderYoke')).toBeTruthy();
 
-    // Verify visibility transitions across Man Utd Kit -> Red Hoodie -> Gym Shorts Only (0 PointLights!)
+    // Verify visibility transitions across Man Utd #7 Robson -> Red Hoodie -> Yellow Gym Vest Kit (0 PointLights!)
     applyGlbHumanOutfitState(partitioned, attachments, [], 'man_utd_matchday', false, false, false);
     expect(attachments.tshirtCollar?.visible).toBe(true);
     expect(attachments.shortSleeveCuffs.every((g) => g.visible)).toBe(true);
     expect(attachments.manUtdDetails?.visible).toBe(true);
+    expect(modelRoot.getObjectByName('GlbKandy_ManUtdRobson7BackPrint')).toBeTruthy();
     expect(attachments.bareTorso?.visible).toBe(false);
 
     applyGlbHumanOutfitState(partitioned, attachments, [], 'man_utd_hoodie_jeans', false, false, false);
@@ -801,9 +810,15 @@ describe('V2.61 Milestone 3 — Bigger Wardrobe (CharacterOutfitSystem), Bedroom
     expect(attachments.shortSleeveCuffs.every((g) => !g.visible)).toBe(true);
 
     applyGlbHumanOutfitState(partitioned, attachments, [], 'gym_shorts', false, false, false);
-    expect(attachments.bareTorso?.visible).toBe(true);
-    expect(attachments.bareFeet.every((g) => g.visible)).toBe(true);
-    expect(attachments.gymShortTrim.every((g) => g.visible)).toBe(true);
+    expect(partitioned.masks.gym_vest.topCount).toBe(6);
+    expect(attachments.bareTorso?.visible).toBe(false);
+    expect(attachments.bareUpperArms.every((g) => g.visible)).toBe(true);
+    expect(attachments.slippers.every((g) => g.visible)).toBe(true);
+    expect(attachments.slipperMats.every((m) => m.color.getHex() === 0xdc2626)).toBe(true);
+    expect(modelRoot.getObjectByName('GlbKandy_GymShortsWaistband')?.visible).toBe(false);
+    expect(
+      attachments.gymShortTrim.filter((g) => g.name.includes('Hem')).every((g) => g.visible)
+    ).toBe(true);
 
     let pointLights = 0;
     modelRoot.traverse((o) => {

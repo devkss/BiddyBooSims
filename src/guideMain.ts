@@ -471,7 +471,7 @@ const BEHAVIORS_DATA: readonly BehaviorCardData[] = [
     category: 'Kandy Routine',
     actors: ['kandy'],
     description:
-      'Kandy heads upstairs to his Bedroom 1 Wardrobe to choose from T-shirts, his iconic Man Utd red matchday shirt, extra hoodies, black & navy joggers, stone chinos, gym shorts-only kit, cosy fleece slippers, and smart shoes! He browses hangers, performs a brisk Sims 360° spin-change in a sparkle puff cloud, and carries his worn clothes bundle across to toss neatly into the Bedroom 1 Woven Washing Basket!',
+      'Kandy heads upstairs to his Bedroom 1 Wardrobe to choose from T-shirts, his iconic Man Utd #7 ROBSON red matchday shirt (with Captain Marvel back print, gold crest & white V-collar), extra hoodies, black & navy joggers, stone chinos, his Yellow Black-Seamed Gym Vest & Red Gym Slippers kit, cosy fleece slippers, and smart shoes! He browses hangers, performs a brisk Sims 360° spin-change in a sparkle puff cloud, and carries his worn clothes bundle across to toss neatly into the Bedroom 1 Woven Washing Basket!',
     manualTrigger: 'Click either Bedroom 1 Wardrobe (pick any exact outfit!), click the Bedroom 1 Washing Basket, or right-click Kandy’s pill → Change Clothes.',
     specialRule: 'Supports both 3D GLB and Classic rigs with zero extra downloads; worn outfits visibly pile up inside the Bedroom 1 Washing Basket for laundry runs!',
   },
@@ -800,7 +800,7 @@ const BEHAVIORS_DATA: readonly BehaviorCardData[] = [
     category: 'Kandy Routine',
     actors: ['kandy', 'milo', 'raja'],
     description:
-      'Bedroom 2 is furnished with an Oak Small Single Bed, non-blocking Teal Pilates Exercise Mat, and Matte-Black Dumbbells & Kettlebell Rack! Humans spin-change at the Bedroom 1 Wardrobe into bare-chested Gym Shorts, hit the Pilates Mat for supine Hundred leg extensions & Glute Bridges (with Milo or Raja trotting over to "help" on the mat!), lift twin hex Dumbbells (bicep curls & shoulder presses) and swing the 16kg Kettlebell, then automatically chain straight into an Over-Bath Hot Shower, fresh normal clothes, and sweaty gym kit tossed in the Washing Basket!',
+      'Bedroom 2 is furnished with an Oak Small Single Bed, non-blocking Teal Exercise Mat, and Matte-Black Dumbbells & Kettlebell Rack! Humans spin-change at the Bedroom 1 Wardrobe into the Yellow Black-Seamed Gym Vest, Black Shorts & Red Gym Slippers, hit the mat for video-researched Press-Ups & 6-phase Full Burpees (with Milo or Raja trotting over to "help" on the mat!), lift twin hex Dumbbells (alternating supinating bicep curls flowing smoothly into knee-dip overhead shoulder presses) and swing the 16kg Kettlebell (ballistic hip-hinge with authentic hip-before-arms lag) — all complete with phase-synced furrowed-brow exertion & heavy-breathing facial expressions! Automatically chains straight into an Over-Bath Hot Shower, fresh normal clothes, and sweaty gym kit tossed in the Washing Basket!',
     manualTrigger: 'Click the Pilates Mat or Dumbbells & Kettlebell Rack in Bedroom 2, right-click Kandy’s pill → Spare Room Gym & Shower Routine, or SIM Studio Test Harness.',
     specialRule:
       'Lifting Dumbbells or Kettlebell hides them from the rack in real time & 60s DVR Replay and ALWAYS restores them on interruption; if the Bathtub is removed in Build Mode, Kandy smoothly spin-changes back into fresh normal clothes at the Wardrobe.',

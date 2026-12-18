@@ -1,10 +1,10 @@
-# BiddyBooSims (3D Dollhouse Edition — V2.40)
+# BiddyBooSims (3D Dollhouse Edition — V2.66)
 
-A living 3D *Sims*-inspired cutaway dollhouse built with **Vite + TypeScript + Three.js**, featuring a 2-floor L-shaped home (`12.5m × 7.0m`, 6 rooms + front/back gardens), live Build/Move Mode on a `0.5m` grid, multi-floor A\* pathfinding with smooth steering, a **full 3D GLB cast** (with hot-swappable Hero Costumes & Classic rig fallback), **5 choreographed Thor's Hammer Set Scenes**, **15+ autonomous & click-triggered household routines**, a **60-second 3D DVR Instant Replay scrubber**, a **Bio-Driven Conversation Generator + Lab**, and an interactive **Cast, Behaviors & Scenes Visual Guide**.
+A living 3D *Sims*-inspired cutaway dollhouse built with **Vite + TypeScript + Three.js**, featuring a 2-floor L-shaped home (`12.5m × 7.0m`, 6 rooms + front/back gardens), live Build/Move Mode on a `0.5m` grid, multi-floor A\* pathfinding with smooth steering, a **full 3D GLB cast** (with hot-swappable Hero Costumes, synthesized facial expressions, 11-outfit wardrobe & Classic rig fallback), **5 choreographed Thor's Hammer Set Scenes**, **39 autonomous & click-triggered household routines**, a **60-second 3D DVR Instant Replay scrubber**, an in-Admin **🎬 Rig & Action Inspector**, a **Bio-Driven Conversation Generator + Lab**, and an interactive **Cast, Behaviors & Scenes Visual Guide**.
 
 ### Documentation & Companion Pages
 - **Live 3D Dollhouse**: `./index.html` (`http://127.0.0.1:5200/`)
-- **Password-Protected 🔐 Admin Menu**: Top-right **🔐 Admin** button gates **1. 🛠️ Build / Move Mode**, **2. 📖 Cast & Guide**, **3. 💬 Conversation Lab**, **4. 🎛️ SIM Controls**, and **5. 🧪 Test Harness** (unified live 2-tab **SIM Studio** side drawer directly inside the 3D Dollhouse, plus guarding the `B` Build Mode shortcut when locked)
+- **Password-Protected 🔐 Admin Menu**: Top-right **🔐 Admin** button gates **1. 🛠️ Build / Move Mode**, **2. 📖 Cast & Guide**, **3. 💬 Conversation Lab**, **4. 🎛️ SIM Controls**, **5. 🧪 Test Harness**, and **6. 🎬 Rig & Action Inspector** (individual character pose, outfit, expression, prop & skeleton workbench directly inside the 3D Dollhouse!)
 - **Visual Cast, Behaviors & Priority Rules Infographic**: `./guide.html` (accessed from **🔐 Admin → Cast & Guide**, featuring the **⚖️ Priority & Interruption Rules** matrix plus **📄 Print Preview** & **🖨️ Print / Save PDF** A4 export!)
 - **Bio-Driven Conversation Lab**: `./lab.html` (accessed from **🔐 Admin → Conversation Lab**)
 - **Master Project Bible**: [Docs/PROJECT_BIBLE.md](Docs/PROJECT_BIBLE.md)
@@ -14,7 +14,15 @@ A living 3D *Sims*-inspired cutaway dollhouse built with **Vite + TypeScript + T
 
 ---
 
-## Highlights (V2.40)
+## Highlights (V2.66)
+
+- **V2.66 Character Realism, `#7 ROBSON` Kit, Yellow Gym Vest & Video-Researched Workouts**:
+  - **Synthesized GPU Facial Morphs & Natural Sitting**: Added warm friendly resting smile (`mouthSmile`), heavy-breathing `mouthOpen`, and furrowed-brow `effortGrimace` morph targets on Avaturn GLB Kandy (mirrored with animated Classic brows & breathing mouth), plus a relaxed upright sitting posture override resting hands comfortably palms-down on thighs.
+  - **Man Utd `#7 ROBSON` Matchday Shirt & Topological 11-Outfit Wardrobe**: Union-Find panel-level garment partitioning eliminates waist/crotch mesh bleed across all 11 outfits; adds arched **`ROBSON`** + large bold **`7`** back print on Kandy's red Man Utd shirt, hoodless fitted T-shirts, and a UV-seamed **Yellow Gym Vest (black collar, armhole, side & bottom hem seams) + Black Gym Shorts + sculpted Red Gym Slippers**.
+  - **Video-Researched Bedroom 2 Home Gym Workouts**: Replaced supine floor moves with biomechanical **Press-Ups** (`press_ups`), **6-phase Full Burpees** (`burpees`), **Alternating Supinating Dumbbell Curl-to-Press** (`dumbbell_curls`), and **Ballistic Hip-Before-Arms Russian Kettlebell Swings** (`kettlebell_swings`) synced with realistic exertion & heavy-breathing facial expressions — all auto-chaining into an Over-Bath Hot Shower and fresh clothes!
+
+- **Pre-Visitors Living House Complete (`V2.59`–`V2.65`)**:
+  - **🎬 Rig & Action Inspector** (all 12 household + visitor rigs, 3D GLB / Classic swap, outfits, poses, props, scrubbing & SkeletonHelper), **Live 6 Hz Wall TV (5 channels) + 2P Sofa Console Gaming + Arcade + PC screens**, **5 Human Micro-Idle Quirks** (beard grooming, head scratch, real off-face glasses polishing, bum scratch, cough), **Bigger Wardrobe + Bedroom 1 Washing Basket + 5-Palette Bed Sheet Changes + Animated Front-Load Kitchen Washing Machine Laundry Loop**, **Upstairs Bathroom Hygiene (Wash Face, Brush Teeth & Over-Bath Hot Shower w/ 36-tile Sims Privacy Blur)**, **Bedroom 2 Spare Room & Home Gym**, and **Collect Lacy's Package via Extended South Pavement + 0..3 Hallway Parcel Stack + Officer Billie Security Scan**.
 
 - **Interactive 2009 Alpine White BMW 335i E93 Convertible (`YC09 XUF`)**: Parked outside on the East UK Resident Permit street bay (strictly decorative & unreachable by characters/pets) with sculpted M-Sport bodywork, twin chrome kidney grilles, Corona Angel-Eye headlights, 19" gunmetal Style 225M alloys, twin 335i chrome exhausts, and detailed UK right-hand-drive 4-seat leather cabin — click the car anytime to smoothly animate its **3-piece retractable hardtop** down into the reverse-hinged boot and back up again with electro-hydraulic servo SFX!
 
@@ -62,7 +70,7 @@ npm run dev
 ## Scripts
 
 - `npm run dev` — Start local Vite development server
-- `npm test` — Run all Vitest test suites (`141+` tests covering multi-floor A\*, stair traffic, Build/Move & layout migrations, mesh bounds, performance budgets, replay, dialogue canon validator, Admin auth, live `SimConfig` knobs & Test Harness scenarios, realistic 4-season garden clearance & draw budget, all household routines, and Set Scenes)
+- `npm test` — Run all Vitest test suites (`43` suites / `348` tests covering multi-floor A\*, stair traffic, Build/Move & layout migrations, mesh bounds, performance budgets, replay, dialogue canon validator, Admin auth, live `SimConfig` knobs & Test Harness scenarios, realistic 4-season garden clearance & draw budget, real-GLB pose/outfit kinematics, all 39 household routines, and Set Scenes)
 - `npm run build` — Type-check (`tsc --noEmit`) and build static production bundle into `dist/`
 
 ## Controls & Shortcuts

@@ -221,14 +221,15 @@ export const CAST_REGISTRY: Readonly<Record<CastMemberId, RigDescriptor>> = {
     capabilities: {},
     classicPalette: {
       skinHex: 0xebd1b8,
-      hairHex: 0x4b3621,
+      hairHex: 0x3b2c22,
+      hairHighlightHex: 0xd1d5db, // Signature silver front streak
       topHex: 0x7a263a, // Claret West Ham shirt
-      topAccentHex: 0x1bb1e7, // Sky-blue sleeves/trim
-      bottomHex: 0x6b705c, // Olive cargo shorts
+      topAccentHex: 0x60b6e8, // Sky-blue sleeves/trim
+      bottomHex: 0x555c4a, // Olive cargo shorts
       shoeHex: 0xf8fafc, // White trainers
       soleHex: 0xcbd5e1,
       glasses: 'none',
-      beard: false,
+      beard: true, // Neat moustache & stubble
       hairStyle: 'short',
       outfitKind: 'shorts',
     },
@@ -282,14 +283,14 @@ export const CAST_REGISTRY: Readonly<Record<CastMemberId, RigDescriptor>> = {
     capabilities: {},
     classicPalette: {
       skinHex: 0xf0c9ad,
-      hairHex: 0x5c3a21,
-      hairHighlightHex: 0x8a5a36,
-      topHex: 0xf4ede4, // Lace-collar knit top
+      hairHex: 0xc89b54, // Honey-blonde hair
+      hairHighlightHex: 0xe6c88a,
+      topHex: 0xf4ede4, // Cream lace-collar knit sweater
       topAccentHex: 0xffffff, // Delicate lace collar trim
       bottomHex: 0x7f1d3a, // Pleated burgundy skirt
-      shoeHex: 0x3b261d, // Leather boots
-      soleHex: 0x1e1410,
-      glasses: 'none',
+      shoeHex: 0x8b4a26, // Tall cognac leather boots
+      soleHex: 0x3b261d,
+      glasses: 'rect', // Dark plum rectangular glasses
       beard: false,
       hairStyle: 'long',
       outfitKind: 'skirt',
@@ -313,10 +314,10 @@ export const CAST_REGISTRY: Readonly<Record<CastMemberId, RigDescriptor>> = {
     capabilities: {},
     classicPalette: {
       skinHex: 0xe8b896,
-      hairHex: 0x5a585c,
-      hairHighlightHex: 0xa1a1aa,
-      topHex: 0x3b5998, // Striped shirt
-      topAccentHex: 0xe2e8f0,
+      hairHex: 0xb8bcc2, // Short cropped silver-grey hair
+      hairHighlightHex: 0xe2e8f0,
+      topHex: 0x5b82bf, // Blue & white vertical striped shirt
+      topAccentHex: 0xf1f5f9,
       bottomHex: 0x334155, // Jeans
       shoeHex: 0x27272a,
       soleHex: 0xe4e4e7,
@@ -346,10 +347,10 @@ export const CAST_REGISTRY: Readonly<Record<CastMemberId, RigDescriptor>> = {
       skinHex: 0xf1ccb0,
       hairHex: 0xe2c275, // Blonde hair
       hairHighlightHex: 0xf5e3ad,
-      topHex: 0x3b82f6, // Blue floral dress
-      topAccentHex: 0xbfdbfe,
-      bottomHex: 0x2563eb,
-      shoeHex: 0x475569,
+      topHex: 0x0d7a94, // Teal tropical floral dress
+      topAccentHex: 0x67e8f9,
+      bottomHex: 0x1d4ed8,
+      shoeHex: 0x1e3a8a,
       soleHex: 0xe2e8f0,
       glasses: 'none',
       beard: false,
@@ -375,9 +376,9 @@ export const CAST_REGISTRY: Readonly<Record<CastMemberId, RigDescriptor>> = {
     capabilities: {},
     classicPalette: {
       skinHex: 0xf2ccb0,
-      hairHex: 0x6b4226,
-      hairHighlightHex: 0x9c6644,
-      topHex: 0x8b5cf6, // Butterfly sweater
+      hairHex: 0x9c7248, // Golden light-brown ponytail
+      hairHighlightHex: 0xc8a16b,
+      topHex: 0x8b5cf6, // Purple butterfly jumper
       topAccentHex: 0xf472b6, // Pink butterfly motif
       bottomHex: 0x4f7da6, // Jeans
       shoeHex: 0xec4899,

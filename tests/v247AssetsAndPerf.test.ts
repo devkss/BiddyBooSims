@@ -115,13 +115,13 @@ describe('Track 2 (V2.47) — Assets, Meshopt GLBs & 60fps Rendering Perf', () =
     expect(isMeshoptDecoderConfigured(getSharedGltfLoader())).toBe(true);
   });
 
-  it('optimizes all 15 GLBs with EXT_meshopt_compression, micro-prop triangle caps, < 8.5 MB boot payload, and preserved bones/clips', () => {
+  it('optimizes all 21 GLBs (15 core + 6 lazy Phase 3 visitors) with EXT_meshopt_compression, micro-prop triangle caps, < 8.5 MB boot payload, and preserved bones/clips', () => {
     const modelsDir = path.join(ROOT, 'public', 'assets', 'models');
     const glbFiles = fs
       .readdirSync(modelsDir)
       .filter((f) => f.endsWith('.glb'))
       .sort();
-    expect(glbFiles.length).toBe(15);
+    expect(glbFiles.length).toBe(21);
 
     for (const fn of glbFiles) {
       const json = parseGlbJson(path.join(modelsDir, fn));

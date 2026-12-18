@@ -69,6 +69,49 @@ export const CHARACTER_ASSET_MANIFEST: Record<string, CharacterAssetEntry> = {
     scale: 1.2,
     yOffset: 0,
   },
+  // ---------- Phase 3 Canon Human Visitors (Meshy 7.5 Hero Quality + Mixamo Biped/Finger Rigs) ----------
+  max: {
+    glbUrl: './assets/models/max_meshy.glb',
+    animLibraryUrl: './assets/models/mixamo_anims.glb',
+    extraAnimLibraries: ['./assets/models/kandy_mocap_pack.glb'],
+    scale: 1,
+    yOffset: 0,
+  },
+  suky: {
+    glbUrl: './assets/models/suky_meshy.glb',
+    animLibraryUrl: './assets/models/mixamo_anims.glb',
+    extraAnimLibraries: ['./assets/models/kandy_mocap_pack.glb'],
+    scale: 1,
+    yOffset: 0,
+  },
+  lacy: {
+    glbUrl: './assets/models/lacy_meshy.glb',
+    animLibraryUrl: './assets/models/mixamo_anims.glb',
+    extraAnimLibraries: ['./assets/models/kandy_mocap_pack.glb'],
+    scale: 1,
+    yOffset: 0,
+  },
+  gavin: {
+    glbUrl: './assets/models/gavin_meshy.glb',
+    animLibraryUrl: './assets/models/mixamo_anims.glb',
+    extraAnimLibraries: ['./assets/models/kandy_mocap_pack.glb'],
+    scale: 1,
+    yOffset: 0,
+  },
+  maggie: {
+    glbUrl: './assets/models/maggie_meshy.glb',
+    animLibraryUrl: './assets/models/mixamo_anims.glb',
+    extraAnimLibraries: ['./assets/models/kandy_mocap_pack.glb'],
+    scale: 1,
+    yOffset: 0,
+  },
+  hope: {
+    glbUrl: './assets/models/hope_meshy.glb',
+    animLibraryUrl: './assets/models/mixamo_anims.glb',
+    extraAnimLibraries: ['./assets/models/kandy_mocap_pack.glb'],
+    scale: 1,
+    yOffset: 0,
+  },
 };
 
 export const PROP_ASSET_MANIFEST = {

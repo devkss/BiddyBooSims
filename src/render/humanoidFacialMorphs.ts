@@ -1,15 +1,27 @@
 import * as THREE from 'three';
 
+export interface FacialMorphSynthesisOptions {
+  /**
+   * True for single-mesh baked Meshy humanoids (`Mesh_0`) whose faces already carry
+   * warm sculpted smiles and may include merged glasses/sunglasses. Preserves rigid
+   * brow/eyewear geometry while enabling lively talking `mouthOpen` and gentle cheek lift.
+   */
+  singleMeshMeshy?: boolean;
+}
+
 /**
  * Synthesizes smooth, anatomically targeted GPU facial blendshapes (`mouthSmile`, `mouthOpen`,
- * & `effortGrimace`) directly onto an Avaturn humanoid body `SkinnedMesh` when the GLB ships
- * without native ARKit morph targets (such as `kandy_avaturn.glb`).
+ * & `effortGrimace`) directly onto an Avaturn or Meshy humanoid `SkinnedMesh` when the GLB ships
+ * without native ARKit morph targets (such as `kandy_avaturn.glb` and Phase 3 `*_meshy.glb` visitors).
  *
  * Strictly uses `geometry.morphTargetsRelative = true` with zero extra draw calls, zero PointLights,
  * and Gaussian-weighted vertex displacements anchored to the mesh's own head crown (`maxY`) so
  * glasses, hair, and body meshes stay 100% clip-free.
  */
-export function synthesizeAvaturnFacialMorphs(mesh: THREE.SkinnedMesh): boolean {
+export function synthesizeAvaturnFacialMorphs(
+  mesh: THREE.SkinnedMesh,
+  options?: FacialMorphSynthesisOptions
+): boolean {
   const geom = mesh.geometry;
   if (!geom) return false;
   if (mesh.morphTargetDictionary && Object.keys(mesh.morphTargetDictionary).length > 0) {
@@ -18,6 +30,8 @@ export function synthesizeAvaturnFacialMorphs(mesh: THREE.SkinnedMesh): boolean 
 
   const pos = geom.getAttribute('position');
   if (!pos || pos.count < 500) return false;
+
+  const isSingleMeshMeshy = Boolean(options?.singleMeshMeshy);
 
   let minY = Infinity;
   let maxY = -Infinity;
@@ -30,8 +44,36 @@ export function synthesizeAvaturnFacialMorphs(mesh: THREE.SkinnedMesh): boolean 
   const height = maxY - minY;
   if (height < 1.0) return false;
 
+  // For single-mesh Meshy humanoids (whose head-to-body ratio varies from tall adults to stylized child Hope),
+  // read the dimensionless head span from the Mixamo skeleton (`Head` -> `HeadTop_End`) if available!
+  let headFracFromCrown = 0.103; // Default Avaturn lip offset from crown (~0.199 / 1.9347)
+  if (isSingleMeshMeshy && mesh.skeleton) {
+    const headBone = mesh.skeleton.bones.find((b) => /(?:^|[:_])head$/i.test(b.name));
+    const headTopBone = mesh.skeleton.bones.find((b) => /headtop/i.test(b.name));
+    const leftFootBone = mesh.skeleton.bones.find((b) => /(?:^|[:_])leftfoot$/i.test(b.name));
+    if (headBone && headTopBone) {
+      headBone.updateWorldMatrix(true, false);
+      headTopBone.updateWorldMatrix(true, false);
+      const headY = new THREE.Vector3().setFromMatrixPosition(headBone.matrixWorld).y;
+      const topY = new THREE.Vector3().setFromMatrixPosition(headTopBone.matrixWorld).y;
+      let footMinY = 0;
+      if (leftFootBone) {
+        leftFootBone.updateWorldMatrix(true, false);
+        footMinY = Math.max(0, new THREE.Vector3().setFromMatrixPosition(leftFootBone.matrixWorld).y - 0.08);
+      }
+      const skelHeight = Math.max(0.5, topY - footMinY);
+      const headSpan = topY - headY;
+      if (headSpan > 0.12 && headSpan < skelHeight * 0.45) {
+        // Mouth sits ~28% up from Head neck pivot toward HeadTop_End (~72% down from crown)
+        const lipDownFromCrown = (headSpan * 0.72) / skelHeight;
+        headFracFromCrown = THREE.MathUtils.clamp(lipDownFromCrown, 0.085, 0.2);
+      }
+    }
+  }
+
   // Measure nose-tip front Z inside the head band so Z-gating adapts proportionally
-  const headMinY = maxY - height * 0.16;
+  const headBandSpan = Math.max(0.16, headFracFromCrown * 1.55);
+  const headMinY = maxY - height * headBandSpan;
   for (let i = 0; i < pos.count; i++) {
     const y = pos.getY(i);
     if (y >= headMinY) {
@@ -43,11 +85,14 @@ export function synthesizeAvaturnFacialMorphs(mesh: THREE.SkinnedMesh): boolean 
 
   // Exact anatomical landmarks derived from `kandy_avaturn.glb` normalized to mesh height (~1.935)
   const scale = height / 1.9347;
-  const lipY = maxY - 0.199 * scale;
-  const lowerLipY = maxY - 0.207 * scale;
-  const cheekY = maxY - 0.165 * scale;
+  const lipY = isSingleMeshMeshy ? maxY - height * headFracFromCrown : maxY - 0.199 * scale;
+  const lowerLipY = lipY - 0.008 * scale;
+  const cheekY = lipY + 0.034 * scale;
   const browY = maxY - 0.111 * scale;
   const frontGateZ = maxHeadZ - 0.054 * scale;
+  const smileGain = isSingleMeshMeshy ? 0.38 : 1.0;
+  const openGain = isSingleMeshMeshy ? 0.85 : 1.0;
+  const faceMinY = Math.min(maxY - 0.29 * scale, lipY - 0.095 * scale);
 
   const smileDeltas = new Float32Array(pos.count * 3);
   const openDeltas = new Float32Array(pos.count * 3);
@@ -62,7 +107,7 @@ export function synthesizeAvaturnFacialMorphs(mesh: THREE.SkinnedMesh): boolean 
     const y = pos.getY(i);
     const z = pos.getZ(i);
 
-    if (y < maxY - 0.29 * scale || z < frontGateZ) continue;
+    if (y < faceMinY || z < frontGateZ) continue;
     const zRamp = THREE.MathUtils.clamp((z - frontGateZ) / (0.014 * scale), 0, 1);
     const ax = Math.abs(x);
     const sx = x >= 0 ? 1 : -1;
@@ -77,9 +122,9 @@ export function synthesizeAvaturnFacialMorphs(mesh: THREE.SkinnedMesh): boolean 
     const cornerDy = (y - lipY) / (0.013 * scale);
     const wCorner = Math.exp(-0.5 * (cornerDx * cornerDx + cornerDy * cornerDy)) * zRamp;
     if (wCorner > 0.002) {
-      sdx += sx * 0.0046 * scale * wCorner;
-      sdy += 0.0135 * scale * wCorner;
-      sdz -= 0.0032 * scale * wCorner;
+      sdx += sx * 0.0046 * scale * wCorner * smileGain;
+      sdy += 0.0135 * scale * wCorner * smileGain;
+      sdz -= 0.0032 * scale * wCorner * smileGain;
     }
 
     // (b) Very subtle center-lip anchor so the mouth forms a genuine warm `‿` smile arc without pulling the moustache down
@@ -87,22 +132,27 @@ export function synthesizeAvaturnFacialMorphs(mesh: THREE.SkinnedMesh): boolean 
     const midDy = (y - (lipY - 0.003 * scale)) / (0.009 * scale);
     const wMid = Math.exp(-0.5 * (midDx * midDx + midDy * midDy)) * zRamp;
     if (wMid > 0.002) {
-      sdy -= 0.0010 * scale * wMid;
-      sdz -= 0.0008 * scale * wMid;
+      sdy -= 0.0010 * scale * wMid * smileGain;
+      sdz -= 0.0008 * scale * wMid * smileGain;
     }
 
     // (c) Duchenne cheek-apple lift & gentle fullness
+    // On single-mesh Meshy visitors, hard-fade to 0 below the lower eyewear rim so merged glasses/sunglasses stay 100% rigid!
+    const cheekUpperFade = isSingleMeshMeshy
+      ? THREE.MathUtils.clamp((cheekY + 0.022 * scale - y) / (0.012 * scale), 0, 1)
+      : 1;
     const cheekDx = (ax - 0.042 * scale) / (0.019 * scale);
     const cheekDy = (y - cheekY) / (0.019 * scale);
-    const wCheek = Math.exp(-0.5 * (cheekDx * cheekDx + cheekDy * cheekDy)) * zRamp;
+    const wCheek =
+      Math.exp(-0.5 * (cheekDx * cheekDx + cheekDy * cheekDy)) * zRamp * cheekUpperFade;
     if (wCheek > 0.002) {
-      sdy += 0.0046 * scale * wCheek;
-      sdz += 0.0034 * scale * wCheek;
+      sdy += 0.0046 * scale * wCheek * smileGain;
+      sdz += 0.0034 * scale * wCheek * smileGain;
     }
 
     // (d) Un-furrow stern `\ /` eyebrows into a warm, friendly horizontal arch `⌒ ⌒`:
-    // lift inner brow ridge (`|x| ≈ 0.013`) cleanly UP while smoothly relaxing outer brow tips (`|x| ≈ 0.045`) DOWN!
-    if (y >= browY - 0.006 * scale) {
+    // skipped on single-mesh Meshy visitors so merged glasses/sunglasses stay 100% rigid!
+    if (!isSingleMeshMeshy && y >= browY - 0.006 * scale) {
       const browBottomFade = THREE.MathUtils.clamp(
         (y - (browY - 0.006 * scale)) / (0.008 * scale),
         0,
@@ -144,8 +194,8 @@ export function synthesizeAvaturnFacialMorphs(mesh: THREE.SkinnedMesh): boolean 
       const wOpen =
         Math.exp(-0.5 * (openDx * openDx + openDy * openDy)) * zRamp * upperLipFade;
       if (wOpen > 0.002) {
-        openDeltas[i * 3 + 1] = -0.0155 * scale * wOpen;
-        openDeltas[i * 3 + 2] = -0.0036 * scale * wOpen;
+        openDeltas[i * 3 + 1] = -0.0155 * scale * wOpen * openGain;
+        openDeltas[i * 3 + 2] = -0.0036 * scale * wOpen * openGain;
         affectedOpenVerts++;
       }
     }
@@ -155,7 +205,7 @@ export function synthesizeAvaturnFacialMorphs(mesh: THREE.SkinnedMesh): boolean 
     let edy = 0;
     let edz = 0;
     // (a) Furrowed determined inner eyebrows pulling inward & down (`\ /` grit of focus!)
-    if (y >= browY - 0.008 * scale) {
+    if (!isSingleMeshMeshy && y >= browY - 0.008 * scale) {
       const browGate = THREE.MathUtils.clamp((y - (browY - 0.008 * scale)) / (0.008 * scale), 0, 1);
       const furDx = (ax - 0.014 * scale) / (0.016 * scale);
       const furDy = (y - (browY + 0.003 * scale)) / (0.013 * scale);
@@ -167,21 +217,23 @@ export function synthesizeAvaturnFacialMorphs(mesh: THREE.SkinnedMesh): boolean 
       }
     }
     // (b) Subtle upper-cheek / lower-lid athletic squint tension
-    const squintDx = (ax - 0.036 * scale) / (0.018 * scale);
-    const squintDy = (y - (cheekY + 0.014 * scale)) / (0.014 * scale);
-    const wSquint = Math.exp(-0.5 * (squintDx * squintDx + squintDy * squintDy)) * zRamp;
-    if (wSquint > 0.002) {
-      edy += 0.0034 * scale * wSquint;
-      edz += 0.0018 * scale * wSquint;
+    if (!isSingleMeshMeshy) {
+      const squintDx = (ax - 0.036 * scale) / (0.018 * scale);
+      const squintDy = (y - (cheekY + 0.014 * scale)) / (0.014 * scale);
+      const wSquint = Math.exp(-0.5 * (squintDx * squintDx + squintDy * squintDy)) * zRamp;
+      if (wSquint > 0.002) {
+        edy += 0.0034 * scale * wSquint;
+        edz += 0.0018 * scale * wSquint;
+      }
     }
     // (c) Clenched / strained horizontal mouth grit (pulling corners outward & slightly tense)
     const gritDx = (ax - 0.029 * scale) / (0.017 * scale);
     const gritDy = (y - lipY) / (0.012 * scale);
     const wGrit = Math.exp(-0.5 * (gritDx * gritDx + gritDy * gritDy)) * zRamp;
     if (wGrit > 0.002) {
-      edx += sx * 0.0056 * scale * wGrit;
-      edy -= 0.0026 * scale * wGrit;
-      edz -= 0.0016 * scale * wGrit;
+      edx += sx * 0.0056 * scale * wGrit * (isSingleMeshMeshy ? 0.65 : 1.0);
+      edy -= 0.0026 * scale * wGrit * (isSingleMeshMeshy ? 0.65 : 1.0);
+      edz -= 0.0016 * scale * wGrit * (isSingleMeshMeshy ? 0.65 : 1.0);
     }
     if (edx !== 0 || edy !== 0 || edz !== 0) {
       effortDeltas[i * 3] = edx;

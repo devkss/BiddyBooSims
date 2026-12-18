@@ -633,13 +633,18 @@ describe('V2.54 — Real-Skeleton FK & Behavior Polish (Smoking, Reading, Toilet
     );
     expect(qBefore.angleTo(bones.RightUpLeg!.quaternion)).toBeGreaterThan(0.15);
 
-    // Non-Kandy future human GLBs with showDefaultGlasses=false hide Kandy's rectangular glasses
+    // Non-Kandy human GLBs with showDefaultGlasses=false do NOT mount Kandy's procedural rectangular glasses
     const nonKandy = createRealGlbAdapterFromDisk('public/assets/models/kandy_avaturn.glb', {
       showDefaultGlasses: false,
     });
-    const glasses = nonKandy.adapter.root.getObjectByName('GlbKandy_Glasses')!;
-    expect(glasses).toBeTruthy();
-    expect(glasses.visible).toBe(false);
+    expect(nonKandy.adapter.root.getObjectByName('GlbKandy_Glasses')).toBeUndefined();
+
+    // Real Phase 3 Meshy visitor GLB also sanitizes Mixamo ":" bones cleanly and mounts zero Kandy glasses
+    const suky = createRealGlbAdapterFromDisk('public/assets/models/suky_meshy.glb', {
+      showDefaultGlasses: false,
+    });
+    expect(suky.bones.Hips?.name).not.toContain(':');
+    expect(suky.adapter.root.getObjectByName('GlbKandy_Glasses')).toBeUndefined();
   });
 
   it('6. Idle Sitting: straightens slumped sit-mocap spine upright & rests both hands comfortably forward on mid-thighs', () => {

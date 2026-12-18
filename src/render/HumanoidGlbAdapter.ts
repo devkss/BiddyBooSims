@@ -259,7 +259,8 @@ function stdMat(color: number, roughness = 0.72, metalness = 0.04): THREE.MeshSt
  */
 export function polishHumanoidMaterial(
   meshName: string,
-  mat: THREE.MeshStandardMaterial
+  mat: THREE.MeshStandardMaterial,
+  isFullCostumeModel = true
 ): void {
   const key = `${meshName} ${mat.name}`.toLowerCase();
 
@@ -337,17 +338,31 @@ export function polishHumanoidMaterial(
     return;
   }
 
-  // Generic baked single-atlas Meshy character/armor material (e.g. sculpted 3D Thor Kandy)
+  // Generic baked single-atlas Meshy character/armor material:
+  // Full-costume armor (Thor) keeps satin metallic sheen; everyday Meshy human visitors get warm low-metalness skin/cloth calibration!
   if (key.includes('material_0') || key.includes('baked')) {
-    mat.metalness = Math.min(mat.metalness, 0.24);
-    mat.roughness = Math.min(mat.roughness, 0.72);
-    if (mat.normalScale) {
-      mat.normalScale.multiplyScalar(0.65);
-    }
-    if (mat.map) {
-      mat.emissiveMap = mat.map;
-      mat.emissive.setHex(0xf4f8ff);
-      mat.emissiveIntensity = 0.22;
+    if (isFullCostumeModel) {
+      mat.metalness = Math.min(mat.metalness, 0.24);
+      mat.roughness = Math.min(mat.roughness, 0.72);
+      if (mat.normalScale) {
+        mat.normalScale.multiplyScalar(0.65);
+      }
+      if (mat.map) {
+        mat.emissiveMap = mat.map;
+        mat.emissive.setHex(0xf4f8ff);
+        mat.emissiveIntensity = 0.22;
+      }
+    } else {
+      mat.metalness = Math.min(mat.metalness, 0.08);
+      mat.roughness = Math.max(0.55, Math.min(mat.roughness, 0.8));
+      if (mat.normalScale) {
+        mat.normalScale.multiplyScalar(0.58);
+      }
+      if (mat.map) {
+        mat.emissiveMap = mat.map;
+        mat.emissive.setHex(0xfff5ec);
+        mat.emissiveIntensity = 0.2;
+      }
     }
     mat.needsUpdate = true;
   }
@@ -624,7 +639,7 @@ export class HumanoidGlbAdapter {
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const m of mats) {
           if (m instanceof THREE.MeshStandardMaterial) {
-            polishHumanoidMaterial(obj.name, m);
+            polishHumanoidMaterial(obj.name, m, this.isFullCostumeModel);
           }
         }
 
@@ -637,13 +652,20 @@ export class HumanoidGlbAdapter {
           this.prepareOutfitTrousersSplit(obj);
         }
 
-        // Synthesize smooth GPU smile/brow/open morph targets on Avaturn body meshes that ship without ARKit targets
-        if (
-          !this.isFullCostumeModel &&
-          obj instanceof THREE.SkinnedMesh &&
-          obj.name.toLowerCase().includes('body')
-        ) {
-          synthesizeAvaturnFacialMorphs(obj);
+        // Synthesize smooth GPU smile/brow/open morph targets on Avaturn body meshes & single-mesh Meshy visitors
+        if (!this.isFullCostumeModel && obj instanceof THREE.SkinnedMesh) {
+          const lowerMeshName = obj.name.toLowerCase();
+          if (lowerMeshName.includes('body')) {
+            synthesizeAvaturnFacialMorphs(obj);
+          } else if (
+            !lowerMeshName.includes('look') &&
+            !lowerMeshName.includes('hair') &&
+            !lowerMeshName.includes('shoe') &&
+            !lowerMeshName.includes('glasses') &&
+            !lowerMeshName.includes('headwear')
+          ) {
+            synthesizeAvaturnFacialMorphs(obj, { singleMeshMeshy: true });
+          }
         }
 
         // Collect facial blendshapes (supports ReadyPlayerMe `mouthOpen`/`mouthSmile`, ARKit targets, & synthesized `effortGrimace`)
@@ -1144,41 +1166,45 @@ export class HumanoidGlbAdapter {
       this.mouthSocket.position.set(0, 0.032, 0.118);
       headBone.add(this.mouthSocket);
 
-      // Sleek bold black rectangular glasses matching Kandy's signature look!
-      const glasses = new THREE.Group();
-      glasses.name = 'GlbKandy_Glasses';
-      const frameMat = stdMat(0x181512, 0.26, 0.28);
-      const lensMat = new THREE.MeshStandardMaterial({
-        color: 0xe0f2fe,
-        transparent: true,
-        opacity: 0.28,
-        roughness: 0.08,
-        metalness: 0.1,
-      });
       const eyeY = 0.096;
       const frontZ = 0.114;
-      for (const side of [-1, 1]) {
-        const rimTop = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.006, 0.008), frameMat);
-        rimTop.position.set(side * 0.036, eyeY + 0.017, frontZ);
-        const rimBot = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.006, 0.008), frameMat);
-        rimBot.position.set(side * 0.036, eyeY - 0.017, frontZ);
-        const rimOut = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.038, 0.008), frameMat);
-        rimOut.position.set(side * 0.062, eyeY, frontZ);
-        const rimIn = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.038, 0.008), frameMat);
-        rimIn.position.set(side * 0.01, eyeY, frontZ);
-        const lens = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.03, 0.004), lensMat);
-        lens.position.set(side * 0.036, eyeY, frontZ - 0.001);
-        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.006, 0.11), frameMat);
-        arm.position.set(side * 0.066, eyeY + 0.008, frontZ - 0.056);
-        glasses.add(rimTop, rimBot, rimOut, rimIn, lens, arm);
+
+      // Sleek bold black rectangular glasses matching Kandy's signature look!
+      // Only mount procedural overlay glasses when explicitly requested (`showDefaultGlasses === true`)
+      // and the GLB does not already carry built-in glasses or a full costume.
+      if (this.showDefaultGlasses && !this.hasBuiltInGlasses && !this.isFullCostumeModel) {
+        const glasses = new THREE.Group();
+        glasses.name = 'GlbKandy_Glasses';
+        const frameMat = stdMat(0x181512, 0.26, 0.28);
+        const lensMat = new THREE.MeshStandardMaterial({
+          color: 0xe0f2fe,
+          transparent: true,
+          opacity: 0.28,
+          roughness: 0.08,
+          metalness: 0.1,
+        });
+        for (const side of [-1, 1]) {
+          const rimTop = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.006, 0.008), frameMat);
+          rimTop.position.set(side * 0.036, eyeY + 0.017, frontZ);
+          const rimBot = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.006, 0.008), frameMat);
+          rimBot.position.set(side * 0.036, eyeY - 0.017, frontZ);
+          const rimOut = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.038, 0.008), frameMat);
+          rimOut.position.set(side * 0.062, eyeY, frontZ);
+          const rimIn = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.038, 0.008), frameMat);
+          rimIn.position.set(side * 0.01, eyeY, frontZ);
+          const lens = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.03, 0.004), lensMat);
+          lens.position.set(side * 0.036, eyeY, frontZ - 0.001);
+          const arm = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.006, 0.11), frameMat);
+          arm.position.set(side * 0.066, eyeY + 0.008, frontZ - 0.056);
+          glasses.add(rimTop, rimBot, rimOut, rimIn, lens, arm);
+        }
+        const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.006, 0.008), frameMat);
+        bridge.position.set(0, eyeY + 0.005, frontZ);
+        glasses.add(bridge);
+        glasses.visible = true;
+        headBone.add(glasses);
+        this.glassesGroup = glasses;
       }
-      const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.006, 0.008), frameMat);
-      bridge.position.set(0, eyeY + 0.005, frontZ);
-      glasses.add(bridge);
-      // Skip duplicate overlay glasses automatically if non-Kandy GLB, built-in sculpted glasses, OR full Thor costume!
-      glasses.visible = this.showDefaultGlasses && !this.hasBuiltInGlasses && !this.isFullCostumeModel;
-      headBone.add(glasses);
-      this.glassesGroup = glasses;
 
       // Winged Silver Asgardian Thor Helmet + Electric-Blue Lightning Eyes
       const thorSilverMat = stdMat(0xdbe4ee, 0.22, 0.84);
@@ -1764,7 +1790,7 @@ export class HumanoidGlbAdapter {
     }
 
     // ---- SKIN-MATCHED UNDERWEAR, BARE 3D LEGS & BUNCHED ANKLE TROUSER CUFFS (Toilet Trousers-Down on 3D Avaturn Kandy!) ----
-    if (!this.isFullCostumeModel) {
+    if (!this.isFullCostumeModel && this.partitionedOutfit) {
       const denimMat = stdMat(0x38597a, 0.84, 0.04);
       const denimFoldMat = stdMat(0x2b4560, 0.88, 0.04);
       this.toiletTrouserMat = denimMat;
@@ -2782,7 +2808,7 @@ export class HumanoidGlbAdapter {
         desiredOutfit,
         showTrousersDown,
         wantBlur,
-        p.isThorCostume || this.isFullCostumeModel
+        p.isThorCostume || this.isFullCostumeModel || !this.partitionedOutfit
       );
       const spec = getHumanOutfitSpec(desiredOutfit);
       const isBareNude = spec.bottomKind === 'bare_nude';

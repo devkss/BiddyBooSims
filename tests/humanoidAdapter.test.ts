@@ -1,6 +1,9 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { CHARACTER_ASSET_MANIFEST, PROP_ASSET_MANIFEST } from '../src/config/assetManifest';
+import { HUMAN_VISITOR_IDS } from '../src/config/castRegistry';
 import { CharacterRig } from '../src/render/CharacterRig';
 import {
   findStandardHumanoidBones,
@@ -255,5 +258,70 @@ describe('Humanoid GLB Pilot Adapter (V2.21)', () => {
     expect(classicSmile).toBeTruthy();
     expect(kandyRig.root.getObjectByName('Kandy_ClassicBrowL')).toBeTruthy();
     expect(kandyRig.root.getObjectByName('Kandy_ClassicEffortMouth')).toBeTruthy();
+  });
+
+  it('configures all 6 Phase 3 Meshy Mixamo visitors, optimizes GLB sizes (<1.5MB), and calibrates visitor morphs/materials without eyewear warp', () => {
+    for (const id of HUMAN_VISITOR_IDS) {
+      const entry = CHARACTER_ASSET_MANIFEST[id];
+      expect(entry, `assetManifest entry for ${id}`).toBeDefined();
+      expect(entry.glbUrl).toBe(`./assets/models/${id}_meshy.glb`);
+      expect(entry.animLibraryUrl).toBe('./assets/models/mixamo_anims.glb');
+      expect(entry.extraAnimLibraries).toEqual(['./assets/models/kandy_mocap_pack.glb']);
+
+      const diskPath = path.resolve('public', 'assets', 'models', `${id}_meshy.glb`);
+      expect(fs.existsSync(diskPath), `${diskPath} exists`).toBe(true);
+      const sizeBytes = fs.statSync(diskPath).size;
+      expect(sizeBytes).toBeGreaterThan(200 * 1024);
+      expect(sizeBytes).toBeLessThan(1.5 * 1024 * 1024);
+    }
+
+    // Non-costume Meshy visitor material gets warm low-metalness skin/fabric calibration
+    const visitorTex = new THREE.Texture();
+    const visitorMat = new THREE.MeshStandardMaterial({ map: visitorTex, metalness: 1, roughness: 1 });
+    visitorMat.name = 'Material_0';
+    polishHumanoidMaterial('Mesh_0', visitorMat, false);
+    expect(visitorMat.metalness).toBeLessThanOrEqual(0.08);
+    expect(visitorMat.roughness).toBeGreaterThanOrEqual(0.55);
+    expect(visitorMat.emissiveMap).toBe(visitorTex);
+    expect(visitorMat.emissive.getHex()).toBe(0xfff5ec);
+
+    // Single-mesh Meshy facial morphs preserve rigid brow/glasses vertices while enabling talking mouthOpen
+    const verts: number[] = [];
+    for (let i = 0; i < 40; i++) {
+      verts.push(0, -0.935 + (i / 39) * 1.934, 0.01);
+    }
+    for (let ix = -10; ix <= 10; ix++) {
+      for (let iy = 0; iy <= 24; iy++) {
+        const x = ix * 0.005;
+        const y = 0.77 + iy * 0.0055;
+        const z = Math.abs(x) < 0.006 && Math.abs(y - 0.83) < 0.01 ? 0.092 : 0.072 - Math.abs(x) * 0.35;
+        verts.push(x, y, z);
+      }
+    }
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    const mesh = new THREE.SkinnedMesh(geom, new THREE.MeshStandardMaterial());
+
+    expect(synthesizeAvaturnFacialMorphs(mesh, { singleMeshMeshy: true })).toBe(true);
+    const smileAttr = geom.morphAttributes.position[0];
+    const openAttr = geom.morphAttributes.position[1];
+    const posAttr = geom.getAttribute('position');
+    let maxBrowDy = 0;
+    let minOpenDy = 0;
+    for (let i = 0; i < posAttr.count; i++) {
+      const y = posAttr.getY(i);
+      if (y > 0.875) {
+        maxBrowDy = Math.max(maxBrowDy, Math.abs(smileAttr.getY(i)));
+      }
+      minOpenDy = Math.min(minOpenDy, openAttr.getY(i));
+    }
+    expect(maxBrowDy).toBe(0);
+    expect(minOpenDy).toBeLessThan(-0.008);
+
+    // Phase 3 visitors MUST NOT request Kandy's procedural default overlay glasses
+    for (const id of HUMAN_VISITOR_IDS) {
+      const rig = new CharacterRig(id, { deferGlbLoad: true });
+      expect(rig.root.getObjectByName('GlbKandy_Glasses')).toBeUndefined();
+    }
   });
 });

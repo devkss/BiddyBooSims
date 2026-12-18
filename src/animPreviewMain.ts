@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
+  HUMAN_VISITOR_IDS,
+  getCastDescriptor,
+  type HumanVisitorId,
+} from './config/castRegistry';
+import {
   CharacterRig,
   type CarriedPropKind,
   type CatRoutineAction,
@@ -18,6 +23,9 @@ import {
 import type { AgentActivityState } from './sim/CharacterAgent';
 
 type PreviewAnimId =
+  | 'visitors_lineup'
+  | 'visitor_spotlight'
+  | 'visitor_seated'
   | 'kandy_feather_play'
   | 'milo_feather_play'
   | 'rani_feather_disdain'
@@ -35,7 +43,33 @@ interface PhaseOption {
   label: string;
 }
 
+const VISITOR_PICKER_OPTIONS: readonly PhaseOption[] = [
+  { id: 'suky', label: '🪷 Suky' },
+  { id: 'lacy', label: '🌷 Lacy' },
+  { id: 'hope', label: '🦋 Hope' },
+  { id: 'maggie', label: '💐 Maggie' },
+  { id: 'max', label: '⚒️ Max' },
+  { id: 'gavin', label: '🕶️ Gavin' },
+];
+
+const VISITOR_SAMPLE_LINES: Record<HumanVisitorId, string> = {
+  suky: '🪷 Suky: "Kandy, pour a chilled white wine — and tell those cats to keep off my sari! 🍷✨"',
+  lacy: '🌷 Lacy: "Popped round for a cuppa and a quick LEGO build — where’s Milo? 🧱💛"',
+  hope: '🦋 Hope: "Kandy! Can we look at your Marvel cards and play Beat Saber next?! 🥽✨"',
+  maggie: '💐 Maggie: "Oh Milo, come here for a massive cuddle you gorgeous little boy! 🐶❤️"',
+  max: '⚒️ Max: "Alright mate! Brought Japanese snacks — Irons are winning this weekend! ⚒️🇯🇵"',
+  gavin: '🕶️ Gavin: "Stick the Music TV on and crack a cold pint — and no, the shades stay on. 🍺🕶️"',
+};
+
 const PHASE_OPTIONS: Record<PreviewAnimId, readonly PhaseOption[]> = {
+  visitors_lineup: [
+    { id: 'auto', label: 'Idle Lineup' },
+    { id: 'walking', label: 'All Walking' },
+    { id: 'talking', label: 'All Talking' },
+    { id: 'cheering', label: 'Wave & Cheer' },
+  ],
+  visitor_spotlight: VISITOR_PICKER_OPTIONS,
+  visitor_seated: VISITOR_PICKER_OPTIONS,
   kandy_feather_play: [
     { id: 'auto', label: 'Auto Play (w/ Raja)' },
     { id: 'auto_rani', label: 'Selective Rani Play' },
@@ -234,16 +268,32 @@ const rajaRig = new CharacterRig('raja');
 const billieRig = new CharacterRig('billie');
 const miloRig = new CharacterRig('milo');
 
-const allRigs = [kandyRig, raniRig, rajaRig, billieRig, miloRig];
+const allRigs: CharacterRig[] = [kandyRig, raniRig, rajaRig, billieRig, miloRig];
+const visitorRigs = new Map<HumanVisitorId, CharacterRig>();
 for (const rig of allRigs) {
   rig.setGlbPilotEnabled(true);
   rig.onGlbPilotReady = () => updateLiveReadout();
   scene.add(rig.root);
 }
 
+function ensureVisitorRigsLoaded(): void {
+  if (visitorRigs.size === HUMAN_VISITOR_IDS.length) return;
+  for (const id of HUMAN_VISITOR_IDS) {
+    if (visitorRigs.has(id)) continue;
+    const rig = new CharacterRig(id);
+    rig.setGlbPilotEnabled(glbEnabled);
+    rig.onGlbPilotReady = () => updateLiveReadout();
+    rig.root.visible = false;
+    scene.add(rig.root);
+    visitorRigs.set(id, rig);
+    allRigs.push(rig);
+  }
+}
+
 // 5. Preview State & Sequencer
-let activeAnim: PreviewAnimId = 'kandy_feather_play';
+let activeAnim: PreviewAnimId = 'visitors_lineup';
 let activePhase = 'auto';
+let activeCamPreset = 'three_quarter';
 let playing = true;
 let playbackSpeed = 1.0;
 let seqElapsed = 0;
@@ -258,6 +308,70 @@ let currentBadgeText = 'Loading 3D GLB Cast…';
 let currentBubbleText = '👓 Kandy: "Come on Raja — catch the feather!! *whips away!* Too slow!! 🪶😄"';
 
 function applyCameraPreset(preset: string): void {
+  activeCamPreset = preset;
+  if (activeAnim === 'visitors_lineup') {
+    // Center lineup in the visible viewport to the right of the ~330px left sidebar!
+    switch (preset) {
+      case 'front':
+        camera.position.set(-0.55, 1.24, 6.25);
+        controls.target.set(-0.55, 0.94, 0);
+        break;
+      case 'side_right':
+        camera.position.set(5.2, 1.32, 1.8);
+        controls.target.set(0, 0.94, 0);
+        break;
+      case 'over_shoulder':
+        camera.position.set(0.55, 1.48, -5.6);
+        controls.target.set(0.55, 0.94, 0);
+        break;
+      case 'closeup':
+        camera.position.set(-0.35, 1.48, 3.85);
+        controls.target.set(-0.35, 1.34, 0.15);
+        break;
+      default: // three_quarter
+        camera.position.set(-0.55, 1.32, 6.15);
+        controls.target.set(-0.55, 0.94, 0);
+        break;
+    }
+    controls.update();
+    return;
+  }
+
+  if (activeAnim === 'visitor_spotlight' || activeAnim === 'visitor_seated') {
+    const vid = (HUMAN_VISITOR_IDS.includes(activePhase as HumanVisitorId)
+      ? activePhase
+      : 'suky') as HumanVisitorId;
+    const desc = getCastDescriptor(vid);
+    const isSit = activeAnim === 'visitor_seated';
+    const focusY = isSit ? desc.targetHeight * 0.5 : desc.targetHeight * 0.53;
+    const headY = isSit ? desc.targetHeight * 0.72 : desc.targetHeight * 0.87;
+    const standDist = Math.max(2.55, desc.targetHeight * 1.62);
+    switch (preset) {
+      case 'front':
+        camera.position.set(-0.22, focusY + 0.14, isSit ? 2.35 : standDist);
+        controls.target.set(-0.22, focusY, 0);
+        break;
+      case 'side_right':
+        camera.position.set(standDist, focusY + 0.12, 0.18);
+        controls.target.set(0, focusY, 0);
+        break;
+      case 'over_shoulder':
+        camera.position.set(0.32, focusY + 0.18, -standDist);
+        controls.target.set(0.18, focusY, 0);
+        break;
+      case 'closeup':
+        camera.position.set(0.06, headY + 0.03, 1.04);
+        controls.target.set(-0.08, headY, 0.04);
+        break;
+      default: // three_quarter
+        camera.position.set(1.12, focusY + 0.2, isSit ? 2.28 : standDist * 0.96);
+        controls.target.set(-0.2, focusY, 0);
+        break;
+    }
+    controls.update();
+    return;
+  }
+
   if (activeAnim === 'feather_wand_closeup') {
     switch (preset) {
       case 'front':
@@ -467,6 +581,9 @@ function renderPhasePills(): void {
       seqElapsed = 0;
       resetActionCaches();
       renderPhasePills();
+      if (activeAnim === 'visitor_spotlight' || activeAnim === 'visitor_seated') {
+        applyCameraPreset(activeCamPreset);
+      }
       syncSceneForElapsed(0.016, true);
     });
     phasePillsEl.appendChild(btn);
@@ -765,9 +882,97 @@ function syncSceneForElapsed(dt: number, instantSnap = false): void {
   seatProp.visible = false;
   featherToyShowcase.visible = false;
   showBlanketCowerMode(false, 0, 0, 0, 0, false);
+  floorDisc.scale.set(1, 1, 1);
+  trimRing.scale.set(1, 1, 1);
 
   for (let i = 0; i < walkStrips.length; i++) {
     walkStrips[i].visible = activeAnim === 'phone_walking';
+  }
+
+  if (activeAnim === 'visitors_lineup') {
+    ensureVisitorRigsLoaded();
+    floorDisc.scale.set(1.65, 1, 1.35);
+    trimRing.scale.set(1.65, 1.35, 1);
+    const lineupOrder: Array<{ id: 'kandy' | HumanVisitorId; x: number; z: number; yaw: number }> = [
+      { id: 'hope', x: -1.86, z: 0.22, yaw: 0.18 },
+      { id: 'maggie', x: -1.24, z: 0.08, yaw: 0.12 },
+      { id: 'suky', x: -0.62, z: 0.0, yaw: 0.05 },
+      { id: 'lacy', x: 0.0, z: -0.04, yaw: 0.0 },
+      { id: 'gavin', x: 0.62, z: 0.0, yaw: -0.05 },
+      { id: 'kandy', x: 1.24, z: 0.08, yaw: -0.12 },
+      { id: 'max', x: 1.86, z: 0.22, yaw: -0.18 },
+    ];
+    const modeState: AgentActivityState =
+      activePhase === 'walking'
+        ? 'walking'
+        : activePhase === 'talking'
+          ? 'talking'
+          : 'idle';
+    const spd = activePhase === 'walking' ? 1.15 : 0;
+    let readyCount = 0;
+    for (const slot of lineupOrder) {
+      const rig = slot.id === 'kandy' ? kandyRig : visitorRigs.get(slot.id);
+      if (!rig) continue;
+      rig.root.visible = true;
+      rig.setCarriedItem('none');
+      rig.setKandyAction(activePhase === 'cheering' ? 'arcade_cheer' : 'none');
+      rig.setKandyActionElapsed(seqElapsed);
+      rig.syncAndUpdate(dt, { x: slot.x, y: 0, z: slot.z }, slot.yaw, modeState, spd, false, 0, -1, -1, instantSnap);
+      if (rig.isGlbPilotReady) readyCount++;
+    }
+    currentBadgeText = `Phase 3 Cast Lineup (${readyCount}/7 GLBs Ready) • Hope 1.40m → Max 1.85m`;
+    currentBubbleText =
+      '👥 Full Family & Friends Height Lineup: 🦋 Hope (1.40m) • 💐 Maggie (1.65m) • 🪷 Suky (1.66m) • 🌷 Lacy (1.68m) • 🕶️ Gavin (1.78m) • 👓 Kandy (1.80m) • ⚒️ Max (1.85m)';
+    updateLiveReadout();
+    return;
+  }
+
+  if (activeAnim === 'visitor_spotlight' || activeAnim === 'visitor_seated') {
+    ensureVisitorRigsLoaded();
+    const vid = (HUMAN_VISITOR_IDS.includes(activePhase as HumanVisitorId)
+      ? activePhase
+      : 'suky') as HumanVisitorId;
+    const rig = visitorRigs.get(vid);
+    const desc = getCastDescriptor(vid);
+    if (rig) {
+      rig.root.visible = true;
+      rig.setCarriedItem('none');
+      rig.setKandyAction('none');
+      rig.setKandyActionElapsed(seqElapsed);
+      if (activeAnim === 'visitor_seated') {
+        seatProp.visible = true;
+        rig.syncAndUpdate(
+          dt,
+          { x: 0, y: 0.45, z: 0.02 },
+          0,
+          'sitting',
+          0,
+          false,
+          0,
+          -1,
+          -1,
+          instantSnap
+        );
+      } else {
+        const c = seqElapsed % 9.0;
+        const st: AgentActivityState = c < 3.0 ? 'idle' : c < 6.0 ? 'walking' : 'talking';
+        const spd = st === 'walking' ? 1.15 : 0;
+        if (st === 'walking' && playing) {
+          walkScrollZ = (walkScrollZ - dt * 0.92 * playbackSpeed) % 0.45;
+        }
+        for (let i = 0; i < walkStrips.length; i++) {
+          walkStrips[i].visible = st === 'walking';
+          walkStrips[i].position.z = (i - 3) * 0.45 + walkScrollZ;
+        }
+        rig.syncAndUpdate(dt, { x: 0, y: 0, z: 0 }, 0, st, spd, false, 0, -1, -1, instantSnap);
+      }
+      const dbg = rig.getInspectorDebugInfo();
+      const readyLabel = rig.isGlbPilotReady ? `GLB Ready (${dbg.triangleCount.toLocaleString()} tris)` : 'Loading GLB…';
+      currentBadgeText = `${desc.displayName} (${desc.targetHeight.toFixed(2)}m) • ${readyLabel} • ${dbg.activeClip}`;
+      currentBubbleText = VISITOR_SAMPLE_LINES[vid];
+    }
+    updateLiveReadout();
+    return;
   }
 
   if (activeAnim === 'feather_wand_closeup') {
@@ -1072,7 +1277,7 @@ document.querySelectorAll<HTMLButtonElement>('.anim-card').forEach((card) => {
     const id = card.dataset.anim as PreviewAnimId;
     if (!id) return;
     activeAnim = id;
-    activePhase = 'auto';
+    activePhase = PHASE_OPTIONS[id][0]?.id ?? 'auto';
     seqElapsed = 0;
     resetActionCaches();
     document.querySelectorAll('.anim-card').forEach((c) => c.classList.toggle('active', c === card));

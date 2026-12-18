@@ -303,15 +303,24 @@ describe('V2.59 Milestone 1 — Admin Rig Inspector, Modular Poses, Layered Idle
     expect(disposedRig.hasClassicRigLoaded).toBe(false);
   });
 
-  it('I3 regression: RigInspectorController disables 3D GLB button for Classic-only Phase 3 visitors', () => {
+  it('I3 regression: RigInspectorController enables 3D GLB for Phase 3 visitors with Meshy GLBs and disables it for Classic-only fallbacks', () => {
     const inspector = new RigInspectorController();
     inspector.open('max');
     const glbBtn = document.getElementById('btn-rig-glb') as HTMLButtonElement | null;
     const classicBtn = document.getElementById('btn-rig-classic') as HTMLButtonElement | null;
     expect(glbBtn).not.toBeNull();
     expect(classicBtn).not.toBeNull();
-    expect(glbBtn!.disabled).toBe(true);
-    expect(classicBtn!.classList.contains('active')).toBe(true);
+    expect(glbBtn!.disabled).toBe(false);
+    expect(glbBtn!.classList.contains('active')).toBe(true);
+    inspector.close();
+    expect(inspector.isOpen).toBe(false);
+
+    // Classic-only cast entry without a GLB manifest entry must still disable 3D GLB and activate Classic
+    inspector.open('classic_only_guest' as never);
+    const glbBtnFallback = document.getElementById('btn-rig-glb') as HTMLButtonElement | null;
+    const classicBtnFallback = document.getElementById('btn-rig-classic') as HTMLButtonElement | null;
+    expect(glbBtnFallback!.disabled).toBe(true);
+    expect(classicBtnFallback!.classList.contains('active')).toBe(true);
     inspector.close();
     expect(inspector.isOpen).toBe(false);
   });

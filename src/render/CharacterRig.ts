@@ -1509,7 +1509,7 @@ export class CharacterRig {
     if (this.isHumanoid || entry.animLibraryUrl) {
       void HumanoidGlbAdapter.load(loader, entry.glbUrl, entry.animLibraryUrl, {
         extraAnimLibraries: entry.extraAnimLibraries,
-        showDefaultGlasses: this.descriptor.capabilities.hasBespokeKandyRoutines,
+        showDefaultGlasses: Boolean(this.descriptor.capabilities.hasBespokeKandyRoutines),
         scale: entry.scale ?? 1,
         yOffset: entry.yOffset ?? 0,
         targetHeight: this.descriptor.targetHeight,

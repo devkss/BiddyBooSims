@@ -196,9 +196,9 @@ describe('Bio-Driven Conversation Generator & Canon Validator', () => {
     expect(trio.issues.filter((iss) => iss.severity === 'error')).toHaveLength(0);
   });
 
-  it('generates rich public-safe Lacey dialogues (Bambu A1, Amazon, Watch, 5 cats) with Lacey spelling', () => {
+  it('generates rich public-safe Lacy dialogues (Bambu A1, Amazon, Watch, 5 cats) with Lacy spelling', () => {
     const registry = new BioRegistry();
-    expect(registry.get('lacy')?.displayName).toBe('Lacey');
+    expect(registry.get('lacy')?.displayName).toBe('Lacy');
     const gen = new ConversationGenerator(registry);
 
     const seenTopics = new Set<string>();
@@ -214,7 +214,7 @@ describe('Bio-Driven Conversation Generator & Canon Validator', () => {
     }
     expect(seenTopics.size).toBeGreaterThanOrEqual(5);
 
-    // Verify 3-way Lacey + Hope + Kandy passes canon validator (Hope never says "Uncle Kandy")
+    // Verify 3-way Lacy + Hope + Kandy passes canon validator (Hope never says "Uncle Kandy")
     for (let i = 0; i < 4; i++) {
       const trio = gen.generate(['kandy', 'lacy', 'hope'], {
         room: 'living_room',

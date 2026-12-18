@@ -53,7 +53,7 @@ import {
  * - Milo's Cheeky Teddy-Bear Living Room Routine (with Kandy gentle water spray interruption)
  * - Raja's Great Bathroom Toilet-Paper Unravel Prank & Kandy Tidy-Up
  * - Kandy & Raja's Red Laser Pointer Frenzy (plus confused Milo & Rani's secret swipe)
- * - Queen Rani's Enchanted Magic Bathroom Mirror Routine (Lacey reveal -> royal outrage -> giggles)
+ * - Queen Rani's Enchanted Magic Bathroom Mirror Routine (Lacy reveal -> royal outrage -> giggles)
  */
 export class PetPranksAndMirrorModule {
   constructor(
@@ -1997,7 +1997,7 @@ export class PetPranksAndMirrorModule {
           'magic_mirror',
           '🪞 Magic Mirror',
           '#7e22ce',
-          '✨ Lacey is the prettiest of ALL in the street! 🪞✨',
+          '✨ Lacy is the prettiest of ALL in the street! 🪞✨',
           3.4
         );
         this.state.raniMirrorPhase = 'mirror_reveal_lacy';
@@ -2014,15 +2014,15 @@ export class PetPranksAndMirrorModule {
       const lacyFadeIn = Math.min(1, elapsed / 0.65);
       callbacks.setMagicMirrorVFX?.(1.0, lacyFadeIn, false, sinkCenter, sink.rotation);
       if (this.state.raniMirrorTimer <= 0) {
-        // Peak canon Lacey jealousy meltdown!
+        // Peak canon Lacy jealousy meltdown!
         rani.isAngry = true;
-        rani.statusLabel = 'Fuming with Lacey jealousy!! 👑💢';
+        rani.statusLabel = 'Fuming with Lacy jealousy!! 👑💢';
         callbacks.playSound?.('meow_rani');
         callbacks.showBubble(
           'rani',
           '👑 Queen Rani',
           '#9d174d',
-          'HA!! LACEY?! HER AGAIN?! Oh, I’ll show this traitorous mirror what Royalty thinks of LACEY!! 👑💢',
+          'HA!! LACY?! HER AGAIN?! Oh, I’ll show this traitorous mirror what Royalty thinks of LACY!! 👑💢',
           3.2
         );
         this.state.raniMirrorPhase = 'rani_scoff';
@@ -2046,7 +2046,7 @@ export class PetPranksAndMirrorModule {
           'rani',
           '👑 Queen Rani',
           '#9d174d',
-          'Take THAT, you traitorous mirror!! Let’s see Lacey sparkle through royal disapproval!! 👑😤',
+          'Take THAT, you traitorous mirror!! Let’s see Lacy sparkle through royal disapproval!! 👑😤',
           3.0
         );
         callbacks.setMagicMirrorVFX?.(0.95, 1.0, true, sinkCenter, sink.rotation);

@@ -603,7 +603,7 @@ const BEHAVIORS_DATA: readonly BehaviorCardData[] = [
     category: 'Prank & Comedy',
     actors: ['rani', 'kandy', 'raja', 'billie', 'milo'],
     description:
-      'Rani leaps onto the Bathroom sink to ask the enchanted mirror who’s prettiest — when glowing neighbour Lacey appears in the glass, Rani scoffs indignantly and pees on the mirror while Bathroom witnesses giggle!',
+      'Rani leaps onto the Bathroom sink to ask the enchanted mirror who’s prettiest — when glowing neighbour Lacy appears in the glass, Rani scoffs indignantly and pees on the mirror while Bathroom witnesses giggle!',
     manualTrigger: 'Select Queen Rani → click Upstairs Bathroom Sink.',
     specialRule: 'Kandy politely waits outside the sink until Rani jumps down before washing his hands.',
   },
@@ -808,12 +808,12 @@ const BEHAVIORS_DATA: readonly BehaviorCardData[] = [
   {
     id: 'collect_lacy_package',
     icon: '📦',
-    title: 'Collect Lacey’s Package & Hallway Parcel Stack (+ Officer Billie Scan)',
+    title: 'Collect Lacy’s Package & Hallway Parcel Stack (+ Officer Billie Scan)',
     category: 'Door & Garden',
     actors: ['kandy', 'billie'],
     description:
-      'A crisp text ping arrives from neighbour Lacey (“Hey Kandy! Courier dropped a parcel at my door — could you grab it please? 📦💕”)! Kandy pulls out his phone to reply, steps out the Front Door, walks South down the extended British pavement past the parked white BMW 335i E93, vanishes smoothly around the street bend to No. 33, and walks back cradling a taped cardboard parcel addressed to LACEY · NO. 33! Inside, he stacks up to 3 parcels neatly in the NE Front Door hallway corner until Lacey or Hope arrive to collect them — while Officer Billie occasionally trots over to sniff-inspect every new parcel for contraband!',
-    manualTrigger: 'Click the Front Door as Kandy/human, click the stacked parcels in the NE hallway corner, right-click Kandy’s pill → Collect Lacey’s Package / Clear Stack, or SIM Studio Test Harness.',
+      'A crisp text ping arrives from neighbour Lacy (“Hey Kandy! Courier dropped a parcel at my door — could you grab it please? 📦💕”)! Kandy pulls out his phone to reply, steps out the Front Door, walks South down the extended British pavement past the parked white BMW 335i E93, vanishes smoothly around the street bend to No. 33, and walks back cradling a taped cardboard parcel addressed to LACY · NO. 33! Inside, he stacks up to 3 parcels neatly in the NE Front Door hallway corner until Lacy or Hope arrive to collect them — while Officer Billie occasionally trots over to sniff-inspect every new parcel for contraband!',
+    manualTrigger: 'Click the Front Door as Kandy/human, click the stacked parcels in the NE hallway corner, right-click Kandy’s pill → Collect Lacy’s Package / Clear Stack, or SIM Studio Test Harness.',
     specialRule:
       'Caps cleanly at 3 stacked parcels (synced to 60s DVR Replay & Build Mode fallback); never collides with the BMW, front gate, or Queen Rani’s Front Door service, and any mid-street interruption safely restores visibility indoors!',
   },
@@ -834,7 +834,7 @@ const VISITORS_DATA: readonly VisitorPreviewData[] = [
   },
   {
     emoji: '🌷',
-    name: 'Lacey',
+    name: 'Lacy',
     role: 'Pretty Neighbour & Hope’s Mum',
     summary: 'Adored by Raja & Billie, builds LEGO flowers & floor puzzles — makes jealous Queen Rani storm out EVEN IN RAIN OR SNOW until she leaves (“Has she gone!”).',
   },
@@ -853,7 +853,7 @@ const VISITORS_DATA: readonly VisitorPreviewData[] = [
   {
     emoji: '🦋',
     name: 'Hope',
-    role: 'Kandy’s 10yo Goddaughter (Lacey’s Daughter)',
+    role: 'Kandy’s 10yo Goddaughter (Lacy’s Daughter)',
     summary: 'Strict canon rule: calls him “Kandy” — NEVER “Uncle Kandy”! Rips Marvel Trading Card packs & plays VR Co-Op while smothered with love by Raja & Billie.',
   },
 ];

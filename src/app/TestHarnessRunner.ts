@@ -273,10 +273,10 @@ export const HARNESS_SCENARIOS: readonly HarnessScenarioMeta[] = [
   {
     id: 'collect_lacy_package',
     emoji: '📦',
-    title: 'Collect Lacey’s Package (+ Billie Scan)',
+    title: 'Collect Lacy’s Package (+ Billie Scan)',
     tag: 'Door',
     description:
-      'Stages Kandy & Billie downstairs by the Front Door: Lacey texts Kandy, he replies, walks South down the British pavement, vanishes off-street briefly, returns cradling a 3D cardboard courier box, stacks it inside the door, and triggers Officer Billie’s security inspection!',
+      'Stages Kandy & Billie downstairs by the Front Door: Lacy texts Kandy, he replies, walks South down the British pavement, vanishes off-street briefly, returns cradling a 3D cardboard courier box, stacks it inside the door, and triggers Officer Billie’s security inspection!',
   },
 ];
 
@@ -1089,9 +1089,9 @@ export class TestHarnessRunner {
           { actor: kandy, force: true }
         );
         d.focusCharacter('kandy');
-        recordSimTrace('harness', '📦 Scenario: Collect Lacey’s Package (+ Officer Billie Inspection)');
+        recordSimTrace('harness', '📦 Scenario: Collect Lacy’s Package (+ Officer Billie Inspection)');
         d.showToast(
-          '📱 Lacey texted Kandy! Watch him stroll South down the pavement & stack her parcel by the Front Door!'
+          '📱 Lacy texted Kandy! Watch him stroll South down the pavement & stack her parcel by the Front Door!'
         );
         return ok;
       }

@@ -290,7 +290,7 @@ export const CHARACTER_RULES_DATA: readonly CharacterRulesGroup[] = [
         simKnobs: 'Routine Enable • Cooldown (75s) • Smoke Duration (18s)',
       },
       {
-        name: '📦 Collect Lacey’s Package (+ Officer Billie Scan)',
+        name: '📦 Collect Lacy’s Package (+ Officer Billie Scan)',
         tierKey: 'tier-routine',
         tierLabel: '🎭 Tier 4',
         frequency: 'Daytime auto (210s, stack < 3) + Front Door / Parcel Stack / Pill Click',
@@ -333,7 +333,7 @@ export const CHARACTER_RULES_DATA: readonly CharacterRulesGroup[] = [
         tierKey: 'tier-routine',
         tierLabel: '🎭 Tier 4',
         frequency: 'Start 62s • Repeat 78–106s',
-        duration: '~15.4s full Lacey reveal + pee + jump down',
+        duration: '~15.4s full Lacy reveal + pee + jump down',
         interruptedBy: 'Set Scenes, Manual Click (never starts while Kandy is at sink)',
         blocksOrTriggers: 'Occupies Bathroom Sink — Kandy politely waits after flushing toilet until Rani jumps down!',
         simKnobs: 'Freq • Stage Timings • Witness Giggle Toggle',
@@ -649,9 +649,9 @@ export const SHARED_OBJECT_RULES: readonly SharedObjectRule[] = [
     icon: '📦',
     objectName: 'Front Door & NE Hallway Parcel Corner',
     defIds: 'front_door / lacy_parcel_stack',
-    users: 'Kandy & Future Human Visitors (Collect Lacey’s Package) ↔ Queen Rani (Front Door Service) ↔ Officer Billie (Parcel Scan)',
+    users: 'Kandy & Future Human Visitors (Collect Lacy’s Package) ↔ Queen Rani (Front Door Service) ↔ Officer Billie (Parcel Scan)',
     interactionEffect:
-      'Lacey Parcel runs use the Front Door & extended South British pavement (clear of gate piers, wheelie bins & parked BMW) to collect and stack 1–3 courier parcels at tile (24, 0) until Lacey or Hope arrive in Phase 3, prompting Billie’s security inspection.',
+      'Lacy Parcel runs use the Front Door & extended South British pavement (clear of gate piers, wheelie bins & parked BMW) to collect and stack 1–3 courier parcels at tile (24, 0) until Lacy or Hope arrive in Phase 3, prompting Billie’s security inspection.',
     conflictGuard: 'Yields immediately to Queen Rani’s Front Door service, auto-falls back if (24, 0) is blocked in Build Mode, always restores offStreetHidden on preemption, and syncs live parcel count into 60s DVR Replay.',
   },
 ];
@@ -883,7 +883,7 @@ export const MASTER_MATRIX_ROWS: readonly MasterMatrixRow[] = [
     tierKey: 'tier-routine',
     tierLabel: '🎭 Tier 4',
     freq: '62s / 78–106s',
-    duration: '~15.4s Lacey reveal + pee',
+    duration: '~15.4s Lacy reveal + pee',
     interruptedBy: 'Tier 2–3',
     blocksOrEffects: 'Blocks Kandy hand-wash at Bathroom Sink until finished',
     sharedObject: 'Bathroom Sink & Mirror',
@@ -1065,7 +1065,7 @@ export const MASTER_MATRIX_ROWS: readonly MasterMatrixRow[] = [
     sharedObject: 'Bedroom 2 Pilates Mat, Weights Rack & Upstairs Bathtub',
   },
   {
-    behavior: '📦 Collect Lacey’s Package (+ Billie Scan)',
+    behavior: '📦 Collect Lacy’s Package (+ Billie Scan)',
     characters: 'Kandy (+Billie Cameo, Humans)',
     tierKey: 'tier-routine',
     tierLabel: '🎭 Tier 4',

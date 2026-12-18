@@ -51,19 +51,19 @@ export const LACY_PARCEL_NORTH_ROUTE: ReadonlyArray<{ x: number; y: number; z: n
   FRONT_DOOR_OUTDOOR_POS,
 ];
 
-function buildLaceySmsLine(recipientName: string): string {
+function buildLacySmsLine(recipientName: string): string {
   const templates = [
-    `📱 Lacey (Text): "Hey ${recipientName}! Courier just dropped a parcel on my doorstep — any chance you could grab it for me? 🌷📦"`,
-    `📱 Lacey (Text): "Hi ${recipientName}! My delivery arrived early while I’m out — could you pop it inside yours for me? 🙏📦"`,
-    `📱 Lacey (Text): "${recipientName}!! DPD left a box by my front door — lifesaver if you can tuck it inside till Hope or I pop over! 💐📦"`,
+    `📱 Lacy (Text): "Hey ${recipientName}! Courier just dropped a parcel on my doorstep — any chance you could grab it for me? 🌷📦"`,
+    `📱 Lacy (Text): "Hi ${recipientName}! My delivery arrived early while I’m out — could you pop it inside yours for me? 🙏📦"`,
+    `📱 Lacy (Text): "${recipientName}!! DPD left a box by my front door — lifesaver if you can tuck it inside till Hope or I pop over! 💐📦"`,
   ];
   return templates[Math.floor(simRandom() * templates.length)];
 }
 
 const KANDY_REPLY_LINES: readonly string[] = [
-  'No worries Lacey, grabbing it off your doorstep now! 👍📱',
-  'On it, Lacey! Popping down the pavement to rescue your parcel! 📱🏃',
-  'Consider it sorted, Lacey — I’ll keep it safe by our front door! 📦✨',
+  'No worries Lacy, grabbing it off your doorstep now! 👍📱',
+  'On it, Lacy! Popping down the pavement to rescue your parcel! 📱🏃',
+  'Consider it sorted, Lacy — I’ll keep it safe by our front door! 📦✨',
 ];
 
 const BILLIE_INSPECTION_LINES: readonly string[] = [
@@ -242,14 +242,14 @@ export class LacyParcelModule {
       callbacks?.playSound?.('door_close');
       callbacks?.showBubble(
         'kandy',
-        '📦 Lacey & Hope',
+        '📦 Lacy & Hope',
         '#ec4899',
         prev === 1
           ? 'Thanks a million Kandy — grabbed my parcel! See you soon! 💐📦'
           : `Thanks so much Kandy — collected all ${prev} parcels! Lifesaver! 💐📦`,
         3.8
       );
-      recordSimTrace('routine', `📦 Cleared Lacey's parcel stack (${prev} parcel(s) collected)`);
+      recordSimTrace('routine', `📦 Cleared Lacy's parcel stack (${prev} parcel(s) collected)`);
     }
     return prev;
   }
@@ -286,7 +286,7 @@ export class LacyParcelModule {
     actor.state = 'standing_use';
     actor.carriedItem = 'smartphone';
     actor.kandyAction = 'phone_pull_out';
-    actor.statusLabel = 'Reading text from Lacey 📱';
+    actor.statusLabel = 'Reading text from Lacy 📱';
 
     s.lacyParcelAgent = actor;
     s.lacyParcelPhase = 'phone_pull_out';
@@ -296,11 +296,11 @@ export class LacyParcelModule {
     this.walkRetries = 0;
 
     callbacks.playSound?.('phone_text_chime');
-    const smsLine = buildLaceySmsLine(actor.displayName);
-    callbacks.showBubble(actor.id, '📱 Lacey (SMS)', '#ec4899', smsLine, 3.6);
+    const smsLine = buildLacySmsLine(actor.displayName);
+    callbacks.showBubble(actor.id, '📱 Lacy (SMS)', '#ec4899', smsLine, 3.6);
     recordSimTrace(
       'routine',
-      `📦 ${actor.displayName} received Lacey parcel text (${s.lacyParcelCount}/${MAX_LACY_PARCELS})`
+      `📦 ${actor.displayName} received Lacy parcel text (${s.lacyParcelCount}/${MAX_LACY_PARCELS})`
     );
     return true;
   }
@@ -344,7 +344,7 @@ export class LacyParcelModule {
       ) ?? { floor: 0, x: 23, z: 1 };
     billie.vacateActiveSlot(grid, allAgents);
     billie.inScriptOverride = true;
-    if (!billie.walkToTile(grid, targetTile, 'Inspecting Lacey’s parcel stack 🛡️📦', allAgents)) {
+    if (!billie.walkToTile(grid, targetTile, 'Inspecting Lacy’s parcel stack 🛡️📦', allAgents)) {
       billie.inScriptOverride = false;
       s.leases.release(billie, LACY_BILLIE_CAMEO_LEASE);
       return;
@@ -380,7 +380,7 @@ export class LacyParcelModule {
       billie.yaw = Math.atan2(lookPos.x - billie.position.x, lookPos.z - billie.position.z);
       billie.state = 'standing_use';
       billie.isSecurityMode = true;
-      billie.statusLabel = 'Scanning Lacey’s parcel stack 🛡️📦';
+      billie.statusLabel = 'Scanning Lacy’s parcel stack 🛡️📦';
       s.lacyBillieCameoPhase = 'inspecting';
       s.lacyBillieCameoTimer = scaledDuration(2.6, 1.2);
       if (!s.lacyBillieCameoSpoken) {
@@ -430,7 +430,7 @@ export class LacyParcelModule {
           s.lacyParcelPhase = 'phone_reply';
           s.lacyParcelTimer = scaledDuration(1.75, 0.75);
           person.kandyAction = 'phone_doom_scroll';
-          person.statusLabel = 'Replying to Lacey’s text 📱';
+          person.statusLabel = 'Replying to Lacy’s text 📱';
           const speaker = getSpeakerMeta(person);
           const reply = KANDY_REPLY_LINES[Math.floor(simRandom() * KANDY_REPLY_LINES.length)];
           callbacks.showBubble(person.id, speaker.label, speaker.color, reply, 3.2);
@@ -457,7 +457,7 @@ export class LacyParcelModule {
           const doorTile =
             findNearestUnoccupiedWalkableTile(grid, FRONT_DOOR_INDOOR_TILE, allAgents, person.id, 2) ??
             FRONT_DOOR_INDOOR_TILE;
-          if (!person.walkToTile(grid, doorTile, 'Heading to Front Door for Lacey’s parcel 📦', allAgents)) {
+          if (!person.walkToTile(grid, doorTile, 'Heading to Front Door for Lacy’s parcel 📦', allAgents)) {
             this.teardownLacyParcel(agents, callbacks, grid, allAgents);
             return;
           }
@@ -480,7 +480,7 @@ export class LacyParcelModule {
             const retry =
               findNearestUnoccupiedWalkableTile(grid, FRONT_DOOR_INDOOR_TILE, allAgents, person.id, 2) ??
               FRONT_DOOR_INDOOR_TILE;
-            if (person.walkToTile(grid, retry, 'Heading to Front Door for Lacey’s parcel 📦', allAgents)) {
+            if (person.walkToTile(grid, retry, 'Heading to Front Door for Lacy’s parcel 📦', allAgents)) {
               return;
             }
           }
@@ -497,7 +497,7 @@ export class LacyParcelModule {
         callbacks.playSound?.('door_open');
         person.isOutdoors = true;
         person.state = 'walking';
-        person.statusLabel = 'Stepping out Front Door for Lacey’s parcel 🚪';
+        person.statusLabel = 'Stepping out Front Door for Lacy’s parcel 🚪';
         s.lacyParcelPhase = 'stepping_out';
         s.lacyParcelHardTimeout = 45;
         return;
@@ -512,7 +512,7 @@ export class LacyParcelModule {
           }
           s.lacyParcelPhase = 'walk_south_pavement';
           s.lacyParcelWaypointIdx = 0;
-          person.statusLabel = 'Walking South to Lacey’s doorstep 📦';
+          person.statusLabel = 'Walking South to Lacy’s doorstep 📦';
         }
         return;
       }
@@ -525,7 +525,7 @@ export class LacyParcelModule {
           person.offStreetHidden = true;
           person.state = 'idle';
           person.speed = 0;
-          person.statusLabel = 'Grabbing parcel from Lacey’s doorstep (No. 33) 📦';
+          person.statusLabel = 'Grabbing parcel from Lacy’s doorstep (No. 33) 📦';
           return;
         }
         person.state = 'walking';
@@ -544,7 +544,7 @@ export class LacyParcelModule {
           person.kandyAction = 'carry_parcel';
           person.yaw = Math.PI; // Facing North back up the street!
           person.state = 'walking';
-          person.statusLabel = 'Carrying Lacey’s parcel back up the street 📦';
+          person.statusLabel = 'Carrying Lacy’s parcel back up the street 📦';
           s.lacyParcelPhase = 'walk_north_pavement';
           s.lacyParcelWaypointIdx = 0;
           s.lacyParcelHardTimeout = 45;
@@ -554,7 +554,7 @@ export class LacyParcelModule {
             person.id,
             speaker.label,
             speaker.color,
-            'Got Lacey’s parcel safe & sound — bit weighty, wonder what she ordered! 📦😄',
+            'Got Lacy’s parcel safe & sound — bit weighty, wonder what she ordered! 📦😄',
             3.4
           );
         }
@@ -567,7 +567,7 @@ export class LacyParcelModule {
           callbacks.setDoorOpen('front', true);
           callbacks.playSound?.('door_open');
           s.lacyParcelPhase = 'stepping_in';
-          person.statusLabel = 'Bringing Lacey’s parcel inside Front Door 📦';
+          person.statusLabel = 'Bringing Lacy’s parcel inside Front Door 📦';
           return;
         }
         person.state = 'walking';
@@ -599,7 +599,7 @@ export class LacyParcelModule {
             person.walkToTile(
               grid,
               spot.approachTile,
-              'Stacking Lacey’s parcel inside Front Door 📦',
+              'Stacking Lacy’s parcel inside Front Door 📦',
               allAgents
             )
           ) {
@@ -630,14 +630,14 @@ export class LacyParcelModule {
           const speaker = getSpeakerMeta(person);
           const stackLine =
             s.lacyParcelCount === 1
-              ? 'Popped Lacey’s parcel safely inside the front door for her! 📦✨'
+              ? 'Popped Lacy’s parcel safely inside the front door for her! 📦✨'
               : s.lacyParcelCount === 2
-                ? 'Parcel number two neatly stacked for Lacey & Hope! 📦📦'
-                : 'Three parcels stacked by the door — practically running a post office for Lacey now! 😂📦📦📦';
+                ? 'Parcel number two neatly stacked for Lacy & Hope! 📦📦'
+                : 'Three parcels stacked by the door — practically running a post office for Lacy now! 😂📦📦📦';
           callbacks.showBubble(person.id, speaker.label, speaker.color, stackLine, 3.6);
           recordSimTrace(
             'routine',
-            `📦 ${person.displayName} stacked Lacey's parcel (${s.lacyParcelCount}/${MAX_LACY_PARCELS})`
+            `📦 ${person.displayName} stacked Lacy's parcel (${s.lacyParcelCount}/${MAX_LACY_PARCELS})`
           );
           this.maybeStartBillieParcelInspection(grid, agents, allAgents, dropPos);
         }
@@ -676,7 +676,7 @@ export class LacyParcelModule {
     person.yaw = Math.atan2(dropPos.x - person.position.x, dropPos.z - person.position.z);
     person.state = 'standing_use';
     person.kandyAction = 'place_parcel';
-    person.statusLabel = 'Stacking Lacey’s parcel by Front Door 📦';
+    person.statusLabel = 'Stacking Lacy’s parcel by Front Door 📦';
     s.lacyParcelPhase = 'placing_parcel';
     s.lacyParcelTimer = scaledDuration(1.25, 0.55);
     s.lacyParcelHardTimeout = 14;

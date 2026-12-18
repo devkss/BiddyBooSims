@@ -2291,13 +2291,13 @@ describe('V1.60 Household Activities: Door Service, Cat Flap, Blanket Routine, M
       h.bubbles.some((b) => b.speakerId === 'magic_mirror' && b.text.includes('CAT'))
     ).toBe(true);
     expect(
-      h.bubbles.some((b) => b.speakerId === 'magic_mirror' && b.text.includes('Lacey'))
+      h.bubbles.some((b) => b.speakerId === 'magic_mirror' && b.text.includes('Lacy'))
     ).toBe(true);
     expect(
       h.bubbles.some((b) => b.speakerId === 'rani' && b.text.includes('CAT'))
     ).toBe(true);
     expect(
-      h.bubbles.some((b) => b.speakerId === 'rani' && b.text.toUpperCase().includes('LACEY'))
+      h.bubbles.some((b) => b.speakerId === 'rani' && b.text.toUpperCase().includes('LACY'))
     ).toBe(true);
 
     // 5. Bathroom witnesses (both Raja already inside AND Kandy walking in mid-scene) giggled/sniggered at Rani; downstairs pets did not!

@@ -132,12 +132,12 @@ function makeHousehold(kandyStart: { floor: FloorIndex; x: number; z: number } =
   };
 }
 
-describe('V2.65 (M7): Collect Lacey’s Package & Final Pre-Visitors Human Audit', () => {
+describe('V2.65 (M7): Collect Lacy’s Package & Final Pre-Visitors Human Audit', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  it('1. builds sculpted Lacey parcel prop, wrapper-safe 0..3 stack, and extended South pavement with 0 PointLights', () => {
+  it('1. builds sculpted Lacy parcel prop, wrapper-safe 0..3 stack, and extended South pavement with 0 PointLights', () => {
     stubMockCanvasDocument();
     const singleBox = buildLacyParcelBox();
     const heldProp = buildLacyParcelPropMesh();
@@ -215,7 +215,7 @@ describe('V2.65 (M7): Collect Lacey’s Package & Final Pre-Visitors Human Audit
     expect(parcelProp!.visible).toBe(false);
   });
 
-  it('3. executes full Lacey Parcel flow: SMS chime -> phone reply -> Front Door -> South pavement -> offStreetHidden -> return carrying parcel -> stacks 1..3 capped at 3 + Billie inspection & Clear Stack', () => {
+  it('3. executes full Lacy Parcel flow: SMS chime -> phone reply -> Front Door -> South pavement -> offStreetHidden -> return carrying parcel -> stacks 1..3 capped at 3 + Billie inspection & Clear Stack', () => {
     resetSimConfig();
     updateSimConfig((d) => {
       d.global.actionTempo = 1.6;
@@ -489,7 +489,7 @@ describe('V2.65 (M7): Collect Lacey’s Package & Final Pre-Visitors Human Audit
     expect(frame!.agents.kandy?.offStreetHidden).toBe(true);
   });
 
-  it('7. Phase 3 Visitor Readiness Audit: non-Kandy species === "human" actor (Max) resolves all shared modular menus & runs Wardrobe, Sink Hygiene, Shower, Gym & Lacey Parcel cleanly', () => {
+  it('7. Phase 3 Visitor Readiness Audit: non-Kandy species === "human" actor (Max) resolves all shared modular menus & runs Wardrobe, Sink Hygiene, Shower, Gym & Lacy Parcel cleanly', () => {
     resetSimConfig();
     const { grid, world, agents, peers } = makeHousehold({ floor: 1, x: 18, z: 4 });
     const visitorMax = new CharacterAgent({

@@ -74,7 +74,7 @@ export const HUMAN_VISITOR_IDS: readonly HumanVisitorId[] = [
  * Single source of truth for all 12 BiddyBooSims cast members:
  * - 5 core household stars (Kandy, Queen Rani, Raja, Billie, Milo)
  * - 1 visiting neighbourhood intruder cat (Ginger)
- * - 6 canon Phase 3 Human Visitors (Max, Suky, Lacey, Gavin, Maggie, Hope)
+ * - 6 canon Phase 3 Human Visitors (Max, Suky, Lacy, Gavin, Maggie, Hope)
  *
  * Consumed by `main.ts` spawning, `ActorRegistry`, `CharacterRig`,
  * `ClassicCharacterBuilders`, and `priorityRulesData.ts` so speeds, heights,
@@ -266,7 +266,7 @@ export const CAST_REGISTRY: Readonly<Record<CastMemberId, RigDescriptor>> = {
   },
   lacy: {
     id: 'lacy',
-    displayName: 'Lacey',
+    displayName: 'Lacy',
     role: 'visitor',
     species: 'human',
     archetype: 'humanoid',

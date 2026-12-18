@@ -842,14 +842,14 @@ export function buildCharacterPillActions(
           id: 'kandy:lacy_parcel',
           label:
             activityDirector.lacyParcelCount >= 3
-              ? '📦 Collect Lacey’s Package (3/3 Stacked)'
-              : `📦 Collect Lacey’s Package (${activityDirector.lacyParcelCount}/3)`,
+              ? '📦 Collect Lacy’s Package (3/3 Stacked)'
+              : `📦 Collect Lacy’s Package (${activityDirector.lacyParcelCount}/3)`,
           disabled: activityDirector.lacyParcelCount >= 3,
           onClick: () =>
             submitManualAction({
               channel: 'kandy',
               ownerLabel: kandy.displayName,
-              label: '📦 Collect Lacey’s Package',
+              label: '📦 Collect Lacy’s Package',
               agentIds: ['kandy'],
               dedupeKey: 'kandy:lacy_parcel',
               evaluate: () => {
@@ -869,15 +869,15 @@ export function buildCharacterPillActions(
                   activityCallbacks,
                   { actor: kandy, force: true }
                 ),
-              immediateToast: '📱 Lacey texted Kandy — popping down the street to grab her parcel!',
-              droppedToast: '📦 All 3 of Lacey’s parcels are already stacked by the front door!',
+              immediateToast: '📱 Lacy texted Kandy — popping down the street to grab her parcel!',
+              droppedToast: '📦 All 3 of Lacy’s parcels are already stacked by the front door!',
             }),
         },
         ...(activityDirector.lacyParcelCount > 0
           ? [
               {
                 id: 'kandy:clear_lacy_parcels',
-                label: `💐 Clear Lacey’s Parcel Stack (${activityDirector.lacyParcelCount}/3)`,
+                label: `💐 Clear Lacy’s Parcel Stack (${activityDirector.lacyParcelCount}/3)`,
                 onClick: () => {
                   activityDirector.clearLacyParcelStack(activityCallbacks);
                 },

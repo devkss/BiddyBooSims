@@ -1100,18 +1100,18 @@ export class WorldInteractionController {
     if (nearest?.kind === 'lacy_parcels') {
       const count = activityDirector.lacyParcelCount;
       const runner = activeAgent.species === 'human' ? activeAgent : agentById.kandy;
-      hud.showActionMenu(e.clientX, e.clientY, `📦 Lacey’s Parcel Stack (${count}/3)`, [
+      hud.showActionMenu(e.clientX, e.clientY, `📦 Lacy’s Parcel Stack (${count}/3)`, [
         {
           label:
             count >= 3
-              ? '📦 Stack Full (3/3 — Ready for Lacey/Hope Pickup!)'
-              : `📦 ${runner.displayName}: Collect Another Parcel for Lacey (${count}/3)`,
+              ? '📦 Stack Full (3/3 — Ready for Lacy/Hope Pickup!)'
+              : `📦 ${runner.displayName}: Collect Another Parcel for Lacy (${count}/3)`,
           disabled: count >= 3,
           onClick: () =>
             this.submitManualAction({
               channel: runner.id as HouseholdCharacterId,
               ownerLabel: runner.displayName,
-              label: '📦 Collect Lacey’s Package',
+              label: '📦 Collect Lacy’s Package',
               agentIds: [runner.id as HouseholdCharacterId],
               dedupeKey: `${runner.id}:lacy_parcel`,
               evaluate: () => {
@@ -1131,17 +1131,17 @@ export class WorldInteractionController {
                   activityCallbacks,
                   { actor: runner, force: true }
                 ),
-              immediateToast: `📱 Lacey texted ${runner.displayName} — popping down the street to grab her parcel!`,
-              droppedToast: '📦 All 3 of Lacey’s parcels are already stacked by the front door!',
+              immediateToast: `📱 Lacy texted ${runner.displayName} — popping down the street to grab her parcel!`,
+              droppedToast: '📦 All 3 of Lacy’s parcels are already stacked by the front door!',
             }),
         },
         {
-          label: '💐 Simulate Lacey / Hope Pickup (Clear Stack)',
+          label: '💐 Simulate Lacy / Hope Pickup (Clear Stack)',
           onClick: () => {
             const cleared = activityDirector.clearLacyParcelStack(activityCallbacks);
             if (cleared > 0) {
               hud.showToast(
-                `📦 Cleared ${cleared} stacked parcel${cleared === 1 ? '' : 's'} — Lacey & Hope picked them up!`
+                `📦 Cleared ${cleared} stacked parcel${cleared === 1 ? '' : 's'} — Lacy & Hope picked them up!`
               );
             }
           },
@@ -1549,14 +1549,14 @@ export class WorldInteractionController {
           {
             label:
               parcelCount >= 3
-                ? '📦 Lacey’s Parcels Full (3/3 Stacked Inside)'
-                : `📦 ${activeAgent.displayName}: Collect Lacey’s Package (${parcelCount}/3)`,
+                ? '📦 Lacy’s Parcels Full (3/3 Stacked Inside)'
+                : `📦 ${activeAgent.displayName}: Collect Lacy’s Package (${parcelCount}/3)`,
             disabled: parcelCount >= 3,
             onClick: () =>
               this.submitManualAction({
                 channel: activeAgent.id as HouseholdCharacterId,
                 ownerLabel: activeAgent.displayName,
-                label: '📦 Collect Lacey’s Package',
+                label: '📦 Collect Lacy’s Package',
                 agentIds: [activeAgent.id as HouseholdCharacterId],
                 dedupeKey: `${activeAgent.id}:lacy_parcel`,
                 evaluate: () => {
@@ -1576,19 +1576,19 @@ export class WorldInteractionController {
                     activityCallbacks,
                     { actor: activeAgent, force: true }
                   ),
-                immediateToast: `📱 Lacey texted ${activeAgent.displayName} — popping down the street to grab her parcel!`,
-                droppedToast: '📦 All 3 of Lacey’s parcels are already stacked inside the front door!',
+                immediateToast: `📱 Lacy texted ${activeAgent.displayName} — popping down the street to grab her parcel!`,
+                droppedToast: '📦 All 3 of Lacy’s parcels are already stacked inside the front door!',
               }),
           },
         ];
         if (parcelCount > 0) {
           frontActions.push({
-            label: `💐 Clear Lacey’s Parcel Stack (${parcelCount}/3 Pickup)`,
+            label: `💐 Clear Lacy’s Parcel Stack (${parcelCount}/3 Pickup)`,
             onClick: () => {
               const cleared = activityDirector.clearLacyParcelStack(activityCallbacks);
               if (cleared > 0) {
                 hud.showToast(
-                  `📦 Cleared ${cleared} stacked parcel${cleared === 1 ? '' : 's'} for Lacey & Hope!`
+                  `📦 Cleared ${cleared} stacked parcel${cleared === 1 ? '' : 's'} for Lacy & Hope!`
                 );
               }
             },
@@ -1921,11 +1921,11 @@ export class WorldInteractionController {
       return true;
     }
 
-    // 3. Bathroom Sink & Mirror as Queen Rani -> Magic Mirror (Lacey Reveal!)
+    // 3. Bathroom Sink & Mirror as Queen Rani -> Magic Mirror (Lacy Reveal!)
     if (clickedObj.def.defId === 'bathroom_sink' && activeAgent.id === 'rani') {
       hud.showActionMenu(e.clientX, e.clientY, '🪞 Magic Bathroom Mirror', [
         {
-          label: '👑 Ask Magic Mirror "Who’s the Prettiest?" (Lacey Reveal!)',
+          label: '👑 Ask Magic Mirror "Who’s the Prettiest?" (Lacy Reveal!)',
           onClick: () => {
             this.submitManualAction({
               channel: 'rani',

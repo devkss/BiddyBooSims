@@ -45,8 +45,8 @@ describe('Track 4 (V2.49) — Phase 3 Visitors Foundation', () => {
       targetHeight: 0.437,
     });
 
-    // Phase 3 canon visitors: Lacey display name, tall Max (1.03x), child Hope (0.78x), Gavin shades, Suky sari
-    expect(getCastDescriptor('lacy').displayName).toBe('Lacey');
+    // Phase 3 canon visitors: Lacy display name, tall Max (1.03x), child Hope (0.78x), Gavin shades, Suky sari
+    expect(getCastDescriptor('lacy').displayName).toBe('Lacy');
     expect(getCastDescriptor('max').targetHeight).toBeCloseTo(1.85, 2);
     expect(getCastDescriptor('hope').targetHeight).toBeCloseTo(1.4, 2);
     expect(getCastDescriptor('gavin').classicPalette?.glasses).toBe('sunglasses');
@@ -187,7 +187,7 @@ describe('Track 4 (V2.49) — Phase 3 Visitors Foundation', () => {
       }
     }
 
-    // Canon height ordering: Hope (0.78x) < Maggie/Suky/Lacey < Gavin < Kandy < Max (1.03x)
+    // Canon height ordering: Hope (0.78x) < Maggie/Suky/Lacy < Gavin < Kandy < Max (1.03x)
     expect(heights.hope).toBeLessThan(heights.maggie);
     expect(heights.maggie).toBeLessThan(heights.lacy);
     expect(heights.lacy).toBeLessThan(heights.gavin);

@@ -316,7 +316,7 @@ describe('Phase 3 (V2.30) — Live UX, Replay Safety & Dialogue Polish', () => {
     expect(petSnap.play).toBeGreaterThanOrEqual(6.0);
   });
 
-  it('provides canon-clean curated cat-to-cat topic packs and eliminates Lacey/velvet throne/Yorkie drift', () => {
+  it('provides canon-clean curated cat-to-cat topic packs and eliminates Lacy/velvet throne/Yorkie drift', () => {
     const registry = new BioRegistry(STARTER_BIOS);
     const gen = new ConversationGenerator(registry, STARTER_TOPIC_PACKS);
 
@@ -358,14 +358,17 @@ describe('Phase 3 (V2.30) — Live UX, Replay Safety & Dialogue Polish', () => {
       expect(beat.text.toLowerCase()).not.toContain('perfect bathroom mood');
     }
 
-    // Routine comments: zero "Lacy" typo & zero removed "velvet throne"
+    // Routine comments: zero "Lacey" typo & zero removed "velvet throne"
     const witnesses: MirrorGiggleWitnessId[] = ['kandy', 'raja', 'billie', 'milo'];
+    let sawCanonicalLacy = false;
     for (const w of witnesses) {
       for (let i = 0; i < 6; i++) {
         const line = pickMirrorGiggleLine(w, () => i / 6);
-        expect(line).not.toMatch(/\bLacy\b/i);
+        expect(line).not.toMatch(/\bLacey\b/i);
+        if (/\bLacy\b/.test(line)) sawCanonicalLacy = true;
       }
     }
+    expect(sawCanonicalLacy).toBe(true);
     for (let i = 0; i < 6; i++) {
       const raniCoffee = pickPetRoutineComment('rani', 'coffee_drink', () => i / 6);
       expect(raniCoffee.toLowerCase()).not.toContain('velvet throne');

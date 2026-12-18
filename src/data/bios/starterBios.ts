@@ -108,7 +108,7 @@ export const STARTER_BIOS: CharacterBio[] = [
       {
         id: 'k_3dprint',
         category: 'hobby',
-        summary: 'Loves 3D printing, bought Hope a Bambu Lab A1, and lends Lacey filament reels and collects her Amazon parcels.',
+        summary: 'Loves 3D printing, bought Hope a Bambu Lab A1, and lends Lacy filament reels and collects her Amazon parcels.',
         shortHook: '3D printing on the Bambu P2S',
         contextHints: ['living_room', 'front_door'],
         requiredObjects: ['bambu_p2s_printer'],
@@ -269,7 +269,7 @@ export const STARTER_BIOS: CharacterBio[] = [
       forbiddenPhrases: ['love the cat flap', 'I adore Lacy', 'I adore Lacey'],
       canonRules: [
         'Never uses the cat flap willingly.',
-        'Views Lacey as competition for prettiest on the street — always storms out jealously when Lacey visits, even in rain or snow.',
+        'Views Lacy as competition for prettiest on the street — always storms out jealously when Lacy visits, even in rain or snow.',
       ],
     },
     relationships: {
@@ -679,7 +679,7 @@ export const STARTER_BIOS: CharacterBio[] = [
 
   {
     id: 'lacy',
-    displayName: 'Lacey',
+    displayName: 'Lacy',
     emoji: '🌷',
     accentColor: '#9f1239',
     species: 'human',
@@ -761,7 +761,7 @@ export const STARTER_BIOS: CharacterBio[] = [
     boundaries: {
       forbiddenPhrases: [],
       canonRules: [
-        'Spelled "Lacey" in dialogue and UI.',
+        'Spelled "Lacy" in dialogue and UI.',
         'Raja & Billie adore her; Queen Rani sees her as prettiest-on-the-street competition and storms out jealously even in rain or snow.',
         'Keep exact DOB, street name, employer name, and private medical history strictly out of public dialogue.',
       ],
@@ -1005,7 +1005,7 @@ export const STARTER_BIOS: CharacterBio[] = [
     emoji: '🦋',
     accentColor: '#7c3aed',
     species: 'human',
-    role: "10yo Goddaughter (Lacey's Daughter)",
+    role: "10yo Goddaughter (Lacy's Daughter)",
     age: 10,
     voice: {
       tone: ['enthusiastic', 'bouncy', 'bright', 'playful'],

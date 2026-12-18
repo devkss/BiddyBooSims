@@ -69,12 +69,12 @@ export const STARTER_TOPIC_PACKS: TopicThreadDef[] = [
   },
   {
     id: 'kr_lacy_radar',
-    title: 'The Lacey Alert',
+    title: 'The Lacy Alert',
     participants: ['kandy', 'rani'],
     tags: ['rani_jealousy'],
     rooms: ['living_room'],
     beats: [
-      { speaker: 'rani', text: 'Tell me honestly — is Lacey coming over? 👑' },
+      { speaker: 'rani', text: 'Tell me honestly — is Lacy coming over? 👑' },
       { speaker: 'kandy', text: 'Relax Rani, it is just us right now!' },
       { speaker: 'rani', text: 'Good. Only ONE prettiest lady on this street!' },
       { speaker: 'kandy', text: 'Dramatic queen as ever — rain or snow!' },
@@ -262,7 +262,7 @@ export const STARTER_TOPIC_PACKS: TopicThreadDef[] = [
     ],
   },
 
-  // ================= KANDY + LACEY =================
+  // ================= KANDY + LACY =================
   {
     id: 'kl_retired_tease',
     title: 'No Alarm Clock & LEGO Blooms',
@@ -270,7 +270,7 @@ export const STARTER_TOPIC_PACKS: TopicThreadDef[] = [
     tags: ['retired_vs_work', 'lego_flowers'],
     beats: [
       { speaker: 'lacy', text: 'High five! Some of us have work tomorrow! 🌷' },
-      { speaker: 'kandy', text: 'Sorry Lacey — {{A.fact:job_life}} here!' },
+      { speaker: 'kandy', text: 'Sorry Lacy — {{A.fact:job_life}} here!' },
       { speaker: 'lacy', text: 'Wait till I finish this LEGO botanical flower first!' },
       { speaker: 'kandy', text: 'Queen Rani already stormed out in protest!' },
     ],
@@ -283,7 +283,7 @@ export const STARTER_TOPIC_PACKS: TopicThreadDef[] = [
     rooms: ['living_room', 'front_door'],
     beats: [
       { speaker: 'lacy', text: 'Got any spare filament reels for Hope’s Bambu A1?! 🌷' },
-      { speaker: 'kandy', text: 'Raid the shelf Lacey — what are you and Hope printing?' },
+      { speaker: 'kandy', text: 'Raid the shelf Lacy — what are you and Hope printing?' },
       { speaker: 'lacy', text: 'Matching Cricut labels and a tiny 3D flower pot!' },
       { speaker: 'kandy', text: 'Best godfather gift ever, that printer!' },
     ],
@@ -296,7 +296,7 @@ export const STARTER_TOPIC_PACKS: TopicThreadDef[] = [
     rooms: ['front_door', 'living_room'],
     beats: [
       { speaker: 'lacy', text: 'High five Kandy — how many Amazon boxes today?! 📦' },
-      { speaker: 'kandy', text: 'Three more in the hall, Lacey — I run a depot now!' },
+      { speaker: 'kandy', text: 'Three more in the hall, Lacy — I run a depot now!' },
       { speaker: 'lacy', text: 'Please, half the van was for your doorstep too!' },
       { speaker: 'kandy', text: 'Haha, guilty — Prime delivery knows this street well!' },
     ],
@@ -309,7 +309,7 @@ export const STARTER_TOPIC_PACKS: TopicThreadDef[] = [
     rooms: ['living_room', 'kitchen'],
     beats: [
       { speaker: 'lacy', text: 'Neighbourhood Watch alert — spotted a new family down the road! 👀' },
-      { speaker: 'kandy', text: 'Nothing gets past our immaculate street admin, Lacey!' },
+      { speaker: 'kandy', text: 'Nothing gets past our immaculate street admin, Lacy!' },
       { speaker: 'lacy', text: 'Longest-standing veterans on the street — we keep standards high!' },
       { speaker: 'kandy', text: 'Nine doors apart and still running the whole road!' },
     ],
@@ -323,7 +323,7 @@ export const STARTER_TOPIC_PACKS: TopicThreadDef[] = [
     activities: ['pet_moment', 'hanging_out'],
     beats: [
       { speaker: 'lacy', text: 'Five cats at home love me — why does Rani bolt?! 🌷' },
-      { speaker: 'kandy', text: 'She thinks you are beauty competition on the street, Lacey!' },
+      { speaker: 'kandy', text: 'She thinks you are beauty competition on the street, Lacy!' },
       { speaker: 'lacy', text: 'At least Raja and Billie adore me — cat-sitting swap next month?' },
       { speaker: 'kandy', text: 'Deal! Just wait till Rani asks if you have gone!' },
     ],
@@ -349,7 +349,7 @@ export const STARTER_TOPIC_PACKS: TopicThreadDef[] = [
     rooms: ['living_room', 'kitchen'],
     beats: [
       { speaker: 'lacy', text: 'Still weighing up moving for Hope’s next school, Kandy...' },
-      { speaker: 'kandy', text: 'Who will collect your Amazon boxes if you move, Lacey?!' },
+      { speaker: 'kandy', text: 'Who will collect your Amazon boxes if you move, Lacy?!' },
       { speaker: 'lacy', text: 'Haha, plus where would I borrow free Bambu filament?! 🌷' },
       { speaker: 'kandy', text: 'Exactly — stay put, nine doors down is unbeatable!' },
     ],
@@ -528,7 +528,7 @@ export const STARTER_TOPIC_PACKS: TopicThreadDef[] = [
     beats: [
       { speaker: 'hope', text: 'Kandy!! Look at this shiny Avengers card! 🦋' },
       { speaker: 'lacy', text: 'Save floor space for our jigsaw puzzle and LEGO flowers!' },
-      { speaker: 'kandy', text: 'And Queen Rani vanished the second you walked in, Lacey!' },
+      { speaker: 'kandy', text: 'And Queen Rani vanished the second you walked in, Lacy!' },
       { speaker: 'lacy', text: 'More Raja and Billie cuddles for us! 🌷' },
     ],
   },

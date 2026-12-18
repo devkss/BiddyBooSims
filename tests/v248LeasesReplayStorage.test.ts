@@ -911,7 +911,7 @@ describe('Track 3 (V2.48) — AgentLeaseManager, Stair-Safe Teardowns, Replay, S
     expect(conv.beats[1].text).not.toContain('{{B.');
   });
 
-  it('Task 5: priorityRulesData matches live main.ts base speeds and canon Lacey spelling', () => {
+  it('Task 5: priorityRulesData matches live main.ts base speeds and canon Lacy spelling', () => {
     const byId = new Map(CHARACTER_RULES_DATA.map((g) => [g.id, g]));
     expect(byId.get('kandy')?.subtitle).toContain('1.75 m/s');
     expect(byId.get('rani')?.subtitle).toContain('1.32 m/s');
@@ -920,8 +920,8 @@ describe('Track 3 (V2.48) — AgentLeaseManager, Stair-Safe Teardowns, Replay, S
     expect(byId.get('milo')?.subtitle).toContain('2.15 m/s');
 
     const serialized = JSON.stringify({ CHARACTER_RULES_DATA, MASTER_MATRIX_ROWS });
-    expect(serialized).not.toMatch(/\bLacy\b/);
-    expect(serialized).toMatch(/\bLacey\b/);
+    expect(serialized).not.toMatch(/\bLacey\b/);
+    expect(serialized).toMatch(/\bLacy\b/);
   });
 
   it('Pro Review #1: Door Service Kandy lease fires onPreempt teardown AND Kitchen evacuation acquires lease BEFORE walkToTile', () => {

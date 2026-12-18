@@ -1606,7 +1606,7 @@ export class HumanoidGlbAdapter {
       anchor.add(kb);
       this.heldKettlebell = kb;
 
-      // V2.65 Held Cardboard Courier Parcel for Neighbour Lacey (centered squarely inside both cradling palms!)
+      // V2.65 Held Cardboard Courier Parcel for Neighbour Lacy (centered squarely inside both cradling palms!)
       const parcel = buildLacyParcelPropMesh();
       parcel.name = 'GlbKandy_LacyParcel';
       parcel.position.set(0.115, 0.032, 0.032);

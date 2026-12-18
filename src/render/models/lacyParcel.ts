@@ -37,7 +37,7 @@ function getShippingLabelTexture(): THREE.CanvasTexture | null {
   // Recipient block
   ctx.fillStyle = '#0f172a';
   ctx.font = 'bold 26px sans-serif';
-  ctx.fillText('LACEY · NO. 33', 18, 76);
+  ctx.fillText('LACY · NO. 33', 18, 76);
   ctx.fillStyle = '#475569';
   ctx.font = 'bold 14px sans-serif';
   ctx.fillText('HOLD AT NO. 31 (KANDY)', 18, 98);

@@ -1193,7 +1193,7 @@ export class HouseholdActivityDirector {
       return '🚿 In the middle of a hot shower — privacy please!';
     }
     if (this.lacyParcel.isRunnerOutdoors() && this.state.lacyParcelAgent?.id === agentId) {
-      return '📦 Collecting Lacey’s parcel from down the street!';
+      return '📦 Collecting Lacy’s parcel from down the street!';
     }
     if (agentId !== 'billie' && this.state.kitchenRefugees.has(agentId)) {
       return '🙀 Too spooked by the Ginger Intruder right now!';

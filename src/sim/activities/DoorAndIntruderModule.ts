@@ -204,7 +204,7 @@ export class DoorAndIntruderModule {
       this.state.lacyParcelPhase !== 'placing_parcel'
     ) {
       this.host.teardownLacyParcel(agents, callbacks, grid, allAgents);
-      recordSimTrace('interrupt', '👑 Rani Door preempted Kandy Lacey Parcel routine');
+      recordSimTrace('interrupt', '👑 Rani Door preempted Kandy Lacy Parcel routine');
     }
     if (this.state.raniSwatKandyActive) {
       this.host.releaseRaniSwatRescuer('kandy', agents);
@@ -318,7 +318,7 @@ export class DoorAndIntruderModule {
     preferredSeatId?: OutdoorSeatId
   ): boolean {
     if (this.state.doorPhase !== 'idle') return false;
-    // Never fight over the Front Door or intercept Kandy while a Lacey parcel delivery is underway!
+    // Never fight over the Front Door or intercept Kandy while a Lacy parcel delivery is underway!
     if (this.state.lacyParcelPhase !== 'idle') return false;
     const { rani } = agents;
 

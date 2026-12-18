@@ -917,7 +917,7 @@ class ClassicCharacterBuilder {
 
   /**
    * Parametric stylized humanoid builder for Phase 3 Human Visitors
-   * (Max, Suky, Lacey, Gavin, Maggie, Hope) driven directly from `CAST_REGISTRY`.
+   * (Max, Suky, Lacy, Gavin, Maggie, Hope) driven directly from `CAST_REGISTRY`.
    * Reuses the shared `k_*` bone hierarchy and `buildHumanoidClips()` so walking,
    * stair climbing, sitting, napping, talking, and Set Scene poses work out of the box.
    */
@@ -958,7 +958,7 @@ class ClassicCharacterBuilder {
     const fig = new THREE.Group();
     fig.name = `${descriptor.id}_root`;
     // Scale uniformly from Kandy's 1.80m reference bone space so canon height differences
-    // (Hope 1.40m < Maggie/Suky/Lacey ~1.65-1.68m < Gavin 1.78m < Kandy 1.80m < Max 1.85m)
+    // (Hope 1.40m < Maggie/Suky/Lacy ~1.65-1.68m < Gavin 1.78m < Kandy 1.80m < Max 1.85m)
     // apply cleanly while keeping keyframed clip tracks identical.
     fig.scale.setScalar(descriptor.targetHeight / 1.8);
 
@@ -1047,7 +1047,7 @@ class ClassicCharacterBuilder {
         sariDrape.add(palluBand, palluTail, palluBorder);
         torso.add(sariDrape);
       } else if (outfitKind === 'skirt') {
-        // Delicate white scalloped lace collar for Lacey
+        // Delicate white scalloped lace collar for Lacy
         const collar = new THREE.Mesh(
           new THREE.CylinderGeometry(0.14, 0.17, 0.065, 10),
           topAccentMat

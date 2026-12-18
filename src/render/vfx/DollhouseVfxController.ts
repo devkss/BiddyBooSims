@@ -52,7 +52,7 @@ const _tmpMirrorLightWorld = new THREE.Vector3();
  * Owns all procedural 3D dollhouse & Set Scene VFX subsystems (Thor lightning & slam shockwave,
  * Olympus sunbeam & petals, Raja speedster ribbon & flames, Billie shield/radar/capture cage,
  * Super Milo flight & heat-vision lasers, bathroom/kitchen water taps, toilet pee & flush,
- * water spray mist, TP unravel mess, red laser pointer, Magic Bathroom Mirror + Lacey portrait,
+ * water spray mist, TP unravel mess, red laser pointer, Magic Bathroom Mirror + Lacy portrait,
  * garden flowers/robin/squirrel, and the zero-shader-recompile 2-light VFX pool).
  */
 export class DollhouseVfxController {
@@ -1599,7 +1599,7 @@ export class DollhouseVfxController {
     this.magicMirrorLacyHalo = lacyHalo;
     this.magicMirrorGroup.add(lacyHalo);
 
-    // Lazy-load compact WebP Lacey mirror portrait on first Magic Mirror activation (saves boot download & GPU texture!)
+    // Lazy-load compact WebP Lacy mirror portrait on first Magic Mirror activation (saves boot download & GPU texture!)
     const lacyMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,

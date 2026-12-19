@@ -23,6 +23,9 @@ import {
 import type { AgentActivityState } from './sim/CharacterAgent';
 
 type PreviewAnimId =
+  | 'pose_fixes_qa'
+  | 'napping_eyes_qa'
+  | 'audit_polish_qa'
   | 'visitors_lineup'
   | 'visitor_spotlight'
   | 'visitor_seated'
@@ -62,6 +65,36 @@ const VISITOR_SAMPLE_LINES: Record<HumanVisitorId, string> = {
 };
 
 const PHASE_OPTIONS: Record<PreviewAnimId, readonly PhaseOption[]> = {
+  pose_fixes_qa: [
+    { id: 'wash_face', label: '🧼 Wash Face' },
+    { id: 'brush_teeth', label: '🪥 Brush Teeth' },
+    { id: 'kettlebell_swings', label: '🏋️ Kettlebell' },
+    { id: 'groom_beard', label: '🧔 Groom Beard' },
+    { id: 'scratch_head', label: '🤔 Scratch Head' },
+    { id: 'scratch_bum', label: '🍑 Scratch Bum' },
+    { id: 'toilet_pee', label: '🚽 Toilet Pee' },
+  ],
+  napping_eyes_qa: [
+    { id: 'kandy', label: '👓 Kandy Nap' },
+    { id: 'maggie', label: '💐 Maggie Nap' },
+    { id: 'rani', label: '👑 Rani Nap' },
+    { id: 'raja', label: '👼 Raja Nap' },
+    { id: 'billie', label: '👼 Billie Nap' },
+    { id: 'milo', label: '🎀 Milo Nap' },
+  ],
+  audit_polish_qa: [
+    { id: 'clean_glasses', label: '👓 Clean Glasses' },
+    { id: 'take_shower', label: '🚿 Shower Lather' },
+    { id: 'cough', label: '😷 Cough' },
+    { id: 'arcade_moan', label: '🤦 Arcade Facepalm' },
+    { id: 'wash_hands', label: '🧼 Wash Hands' },
+    { id: 'wash_dishes', label: '🍽️ Wash Dishes' },
+    { id: 'pull_trousers_down', label: '👖 Trousers Grip' },
+    { id: 'burpees', label: '🤸 Burpee Plank' },
+    { id: 'sofa_game_racing', label: '🎮 Racing Grip' },
+    { id: 'watch_tv', label: '📺 Watch TV Remote' },
+    { id: 'pet_wake_stretch', label: '🐾 Pet Stretch & Ears' },
+  ],
   visitors_lineup: [
     { id: 'auto', label: 'Idle Lineup' },
     { id: 'walking', label: 'All Walking' },
@@ -291,8 +324,8 @@ function ensureVisitorRigsLoaded(): void {
 }
 
 // 5. Preview State & Sequencer
-let activeAnim: PreviewAnimId = 'visitors_lineup';
-let activePhase = 'auto';
+let activeAnim: PreviewAnimId = 'pose_fixes_qa';
+let activePhase = 'wash_face';
 let activeCamPreset = 'three_quarter';
 let playing = true;
 let playbackSpeed = 1.0;
@@ -332,6 +365,164 @@ function applyCameraPreset(preset: string): void {
         camera.position.set(-0.55, 1.32, 6.15);
         controls.target.set(-0.55, 0.94, 0);
         break;
+    }
+    controls.update();
+    return;
+  }
+
+  if (activeAnim === 'audit_polish_qa') {
+    if (activePhase === 'pet_wake_stretch') {
+      switch (preset) {
+        case 'front':
+          camera.position.set(0, 0.56, 1.85);
+          controls.target.set(0, 0.25, 0);
+          break;
+        case 'side_right':
+          camera.position.set(-1.95, 0.52, 0.15);
+          controls.target.set(0, 0.24, 0);
+          break;
+        case 'closeup':
+          camera.position.set(-0.62, 0.42, 0.92);
+          controls.target.set(-0.34, 0.24, 0.08);
+          break;
+        default:
+          camera.position.set(-1.25, 0.72, 1.55);
+          controls.target.set(0, 0.24, 0);
+          break;
+      }
+      controls.update();
+      return;
+    }
+    const seatedFocus = activePhase === 'sofa_game_racing' || activePhase === 'watch_tv';
+    const focusFace =
+      activePhase === 'clean_glasses' ||
+      activePhase === 'take_shower' ||
+      activePhase === 'cough' ||
+      activePhase === 'arcade_moan';
+    const focusY = activePhase === 'burpees' ? 0.46 : seatedFocus ? 0.96 : focusFace ? 1.54 : 1.04;
+    const dist = activePhase === 'burpees' ? 2.45 : seatedFocus ? 1.95 : focusFace ? 1.48 : 2.15;
+    switch (preset) {
+      case 'front':
+        camera.position.set(0.0, focusY + 0.08, dist);
+        controls.target.set(0, focusY, 0);
+        break;
+      case 'side_right':
+        camera.position.set(-dist, focusY + 0.06, 0.25);
+        controls.target.set(0, focusY, 0);
+        break;
+      case 'closeup':
+        camera.position.set(-0.46, focusY + 0.08, seatedFocus ? 1.15 : 0.96);
+        controls.target.set(0, focusY, seatedFocus ? 0.25 : 0.08);
+        break;
+      default:
+        camera.position.set(-dist * 0.52, focusY + 0.14, dist * 0.88);
+        controls.target.set(0, focusY, 0);
+        break;
+    }
+    controls.update();
+    return;
+  }
+
+  if (activeAnim === 'pose_fixes_qa') {
+    const focusFace =
+      activePhase === 'wash_face' ||
+      activePhase === 'brush_teeth' ||
+      activePhase === 'groom_beard' ||
+      activePhase === 'scratch_head';
+    const focusY = focusFace ? 1.56 : 0.96;
+    const dist = focusFace ? 1.38 : 2.55;
+    switch (preset) {
+      case 'front':
+        camera.position.set(0.0, focusY + 0.08, dist);
+        controls.target.set(0, focusY, 0);
+        break;
+      case 'side_right':
+        camera.position.set(-dist, focusY + 0.06, 0.25);
+        controls.target.set(0, focusY, 0);
+        break;
+      case 'over_shoulder':
+        camera.position.set(-0.95, 1.16, -1.75);
+        controls.target.set(0, 0.96, 0);
+        break;
+      case 'closeup':
+        camera.position.set(-0.42, 1.66, 0.88);
+        controls.target.set(-0.02, 1.62, 0.08);
+        break;
+      default: // three_quarter (automatically frames rear 3/4 for scratch_bum!)
+        if (activePhase === 'scratch_bum') {
+          camera.position.set(-1.35, 1.18, -1.75);
+          controls.target.set(0, 0.98, 0);
+        } else {
+          camera.position.set(-dist * 0.52, focusY + 0.14, dist * 0.88);
+          controls.target.set(0, focusY, 0);
+        }
+        break;
+    }
+    controls.update();
+    return;
+  }
+
+  if (activeAnim === 'napping_eyes_qa') {
+    const isHuman = activePhase === 'kandy' || activePhase === 'maggie';
+    if (isHuman) {
+      // Supine humans lie along -Z (Kandy head near z=-0.76, Maggie head near z=-0.66): frame squarely clear of sidebar!
+      const hz = activePhase === 'maggie' ? -0.64 : -0.74;
+      switch (preset) {
+        case 'front':
+          camera.position.set(-0.08, 1.32, hz + 0.28);
+          controls.target.set(-0.08, 0.18, hz);
+          break;
+        case 'side_right':
+          camera.position.set(1.2, 0.72, hz + 0.05);
+          controls.target.set(0, 0.18, hz);
+          break;
+        case 'closeup':
+          camera.position.set(-0.08, 0.88, hz + 0.24);
+          controls.target.set(-0.08, 0.18, hz - 0.02);
+          break;
+        default:
+          camera.position.set(0.68, 1.16, 0.5);
+          controls.target.set(-0.05, 0.18, -0.35);
+          break;
+      }
+    } else if (activePhase === 'milo') {
+      // Lying-down sleeping Milo (head resting near y=0.22, z=+0.22): frame head & curled body cleanly!
+      switch (preset) {
+        case 'front':
+          camera.position.set(-0.04, 0.28, 0.78);
+          controls.target.set(-0.04, 0.2, 0.14);
+          break;
+        case 'closeup':
+          camera.position.set(0.24, 0.3, 0.62);
+          controls.target.set(-0.02, 0.22, 0.18);
+          break;
+        default:
+          camera.position.set(0.46, 0.4, 0.72);
+          controls.target.set(-0.04, 0.18, 0.08);
+          break;
+      }
+    } else {
+      // Curled sleeping cats (`cat_shuijiao`): frame head & closed eyes cleanly from above-front!
+      const focusY = 0.12;
+      const dist = 0.64;
+      switch (preset) {
+        case 'front':
+          camera.position.set(-0.04, focusY + 0.22, dist);
+          controls.target.set(-0.04, focusY, 0.14);
+          break;
+        case 'side_right':
+          camera.position.set(dist, focusY + 0.18, 0.14);
+          controls.target.set(0, focusY, 0.12);
+          break;
+        case 'closeup':
+          camera.position.set(0.18, focusY + 0.24, dist * 0.76);
+          controls.target.set(-0.04, focusY, 0.14);
+          break;
+        default:
+          camera.position.set(dist * 0.58, focusY + 0.28, dist * 0.85);
+          controls.target.set(-0.04, focusY, 0.12);
+          break;
+      }
     }
     controls.update();
     return;
@@ -581,7 +772,13 @@ function renderPhasePills(): void {
       seqElapsed = 0;
       resetActionCaches();
       renderPhasePills();
-      if (activeAnim === 'visitor_spotlight' || activeAnim === 'visitor_seated') {
+      if (
+        activeAnim === 'visitor_spotlight' ||
+        activeAnim === 'visitor_seated' ||
+        activeAnim === 'pose_fixes_qa' ||
+        activeAnim === 'napping_eyes_qa' ||
+        activeAnim === 'audit_polish_qa'
+      ) {
         applyCameraPreset(activeCamPreset);
       }
       syncSceneForElapsed(0.016, true);
@@ -887,6 +1084,136 @@ function syncSceneForElapsed(dt: number, instantSnap = false): void {
 
   for (let i = 0; i < walkStrips.length; i++) {
     walkStrips[i].visible = activeAnim === 'phone_walking';
+  }
+
+  if (activeAnim === 'audit_polish_qa') {
+    if (activePhase === 'pet_wake_stretch') {
+      // Show Milo (-0.44) & Raja (+0.44) cycling a crisp post-nap wake-up stretch + ear twitches!
+      miloRig.root.visible = true;
+      rajaRig.root.visible = true;
+      const cycle = seqElapsed % 3.8;
+      if (cycle < 0.9) {
+        miloRig.syncAndUpdate(dt, { x: -0.44, y: 0, z: 0 }, 0.35, 'napping', 0, false, 0, -1, -1, instantSnap);
+        rajaRig.syncAndUpdate(dt, { x: 0.44, y: 0, z: 0 }, -0.35, 'napping', 0, false, 0, -1, -1, instantSnap);
+      } else {
+        miloRig.syncAndUpdate(dt, { x: -0.44, y: 0, z: 0 }, 0.35, 'idle', 0, false, 0, -1, -1, false);
+        rajaRig.syncAndUpdate(dt, { x: 0.44, y: 0, z: 0 }, -0.35, 'idle', 0, false, 0, -1, -1, false);
+      }
+      currentBadgeText = `Pet Micro-Life • Wake Stretch (${miloRig.isPetWakeStretching ? 'STRETCHING' : cycle < 0.9 ? 'Napping' : 'Idle + Ear Twitch'})`;
+      currentBubbleText = '🐾 Milo & Raja wake from a nap into a full front-paw bow stretch with natural ear twitches!';
+      updateLiveReadout();
+      return;
+    }
+    kandyRig.root.visible = true;
+    const act = activePhase as KandyRoutineAction;
+    const seated = act === 'sofa_game_racing' || act === 'watch_tv';
+    seatProp.visible = seated;
+    const prop: CarriedPropKind =
+      act === 'sofa_game_racing'
+        ? 'gamepad_p1'
+        : act === 'watch_tv'
+          ? 'tv_remote'
+          : act === 'wash_dishes'
+            ? 'clean_dish'
+            : 'none';
+    const tOffset =
+      act === 'clean_glasses'
+        ? 1.5
+        : act === 'take_shower'
+          ? 1.2
+          : act === 'cough'
+            ? 0.72
+            : act === 'arcade_moan'
+              ? 0.6
+              : act === 'wash_hands'
+                ? 0.9
+                : act === 'wash_dishes'
+                  ? 0.9
+                  : act === 'pull_trousers_down'
+                    ? 0.35
+                    : act === 'burpees'
+                      ? 1.15
+                      : act === 'sofa_game_racing'
+                        ? 0.95
+                        : 2.3;
+    kandyRig.setCarriedItem(prop);
+    setKandyActionSynced(act, seqElapsed + tOffset);
+    kandyRig.syncAndUpdate(
+      dt,
+      seated ? { x: 0, y: 0.45, z: 0.02 } : { x: 0, y: 0, z: 0 },
+      0,
+      seated ? 'sitting' : 'standing_use',
+      0,
+      false,
+      0,
+      -1,
+      -1,
+      instantSnap
+    );
+    currentBadgeText = `Audit Polish QA • ${act} (prop: ${prop})`;
+    currentBubbleText = `✨ Inspecting upgraded "${act}" • Orbit 360° or switch angle chips!`;
+    updateLiveReadout();
+    return;
+  }
+
+  if (activeAnim === 'pose_fixes_qa') {
+    kandyRig.root.visible = true;
+    const act = activePhase as KandyRoutineAction;
+    const prop: CarriedPropKind =
+      act === 'brush_teeth'
+        ? 'toothbrush'
+        : act === 'kettlebell_swings'
+          ? 'kettlebell'
+          : 'none';
+    const tOffset =
+      act === 'wash_face'
+        ? 1.15
+        : act === 'brush_teeth'
+          ? 1.2
+          : act === 'kettlebell_swings'
+            ? 0.42
+            : act === 'groom_beard'
+              ? 1.8
+              : act === 'scratch_head'
+                ? 1.5
+                : act === 'scratch_bum'
+                  ? 1.5
+                  : 1.0;
+    kandyRig.setCarriedItem(prop);
+    setKandyActionSynced(act, seqElapsed + tOffset);
+    kandyRig.syncAndUpdate(dt, { x: 0, y: 0, z: 0 }, 0, 'standing_use', 0, false, 0, -1, -1, instantSnap);
+    currentBadgeText = `Pose Fix QA • ${act} (prop: ${prop})`;
+    currentBubbleText = `🎯 Inspecting FK-calibrated "${act}" • Orbit 360° or switch angle chips!`;
+    updateLiveReadout();
+    return;
+  }
+
+  if (activeAnim === 'napping_eyes_qa') {
+    if (activePhase === 'maggie') ensureVisitorRigsLoaded();
+    const rigMap: Record<string, CharacterRig | undefined> = {
+      kandy: kandyRig,
+      maggie: visitorRigs.get('maggie'),
+      rani: raniRig,
+      raja: rajaRig,
+      billie: billieRig,
+      milo: miloRig,
+    };
+    const rig = rigMap[activePhase] ?? kandyRig;
+    rig.root.visible = true;
+    if (activePhase === 'kandy' || activePhase === 'maggie') {
+      rig.setCarriedItem('none');
+      rig.setKandyAction('none');
+      rig.setKandyActionElapsed(0);
+    } else if (activePhase === 'milo') {
+      rig.setMiloAction('none');
+    } else {
+      rig.setCatAction('none');
+    }
+    rig.syncAndUpdate(dt, { x: 0, y: 0, z: 0 }, 0, 'napping', 0, false, 0, -1, -1, instantSnap);
+    currentBadgeText = `Napping Closed Eyes • ${activePhase} (eyesClosed=${rig.isEyesClosed})`;
+    currentBubbleText = `😴 ${activePhase} peacefully napping with closed sleeping eyelids!`;
+    updateLiveReadout();
+    return;
   }
 
   if (activeAnim === 'visitors_lineup') {

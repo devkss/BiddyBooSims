@@ -41,6 +41,7 @@ import {
   buildMetaQuestControllerMesh,
   buildMetaQuestHeadsetMesh,
   buildSmartphoneMesh,
+  buildTvRemoteMesh,
 } from './models/gamingTechProps';
 import { isGlassesInHandDuringClean } from './poses';
 import {
@@ -51,7 +52,9 @@ import {
 } from './poses/humanGymPoses';
 import {
   evaluateHumanLayeredIdle,
+  evaluatePetWakeStretch,
   evaluateQuadrupedLayeredIdle,
+  PET_WAKE_STRETCH_DURATION,
 } from './poses/layeredIdle';
 import {
   buildBreadLoafMesh,
@@ -121,6 +124,7 @@ export type CarriedPropKind =
   | 'feather_wand'
   | 'gamepad_p1'
   | 'gamepad_p2'
+  | 'tv_remote'
   | 'laundry_bundle'
   | 'old_bed_sheets'
   | 'fresh_linens'
@@ -367,6 +371,7 @@ export const ALL_CARRIED_PROPS: readonly CarriedPropKind[] = [
   'lacy_parcel',
   'gamepad_p1',
   'gamepad_p2',
+  'tv_remote',
   'feather_wand',
   'smartphone',
   'vr_gear',
@@ -578,6 +583,7 @@ export class CharacterRig {
   private kandyClassicHeldGlasses: THREE.Group | null = null;
   private kandyClassicGamepadP1: THREE.Group | null = null;
   private kandyClassicGamepadP2: THREE.Group | null = null;
+  private kandyClassicTvRemote: THREE.Group | null = null;
   private kandyClassicLaundryBundle: THREE.Group | null = null;
   private kandyClassicOldBedSheets: THREE.Group | null = null;
   private kandyClassicFreshLinens: THREE.Group | null = null;
@@ -665,6 +671,11 @@ export class CharacterRig {
   private miloEyeSocketL: THREE.Object3D | null = null;
   private miloEyeSocketR: THREE.Object3D | null = null;
   private miloLaserEyeGlow: THREE.Group | null = null;
+  private classicOpenEyes: THREE.Object3D[] = [];
+  private classicClosedEyes: THREE.Object3D[] = [];
+  private classicEyesClosedState = false;
+  private classicPetWasNapping = false;
+  private classicPetWakeStretchElapsed = -1;
   private isSuperdog = false;
   private isLaserEyes = false;
   private scenePose: ScenePose = 'none';
@@ -738,6 +749,43 @@ export class CharacterRig {
 
   get hasClassicRigLoaded(): boolean {
     return this.classicVisualMesh !== null;
+  }
+
+  /** True whenever this character's eyes are closed (napping or face-wash splash) on the active rig. */
+  get isEyesClosed(): boolean {
+    if (this.isGlbPilotActive) {
+      const h = this.isThorCostume && this.thorGlbAdapter ? this.thorGlbAdapter : this.glbAdapter;
+      if (h) return h.isEyesClosed;
+      const q = this.isQuadHeroCostumeActive && this.costumeQuadGlbAdapter
+        ? this.costumeQuadGlbAdapter
+        : this.quadGlbAdapter;
+      if (q) return q.isEyesClosed;
+    }
+    return this.classicEyesClosedState;
+  }
+
+  /** Triggers the 1.9s post-nap cat/dog wake-up stretch on the active pet rig (auto-triggers on nap -> awake!). */
+  triggerPetWakeStretch(): void {
+    if (this.descriptor.species === 'human') return;
+    if (this.quadGlbAdapter) this.quadGlbAdapter.triggerWakeStretch();
+    if (this.costumeQuadGlbAdapter) this.costumeQuadGlbAdapter.triggerWakeStretch();
+    this.classicPetWakeStretchElapsed = 0;
+  }
+
+  /** True while this pet is performing its post-nap wake-up bow stretch. */
+  get isPetWakeStretching(): boolean {
+    if (this.descriptor.species === 'human') return false;
+    if (this.isGlbPilotActive) {
+      const q =
+        this.isQuadHeroCostumeActive && this.costumeQuadGlbAdapter
+          ? this.costumeQuadGlbAdapter
+          : this.quadGlbAdapter;
+      if (q) return q.isWakeStretching;
+    }
+    return (
+      this.classicPetWakeStretchElapsed >= 0 &&
+      this.classicPetWakeStretchElapsed < PET_WAKE_STRETCH_DURATION
+    );
   }
 
   /**
@@ -1213,6 +1261,19 @@ export class CharacterRig {
     if (this.kandyClassicGamepadP2) {
       this.kandyClassicGamepadP2.visible = wantPadP2;
     }
+    const wantTvRemote =
+      this.carriedItem === 'tv_remote' || this.kandyAction === 'watch_tv';
+    if (this.kandyArmLFore && wantTvRemote && !this.kandyClassicTvRemote) {
+      const rem = buildTvRemoteMesh();
+      rem.name = 'ClassicKandy_TvRemote';
+      rem.position.set(0.0, -0.25, 0.04);
+      rem.rotation.set(0.22, 0, 0);
+      this.kandyArmLFore.add(rem);
+      this.kandyClassicTvRemote = rem;
+    }
+    if (this.kandyClassicTvRemote) {
+      this.kandyClassicTvRemote.visible = wantTvRemote;
+    }
     const wantLaundry = this.carriedItem === 'laundry_bundle';
     if (this.kandyArmLFore && wantLaundry && !this.kandyClassicLaundryBundle) {
       const lb = buildLaundryBundleMesh();
@@ -1486,6 +1547,8 @@ export class CharacterRig {
     this.miloEyeSocketL = refs.miloEyeSocketL;
     this.miloEyeSocketR = refs.miloEyeSocketR;
     this.miloLaserEyeGlow = refs.miloLaserEyeGlow;
+    this.classicOpenEyes = refs.classicOpenEyes;
+    this.classicClosedEyes = refs.classicClosedEyes;
   }
 
   /**
@@ -1508,6 +1571,7 @@ export class CharacterRig {
     // Humanoid GLB pilot (Kandy & any future GLB human visitors): scale to descriptor.targetHeight!
     if (this.isHumanoid || entry.animLibraryUrl) {
       void HumanoidGlbAdapter.load(loader, entry.glbUrl, entry.animLibraryUrl, {
+        characterId: this.characterId,
         extraAnimLibraries: entry.extraAnimLibraries,
         showDefaultGlasses: Boolean(this.descriptor.capabilities.hasBespokeKandyRoutines),
         scale: entry.scale ?? 1,
@@ -1575,6 +1639,7 @@ export class CharacterRig {
     if ((this.isHumanoid || entry.animLibraryUrl) && entry.thorGlbUrl) {
       this.costumeGlbRequested = true;
       void HumanoidGlbAdapter.load(loader, entry.thorGlbUrl, entry.animLibraryUrl, {
+        characterId: this.characterId,
         extraAnimLibraries: entry.extraAnimLibraries,
         isFullCostumeModel: true,
         scale: entry.scale ?? 1,
@@ -1923,6 +1988,19 @@ export class CharacterRig {
         if (this.kandyHips) this.kandyHips.position.y += 0.04 * stepLift;
       }
 
+    // 0b. Classic Sleeping Closed Eyes (humans + cats + Milo close their eyes when napping!)
+    const washFaceEyes =
+      this.descriptor.species === 'human' &&
+      this.kandyAction === 'wash_face' &&
+      (this.kandyActionElapsed % 2.4) / 2.4 >= 0.28 &&
+      (this.kandyActionElapsed % 2.4) / 2.4 < 0.8;
+    const closeClassicEyes = (state === 'napping' && this.scenePose === 'none') || washFaceEyes;
+    this.classicEyesClosedState = closeClassicEyes;
+    if (this.classicOpenEyes.length > 0 || this.classicClosedEyes.length > 0) {
+      for (const e of this.classicOpenEyes) e.visible = !closeClassicEyes;
+      for (const c of this.classicClosedEyes) c.visible = closeClassicEyes;
+    }
+
     // 1. Raja & Billie: calm floating gold halo when idle; glows & spins while moving;
     //    Billie's halo transforms into a blazing fast-spinning Police Red & Blue Halo in Security Mode!
     if (this.haloGroup && this.haloMat && this.haloAuraMesh && this.haloAuraMat) {
@@ -2200,13 +2278,13 @@ export class CharacterRig {
           this.kandyArmRUpper.rotation.set(-0.88 * press, 0, -0.06);
           this.kandyArmRFore.rotation.set(-0.36 * press, 0, 0);
         } else if (this.kandyAction === 'toilet_pee') {
-          // Tasteful standing pose facing toilet bowl with subtle relaxed breathing & relieved head nod!
-          if (this.kandyTorso) this.kandyTorso.rotation.x = 0.06 + Math.sin(t * 2.2) * 0.02;
-          if (this.kandyHead) this.kandyHead.rotation.set(0.14, Math.sin(t * 0.9) * 0.08, 0);
-          this.kandyArmLUpper.rotation.set(-0.34, 0, 0.14);
-          this.kandyArmRUpper.rotation.set(-0.34, 0, -0.14);
-          this.kandyArmLFore.rotation.set(-0.62, 0, -0.26);
-          this.kandyArmRFore.rotation.set(-0.62, 0, 0.26);
+          // Tasteful standing pose facing toilet bowl with hands neatly tucked close in front of groin
+          if (this.kandyTorso) this.kandyTorso.rotation.x = 0.06 + Math.sin(t * 2.2) * 0.015;
+          if (this.kandyHead) this.kandyHead.rotation.set(0.18, Math.sin(t * 0.9) * 0.06, 0);
+          this.kandyArmLUpper.rotation.set(-0.18, 0, -0.04);
+          this.kandyArmRUpper.rotation.set(-0.18, 0, 0.04);
+          this.kandyArmLFore.rotation.set(-0.34, 0, 0.44);
+          this.kandyArmRFore.rotation.set(-0.34, 0, -0.44);
         } else if (this.kandyAction === 'wash_hands') {
           // Reach briefly to turn tap ON, then animated two-handed soapy scrub under running stream!
           if (this.kandyTorso) this.kandyTorso.rotation.x = 0.14;
@@ -2357,13 +2435,14 @@ export class CharacterRig {
           this.kandyArmRUpper.rotation.set(-2.55 - pump * 0.18, 0, -0.25);
           this.kandyArmRFore.rotation.set(-0.35 - pump * 0.14, 0, 0);
         } else if (this.kandyAction === 'arcade_moan') {
-          const shake = Math.sin(t * 7.2);
-          if (this.kandyTorso) this.kandyTorso.rotation.x = 0.22;
-          if (this.kandyHead) this.kandyHead.rotation.set(0.24, shake * 0.28, 0);
-          this.kandyArmLUpper.rotation.set(-0.4, 0, 0.12);
-          this.kandyArmLFore.rotation.set(-0.45, 0, 0);
-          this.kandyArmRUpper.rotation.set(-1.35, -0.12, -0.2);
-          this.kandyArmRFore.rotation.set(-0.9, 0, 0.2);
+          const shake = Math.sin(t * 6.5);
+          if (this.kandyTorso) this.kandyTorso.rotation.x = 0.16;
+          if (this.kandyHead) this.kandyHead.rotation.set(0.2, shake * 0.16, 0);
+          // Anatomical right hand (`kandyArmLUpper/LFore` at -X) presses directly against forehead!
+          this.kandyArmLUpper.rotation.set(-1.68, 0, 0.18);
+          this.kandyArmLFore.rotation.set(-1.85, 0, 0.44);
+          this.kandyArmRUpper.rotation.set(-0.24, 0, 0.14);
+          this.kandyArmRFore.rotation.set(-0.45, 0, -0.1);
         } else if (this.kandyAction === 'read_book') {
           const cycle = t % 3.8;
           const flip = cycle < 0.65 ? Math.sin((cycle / 0.65) * Math.PI) : 0;
@@ -2729,20 +2808,20 @@ export class CharacterRig {
           const lift = u < 0.16 ? u / 0.16 : u < 0.82 ? 1 : (1 - u) / 0.18;
           const stroke = u >= 0.16 && u < 0.82 ? Math.sin(((u - 0.16) / 0.66) * Math.PI * 5) : 0;
           if (this.kandyHead) {
-            this.kandyHead.rotation.set(0.1 * lift, -0.08 * lift, -0.06 * lift);
+            this.kandyHead.rotation.set(0.1 * lift, -0.06 * lift, -0.05 * lift);
           }
-          // Anatomical right arm (`kandyArmLUpper`, -X) strokes chin/beard thoughtfully
-          this.kandyArmLUpper.rotation.set(-1.12 * lift, 0, -0.26 * lift);
-          this.kandyArmLFore.rotation.set((-1.55 + stroke * 0.18) * lift, 0, 0.36 * lift);
+          // Anatomical right arm (`kandyArmLUpper`, -X) touches & strokes chin/beard directly
+          this.kandyArmLUpper.rotation.set(-1.18 * lift, 0, -0.14 * lift);
+          this.kandyArmLFore.rotation.set((-1.95 + stroke * 0.14) * lift, 0, 0.48 * lift);
         } else if (this.kandyAction === 'scratch_head') {
           const u = (t % 3.4) / 3.4;
           const lift = u < 0.18 ? u / 0.18 : u < 0.8 ? 1 : (1 - u) / 0.2;
           const rub = u >= 0.18 && u < 0.8 ? Math.sin(t * 16) : 0;
           if (this.kandyHead) {
-            this.kandyHead.rotation.set(0.06 * lift, 0.1 * lift, (-0.14 + rub * 0.03) * lift);
+            this.kandyHead.rotation.set(0.06 * lift, 0.08 * lift, (-0.14 + rub * 0.025) * lift);
           }
-          this.kandyArmLUpper.rotation.set((-1.85 + rub * 0.06) * lift, 0, -0.58 * lift);
-          this.kandyArmLFore.rotation.set((-1.65 + rub * 0.12) * lift, 0, 0.56 * lift);
+          this.kandyArmLUpper.rotation.set((-2.15 + rub * 0.05) * lift, 0, -0.52 * lift);
+          this.kandyArmLFore.rotation.set((-2.05 + rub * 0.1) * lift, 0, 0.72 * lift);
         } else if (this.kandyAction === 'clean_glasses') {
           const u = (t % 5.6) / 5.6;
           if (u < 0.18) {
@@ -2807,35 +2886,37 @@ export class CharacterRig {
             u < 0.28 ? Math.sin((u / 0.28) * Math.PI) * 0.42 : u < 0.62 ? -Math.sin(((u - 0.28) / 0.34) * Math.PI) * 0.42 : 0;
           if (this.kandyTorso) this.kandyTorso.rotation.set(0.05 * reach, -0.1 * reach, 0);
           if (this.kandyHead) this.kandyHead.rotation.set(0.04 * reach, glance, 0);
-          this.kandyArmLUpper.rotation.set((0.55 + wiggle * 0.08) * reach, 0, 0.18 * reach);
-          this.kandyArmLFore.rotation.set((-0.62 + wiggle * 0.16) * reach, 0, 0.28 * reach);
+          // Outward (-Z on -X arm) & backward (+X) reach strictly BEHIND right buttock — zero torso clipping!
+          this.kandyArmLUpper.rotation.set((0.46 + wiggle * 0.05) * reach, 0, -0.22 * reach);
+          this.kandyArmLFore.rotation.set((0.2 + wiggle * 0.08) * reach, 0, 0.46 * reach);
         } else if (this.kandyAction === 'cough') {
           const u = (t % 2.6) / 2.6;
           const lift = u < 0.16 ? u / 0.16 : u < 0.78 ? 1 : (1 - u) / 0.22;
           const j1 = Math.exp(-Math.pow((u - 0.28) / 0.065, 2));
           const j2 = Math.exp(-Math.pow((u - 0.56) / 0.075, 2));
           const jolt = Math.max(j1, j2 * 0.9);
-          if (this.kandyTorso) this.kandyTorso.rotation.set(jolt * 0.22, -0.05 * lift, 0);
-          if (this.kandyHead) this.kandyHead.rotation.set(jolt * 0.2, -0.12 * lift, 0);
-          this.kandyArmLUpper.rotation.set((-1.15 + jolt * 0.15) * lift, 0, -0.24 * lift);
-          this.kandyArmLFore.rotation.set((-1.55 + jolt * 0.12) * lift, 0, 0.44 * lift);
+          if (this.kandyTorso) this.kandyTorso.rotation.set(0.05 * lift + jolt * 0.15, -0.05 * lift, 0);
+          if (this.kandyHead) this.kandyHead.rotation.set(0.05 * lift + jolt * 0.14, -0.08 * lift, 0);
+          this.kandyArmLUpper.rotation.set((-1.26 + jolt * 0.1) * lift, 0, 0.06 * lift);
+          this.kandyArmLFore.rotation.set((-1.88 + jolt * 0.1) * lift, 0, 0.56 * lift);
         } else if (this.kandyAction === 'watch_tv') {
           const cycle = t % 6.0;
-          const remoteLift = cycle >= 4.2 && cycle < 5.2 ? Math.sin(((cycle - 4.2) / 1.0) * Math.PI) : 0;
+          const remoteLift = cycle >= 3.8 && cycle < 5.3 ? Math.sin(((cycle - 3.8) / 1.5) * Math.PI) : 0;
+          const clickFlick = cycle >= 4.4 && cycle < 4.7 ? Math.sin(((cycle - 4.4) / 0.3) * Math.PI) * 0.08 : 0;
           if (this.kandyTorso) this.kandyTorso.rotation.set(-0.05, 0, Math.sin(t * 0.7) * 0.025);
           if (this.kandyHead) this.kandyHead.rotation.set(-0.02, Math.sin(t * 0.65) * 0.09, 0);
           this.kandyArmRUpper.rotation.set(-0.28, 0, 0.14);
           this.kandyArmRFore.rotation.set(-0.72, 0, -0.12);
-          this.kandyArmLUpper.rotation.set(THREE.MathUtils.lerp(-0.28, -0.88, remoteLift), 0, -0.1);
-          this.kandyArmLFore.rotation.set(THREE.MathUtils.lerp(-0.74, -1.12, remoteLift), 0, 0.14);
+          this.kandyArmLUpper.rotation.set(THREE.MathUtils.lerp(-0.28, -0.86 + clickFlick * 0.4, remoteLift), 0, -0.06);
+          this.kandyArmLFore.rotation.set(THREE.MathUtils.lerp(-0.74, -1.24 - clickFlick, remoteLift), 0, 0.1);
         } else if (this.kandyAction === 'sofa_game_racing') {
           const steer = Math.sin(t * 1.65);
           if (this.kandyTorso) this.kandyTorso.rotation.set(0.14, steer * 0.09, steer * 0.16);
           if (this.kandyHead) this.kandyHead.rotation.set(-0.04, steer * 0.12, steer * 0.14);
-          this.kandyArmLUpper.rotation.set(-0.62 + steer * 0.14, 0, -0.12);
-          this.kandyArmLFore.rotation.set(-1.12 + steer * 0.16, 0, 0.34);
-          this.kandyArmRUpper.rotation.set(-0.62 - steer * 0.14, 0, 0.12);
-          this.kandyArmRFore.rotation.set(-1.12 - steer * 0.16, 0, -0.34);
+          this.kandyArmLUpper.rotation.set(-0.56 + steer * 0.1, 0, -0.05 + steer * 0.07);
+          this.kandyArmLFore.rotation.set(-1.16 + steer * 0.12, 0, 0.48);
+          this.kandyArmRUpper.rotation.set(-0.56 - steer * 0.1, 0, 0.05 + steer * 0.07);
+          this.kandyArmRFore.rotation.set(-1.16 - steer * 0.12, 0, -0.48);
         } else if (this.kandyAction === 'sofa_game_fps') {
           const aim = Math.sin(t * 2.8) * 0.08;
           const jitter = Math.sin(t * 24) * 0.04;
@@ -2920,25 +3001,25 @@ export class CharacterRig {
           this.kandyArmRUpper.rotation.set(-0.68 - tuck * 0.1, 0, 0.16);
           this.kandyArmRFore.rotation.set(-0.95, 0, -0.18);
         } else if (this.kandyAction === 'wash_face') {
-          const phase = (t % 2.2) / 2.2;
-          const lift = phase < 0.35 ? phase / 0.35 : phase < 0.78 ? 1 : (1 - phase) / 0.22;
-          const rub = phase >= 0.35 && phase < 0.78 ? Math.sin(t * 14.0) : 0;
-          if (this.kandyTorso) this.kandyTorso.rotation.set(0.28 - lift * 0.12, 0, 0);
-          if (this.kandyHead) this.kandyHead.rotation.set(0.28 - lift * 0.12, rub * 0.06, 0);
-          this.kandyArmLUpper.rotation.set(-0.85 - lift * 0.4, 0, -0.18);
-          this.kandyArmLFore.rotation.set(-1.1 - lift * 0.8 + rub * 0.15, 0, 0.3);
-          this.kandyArmRUpper.rotation.set(-0.85 - lift * 0.4, 0, 0.18);
-          this.kandyArmRFore.rotation.set(-1.1 - lift * 0.8 - rub * 0.15, 0, -0.3);
+          const phase = (t % 2.4) / 2.4;
+          const lift = phase < 0.28 ? phase / 0.28 : phase < 0.8 ? 1 : (1 - phase) / 0.2;
+          const rub = phase >= 0.28 && phase < 0.8 ? Math.sin(t * 12.5) : 0;
+          if (this.kandyTorso) this.kandyTorso.rotation.set(THREE.MathUtils.lerp(0.24, 0.12, lift), 0, 0);
+          if (this.kandyHead) this.kandyHead.rotation.set(THREE.MathUtils.lerp(0.26, 0.14, lift), rub * 0.05, 0);
+          this.kandyArmLUpper.rotation.set(-0.78 - lift * 0.48, 0, -0.12 + lift * 0.06);
+          this.kandyArmLFore.rotation.set(-1.1 - lift * 1.15 + rub * 0.12, 0, 0.46 * lift);
+          this.kandyArmRUpper.rotation.set(-0.78 - lift * 0.48, 0, 0.12 - lift * 0.06);
+          this.kandyArmRFore.rotation.set(-1.1 - lift * 1.15 - rub * 0.12, 0, -0.46 * lift);
         } else if (this.kandyAction === 'brush_teeth') {
           const cycle = t % 4.6;
           const spitDip = cycle > 3.7 ? Math.sin(((cycle - 3.7) / 0.9) * Math.PI) : 0;
-          const scrub = spitDip < 0.15 ? Math.sin(t * 18.0) : 0;
-          if (this.kandyTorso) this.kandyTorso.rotation.set(0.06 + spitDip * 0.3, 0, 0);
-          if (this.kandyHead) this.kandyHead.rotation.set(0.06 + spitDip * 0.32, 0, 0);
-          // Anatomical right arm (`kandyArmLUpper` in Classic mirror) holds toothbrush cleanly at lips!
-          this.kandyArmLUpper.rotation.set(-1.15 * (1 - spitDip * 0.45), 0, -0.18);
-          this.kandyArmLFore.rotation.set(-1.82 * (1 - spitDip * 0.45) + scrub * 0.14, scrub * 0.2, 0.38);
-          this.kandyArmRUpper.rotation.set(-0.4, 0, 0.14);
+          const scrub = spitDip < 0.15 ? Math.sin(t * 17.5) : 0;
+          if (this.kandyTorso) this.kandyTorso.rotation.set(0.05 + spitDip * 0.3, 0, 0);
+          if (this.kandyHead) this.kandyHead.rotation.set(0.05 + spitDip * 0.32, 0, 0);
+          // Anatomical right arm (`kandyArmLUpper` at -X) shifted slightly to Kandy's right so bristle end enters mouth!
+          this.kandyArmLUpper.rotation.set(-1.05 * (1 - spitDip * 0.45), 0, -0.26);
+          this.kandyArmLFore.rotation.set(-1.95 * (1 - spitDip * 0.45) + scrub * 0.1, scrub * 0.16, 0.32);
+          this.kandyArmRUpper.rotation.set(-0.38, 0, 0.14);
           this.kandyArmRFore.rotation.set(-0.55, 0, -0.1);
         } else if (this.kandyAction === 'take_shower') {
           const phase = (t % 5.2) / 5.2;
@@ -3118,20 +3199,21 @@ export class CharacterRig {
           const u = (t % 1.48) / 1.48;
           const { hinge, armSwing } = evaluateKettlebellSwingPhase(u);
           if (this.kandyHips) {
-            this.kandyHips.position.set(0, 0.88 - hinge * 0.11, -hinge * 0.14 + (1 - hinge) * 0.02);
+            this.kandyHips.position.set(0, 0.86 - hinge * 0.14, -hinge * 0.16 + (1 - hinge) * 0.02);
             this.kandyHips.rotation.set(0, 0, 0);
           }
-          if (this.kandyLegLThigh) this.kandyLegLThigh.rotation.set(-0.56 * hinge, 0, 0.1);
-          if (this.kandyLegLShin) this.kandyLegLShin.rotation.set(0.54 * hinge, 0, 0);
-          if (this.kandyLegRThigh) this.kandyLegRThigh.rotation.set(-0.56 * hinge, 0, -0.1);
-          if (this.kandyLegRShin) this.kandyLegRShin.rotation.set(0.54 * hinge, 0, 0);
-          if (this.kandyTorso) this.kandyTorso.rotation.set(THREE.MathUtils.lerp(-0.04, 0.86, hinge), 0, 0);
-          if (this.kandyHead) this.kandyHead.rotation.set(THREE.MathUtils.lerp(-0.02, -0.32, hinge), 0, 0);
-          const armX = THREE.MathUtils.lerp(0.36, -1.52, (armSwing + 0.36) / 1.36);
-          this.kandyArmLUpper.rotation.set(armX, 0, 0.18);
-          this.kandyArmLFore.rotation.set(-0.08, 0, 0.12);
-          this.kandyArmRUpper.rotation.set(armX, 0, -0.18);
-          this.kandyArmRFore.rotation.set(-0.08, 0, -0.12);
+          // Wide athletic kettlebell stance so bell swings cleanly BETWEEN the knees/thighs!
+          if (this.kandyLegLThigh) this.kandyLegLThigh.rotation.set(-0.58 * hinge, 0.18, -0.32);
+          if (this.kandyLegLShin) this.kandyLegLShin.rotation.set(0.56 * hinge, 0, 0);
+          if (this.kandyLegRThigh) this.kandyLegRThigh.rotation.set(-0.58 * hinge, -0.18, 0.32);
+          if (this.kandyLegRShin) this.kandyLegRShin.rotation.set(0.56 * hinge, 0, 0);
+          if (this.kandyTorso) this.kandyTorso.rotation.set(THREE.MathUtils.lerp(-0.04, 0.88, hinge), 0, 0);
+          if (this.kandyHead) this.kandyHead.rotation.set(THREE.MathUtils.lerp(-0.02, -0.38, hinge), 0, 0);
+          const armX = THREE.MathUtils.lerp(0.22, -1.50, (armSwing + 0.36) / 1.36);
+          this.kandyArmLUpper.rotation.set(armX, 0, 0.22);
+          this.kandyArmLFore.rotation.set(-0.06, 0, 0.18);
+          this.kandyArmRUpper.rotation.set(armX, 0, -0.22);
+          this.kandyArmRFore.rotation.set(-0.06, 0, -0.18);
         } else if (this.kandyAction === 'carry_parcel') {
           const sway = Math.sin(t * 4.2) * 0.025;
           if (this.kandyTorso) this.kandyTorso.rotation.set(-0.05, 0, sway * 0.4);
@@ -3912,6 +3994,32 @@ export class CharacterRig {
       }
     } else if (this.quadBody && this.quadHead) {
       const activePetAction = this.characterId === 'milo' ? this.miloAction : this.catAction;
+      // Classic pet post-nap wake-up bow stretch!
+      if (state === 'napping' || this.scenePose !== 'none' || activePetAction !== 'none') {
+        if (state === 'napping') this.classicPetWasNapping = true;
+        this.classicPetWakeStretchElapsed = -1;
+      } else {
+        if (this.classicPetWasNapping) {
+          this.classicPetWasNapping = false;
+          if (!isMoving) this.classicPetWakeStretchElapsed = 0;
+        }
+        if (this.classicPetWakeStretchElapsed >= 0) {
+          this.classicPetWakeStretchElapsed += dt;
+          if (this.classicPetWakeStretchElapsed >= PET_WAKE_STRETCH_DURATION || isMoving) {
+            this.classicPetWakeStretchElapsed = -1;
+          } else {
+            const st = evaluatePetWakeStretch(this.classicPetWakeStretchElapsed);
+            if (st.active) {
+              this.quadBody.rotation.x += st.pitch;
+              this.quadHead.rotation.x += st.headLiftX;
+              if (this.quadLegFL) this.quadLegFL.rotation.x += st.frontLegExtendX;
+              if (this.quadLegFR) this.quadLegFR.rotation.x += st.frontLegExtendX;
+              this.lastLayeredQuadBodyX += st.pitch;
+            }
+          }
+        }
+      }
+
       const qIdle = evaluateQuadrupedLayeredIdle(
         this.elapsed,
         state,
@@ -3924,9 +4032,15 @@ export class CharacterRig {
         this.quadBody.rotation.x += qIdle.breathePitch;
         this.quadHead.rotation.y += qIdle.headYaw;
         this.quadHead.rotation.z += qIdle.headTiltZ;
-        this.lastLayeredQuadBodyX = qIdle.breathePitch;
+        this.lastLayeredQuadBodyX += qIdle.breathePitch;
         this.lastLayeredQuadHeadY = qIdle.headYaw;
         this.lastLayeredQuadHeadZ = qIdle.headTiltZ;
+      }
+      // Subtle intermittent ear-perk head micro-twitch during idle & peaceful naps
+      const netEar = qIdle.earTwitchL - qIdle.earTwitchR;
+      if (Math.abs(netEar) > 0.002) {
+        this.quadHead.rotation.z += netEar * 0.22;
+        this.lastLayeredQuadHeadZ += netEar * 0.22;
       }
     }
     // Classic 360° brisk Sims spin-change rotation + animated Sims Privacy Blur shimmer!
@@ -4315,6 +4429,7 @@ export class CharacterRig {
           item === 'feather_wand' ||
           item === 'gamepad_p1' ||
           item === 'gamepad_p2' ||
+          item === 'tv_remote' ||
           item === 'laundry_bundle' ||
           item === 'old_bed_sheets' ||
           item === 'fresh_linens' ||

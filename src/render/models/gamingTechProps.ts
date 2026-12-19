@@ -561,3 +561,57 @@ export function buildHandheldGlassesMesh(): THREE.Group {
   addBox(g, 0.018, 0.006, 0.007, frameMat, 0, 0.005, 0);
   return g;
 }
+
+/**
+ * Slim Matte-Black Smart TV Remote Control held by Kandy (or visitors) while watching TV (`0` PointLights!).
+ * Origin sits cleanly inside the right palm `(0, 0, 0)` with the IR emitter nose extending along `+Z` (`~17cm` long)
+ * and top tactile buttons facing `+Y` so aiming toward the Living Room TV reads unmistakably!
+ */
+export function buildTvRemoteMesh(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'Prop_TvRemote';
+
+  const bodyMat = stdMat(0x14171f, 0.42, 0.18);
+  const faceMat = stdMat(0x1e2430, 0.52, 0.1);
+  const powerRedMat = emissiveMat(0xef4444, 0xdc2626, 0.32, 0.35);
+  const ringMat = stdMat(0x64748b, 0.34, 0.55);
+  const btnMat = stdMat(0x3b4252, 0.55, 0.12);
+  const accentBlueMat = stdMat(0x38bdf8, 0.4, 0.18);
+  const accentGreenMat = stdMat(0x22c55e, 0.4, 0.18);
+  const irTipMat = stdMat(0x3b0d14, 0.15, 0.25);
+
+  // Ergonomic chamfered matte-black handset (`4.4cm W x 1.5cm H x 17.4cm L`, nose pointing +Z!)
+  addBox(g, 0.044, 0.014, 0.172, bodyMat, 0, 0, 0.052);
+  addBox(g, 0.038, 0.003, 0.162, faceMat, 0, 0.0075, 0.052);
+  // Glossy dark-ruby IR blaster lens at nose (+Z)
+  addCyl(g, 0.0045, 0.0045, 0.004, irTipMat, 0, 0.001, 0.139, 10, Math.PI / 2);
+
+  // Red Power button at top-left near front nose
+  addCyl(g, 0.0042, 0.0042, 0.003, powerRedMat, 0.011, 0.0098, 0.12, 10);
+  // Subtle source/mute key opposite power
+  addCyl(g, 0.0032, 0.0032, 0.003, btnMat, -0.011, 0.0098, 0.12, 10);
+
+  // Tactile silver D-pad navigation ring + center OK button
+  const dpadRing = new THREE.Mesh(new THREE.TorusGeometry(0.011, 0.0024, 8, 18), ringMat);
+  dpadRing.rotation.x = Math.PI / 2;
+  dpadRing.position.set(0, 0.0096, 0.088);
+  g.add(dpadRing);
+  addCyl(g, 0.0048, 0.0048, 0.0032, btnMat, 0, 0.0098, 0.088, 12);
+
+  // Volume & Channel rocker paddles flanking center
+  addBox(g, 0.008, 0.0032, 0.024, btnMat, 0.012, 0.0096, 0.056);
+  addBox(g, 0.008, 0.0032, 0.024, btnMat, -0.012, 0.0096, 0.056);
+  // Colourful streaming shortcut buttons (Netflix-red, Sports-blue, Prime-green)
+  addBox(g, 0.009, 0.0028, 0.006, powerRedMat, 0.011, 0.0096, 0.032);
+  addBox(g, 0.009, 0.0028, 0.006, accentBlueMat, 0, 0.0096, 0.032);
+  addBox(g, 0.009, 0.0028, 0.006, accentGreenMat, -0.011, 0.0096, 0.032);
+
+  // 3x3 numeric keypad grid toward grip base
+  for (let row = 0; row < 3; row++) {
+    for (let col = -1; col <= 1; col++) {
+      addBox(g, 0.0072, 0.0026, 0.0065, btnMat, col * 0.011, 0.0094, 0.016 - row * 0.013);
+    }
+  }
+
+  return g;
+}

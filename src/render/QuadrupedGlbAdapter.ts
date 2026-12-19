@@ -17,7 +17,11 @@ import {
 } from './models/householdProps';
 import { loadGltfShared } from './gltfAssetPool';
 import { computeAncestorLocalQuat } from './HumanoidGlbAdapter';
-import { evaluateQuadrupedLayeredIdle } from './poses/layeredIdle';
+import {
+  evaluatePetWakeStretch,
+  evaluateQuadrupedLayeredIdle,
+  PET_WAKE_STRETCH_DURATION,
+} from './poses/layeredIdle';
 import { markSharedObject3D, markSharedTexture } from './resourceManager';
 
 const _tmpHeadLocal = new THREE.Vector3();
@@ -35,7 +39,9 @@ export type StandardQuadrupedBoneName =
   | 'frontLegL'
   | 'frontLegR'
   | 'rearLegL'
-  | 'rearLegR';
+  | 'rearLegR'
+  | 'earL'
+  | 'earR';
 
 /**
  * Normalizes Meshy Quadruped, Blender Rigify, or Sketchfab bone names onto
@@ -82,6 +88,12 @@ export function normalizeQuadrupedBoneName(raw: string): StandardQuadrupedBoneNa
   ) {
     return 'rearLegR';
   }
+  if (s === 'ear.l' || s === 'ear_l' || s === 'earl' || s === 'ear.l_01' || s === 'leftear') {
+    return 'earL';
+  }
+  if (s === 'ear.r' || s === 'ear_r' || s === 'earr' || s === 'ear.r_01' || s === 'rightear') {
+    return 'earR';
+  }
   return null;
 }
 
@@ -96,8 +108,15 @@ export function findStandardQuadrupedBones(
     if (!(obj instanceof THREE.Bone)) return;
     const canon = normalizeQuadrupedBoneName(obj.name);
     if (!canon) return;
-    // Prefer `neck2` over `neck1` for head pivot proximity, and `tail_01` over `tail1`
-    if (!found[canon] || obj.name.toLowerCase() === 'neck2' || obj.name.toLowerCase() === 'tail_01') {
+    // Prefer `neck2` over `neck1`, `tail_01` over `tail1`, and base `ear.l`/`ear.r` over `_01` tips
+    const lower = obj.name.toLowerCase();
+    if (
+      !found[canon] ||
+      lower === 'neck2' ||
+      lower === 'tail_01' ||
+      lower === 'ear.l' ||
+      lower === 'ear.r'
+    ) {
       found[canon] = obj;
     }
   });
@@ -290,6 +309,10 @@ export class QuadrupedGlbAdapter {
   private miloEyeSocketL: THREE.Object3D | null = null;
   private miloEyeSocketR: THREE.Object3D | null = null;
   private miloLaserEyeGlow: THREE.Group | null = null;
+  private sleepingEyelidsGroup: THREE.Group | null = null;
+  private eyesClosedState = false;
+  private wasNapping = false;
+  private wakeStretchElapsed = -1;
 
   // Queen Rani accessories
   private tiaraGroup: THREE.Group | null = null;
@@ -543,6 +566,19 @@ export class QuadrupedGlbAdapter {
       );
       headAnchor.add(this.muzzleSocket);
 
+      // Calibrated fur-matched closed sleeping eyelids + curved lash creases (`◡ ◡`) for napping pets!
+      // Note: On Meshy Rani & Raja, the head/eye mesh is skinned directly to `neck2` (`this.bones.neck`)
+      // rather than the leaf `head` bone — mounting their eyelids on `neck2` guarantees zero drift during `cat_shuijiao`!
+      const eyeBone =
+        (this.characterId === 'rani' || this.characterId === 'raja') && this.bones.neck
+          ? this.bones.neck
+          : headBone;
+      const sleepEyeAnchor =
+        eyeBone === headBone
+          ? headAnchor
+          : this.createMeterAnchorOnBone(eyeBone, normScale, `${this.characterId}_SleepEyeAnchor`);
+      this.buildSmoothSleepingEyelids(sleepEyeAnchor);
+
       if (this.characterId === 'rani') {
         if (!this.isFullCostumeModel) {
           this.buildSmoothRoyalTiara(headAnchor);
@@ -631,6 +667,186 @@ export class QuadrupedGlbAdapter {
         this.buildSmoothSuperdogBody(bodyAnchor);
       }
     }
+  }
+
+  /** Live closed-eye sleep state (true while napping). */
+  get isEyesClosed(): boolean {
+    return this.eyesClosedState;
+  }
+
+  /** Manually triggers the 1.9s post-nap wake-up bow stretch (also auto-triggers when waking from nap!). */
+  triggerWakeStretch(): void {
+    this.wakeStretchElapsed = 0;
+  }
+
+  /** True while performing the post-nap wake-up bow stretch. */
+  get isWakeStretching(): boolean {
+    return this.wakeStretchElapsed >= 0 && this.wakeStretchElapsed < PET_WAKE_STRETCH_DURATION;
+  }
+
+  /** Builds fur-matched closed sleeping eyelid shells + soft curved lash crescents (`◡ ◡`) on the pet's true face bone anchor. */
+  private buildSmoothSleepingEyelids(faceAnchor: THREE.Group): void {
+    interface ExactEyeSocket {
+      pos: [number, number, number];
+      nrm: [number, number, number];
+      rx: number;
+      ry: number;
+    }
+    const EXACT_CAT_SLEEP_EYES: Record<
+      string,
+      {
+        furHex: number;
+        lashHex: number;
+        sockets: [ExactEyeSocket, ExactEyeSocket];
+      }
+    > = {
+      // Exact skinned-mesh eye surface centers + outward normals measured in `neck2` / `head` anchor space!
+      rani: {
+        furHex: 0x6b5745,
+        lashHex: 0x160f0b,
+        sockets: [
+          { pos: [-0.0841, 0.0425, -0.004], nrm: [-0.935, 0.121, 0.334], rx: 0.015, ry: 0.012 },
+          { pos: [-0.055, 0.0582, 0.0448], nrm: [-0.593, 0.25, 0.765], rx: 0.017, ry: 0.0135 },
+        ],
+      },
+      raja: {
+        furHex: 0x736b61,
+        lashHex: 0x1b1917,
+        sockets: [
+          { pos: [-0.052, 0.006, 0.01], nrm: [-0.912, 0.225, 0.344], rx: 0.0185, ry: 0.015 },
+          { pos: [-0.028, 0.0095, 0.032], nrm: [-0.295, 0.509, 0.809], rx: 0.0185, ry: 0.015 },
+        ],
+      },
+      billie: {
+        furHex: 0x191614,
+        lashHex: 0x5a524d,
+        sockets: [
+          { pos: [-0.0368, 0.0163, -0.0227], nrm: [-0.811, 0.102, 0.577], rx: 0.014, ry: 0.0115 },
+          { pos: [-0.0002, 0.0198, 0.0191], nrm: [-0.624, 0.121, 0.772], rx: 0.014, ry: 0.0115 },
+        ],
+      },
+    };
+
+    const exactSpec = EXACT_CAT_SLEEP_EYES[this.characterId];
+    if (exactSpec) {
+      const sleepEyes = new THREE.Group();
+      sleepEyes.name = `GlbPet_${this.characterId}_SleepingEyelids`;
+      sleepEyes.visible = false;
+
+      const furMat = new THREE.MeshStandardMaterial({
+        color: exactSpec.furHex,
+        roughness: 0.85,
+        metalness: 0.0,
+      });
+      const lashMat = new THREE.MeshStandardMaterial({
+        color: exactSpec.lashHex,
+        roughness: 0.55,
+        metalness: 0.0,
+      });
+
+      const zeroVec = new THREE.Vector3(0, 0, 0);
+      const upVec = new THREE.Vector3(0, 1, 0);
+      for (const sock of exactSpec.sockets) {
+        const nrm = new THREE.Vector3(sock.nrm[0], sock.nrm[1], sock.nrm[2]).normalize();
+        const wrap = new THREE.Group();
+        wrap.position.set(
+          sock.pos[0] - nrm.x * 0.0022,
+          sock.pos[1] - nrm.y * 0.0022,
+          sock.pos[2] - nrm.z * 0.0022
+        );
+        const lookMat = new THREE.Matrix4().lookAt(zeroVec, nrm.clone().negate(), upVec);
+        wrap.quaternion.setFromRotationMatrix(lookMat);
+
+        const depthZ = Math.max(0.0042, sock.ry * 0.38);
+        const lid = new THREE.Mesh(
+          new THREE.SphereGeometry(1, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56),
+          furMat
+        );
+        lid.scale.set(sock.rx, depthZ, sock.ry);
+        lid.rotation.x = Math.PI * 0.5;
+
+        const lashArc = new THREE.Mesh(
+          new THREE.TorusGeometry(sock.rx * 0.64, Math.max(0.001, sock.ry * 0.1), 6, 14, Math.PI * 0.72),
+          lashMat
+        );
+        lashArc.rotation.z = Math.PI + Math.PI * 0.14;
+        lashArc.scale.set(1.0, 0.34, 0.5);
+        lashArc.position.set(0, sock.ry * 0.18, depthZ + 0.0005);
+
+        wrap.add(lid, lashArc);
+        sleepEyes.add(wrap);
+      }
+
+      faceAnchor.add(sleepEyes);
+      this.sleepingEyelidsGroup = sleepEyes;
+      return;
+    }
+
+    const PET_SLEEP_EYES: Record<
+      string,
+      {
+        eyeX: number;
+        eyeY: number;
+        eyeZ: number;
+        rx: number;
+        ry: number;
+        rotY: number;
+        furHex: number;
+        lashHex: number;
+      }
+    > = {
+      milo: { eyeX: 0.03, eyeY: 0.014, eyeZ: 0.024, rx: 0.016, ry: 0.012, rotY: 0.46, furHex: 0x4c443e, lashHex: 0x140f0c },
+      ginger: { eyeX: 0.032, eyeY: -0.006, eyeZ: 0.034, rx: 0.017, ry: 0.013, rotY: 0.42, furHex: 0xd47d38, lashHex: 0x3b2110 },
+    };
+    const spec = PET_SLEEP_EYES[this.characterId];
+    if (!spec) return;
+
+    const sleepEyes = new THREE.Group();
+    sleepEyes.name = `GlbPet_${this.characterId}_SleepingEyelids`;
+    sleepEyes.visible = false;
+
+    const furMat = new THREE.MeshStandardMaterial({
+      color: spec.furHex,
+      roughness: 0.85,
+      metalness: 0.0,
+    });
+    const lashMat = new THREE.MeshStandardMaterial({
+      color: spec.lashHex,
+      roughness: 0.55,
+      metalness: 0.0,
+    });
+
+    const depthZ = spec.ry * 0.45;
+    for (const side of [-1, 1]) {
+      const lid = new THREE.Mesh(
+        new THREE.SphereGeometry(1, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.56),
+        furMat
+      );
+      lid.rotation.order = 'YXZ';
+      lid.scale.set(spec.rx, depthZ, spec.ry);
+      lid.rotation.x = Math.PI * 0.5;
+      lid.rotation.y = side * spec.rotY;
+      lid.position.set(side * spec.eyeX, spec.eyeY, spec.eyeZ);
+
+      const lashArc = new THREE.Mesh(
+        new THREE.TorusGeometry(spec.rx * 0.74, Math.max(0.0012, spec.ry * 0.13), 6, 14, Math.PI * 0.76),
+        lashMat
+      );
+      lashArc.rotation.order = 'YXZ';
+      lashArc.rotation.y = side * spec.rotY;
+      lashArc.rotation.z = Math.PI + Math.PI * 0.12;
+      lashArc.scale.set(1.0, 0.5, 0.5);
+      const lashOffset = depthZ + 0.0012;
+      lashArc.position.set(
+        side * (spec.eyeX + Math.sin(spec.rotY) * lashOffset),
+        spec.eyeY - spec.ry * 0.14,
+        spec.eyeZ + Math.cos(spec.rotY) * lashOffset
+      );
+      sleepEyes.add(lid, lashArc);
+    }
+
+    faceAnchor.add(sleepEyes);
+    this.sleepingEyelidsGroup = sleepEyes;
   }
 
   /**
@@ -1770,7 +1986,22 @@ export class QuadrupedGlbAdapter {
       extraY = -0.045;
       extraPitch = -0.18;
     } else if (p.state === 'napping' && p.scenePose === 'none') {
-      extraY = -0.025;
+      if (targetClip === 'sleep' && this.characterId !== 'milo') {
+        extraY = -0.025;
+      } else {
+        // Procedural cozy curled/resting nap pose (Milo's embedded `dog_sleep` clip stays standing on all 4 legs!):
+        const breathe = Math.sin(p.elapsed * 1.45) * 0.012;
+        extraY = -0.135 + breathe * 0.4;
+        extraPitch = 0.04;
+        this.addBoneCharDelta('spine', 0.04 + breathe, 0.1, 0);
+        this.addBoneCharDelta('neck', 0.34, 0.14, 0);
+        this.addBoneCharDelta('head', 0.24 + breathe * 0.8, 0.18, 0.14);
+        this.addBoneCharDelta('frontLegL', -1.24, 0, 0.2);
+        this.addBoneCharDelta('frontLegR', -1.24, 0, -0.2);
+        this.addBoneCharDelta('rearLegL', 0.92, 0, 0.24);
+        this.addBoneCharDelta('rearLegR', 0.92, 0, -0.24);
+        this.addBoneCharDelta('tailBase', -0.78, 0.35, 0);
+      }
     }
 
     if (p.leapProgress >= 0 && p.scenePose === 'none') {
@@ -2172,7 +2403,44 @@ export class QuadrupedGlbAdapter {
       this.addBoneCharDelta('head', -0.46, Math.sin(p.elapsed * 2.8) * 0.1, 0);
     }
 
+    // 2b. Natural post-nap wake-up stretch (auto-triggers when rising from `napping` -> awake!)
+    const activePetActionNow = this.characterId === 'milo' ? p.miloAction : p.catAction;
+    if (p.state === 'napping' || p.scenePose !== 'none' || activePetActionNow !== 'none') {
+      if (p.state === 'napping') this.wasNapping = true;
+      this.wakeStretchElapsed = -1;
+    } else {
+      if (this.wasNapping) {
+        this.wasNapping = false;
+        if (!isMoving) {
+          this.wakeStretchElapsed = 0;
+        }
+      }
+      if (this.wakeStretchElapsed >= 0) {
+        this.wakeStretchElapsed += p.dt;
+        if (this.wakeStretchElapsed >= PET_WAKE_STRETCH_DURATION || isMoving) {
+          this.wakeStretchElapsed = -1;
+        } else {
+          const st = evaluatePetWakeStretch(this.wakeStretchElapsed);
+          if (st.active) {
+            extraPitch += st.pitch;
+            extraY += st.dropY;
+            this.addBoneCharDelta('spine', st.spineArchX, 0, 0);
+            this.addBoneCharDelta('neck', st.headLiftX * 0.65, 0, 0);
+            this.addBoneCharDelta('head', st.headLiftX * 0.45, 0, 0);
+            this.addBoneCharDelta('frontLegL', st.frontLegExtendX, 0, 0.08 * st.amount);
+            this.addBoneCharDelta('frontLegR', st.frontLegExtendX, 0, -0.08 * st.amount);
+            this.addBoneCharDelta('tailBase', st.tailLiftX, 0, 0);
+            this.addBoneCharDelta('tailTip', st.tailLiftX * 0.6, 0, 0);
+          }
+        }
+      }
+    }
+
     this.isCurrentlyUpsideDown = upsideDown;
+    this.eyesClosedState = p.state === 'napping' && p.scenePose === 'none';
+    if (this.sleepingEyelidsGroup) {
+      this.sleepingEyelidsGroup.visible = this.eyesClosedState;
+    }
     this.modelPivot.position.y = this.basePivotY + extraY;
     this.modelPivot.position.z = this.basePivotZ;
     this.root.position.y = rootLiftY;
@@ -2398,6 +2666,23 @@ export class QuadrupedGlbAdapter {
       }
       if (this.bones.tailTip) {
         this.addBoneCharDelta('tailTip', quadIdle.tailCurlX, quadIdle.tailWagY * 0.65, 0);
+      }
+    }
+    // Crisp intermittent ear twitches (direct ear bones on Milo; subtle ear-perk micro-tilt on cats during idle & naps!)
+    if (Math.abs(quadIdle.earTwitchL) > 0.002 || Math.abs(quadIdle.earTwitchR) > 0.002) {
+      if (this.bones.earL) {
+        this.addBoneCharDelta('earL', -quadIdle.earTwitchL * 0.55, 0, quadIdle.earTwitchL);
+      }
+      if (this.bones.earR) {
+        this.addBoneCharDelta('earR', -quadIdle.earTwitchR * 0.55, 0, -quadIdle.earTwitchR);
+      }
+      if (!this.bones.earL && !this.bones.earR) {
+        const perkBone =
+          (this.characterId === 'rani' || this.characterId === 'raja') && this.bones.neck
+            ? 'neck'
+            : 'head';
+        const netTwitch = quadIdle.earTwitchL - quadIdle.earTwitchR;
+        this.addBoneCharDelta(perkBone, -Math.abs(netTwitch) * 0.14, netTwitch * 0.18, netTwitch * 0.22);
       }
     }
 

@@ -213,14 +213,19 @@ export const HUMAN_KITCHEN_POSES: Partial<Record<string, HumanPoseEvaluator>> = 
   },
 
   wash_dishes(ctx) {
-    // Standing over kitchen sink scrubbing dishes briskly under running tap!
+    // FK-calibrated sink dish-washing: left hand holds dish steadily while right hand scrubs directly onto it (`dLR ≈ 0.075m`)!
     const { t } = ctx;
     const scrub = Math.sin(t * 10.5);
-    ctx.addBoneCharDelta('Spine1', 0.18, 0, 0);
-    ctx.addBoneCharDelta('Head', 0.28, scrub * 0.04, 0);
-    ctx.setBoneCharPose('LeftArm', -0.68 + scrub * 0.08, 0.16, -0.16, 1, true);
-    ctx.setBoneCharPose('LeftForeArm', -1.16 - scrub * 0.14, -0.18, -0.14, 1, true);
-    ctx.setBoneCharPose('RightArm', -0.68 - scrub * 0.08, -0.16, 0.16, 1, true);
-    ctx.setBoneCharPose('RightForeArm', -1.16 + scrub * 0.14, 0.18, 0.14, 1, true);
+    const circle = Math.cos(t * 10.5);
+    ctx.addBoneCharDelta('Spine1', 0.16, 0, 0);
+    ctx.addBoneCharDelta('Head', 0.26, scrub * 0.04, 0);
+    ctx.setBoneCharPose('LeftShoulder', 0, 0, 0, 0.85);
+    ctx.setBoneCharPose('RightShoulder', 0, 0, 0, 0.85);
+    ctx.setBoneCharPose('LeftArm', -0.58 + scrub * 0.04, 0, 0.04, 1, true);
+    ctx.setBoneCharPose('LeftForeArm', -1.36 - scrub * 0.06, -0.22, -0.54, 1, true);
+    ctx.setBoneCharPose('RightArm', -0.6 - scrub * 0.06, 0, -0.04 + circle * 0.03, 1, true);
+    ctx.setBoneCharPose('RightForeArm', -1.38 + scrub * 0.12, 0.24, 0.58 + circle * 0.05, 1, true);
+    ctx.straightenLeftWrist();
+    ctx.straightenRightWrist();
   },
 };

@@ -36,6 +36,82 @@ export interface QuadrupedLayeredIdleResult {
   headTiltZ: number;
   tailWagY: number;
   tailCurlX: number;
+  /** Intermittent natural ear flick angle (radians, 0 when resting; active during idle & subtle nap dreams!) */
+  earTwitchL: number;
+  earTwitchR: number;
+}
+
+export interface PetWakeStretchPose {
+  active: boolean;
+  /** 0..1 smooth bow-stretch intensity */
+  amount: number;
+  /** Forward body bow pitch (radians) */
+  pitch: number;
+  /** Gentle chest dip offset (meters) */
+  dropY: number;
+  /** Front legs extending forward (radians) */
+  frontLegExtendX: number;
+  /** Playful spinal arch (radians) */
+  spineArchX: number;
+  /** Head/neck lifted curiously forward (radians) */
+  headLiftX: number;
+  /** Happy high tail curl (radians) */
+  tailLiftX: number;
+}
+
+export const PET_WAKE_STRETCH_DURATION = 1.9;
+
+const _wakeStretchOut: PetWakeStretchPose = {
+  active: false,
+  amount: 0,
+  pitch: 0,
+  dropY: 0,
+  frontLegExtendX: 0,
+  spineArchX: 0,
+  headLiftX: 0,
+  tailLiftX: 0,
+};
+
+/**
+ * Pure zero-allocation evaluator for a natural cat/dog post-nap wake-up stretch (play-bow + arch + tail lift):
+ * - `0.00..0.28`: smooth ease into deep front-paw bow stretch
+ * - `0.28..0.72`: delicious full stretch hold with gentle shiver
+ * - `0.72..1.00`: graceful release back to relaxed standing posture
+ */
+export function evaluatePetWakeStretch(elapsedSinceWake: number): PetWakeStretchPose {
+  if (elapsedSinceWake < 0 || elapsedSinceWake >= PET_WAKE_STRETCH_DURATION) {
+    _wakeStretchOut.active = false;
+    _wakeStretchOut.amount = 0;
+    _wakeStretchOut.pitch = 0;
+    _wakeStretchOut.dropY = 0;
+    _wakeStretchOut.frontLegExtendX = 0;
+    _wakeStretchOut.spineArchX = 0;
+    _wakeStretchOut.headLiftX = 0;
+    _wakeStretchOut.tailLiftX = 0;
+    return _wakeStretchOut;
+  }
+  const u = elapsedSinceWake / PET_WAKE_STRETCH_DURATION;
+  const smooth = (x: number) => {
+    const c = clamp(x, 0, 1);
+    return c * c * (3 - 2 * c);
+  };
+  const amt =
+    u < 0.28
+      ? smooth(u / 0.28)
+      : u < 0.72
+        ? 1
+        : 1 - smooth((u - 0.72) / 0.28);
+  const quiver = u >= 0.25 && u <= 0.75 ? Math.sin(elapsedSinceWake * 18.0) * 0.015 * amt : 0;
+
+  _wakeStretchOut.active = amt > 0.002;
+  _wakeStretchOut.amount = amt;
+  _wakeStretchOut.pitch = 0.26 * amt + quiver;
+  _wakeStretchOut.dropY = -0.052 * amt;
+  _wakeStretchOut.frontLegExtendX = -0.76 * amt;
+  _wakeStretchOut.spineArchX = -0.24 * amt;
+  _wakeStretchOut.headLiftX = -0.22 * amt;
+  _wakeStretchOut.tailLiftX = 0.46 * amt + quiver * 2.0;
+  return _wakeStretchOut;
 }
 
 const HUMAN_PRECISION_ACTIONS = new Set([
@@ -231,9 +307,11 @@ const _quadIdleOut: QuadrupedLayeredIdleResult = {
   headTiltZ: 0,
   tailWagY: 0,
   tailCurlX: 0,
+  earTwitchL: 0,
+  earTwitchR: 0,
 };
 
-/** Evaluates zero-allocation additive breathing, peer curiosity head-tracking & lazy tail-curl for pets. */
+/** Evaluates zero-allocation additive breathing, peer curiosity head-tracking, lazy tail-curl & ear twitches for pets. */
 export function evaluateQuadrupedLayeredIdle(
   elapsed: number,
   state: AgentActivityState,
@@ -242,17 +320,37 @@ export function evaluateQuadrupedLayeredIdle(
   scenePose: string,
   species: 'cat' | 'dog'
 ): QuadrupedLayeredIdleResult {
-  if (
-    state === 'napping' ||
-    scenePose !== 'none' ||
-    QUADRUPED_LOCKED_ACTIONS.has(petAction)
-  ) {
+  // Subtle crisp intermittent ear flicks (even softly during peaceful naps for adorable dream twitches!)
+  const phaseL = (elapsed % 5.4) / 5.4;
+  const phaseR = ((elapsed + 2.3) % 6.2) / 6.2;
+  const pulseL =
+    Math.exp(-Math.pow((phaseL - 0.34) / 0.032, 2)) +
+    0.55 * Math.exp(-Math.pow((phaseL - 0.41) / 0.025, 2));
+  const pulseR = Math.exp(-Math.pow((phaseR - 0.52) / 0.03, 2));
+  const earScale = species === 'dog' ? 0.32 : 0.26;
+
+  if (scenePose !== 'none' || QUADRUPED_LOCKED_ACTIONS.has(petAction)) {
     _quadIdleOut.enabled = false;
     _quadIdleOut.breathePitch = 0;
     _quadIdleOut.headYaw = 0;
     _quadIdleOut.headTiltZ = 0;
     _quadIdleOut.tailWagY = 0;
     _quadIdleOut.tailCurlX = 0;
+    _quadIdleOut.earTwitchL = 0;
+    _quadIdleOut.earTwitchR = 0;
+    return _quadIdleOut;
+  }
+
+  if (state === 'napping') {
+    // Keep body/head still while napping, emitting only gentle dream ear twitches & soft breathing!
+    _quadIdleOut.enabled = false;
+    _quadIdleOut.breathePitch = Math.sin(elapsed * 1.45) * 0.008;
+    _quadIdleOut.headYaw = 0;
+    _quadIdleOut.headTiltZ = 0;
+    _quadIdleOut.tailWagY = 0;
+    _quadIdleOut.tailCurlX = 0;
+    _quadIdleOut.earTwitchL = pulseL * earScale * 0.58;
+    _quadIdleOut.earTwitchR = pulseR * earScale * 0.58;
     return _quadIdleOut;
   }
 
@@ -274,5 +372,7 @@ export function evaluateQuadrupedLayeredIdle(
       ? Math.sin(elapsed * (trackingPeer ? 7.2 : 4.2)) * (calm ? 0.16 : 0.08)
       : Math.sin(elapsed * 1.65) * (calm ? 0.14 : 0.05);
   _quadIdleOut.tailCurlX = species === 'cat' && calm ? Math.sin(elapsed * 0.95) * 0.08 : 0;
+  _quadIdleOut.earTwitchL = calm ? pulseL * earScale : pulseL * earScale * 0.35;
+  _quadIdleOut.earTwitchR = calm ? pulseR * earScale : pulseR * earScale * 0.35;
   return _quadIdleOut;
 }

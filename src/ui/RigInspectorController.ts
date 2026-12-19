@@ -78,6 +78,71 @@ export function getActionsForInspectorCharacter(id: CastMemberId): readonly stri
   return ALL_CAT_ACTIONS;
 }
 
+const SEATED_INSPECTOR_ACTIONS = new Set<string>([
+  'pc_typing',
+  'watch_tv',
+  'sofa_game_racing',
+  'sofa_game_fps',
+  'sofa_game_poker',
+  'read_book',
+  'eat_meal',
+  'eat_lunch',
+  'toilet_sit',
+  'toilet_wipe',
+]);
+
+const ACTION_DEFAULT_PROP: Partial<Record<string, CarriedPropKind>> = {
+  watch_tv: 'tv_remote',
+  sofa_game_racing: 'gamepad_p1',
+  sofa_game_fps: 'gamepad_p1',
+  sofa_game_poker: 'gamepad_p1',
+  brush_teeth: 'toothbrush',
+  kettlebell_swings: 'kettlebell',
+  dumbbell_curls: 'dumbbells',
+  drink_coffee: 'coffee_mug',
+  fill_kettle: 'kettle',
+  spray_bottle: 'spray_bottle',
+  laser_pointer: 'laser_pointer',
+  read_book: 'comic_book',
+  eat_meal: 'breakfast_plate',
+  eat_lunch: 'lunch_plate_ham',
+  wash_dishes: 'clean_dish',
+  phone_pull_out: 'smartphone',
+  phone_doom_scroll: 'smartphone',
+  phone_put_away: 'smartphone',
+  vr_put_on: 'vr_gear',
+  vr_take_off: 'vr_gear',
+  vr_play: 'vr_controllers',
+  feather_tease: 'feather_wand',
+  feather_tease_milo: 'feather_wand',
+  strip_bed_sheets: 'old_bed_sheets',
+  toss_hamper: 'old_bed_sheets',
+  make_bed_sheets: 'fresh_linens',
+  load_unload_washer: 'laundry_bundle',
+  put_away_dresser: 'folded_clean_laundry',
+  carry_parcel: 'lacy_parcel',
+  place_parcel: 'lacy_parcel',
+};
+
+/**
+ * Resolves the clean default carried prop & posture when switching Routine Actions in the Rig Inspector,
+ * ensuring any prop equipped by a previous action (e.g. gamepad controller) is always cleared when the
+ * next selected action does not use it.
+ */
+export function resolveInspectorActionDefaults(
+  action: string,
+  currentState: AgentActivityState
+): { carriedProp: CarriedPropKind; baseState: AgentActivityState } {
+  const carriedProp: CarriedPropKind = ACTION_DEFAULT_PROP[action] ?? 'none';
+  let baseState = currentState;
+  if (SEATED_INSPECTOR_ACTIONS.has(action)) {
+    baseState = 'sitting';
+  } else if (currentState === 'sitting') {
+    baseState = 'idle';
+  }
+  return { carriedProp, baseState };
+}
+
 function humanizeToken(raw: string): string {
   return raw
     .split('_')
@@ -453,32 +518,15 @@ export class RigInspectorController {
       this.routineAction = (e.target as HTMLSelectElement).value;
       this.scrubSec = 0;
       this.syncScrubUi(0);
-      // Auto-select sensible posture for seated actions so user sees clean seated calibration immediately!
-      if (
-        this.routineAction === 'pc_typing' ||
-        this.routineAction === 'watch_tv' ||
-        this.routineAction === 'sofa_game_racing' ||
-        this.routineAction === 'sofa_game_fps' ||
-        this.routineAction === 'sofa_game_poker' ||
-        this.routineAction === 'read_book' ||
-        this.routineAction === 'eat_meal' ||
-        this.routineAction === 'eat_lunch' ||
-        this.routineAction === 'toilet_sit' ||
-        this.routineAction === 'toilet_wipe'
-      ) {
-        this.baseState = 'sitting';
-        const stateSel = overlay.querySelector('#rig-sel-state') as HTMLSelectElement | null;
-        if (stateSel) stateSel.value = 'sitting';
-      }
-      if (
-        this.routineAction === 'sofa_game_racing' ||
-        this.routineAction === 'sofa_game_fps' ||
-        this.routineAction === 'sofa_game_poker'
-      ) {
-        this.carriedProp = 'gamepad_p1';
-        const propSel = overlay.querySelector('#rig-sel-prop') as HTMLSelectElement | null;
-        if (propSel) propSel.value = 'gamepad_p1';
-      }
+      // Always sync default prop (clearing stale props like gamepad_p1 from previous actions!)
+      // and auto-toggle sitting <-> idle cleanly when switching between seated & standing actions.
+      const resolved = resolveInspectorActionDefaults(this.routineAction, this.baseState);
+      this.baseState = resolved.baseState;
+      this.carriedProp = resolved.carriedProp;
+      const stateSel = overlay.querySelector('#rig-sel-state') as HTMLSelectElement | null;
+      if (stateSel) stateSel.value = this.baseState;
+      const propSel = overlay.querySelector('#rig-sel-prop') as HTMLSelectElement | null;
+      if (propSel) propSel.value = this.carriedProp;
       this.applyRigProps(true);
     });
     overlay.querySelector('#rig-sel-prop')?.addEventListener('change', (e) => {

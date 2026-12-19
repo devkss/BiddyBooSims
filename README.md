@@ -1,4 +1,4 @@
-# BiddyBooSims (3D Dollhouse Edition — V2.66)
+# BiddyBooSims (3D Dollhouse Edition — V2.67)
 
 A living 3D *Sims*-inspired cutaway dollhouse built with **Vite + TypeScript + Three.js**, featuring a 2-floor L-shaped home (`12.5m × 7.0m`, 6 rooms + front/back gardens), live Build/Move Mode on a `0.5m` grid, multi-floor A\* pathfinding with smooth steering, a **full 3D GLB cast** (with hot-swappable Hero Costumes, synthesized facial expressions, 11-outfit wardrobe & Classic rig fallback), **5 choreographed Thor's Hammer Set Scenes**, **39 autonomous & click-triggered household routines**, a **60-second 3D DVR Instant Replay scrubber**, an in-Admin **🎬 Rig & Action Inspector**, a **Bio-Driven Conversation Generator + Lab**, and an interactive **Cast, Behaviors & Scenes Visual Guide**.
 
@@ -14,7 +14,12 @@ A living 3D *Sims*-inspired cutaway dollhouse built with **Vite + TypeScript + T
 
 ---
 
-## Highlights (V2.66)
+## Highlights (V2.67)
+
+- **V2.67 Biomechanical Pose & Sleep Realism, Handheld TV Remote, Maggie Polish & Pet Micro-Life**:
+  - **Closed Napping Eyes for Every Character & Pet**: Added animated closed sleeping eyelids across all 3D GLB humans, 3D GLB pets (including `neck2`-anchored eyelids on Rani & Raja and lying-down Milo), and Classic rigs whenever napping (plus Kandy's `wash_face` cheek rub).
+  - **Rig Inspector Prop Hygiene & 15 FK-Calibrated Human Poses**: Selecting a non-prop action in Rig Inspector now clears sticky carried props (e.g. gamepads) cleanly. Real-skeleton FK-calibrated `wash_face`, `brush_teeth` (bristle tip directly in open mouth), `kettlebell_swings` (wide athletic leg clearance), `groom_beard`, `scratch_head`, `scratch_bum`, `toilet_pee`, `clean_glasses`, `take_shower` (overhead scalp lather), `cough` (centered hand over mouth), `arcade_moan` (forehead facepalm), `wash_hands`/`wash_dishes` (tight palm-over-palm), `pull_trousers_down`/`up`, `burpees` (flush palms above floor), and `sofa_game_racing` (locked two-hand gamepad grip).
+  - **Handheld Matte-Black TV Remote (`watch_tv`) & Pet Post-Nap Micro-Life**: Built zero-PointLight `buildTvRemoteMesh()` for both 3D GLB and Classic Kandy with channel-flip aiming beats; added automatic 1.9s front-paw downward-bow wake-up stretches + intermittent awake and soft nap dream ear twitches for all pets; plus Maggie's slimmer proportions, flat modest seated skirt/knees-together posture, and clean inner-calf textures.
 
 - **V2.66 Character Realism, `#7 ROBSON` Kit, Yellow Gym Vest & Video-Researched Workouts**:
   - **Synthesized GPU Facial Morphs & Natural Sitting**: Added warm friendly resting smile (`mouthSmile`), heavy-breathing `mouthOpen`, and furrowed-brow `effortGrimace` morph targets on Avaturn GLB Kandy (mirrored with animated Classic brows & breathing mouth), plus a relaxed upright sitting posture override resting hands comfortably palms-down on thighs.

@@ -119,6 +119,8 @@ export interface ClassicRigRefs {
   miloEyeSocketL: THREE.Object3D | null;
   miloEyeSocketR: THREE.Object3D | null;
   miloLaserEyeGlow: THREE.Group | null;
+  classicOpenEyes: THREE.Object3D[];
+  classicClosedEyes: THREE.Object3D[];
 }
 
 export interface BuiltClassicCharacter {
@@ -216,6 +218,31 @@ class ClassicCharacterBuilder {
   private miloEyeSocketL: THREE.Object3D | null = null;
   private miloEyeSocketR: THREE.Object3D | null = null;
   private miloLaserEyeGlow: THREE.Group | null = null;
+  private classicOpenEyes: THREE.Object3D[] = [];
+  private classicClosedEyes: THREE.Object3D[] = [];
+
+  private registerClassicSleepEye(
+    head: THREE.Object3D,
+    x: number,
+    y: number,
+    z: number,
+    radius: number,
+    openParts: THREE.Object3D[],
+    lashHex = 0x1a1412
+  ): void {
+    for (const o of openParts) this.classicOpenEyes.push(o);
+    const arc = new THREE.Mesh(
+      new THREE.TorusGeometry(radius * 0.92, Math.max(0.0028, radius * 0.18), 6, 12, Math.PI * 0.8),
+      stdMat(lashHex, 0.55)
+    );
+    arc.name = 'Classic_ClosedSleepEye';
+    arc.rotation.z = Math.PI + Math.PI * 0.1;
+    arc.scale.set(1.05, 0.58, 0.7);
+    arc.position.set(x, y - radius * 0.1, z + radius * 0.45);
+    arc.visible = false;
+    head.add(arc);
+    this.classicClosedEyes.push(arc);
+  }
 
   constructor(characterId: CharacterRigId) {
     this.characterId = characterId;
@@ -329,6 +356,8 @@ class ClassicCharacterBuilder {
         miloEyeSocketL: this.miloEyeSocketL,
         miloEyeSocketR: this.miloEyeSocketR,
         miloLaserEyeGlow: this.miloLaserEyeGlow,
+        classicOpenEyes: this.classicOpenEyes,
+        classicClosedEyes: this.classicClosedEyes,
       },
     };
   }
@@ -632,6 +661,7 @@ class ClassicCharacterBuilder {
       const eye = new THREE.Mesh(new THREE.SphereGeometry(0.017, 8, 8), eyeMat);
       eye.position.set(side * 0.062, 0.225, 0.131);
       head.add(eye);
+      this.registerClassicSleepEye(head, side * 0.062, 0.225, 0.131, 0.019, [eye]);
     }
     const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.018, 0.028), glassesMat);
     bridge.position.set(0, 0.23, 0.14);
@@ -1234,6 +1264,7 @@ class ClassicCharacterBuilder {
       const eye = new THREE.Mesh(new THREE.SphereGeometry(0.017, 8, 8), eyeMat);
       eye.position.set(side * 0.06, 0.222, 0.128);
       head.add(eye);
+      this.registerClassicSleepEye(head, side * 0.06, 0.222, 0.128, 0.019, [eye]);
     }
 
     if (palette.glasses === 'sunglasses' || palette.glasses === 'rect') {
@@ -1762,6 +1793,7 @@ class ClassicCharacterBuilder {
       const pupil = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.032, 0.012), pupilMat);
       pupil.position.set(side * 0.052, 0.088, 0.168);
       head.add(pupil);
+      this.registerClassicSleepEye(head, side * 0.052, 0.088, 0.156, 0.026, [eye, pupil]);
     }
 
     // Fluffy pointed ears
@@ -2523,6 +2555,7 @@ class ClassicCharacterBuilder {
       const pupil = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.034, 0.012), pupilMat);
       pupil.position.set(side * 0.05, 0.088, 0.169);
       head.add(pupil);
+      this.registerClassicSleepEye(head, side * 0.05, 0.088, 0.156, 0.027, [eye, pupil], 0x4b5563);
     }
 
     // Tall pointed ears
@@ -2651,6 +2684,7 @@ class ClassicCharacterBuilder {
       const pupil = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.034, 0.012), pupilMat);
       pupil.position.set(side * 0.05, 0.088, 0.169);
       head.add(pupil);
+      this.registerClassicSleepEye(head, side * 0.05, 0.088, 0.156, 0.027, [eye, pupil]);
     }
 
     const earGeo = new THREE.ConeGeometry(0.046, 0.118, 4);
@@ -2841,6 +2875,7 @@ class ClassicCharacterBuilder {
       const pupil = new THREE.Mesh(new THREE.BoxGeometry(0.011, 0.03, 0.012), pupilMat);
       pupil.position.set(side * 0.058, 0.095, 0.175);
       head.add(pupil);
+      this.registerClassicSleepEye(head, side * 0.058, 0.095, 0.163, 0.026, [eye, pupil], 0x5c534f);
     }
 
     // Right ear (intact)
@@ -3093,6 +3128,7 @@ class ClassicCharacterBuilder {
       const eye = new THREE.Mesh(new THREE.SphereGeometry(0.026, 10, 10), eyeMat);
       eye.position.set(side * 0.046, 0.082, 0.112);
       head.add(eye);
+      this.registerClassicSleepEye(head, side * 0.046, 0.082, 0.116, 0.024, [eye]);
     }
 
     // Short cute Chihuahua muzzle & nose

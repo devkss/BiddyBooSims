@@ -326,14 +326,19 @@ export const HUMAN_LEISURE_POSES: Partial<Record<string, HumanPoseEvaluator>> = 
   },
 
   arcade_moan(ctx) {
+    // FK-calibrated disappointed forehead facepalm: right palm pressed directly on brow + slow head shake!
     const { t } = ctx;
-    const shake = Math.sin(t * 7.2);
-    ctx.addBoneCharDelta('Spine1', 0.22, 0, 0);
-    ctx.addBoneCharDelta('Head', 0.24, shake * 0.28, 0);
-    ctx.setBoneCharPose('LeftArm', -0.45, 0.1, -0.12, 1, true);
-    ctx.setBoneCharPose('LeftForeArm', -1.12, -0.1, -0.1, 1, true);
-    ctx.setBoneCharPose('RightArm', -1.32, -0.16, 0.22, 1, true);
-    ctx.setBoneCharPose('RightForeArm', -2.12, 0.18, 0.16, 1, true);
+    const shake = Math.sin(t * 6.5);
+    ctx.addBoneCharDelta('Spine1', 0.16, 0, 0);
+    ctx.addBoneCharDelta('Head', 0.2, shake * 0.16, 0);
+    ctx.setBoneCharPose('LeftShoulder', 0, 0, 0, 0.85);
+    ctx.setBoneCharPose('RightShoulder', 0, 0, 0, 0.85);
+    ctx.setBoneCharPose('LeftArm', -0.24, 0, 0.14, 0.9, true);
+    ctx.setBoneCharPose('LeftForeArm', -0.68, -0.1, -0.12, 0.9, true);
+    ctx.setBoneCharPose('RightArm', -1.34, 0, 0.12, 1, true);
+    ctx.setBoneCharPose('RightForeArm', -3.16, 0.14, 0.44 + shake * 0.04, 1, true);
+    ctx.straightenLeftWrist();
+    ctx.straightenRightWrist();
   },
 
   /** V2.59 Quick Win: Relaxed seated keyboard typing + periodic mouse glide at the PC Pedestal Desk! */

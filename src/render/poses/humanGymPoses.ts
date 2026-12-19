@@ -82,8 +82,9 @@ function applyPronePressUpPose(
   const breathe = Math.sin(t * 5.2) * 0.012 * (1 - down * 0.6);
 
   // Body inclination rotates cleanly around anchored toes: High Plank (~18° above floor) -> Bottom (~3.5°)
-  const bodyPitch = THREE.MathUtils.lerp(1.26, 1.50, down);
-  const hipsY = THREE.MathUtils.lerp(0.35, 0.145, down) + breathe * 0.35;
+  // Elevated +2.4cm above floor so both palms sit strictly flush on top of the Pilates mat (never dipping < y=0!).
+  const bodyPitch = THREE.MathUtils.lerp(1.26, 1.5, down);
+  const hipsY = THREE.MathUtils.lerp(0.374, 0.168, down) + breathe * 0.35;
   const hipsZ = THREE.MathUtils.lerp(-0.04, 0.01, down);
 
   ctx.setHipsCharPosition(0, hipsY, hipsZ, blend);
@@ -641,49 +642,52 @@ export const HUMAN_GYM_POSES: Record<string, HumanPoseEvaluator> = {
 
   kettlebell_swings(ctx) {
     const { t } = ctx;
-    // Video-researched 1.48s ballistic Russian Kettlebell Swing with authentic hip-before-arms lag!
+    // Video-researched 1.48s ballistic Russian Kettlebell Swing with wide athletic stance & hip-before-arms lag!
+    // Wide abducted thighs (`kneeGap >= 0.42m`, `footGap >= 0.45m`) leave a generous clear triangle so the
+    // centered cast-iron kettlebell swings cleanly BETWEEN the legs without ever clipping the groin or thighs!
     const u = (t % 1.48) / 1.48;
     const { hinge, armSwing } = evaluateKettlebellSwingPhase(u);
     const lockTall = 1 - hinge;
 
-    // Deep horizontal hip-hinge backward (-Z) with only modest vertical dip (hip hinge, NOT a deep squat!)
+    // Horizontal hip-hinge backward (-Z) with calibrated vertical drop keeping both wide-stance feet grounded!
     ctx.setHipsCharPosition(
       ctx.restHipsCharPos.x,
-      ctx.restHipsCharPos.y - hinge * 0.115,
-      ctx.restHipsCharPos.z - hinge * 0.145 + lockTall * 0.026,
-      0.95
+      ctx.restHipsCharPos.y - 0.025 - hinge * 0.15,
+      ctx.restHipsCharPos.z - hinge * 0.16 + lockTall * 0.022,
+      0.96
     );
 
-    // Wide athletic kettlebell stance; minimal knee bend (~18-22°) keeping shins nearly vertical!
-    const upLegX = -0.78 * hinge + 0.02 * lockTall;
-    const kneeX = 0.42 * hinge + 0.04 * lockTall;
+    // Wide athletic kettlebell stance (thighs abducted ±0.32 rad, toes subtly turned out ±0.18 rad, shins vertical!)
+    const upLegX = -0.58 * hinge + 0.02 * lockTall;
+    const kneeX = 0.56 * hinge + 0.03 * lockTall;
     const footX = -0.04 * hinge;
-    ctx.setBoneCharPose('Hips', 0.26 * hinge - 0.04 * lockTall, 0, 0, 0.94);
-    ctx.setBoneCharPose('LeftUpLeg', upLegX, 0.06, 0.14, 0.94);
-    ctx.setBoneCharPose('LeftLeg', kneeX, 0, 0.02, 0.94);
+    ctx.setBoneCharPose('Hips', 0.14 * hinge - 0.04 * lockTall, 0, 0, 0.94);
+    ctx.setBoneCharPose('LeftUpLeg', upLegX, 0.18, 0.32, 0.96);
+    ctx.setBoneCharPose('LeftLeg', kneeX, 0, 0.02, 0.96);
     ctx.setBoneCharPose('LeftFoot', footX, 0, 0, 0.9);
-    ctx.setBoneCharPose('RightUpLeg', upLegX, -0.06, -0.14, 0.94);
-    ctx.setBoneCharPose('RightLeg', kneeX, 0, -0.02, 0.94);
+    ctx.setBoneCharPose('RightUpLeg', upLegX, -0.18, -0.32, 0.96);
+    ctx.setBoneCharPose('RightLeg', kneeX, 0, -0.02, 0.96);
     ctx.setBoneCharPose('RightFoot', footX, 0, 0, 0.9);
 
-    // Flat neutral 52° hip-hinge back -> proud braced upright plank at top!
+    // Neutral athletic hip-hinge spine -> proud tall braced plank at top float!
     ctx.setBoneCharPose('Spine', THREE.MathUtils.lerp(-0.04, 0.56, hinge), 0, 0, 0.96);
-    ctx.setBoneCharPose('Spine1', THREE.MathUtils.lerp(-0.04, 0.72, hinge), 0, 0, 0.96);
-    ctx.setBoneCharPose('Spine2', THREE.MathUtils.lerp(-0.03, 0.78, hinge), 0, 0, 0.96);
-    // Neutral cervical spine: eyes follow a spot 2m ahead on the floor at hinge -> horizon at plank!
-    ctx.setBoneCharPose('Neck', THREE.MathUtils.lerp(-0.02, 0.34, hinge), 0, 0, 0.93);
-    ctx.setBoneCharPose('Head', THREE.MathUtils.lerp(-0.02, 0.24, hinge), 0, 0, 0.93);
+    ctx.setBoneCharPose('Spine1', THREE.MathUtils.lerp(-0.04, 0.44, hinge), 0, 0, 0.96);
+    ctx.setBoneCharPose('Spine2', THREE.MathUtils.lerp(-0.02, 0.38, hinge), 0, 0, 0.95);
+    // Neutral cervical gaze: eyes track floor 2m ahead on hinge -> horizon at plank!
+    ctx.setBoneCharPose('Neck', THREE.MathUtils.lerp(-0.02, -0.16, hinge), 0, 0, 0.92);
+    ctx.setBoneCharPose('Head', THREE.MathUtils.lerp(-0.02, -0.38, hinge), 0, 0, 0.92);
 
-    // Long straight pendulum arms gripping the kettlebell handle cleanly at centerline:
-    // armSwing = -0.36 (past upper thighs!) -> +1.0 (weightless sternum/shoulder float!)
-    const armX = THREE.MathUtils.lerp(0.38, -1.54, (armSwing + 0.36) / 1.36);
-    const foreX = armX - 0.06;
+    // Straight pendulum arms angled cleanly inward so both palms grip the centered handle squarely at x = 0:
+    // armSwing = -0.36 (deep backswing cleanly BETWEEN knees/thighs!) -> +1.0 (weightless sternum float!)
+    const swingT = (armSwing + 0.36) / 1.36;
+    const armX = THREE.MathUtils.lerp(0.20, -1.50, swingT);
+    const foreX = THREE.MathUtils.lerp(0.26, -1.56, swingT);
     ctx.setBoneCharPose('LeftShoulder', 0, 0, -0.04 * lockTall, 0.85);
     ctx.setBoneCharPose('RightShoulder', 0, 0, 0.04 * lockTall, 0.85);
-    ctx.setBoneCharPose('LeftArm', armX, 0.22, -0.18, 0.98, true);
-    ctx.setBoneCharPose('LeftForeArm', foreX, 0.16, -0.22, 0.98, true);
-    ctx.setBoneCharPose('RightArm', armX, -0.22, 0.18, 0.98, true);
-    ctx.setBoneCharPose('RightForeArm', foreX, -0.16, 0.22, 0.98, true);
+    ctx.setBoneCharPose('LeftArm', armX, 0, -0.20, 0.98, true);
+    ctx.setBoneCharPose('LeftForeArm', foreX, 0, -0.24, 0.98, true);
+    ctx.setBoneCharPose('RightArm', armX, 0, 0.20, 0.98, true);
+    ctx.setBoneCharPose('RightForeArm', foreX, 0, 0.24, 0.98, true);
     ctx.straightenLeftWrist();
     ctx.straightenRightWrist();
   },

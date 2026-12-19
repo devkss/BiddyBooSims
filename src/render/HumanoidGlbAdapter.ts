@@ -62,6 +62,7 @@ import {
   buildMetaQuestControllerMesh,
   buildMetaQuestHeadsetMesh,
   buildSmartphoneMesh,
+  buildTvRemoteMesh,
 } from './models/gamingTechProps';
 import {
   applyHumanActionPose,
@@ -397,6 +398,10 @@ const _tmpDeltaQuat = new THREE.Quaternion();
 const _tmpEuler = new THREE.Euler(0, 0, 0, 'XYZ');
 const _tmpVecA = new THREE.Vector3();
 const _tmpVecB = new THREE.Vector3();
+const _tmpVecC = new THREE.Vector3();
+const _tmpVecD = new THREE.Vector3();
+const _tmpVecE = new THREE.Vector3();
+const _tmpMat4 = new THREE.Matrix4();
 
 /**
  * Reusable humanoid GLB character adapter:
@@ -453,6 +458,8 @@ export class HumanoidGlbAdapter {
   private readonly mouthSocket = new THREE.Object3D();
   private readonly laserTipSocket = new THREE.Object3D();
   private mjolnirHeadSocket: THREE.Object3D | null = null;
+  private rightHandPropAnchor: THREE.Object3D | null = null;
+  private leftHandPropAnchor: THREE.Object3D | null = null;
 
   private smokingGroup: THREE.Group | null = null;
   private cigaretteEmberMat: THREE.MeshStandardMaterial | null = null;
@@ -484,6 +491,7 @@ export class HumanoidGlbAdapter {
   private heldGlassesProp: THREE.Group | null = null;
   private heldGamepadP1: THREE.Group | null = null;
   private heldGamepadP2: THREE.Group | null = null;
+  private heldTvRemote: THREE.Group | null = null;
   private heldLaundryBundle: THREE.Group | null = null;
   private heldOldBedSheets: THREE.Group | null = null;
   private heldFreshLinens: THREE.Group | null = null;
@@ -510,6 +518,9 @@ export class HumanoidGlbAdapter {
   private hasBuiltInGlasses = false;
   private readonly showDefaultGlasses: boolean;
   private glassesGroup: THREE.Group | null = null;
+  private sleepingEyelidsGroup: THREE.Group | null = null;
+  private eyesClosedState = false;
+  private readonly characterId: string;
 
   // 3D Avaturn outfit partitioning (V2.61 Bigger Wardrobe + toilet trousers-down + Sims privacy blur!)
   private partitionedOutfit: PartitionedGlbOutfitMesh | null = null;
@@ -589,13 +600,15 @@ export class HumanoidGlbAdapter {
     extraScale = 1,
     yOffset = 0,
     isFullCostumeModel = false,
-    showDefaultGlasses = true
+    showDefaultGlasses = true,
+    characterId = 'kandy'
   ) {
     this.root.name = isFullCostumeModel ? 'HumanoidGlbThorRoot' : 'HumanoidGlbAdapterRoot';
     this.modelRoot = modelRoot;
     this.bones = bones;
     this.isFullCostumeModel = isFullCostumeModel;
     this.showDefaultGlasses = showDefaultGlasses;
+    this.characterId = characterId;
 
     // Normalize ground contact (minY = 0) & height (~1.80m matching classic Kandy!)
     this.modelRoot.updateMatrixWorld(true);
@@ -792,6 +805,11 @@ export class HumanoidGlbAdapter {
     return this.modelRoot;
   }
 
+  /** Live closed-eye sleep state (true while napping or splashing face). */
+  get isEyesClosed(): boolean {
+    return this.eyesClosedState;
+  }
+
   /** Live telemetry snapshot for the Admin Rig & Action Inspector. */
   getDebugInfo(): {
     activeClip: string;
@@ -853,6 +871,7 @@ export class HumanoidGlbAdapter {
     glbUrl: string,
     animLibraryUrl?: string | null,
     options?: {
+      characterId?: string;
       extraAnimLibraries?: string[];
       isFullCostumeModel?: boolean;
       showDefaultGlasses?: boolean;
@@ -1060,6 +1079,22 @@ export class HumanoidGlbAdapter {
       modelRoot.updateMatrixWorld(true);
     }
 
+    const inferredCharId =
+      options?.characterId ??
+      (/suky/i.test(glbUrl)
+        ? 'suky'
+        : /lacy/i.test(glbUrl)
+          ? 'lacy'
+          : /hope/i.test(glbUrl)
+            ? 'hope'
+            : /maggie/i.test(glbUrl)
+              ? 'maggie'
+              : /max/i.test(glbUrl)
+                ? 'max'
+                : /gavin/i.test(glbUrl)
+                  ? 'gavin'
+                  : 'kandy');
+
     return new HumanoidGlbAdapter(
       modelRoot,
       bones,
@@ -1068,7 +1103,8 @@ export class HumanoidGlbAdapter {
       options?.scale ?? 1,
       options?.yOffset ?? 0,
       options?.isFullCostumeModel ?? false,
-      options?.showDefaultGlasses ?? true
+      options?.showDefaultGlasses ?? true,
+      inferredCharId
     );
   }
 
@@ -1165,6 +1201,68 @@ export class HumanoidGlbAdapter {
       this.mouthSocket.name = 'GlbKandy_MouthSocket';
       this.mouthSocket.position.set(0, 0.032, 0.118);
       headBone.add(this.mouthSocket);
+
+      // Calibrated closed sleeping eyelids + curved dark lash creases (`◡ ◡`) mounted on Head bone
+      // (tucked cleanly behind glasses for Kandy & Lacy; omitted for Gavin whose dark sunglasses cover his eyes).
+      const HUMAN_SLEEP_EYES: Record<
+        string,
+        {
+          eyeX: number;
+          eyeY: number;
+          eyeZ: number;
+          rx: number;
+          ry: number;
+          skinHex: number;
+          lashHex: number;
+        }
+      > = {
+        kandy: { eyeX: 0.032, eyeY: 0.082, eyeZ: 0.106, rx: 0.019, ry: 0.014, skinHex: 0xbb7d61, lashHex: 0x261812 },
+        suky: { eyeX: 0.034, eyeY: 0.168, eyeZ: 0.117, rx: 0.02, ry: 0.014, skinHex: 0xd89d82, lashHex: 0x1e1310 },
+        lacy: { eyeX: 0.04, eyeY: 0.034, eyeZ: 0.252, rx: 0.02, ry: 0.014, skinHex: 0xd89f83, lashHex: 0x241712 },
+        hope: { eyeX: 0.042, eyeY: 0.095, eyeZ: 0.147, rx: 0.022, ry: 0.015, skinHex: 0xdca486, lashHex: 0x251812 },
+        maggie: { eyeX: 0.037, eyeY: 0.184, eyeZ: 0.116, rx: 0.023, ry: 0.015, skinHex: 0xdc987b, lashHex: 0x2c1d16 },
+        max: { eyeX: 0.035, eyeY: 0.158, eyeZ: 0.107, rx: 0.02, ry: 0.014, skinHex: 0xdba084, lashHex: 0x221611 },
+      };
+      const eyeSpec = !this.isFullCostumeModel ? HUMAN_SLEEP_EYES[this.characterId] : undefined;
+      if (eyeSpec) {
+        const sleepEyes = new THREE.Group();
+        sleepEyes.name = 'GlbHuman_SleepingEyelids';
+        sleepEyes.visible = false;
+        const lidMat = stdMat(eyeSpec.skinHex, 0.78, 0.0);
+        const lashMat = stdMat(eyeSpec.lashHex, 0.55, 0.0);
+        const depthZ = 0.0056;
+        for (const side of [-1, 1]) {
+          // Contoured opaque skin-toned closed eyelid shell covering the entire painted eye cleanly.
+          // Note: SphereGeometry hemisphere dome pole is +Y, so with `YXZ` + `rotX = +PI/2`,
+          // local Y becomes forward +Z thickness (`depthZ`) and local Z becomes vertical ±Y height (`ry`)!
+          const lid = new THREE.Mesh(
+            new THREE.SphereGeometry(1, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.52),
+            lidMat
+          );
+          lid.rotation.order = 'YXZ';
+          lid.scale.set(eyeSpec.rx, depthZ, eyeSpec.ry);
+          lid.rotation.x = Math.PI * 0.5;
+          lid.rotation.y = side * 0.14;
+          lid.position.set(side * eyeSpec.eyeX, eyeSpec.eyeY, eyeSpec.eyeZ);
+          // Delicate downward-curved closed eyelash crease (`◡`) flush along lower lid rim
+          const lashArc = new THREE.Mesh(
+            new THREE.TorusGeometry(eyeSpec.rx * 0.72, Math.max(0.0013, eyeSpec.ry * 0.12), 6, 14, Math.PI * 0.76),
+            lashMat
+          );
+          lashArc.rotation.order = 'YXZ';
+          lashArc.rotation.y = side * 0.14;
+          lashArc.rotation.z = Math.PI + Math.PI * 0.12;
+          lashArc.scale.set(1.0, 0.45, 0.45);
+          lashArc.position.set(
+            side * (eyeSpec.eyeX + Math.sin(0.14) * (depthZ + 0.001)),
+            eyeSpec.eyeY - eyeSpec.ry * 0.15,
+            eyeSpec.eyeZ + Math.cos(0.14) * (depthZ + 0.001)
+          );
+          sleepEyes.add(lid, lashArc);
+        }
+        headBone.add(sleepEyes);
+        this.sleepingEyelidsGroup = sleepEyes;
+      }
 
       const eyeY = 0.096;
       const frontZ = 0.114;
@@ -1338,6 +1436,7 @@ export class HumanoidGlbAdapter {
         anchor.quaternion.setFromRotationMatrix(basis);
       }
       rightHand.add(anchor);
+      this.rightHandPropAnchor = anchor;
 
       // 1. Lit Cigarette + Ember + Smoke Puffs (pinched at finger anchor so filter meets center lips on drag
       //    and ember points cleanly forward-outward at both rest & drag — never backward toward ear!)
@@ -1585,6 +1684,15 @@ export class HumanoidGlbAdapter {
       anchor.add(padP2);
       this.heldGamepadP2 = padP2;
 
+      // 10b. Handheld Matte-Black Smart TV Remote (right palm grip, IR nose aiming straight forward along +Z toward TV!)
+      const tvRemote = buildTvRemoteMesh();
+      tvRemote.name = 'GlbKandy_TvRemote';
+      tvRemote.position.set(0.0, 0.016, 0.016);
+      tvRemote.rotation.set(-0.32, 0.0, 0.0);
+      tvRemote.visible = false;
+      anchor.add(tvRemote);
+      this.heldTvRemote = tvRemote;
+
       // 11. V2.61 Held Worn/Folded Laundry Bundle (centered horizontally between both cradling forearms!)
       const laundry = buildLaundryBundleMesh();
       laundry.name = 'GlbKandy_LaundryBundle';
@@ -1693,6 +1801,7 @@ export class HumanoidGlbAdapter {
         leftAnchor.quaternion.copy(leftHandHangingCharQuat.invert().multiply(targetLeftHangingAnchor));
       }
       leftHand.add(leftAnchor);
+      this.leftHandPropAnchor = leftAnchor;
 
       // Left-hand UK milk jug for dual-hand carry (`milk_and_bowl` -> cereal bowl in right hand, milk in left!)
       const leftMilk = buildMilkJugMesh();
@@ -2268,6 +2377,20 @@ export class HumanoidGlbAdapter {
       this.setBoneCharPose('LeftShoulder', 0, 0, 0, 1.0);
       this.setBoneCharPose('RightShoulder', 0, 0, 0, 1.0);
 
+      // Ladylike modest knees-together seated leg posture for skirted/dress visitors
+      // (closes the wide Mixamo thigh gap under dresses so skirts drape smoothly and modestly!)
+      if (
+        this.characterId === 'maggie' ||
+        this.characterId === 'lacy' ||
+        this.characterId === 'suky'
+      ) {
+        const kneeAdduct = this.characterId === 'maggie' ? 0.132 : 0.1;
+        this.addBoneCharDelta('LeftUpLeg', 0, -kneeAdduct, 0);
+        this.addBoneCharDelta('RightUpLeg', 0, kneeAdduct, 0);
+        this.addBoneCharDelta('LeftLeg', 0, kneeAdduct * 0.65, 0);
+        this.addBoneCharDelta('RightLeg', 0, -kneeAdduct * 0.65, 0);
+      }
+
       if (targetClip === 'sit') {
         const glanceY = Math.sin(p.elapsed * 0.28) * 0.11;
         const headTiltZ = Math.sin(p.elapsed * 0.21) * 0.025;
@@ -2594,6 +2717,10 @@ export class HumanoidGlbAdapter {
     if (this.heldGamepadP2) {
       this.heldGamepadP2.visible = p.carriedItem === 'gamepad_p2';
     }
+    if (this.heldTvRemote) {
+      this.heldTvRemote.visible =
+        p.carriedItem === 'tv_remote' || p.kandyAction === 'watch_tv';
+    }
     if (this.heldLaundryBundle) {
       this.heldLaundryBundle.visible = p.carriedItem === 'laundry_bundle';
     }
@@ -2734,6 +2861,7 @@ export class HumanoidGlbAdapter {
           p.carriedItem === 'fresh_linens' ||
           p.carriedItem === 'folded_clean_laundry' ||
           p.carriedItem === 'toothbrush' ||
+          p.carriedItem === 'tv_remote' ||
           p.carriedItem === 'dumbbells' ||
           p.carriedItem === 'kettlebell' ||
           p.carriedItem === 'lacy_parcel')
@@ -3021,13 +3149,24 @@ export class HumanoidGlbAdapter {
       this.addBoneCharDelta('Head', humanIdle.headPitch, humanIdle.headYaw, 0);
     }
 
-    // 9. Expressive Facial Blendshapes (warm resting smile, talking, & phase-synced gym exertion/panting!)
+    // 9. Expressive Facial Blendshapes (warm resting smile, talking, napping closed eyes, & phase-synced gym exertion!)
+    const washFaceRubbing =
+      p.kandyAction === 'wash_face' && ((p.kandyActionElapsed % 2.4) / 2.4 >= 0.28 && (p.kandyActionElapsed % 2.4) / 2.4 < 0.8);
+    const wantEyesClosed = (p.state === 'napping' && p.scenePose === 'none') || washFaceRubbing;
+    this.eyesClosedState = wantEyesClosed;
+    if (this.sleepingEyelidsGroup) {
+      this.sleepingEyelidsGroup.visible = wantEyesClosed;
+    }
+
     let targetMouthOpen = 0;
     let targetMouthSmile = 0.68 + Math.sin(p.elapsed * 0.65) * 0.05;
     let targetEffortGrimace = 0;
     const gymFace = evaluateGymExertion(p.kandyAction, p.kandyActionElapsed);
 
-    if (p.isStartled) {
+    if (p.state === 'napping' && p.scenePose === 'none') {
+      targetMouthOpen = 0;
+      targetMouthSmile = 0;
+    } else if (p.isStartled) {
       targetMouthOpen = 0.62;
       targetMouthSmile = 0;
     } else if (gymFace.active) {
@@ -3047,6 +3186,11 @@ export class HumanoidGlbAdapter {
       targetMouthOpen =
         0.1 + Math.abs(Math.sin(p.elapsed * 11.2)) * 0.48 * (0.55 + 0.45 * Math.sin(p.elapsed * 3.9));
       targetMouthSmile = 0.72;
+    } else if (p.kandyAction === 'brush_teeth') {
+      // Open mouth cleanly during brushing beats so the toothbrush bristle head brushes teeth inside mouth!
+      const spitBeat = (p.kandyActionElapsed % 4.6) > 3.7;
+      targetMouthOpen = spitBeat ? 0.24 : 0.36;
+      targetMouthSmile = spitBeat ? 0.1 : 0.14;
     } else if (
       p.kandyAction === 'drink_coffee' ||
       p.kandyAction === 'eat_meal' ||
@@ -3103,6 +3247,89 @@ export class HumanoidGlbAdapter {
         teasing,
         'kandy'
       );
+    }
+
+    // 9c. Live FK-Aligned Toothbrush Bristle-to-Mouth & Centered Two-Handed Kettlebell Pendulum (evaluated AFTER final arm pose!)
+    if (this.heldToothbrush && this.heldToothbrush.visible && this.rightHandPropAnchor) {
+      const cycle = p.kandyActionElapsed % 4.6;
+      const spitDip = p.kandyAction === 'brush_teeth' && cycle > 3.7 ? Math.sin(((cycle - 3.7) / 0.9) * Math.PI) : 0;
+      if (p.kandyAction === 'brush_teeth' && spitDip < 0.35) {
+        this.root.updateMatrixWorld(true);
+        this.rightHandPropAnchor.getWorldPosition(_tmpVecA);
+        this.mouthSocket.getWorldPosition(_tmpVecB);
+        // Subtle lateral brush sweep right inside open mouth opening (2.4cm below mouthSocket nose-base!)
+        const scrubOffset = Math.sin(p.kandyActionElapsed * 17.5) * 0.012;
+        _tmpVecB.x += scrubOffset;
+        _tmpVecB.y -= 0.024;
+        // Aim toothbrush +Z (bristle head at z = +0.166m) directly from right palm grip straight onto mouthSocket!
+        _tmpVecC.copy(_tmpVecB).sub(_tmpVecA);
+        const distToMouth = _tmpVecC.length();
+        if (distToMouth > 0.03) {
+          _tmpVecC.multiplyScalar(1 / distToMouth);
+          // Place handle grip slightly shifted along aim axis so bristle tip (z=+0.166m) meets mouth surface cleanly
+          const pullBack = THREE.MathUtils.clamp(distToMouth - 0.162, -0.025, 0.035);
+          _tmpVecD.copy(_tmpVecA).addScaledVector(_tmpVecC, pullBack);
+          this.rightHandPropAnchor.worldToLocal(_tmpVecD);
+          this.heldToothbrush.position.copy(_tmpVecD);
+
+          this.rightHandPropAnchor.getWorldQuaternion(_tmpParentQuat).invert();
+          _tmpVecE.copy(_tmpVecC).applyQuaternion(_tmpParentQuat).normalize();
+          _tmpQuat.setFromUnitVectors(_tmpVecA.set(0, 0, 1), _tmpVecE);
+          this.heldToothbrush.quaternion.copy(_tmpQuat);
+        }
+      } else {
+        this.heldToothbrush.position.set(0.015, 0.014, 0.025);
+        this.heldToothbrush.rotation.set(0.18, 1.25, -0.2);
+      }
+    }
+
+    if (
+      this.heldKettlebell &&
+      this.heldKettlebell.visible &&
+      this.rightHandPropAnchor &&
+      this.leftHandPropAnchor
+    ) {
+      if (p.kandyAction === 'kettlebell_swings') {
+        this.root.updateMatrixWorld(true);
+        // Center handle midpoint strictly between Left & Right palms (`x = 0.000`)!
+        this.rightHandPropAnchor.getWorldPosition(_tmpVecA);
+        this.leftHandPropAnchor.getWorldPosition(_tmpVecB);
+        _tmpVecC.copy(_tmpVecA).add(_tmpVecB).multiplyScalar(0.5);
+        // Pendulum axis: extends straight outward from shoulder midpoint through hands midpoint (centrifugal swing!)
+        const shL = this.bones.LeftArm;
+        const shR = this.bones.RightArm;
+        if (shL && shR) {
+          shL.getWorldPosition(_tmpVecD);
+          shR.getWorldPosition(_tmpVecE);
+          _tmpVecD.add(_tmpVecE).multiplyScalar(0.5);
+          _tmpVecE.copy(_tmpVecC).sub(_tmpVecD).normalize();
+        } else {
+          _tmpVecE.set(0, -1, 0);
+        }
+        // Build clean world basis: X along Left->Right handle bar, -Y along pendulum outward axis (`armDir`), Z cross!
+        _tmpVecD.copy(_tmpVecB).sub(_tmpVecA);
+        if (_tmpVecD.lengthSq() > 1e-5) {
+          _tmpVecD.normalize();
+        } else {
+          _tmpVecD.set(1, 0, 0);
+        }
+        // In `buildKettlebellPropMesh()`, handle spans along X and cast-iron sphere hangs at -Y!
+        // So local +Y points BACK toward shoulders (`-_tmpVecE`), local +X points toward left hand (`_tmpVecD`).
+        const upAxis = _tmpVecA.copy(_tmpVecE).negate();
+        const fwdAxis = _tmpVecB.crossVectors(_tmpVecD, upAxis).normalize();
+        const orthoX = _tmpVecD.crossVectors(upAxis, fwdAxis).normalize();
+        _tmpMat4.makeBasis(orthoX, upAxis, fwdAxis);
+        _tmpQuat.setFromRotationMatrix(_tmpMat4);
+
+        this.rightHandPropAnchor.getWorldQuaternion(_tmpParentQuat).invert();
+        this.heldKettlebell.quaternion.copy(_tmpParentQuat).multiply(_tmpQuat);
+        // Convert world hand-midpoint `_tmpVecC` into rightHandPropAnchor local position
+        this.rightHandPropAnchor.worldToLocal(_tmpVecC);
+        this.heldKettlebell.position.copy(_tmpVecC);
+      } else {
+        this.heldKettlebell.position.set(-0.048, -0.012, 0.028);
+        this.heldKettlebell.rotation.set(0, 0, 0);
+      }
     }
 
     // Keep world matrices crisp for socket world-position queries

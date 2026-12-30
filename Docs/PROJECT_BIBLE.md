@@ -1,7 +1,7 @@
-# BiddyBooSims 3D — Master Project Bible (Living Edition — V2.66)
+# BiddyBooSims 3D — Master Project Bible (Living Edition — V2.67)
 
 > [!NOTE]
-> **Living Document Status (`V2.66`)**: Phases 0, 1, 2, Phase 4, the **Phase 3 Human Visitors Foundation**, ALL **4 Milestones of the Living House Expansion (`V2.50`–`V2.53`)**, **V2.54**–**V2.58**, ALL **7 Pre-Visitors Master Roadmap Milestones (`M1`–`M7`, `V2.59`–`V2.65`)**, and **V2.66 (Kandy Facial Expressions, Natural Sitting, Topological Wardrobe Polish, Man Utd `#7 ROBSON` Back Print, Yellow Black-Seamed Gym Vest & Red Gym Slippers, and Video-Researched Press-Ups, Full Burpees & Ballistic Weights)** — are **built and tested (`43` Vitest suites, `348` tests)**.
+> **Living Document Status (`V2.67`)**: Phases 0, 1, 2, Phase 4, the **Phase 3 Human Visitors Foundation**, ALL **4 Milestones of the Living House Expansion (`V2.50`–`V2.53`)**, **V2.54**–**V2.58**, ALL **7 Pre-Visitors Master Roadmap Milestones (`M1`–`M7`, `V2.59`–`V2.65`)**, **V2.66** (Kandy Facial Expressions, Natural Sitting, Topological Wardrobe Polish, Man Utd `#7 ROBSON` Back Print, Yellow Black-Seamed Gym Vest & Red Gym Slippers, and Video-Researched Gym Workouts), and **V2.67** (Closed Napping Eyes across all 3D GLB/Classic characters & pets, 15 FK-Calibrated Human Poses, Rig Inspector Prop Hygiene, Handheld Matte-Black TV Remote, Maggie Polish & Pet Wake-Stretch/Ear Twitches) — are **built and tested (`44` Vitest suites, `358` tests)**.
 > **Phase 3 (Live Human Visitor Arrivals & Paired Visits)** is next — every shared household routine (`ObjectMenuRegistry`, Arcade, Books, TV/2P Gaming, Wardrobe, Laundry, Bathroom Hygiene, Over-Bath Shower, Gym & Lacy Parcel) is now verified visitor-ready (`species === 'human'`); see Section 3 for the locked-in visitor canon & rules, and see [BEHAVIORS_AND_SCENES.md](BEHAVIORS_AND_SCENES.md) or the interactive **`guide.html`** visual infographic for the complete trigger-by-trigger reference.
 
 ---
@@ -9,8 +9,8 @@
 ## 1. Project Vision & Implemented Architecture
 
 ### Origin & Evolution
-- **Classic Edition (`www.biddyboo.co.uk` — safely parked at `V1.24` in `BiddyBooCoUK`)**: Started as a 2D Saturday-morning cartoon cutaway screensaver and grew into a beloved living-house sim.
-- **3D Dollhouse Edition (`BiddyBooSims`, currently `V2.66`)**: A clean-slate **Vite + TypeScript + Three.js (`0.174`)** 3D *Sims*-inspired living dollhouse focused tightly on Kandy's real-life 2-floor home, pets, and upcoming visitors — deploying 100% statically to GitHub Pages.
+- **Classic Edition (`sims2d.biddyboo.co.uk` — safely parked at `V1.24` in `biddyboo-sims-2d`)**: Started as a 2D Saturday-morning cartoon cutaway screensaver on `www.biddyboo.co.uk` and grew into a beloved living-house sim.
+- **3D Dollhouse Edition (`BiddyBooSims`, currently `V2.67` at `sims3d.biddyboo.co.uk`)**: A clean-slate **Vite + TypeScript + Three.js (`0.174`)** 3D *Sims*-inspired living dollhouse focused tightly on Kandy's real-life 2-floor home, pets, and upcoming visitors — deploying statically to Cloudflare Workers (`cf.cmd deploy ./dist`) with a GitHub Pages mirror.
 
 ### Implemented Technical Pillars
 1. **2-Floor L-Shaped 3D Cutaway Dollhouse (`12.5m × 7.0m`, `0.5m` Tile Grid)**:

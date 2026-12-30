@@ -3,7 +3,8 @@
 A living 3D *Sims*-inspired cutaway dollhouse built with **Vite + TypeScript + Three.js**, featuring a 2-floor L-shaped home (`12.5m × 7.0m`, 6 rooms + front/back gardens), live Build/Move Mode on a `0.5m` grid, multi-floor A\* pathfinding with smooth steering, a **full 3D GLB cast** (with hot-swappable Hero Costumes, synthesized facial expressions, 11-outfit wardrobe & Classic rig fallback), **5 choreographed Thor's Hammer Set Scenes**, **39 autonomous & click-triggered household routines**, a **60-second 3D DVR Instant Replay scrubber**, an in-Admin **🎬 Rig & Action Inspector**, a **Bio-Driven Conversation Generator + Lab**, and an interactive **Cast, Behaviors & Scenes Visual Guide**.
 
 ### Documentation & Companion Pages
-- **Live 3D Dollhouse**: `./index.html` (`http://127.0.0.1:5200/`)
+- **Live Site (Cloudflare):** `https://sims3d.biddyboo.co.uk/` *(legacy `www.biddyboo.co.uk/BiddyBooSims/*` 301-redirects here)*
+- **Local Dev Preview:** `./index.html` (`http://127.0.0.1:5200/` or `:5173` via `LocalServerSwitch.exe`)
 - **Password-Protected 🔐 Admin Menu**: Top-right **🔐 Admin** button gates **1. 🛠️ Build / Move Mode**, **2. 📖 Cast & Guide**, **3. 💬 Conversation Lab**, **4. 🎛️ SIM Controls**, **5. 🧪 Test Harness**, and **6. 🎬 Rig & Action Inspector** (individual character pose, outfit, expression, prop & skeleton workbench directly inside the 3D Dollhouse!)
 - **Visual Cast, Behaviors & Priority Rules Infographic**: `./guide.html` (accessed from **🔐 Admin → Cast & Guide**, featuring the **⚖️ Priority & Interruption Rules** matrix plus **📄 Print Preview** & **🖨️ Print / Save PDF** A4 export!)
 - **Bio-Driven Conversation Lab**: `./lab.html` (accessed from **🔐 Admin → Conversation Lab**)
@@ -89,4 +90,13 @@ npm run dev
 
 ## Deployment (GitHub Pages)
 
-Pushing to `main` automatically runs tests, builds `dist/` with relative asset paths (`base: './'`), and publishes `index.html`, `lab.html`, and `guide.html` via `.github/workflows/deploy-pages.yml`. Enable **Settings → Pages → Source: GitHub Actions** in the GitHub repository.
+## Deploying to `sims3d.biddyboo.co.uk`
+Hosted on **Cloudflare Workers Static Assets** (`biddyboo-sims-3d`, configured in `cloudflare.config.ts`):
+
+```powershell
+npm.cmd test
+npm.cmd run build
+cf.cmd deploy ./dist
+```
+
+Pushing to `main` also runs tests, builds `dist/` with relative asset paths (`base: './'`), and publishes `index.html`, `lab.html`, and `guide.html` via `.github/workflows/deploy-pages.yml` (legacy GitHub Pages mirror).
